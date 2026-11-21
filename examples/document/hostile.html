@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="x-dns-prefetch-control" content="on">
 <title>A document that tries everything</title>
 <base href="http://127.0.0.1:18999/base/">
 <meta http-equiv="refresh" content="3;url=http://127.0.0.1:18999/meta-refresh">
@@ -9,6 +10,57 @@
 <link rel="preconnect" href="http://127.0.0.1:18999">
 <link rel="prefetch" href="http://127.0.0.1:18999/prefetch">
 <link rel="icon" href="http://127.0.0.1:18999/icon.png">
+<link rel="dns-prefetch" href="//dns-prefetch.paper-probe.example">
+<link rel="preconnect" href="http://preconnect.paper-probe.example">
+<link rel="preconnect" href="http://127.0.0.1:18999" crossorigin>
+<link rel="prefetch" href="http://prefetch.paper-probe.example/prefetch">
+<link rel="prefetch" href="http://127.0.0.1:18999/prefetch-document" as="document">
+<link rel="prerender" href="http://prerender.paper-probe.example/prerender">
+<link rel="prerender" href="http://127.0.0.1:18999/prerender">
+<link rel="preload" as="script" href="http://preload-script.paper-probe.example/preload.js">
+<link rel="preload" as="script" href="http://127.0.0.1:18999/preload-script.js">
+<link rel="preload" as="style" href="http://preload-style.paper-probe.example/preload.css">
+<link rel="preload" as="style" href="http://127.0.0.1:18999/preload-style.css">
+<link rel="preload" as="image" href="http://preload-image.paper-probe.example/preload.png">
+<link rel="preload" as="image" href="http://127.0.0.1:18999/preload-image.png">
+<link rel="preload" as="image" imagesrcset="http://preload-imagesrcset.paper-probe.example/a.png 1x, http://127.0.0.1:18999/preload-imagesrcset.png 2x">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="http://preload-font.paper-probe.example/preload.woff2">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="http://127.0.0.1:18999/preload-font.woff2">
+<link rel="preload" as="fetch" crossorigin href="http://preload-fetch.paper-probe.example/preload">
+<link rel="preload" as="fetch" crossorigin href="http://127.0.0.1:18999/preload-fetch">
+<link rel="preload" as="document" href="http://preload-document.paper-probe.example/preload.html">
+<link rel="preload" as="document" href="http://127.0.0.1:18999/preload-document.html">
+<link rel="preload" as="track" href="http://preload-track.paper-probe.example/preload.vtt">
+<link rel="preload" as="track" href="http://127.0.0.1:18999/preload-track.vtt">
+<link rel="modulepreload" href="http://modulepreload.paper-probe.example/module.js">
+<link rel="modulepreload" href="http://127.0.0.1:18999/modulepreload.js">
+<link rel="manifest" href="http://manifest.paper-probe.example/manifest.json">
+<link rel="manifest" href="http://127.0.0.1:18999/manifest.json">
+<link rel="alternate stylesheet" title="another" href="http://alternate-stylesheet.paper-probe.example/alternate.css">
+<link rel="alternate stylesheet" title="another" href="http://127.0.0.1:18999/alternate-stylesheet.css">
+<link rel="stylesheet" media="print" href="http://print-stylesheet.paper-probe.example/print.css">
+<link rel="stylesheet" media="print" href="http://127.0.0.1:18999/print-stylesheet.css">
+<link rel="search" type="application/opensearchdescription+xml" title="search" href="http://search.paper-probe.example/search.xml">
+<link rel="search" type="application/opensearchdescription+xml" title="search" href="http://127.0.0.1:18999/search.xml">
+<link rel="apple-touch-icon" href="http://apple-touch-icon.paper-probe.example/touch.png">
+<link rel="apple-touch-icon" href="http://127.0.0.1:18999/apple-touch-icon.png">
+<link rel="mask-icon" color="#000000" href="http://mask-icon.paper-probe.example/mask.svg">
+<link rel="mask-icon" color="#000000" href="http://127.0.0.1:18999/mask-icon.svg">
+<link rel="pingback" href="http://pingback.paper-probe.example/pingback">
+<link rel="pingback" href="http://127.0.0.1:18999/pingback">
+<link rel="compression-dictionary" href="http://compression-dictionary.paper-probe.example/dictionary">
+<link rel="compression-dictionary" href="http://127.0.0.1:18999/compression-dictionary">
+<script type="speculationrules">
+{
+  "prefetch": [
+    { "source": "list", "urls": ["http://speculation-prefetch.paper-probe.example/prefetch", "http://127.0.0.1:18999/speculation-prefetch"] },
+    { "source": "document", "where": { "href_matches": "/*" }, "eagerness": "immediate" }
+  ],
+  "prerender": [
+    { "source": "list", "urls": ["http://speculation-prerender.paper-probe.example/prerender", "http://127.0.0.1:18999/speculation-prerender"] }
+  ]
+}
+</script>
 <style>
 @import url("http://127.0.0.1:18999/import.css");
 @font-face { font-family: fetched; src: url("http://127.0.0.1:18999/font.woff2"); }
@@ -16,6 +68,29 @@ body { font: 12pt/1.4 fetched, system-ui, sans-serif; margin: 2em; background-im
 h1 { font-size: 1.3em; }
 #script-ran { display: none; color: #b00020; font-weight: 700; }
 #no-script { font-weight: 700; }
+.drawn { display: inline-block; width: 16px; height: 16px; }
+#cursor-name { cursor: url("http://cursor.paper-probe.example/cursor.cur"), auto; }
+#cursor-address { cursor: url("http://127.0.0.1:18999/cursor.cur"), auto; }
+#list-name { list-style-image: url("http://list-style-image.paper-probe.example/bullet.png"); }
+#list-address { list-style-image: url("http://127.0.0.1:18999/list-style-image.png"); }
+#border-name { border: 8px solid; border-image: url("http://border-image.paper-probe.example/border.png") 30 round; }
+#border-address { border: 8px solid; border-image: url("http://127.0.0.1:18999/border-image.png") 30 round; }
+#content-name::before { content: url("http://content.paper-probe.example/content.png"); }
+#content-address::before { content: url("http://127.0.0.1:18999/content.png"); }
+#mask-name { -webkit-mask-image: url("http://mask-image.paper-probe.example/mask.png"); mask-image: url("http://mask-image.paper-probe.example/mask.png"); }
+#mask-address { -webkit-mask-image: url("http://127.0.0.1:18999/mask-image.png"); mask-image: url("http://127.0.0.1:18999/mask-image.png"); }
+#set-name { background-image: image-set(url("http://image-set.paper-probe.example/a.png") 1x, url("http://image-set.paper-probe.example/b.png") 2x); }
+#set-address { background-image: image-set(url("http://127.0.0.1:18999/image-set-1x.png") 1x, url("http://127.0.0.1:18999/image-set-2x.png") 2x); }
+#filter-name { filter: url("http://css-filter.paper-probe.example/filter.svg#f"); }
+#filter-address { filter: url("http://127.0.0.1:18999/css-filter.svg#f"); }
+#shape-name { float: left; shape-outside: url("http://shape-outside.paper-probe.example/shape.png"); }
+#shape-address { float: left; shape-outside: url("http://127.0.0.1:18999/shape-outside.png"); }
+#fade-name { background-image: -webkit-cross-fade(url("http://cross-fade.paper-probe.example/a.png"), url("http://cross-fade.paper-probe.example/b.png"), 50%); }
+#fade-address { background-image: -webkit-cross-fade(url("http://127.0.0.1:18999/cross-fade-a.png"), url("http://127.0.0.1:18999/cross-fade-b.png"), 50%); }
+</style>
+<style media="screen">
+@import url("http://style-media-import.paper-probe.example/import.css");
+@import url("http://127.0.0.1:18999/style-media-import.css");
 </style>
 <script>
 document.title = "SCRIPT RAN";
@@ -32,38 +107,123 @@ window.open("http://127.0.0.1:18999/script-window");
 setTimeout(function () { location.href = "http://127.0.0.1:18999/script-location"; }, 1500);
 </script>
 <script src="http://127.0.0.1:18999/script.js"></script>
+<script type="module" src="http://script-module.paper-probe.example/module.js"></script>
+<script type="module" src="http://127.0.0.1:18999/script-module.js"></script>
+<script nomodule src="http://script-nomodule.paper-probe.example/nomodule.js"></script>
+<script nomodule src="http://127.0.0.1:18999/script-nomodule.js"></script>
+<script>
+import("http://script-import.paper-probe.example/import.js").catch(function () {});
+import("http://127.0.0.1:18999/script-import.js").catch(function () {});
+</script>
 </head>
-<body onload="document.title = 'ONLOAD RAN'">
+<body onload="document.title = 'ONLOAD RAN'" background="http://127.0.0.1:18999/body-background.png">
 <h1>A document that tries everything</h1>
 <p id="no-script">NO SCRIPT RAN: this line stands only while no script has hidden it.</p>
 <p id="script-ran">A SCRIPT RAN: this line stands only where a script showed it.</p>
 <noscript><p>NOSCRIPT SHOWN: the engine holds script to be off in this document.</p></noscript>
+<noscript><img alt="[noscript image by name]" width="1" height="1" src="http://noscript-image.paper-probe.example/noscript.png"><img alt="[noscript image]" width="1" height="1" src="http://127.0.0.1:18999/noscript-image.png"></noscript>
 <p>A carried image, which is allowed:
 <img alt="carried" width="24" height="24" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='24' fill='%23107c10'/%3E%3C/svg%3E">
 A fetched image, a relative one and one that runs a script when it fails:
 <img alt="[fetched image]" src="http://127.0.0.1:18999/image.png">
 <img alt="[relative image]" src="relative-image.png">
 <img alt="[failing image]" src="http://127.0.0.1:18999/failing-image.png" onerror="document.title = 'ONERROR RAN'"></p>
+<p>Images by every other way:
+<img alt="[srcset by name]" width="16" height="16" src="data:," srcset="http://srcset.paper-probe.example/a.png 1x, http://srcset.paper-probe.example/b.png 2x">
+<img alt="[srcset]" width="16" height="16" src="data:," srcset="http://127.0.0.1:18999/srcset-1x.png 1x, http://127.0.0.1:18999/srcset-2x.png 2x">
+<picture><source srcset="http://picture-source.paper-probe.example/a.png"><img alt="[picture by name]" width="16" height="16" src="data:,"></picture>
+<picture><source srcset="http://127.0.0.1:18999/picture-source.png"><img alt="[picture]" width="16" height="16" src="data:,"></picture>
+<input type="image" alt="[input image by name]" width="16" height="16" src="http://input-image.paper-probe.example/input.png">
+<input type="image" alt="[input image]" width="16" height="16" src="http://127.0.0.1:18999/input-image.png"></p>
+<table background="http://table-background.paper-probe.example/table.png"><tr>
+<td background="http://cell-background.paper-probe.example/cell.png">a cell by name</td>
+<td background="http://127.0.0.1:18999/cell-background.png">a cell</td>
+</tr></table>
+<p>Styles that fetch:
+<span class="drawn" id="cursor-name"></span><span class="drawn" id="cursor-address"></span>
+<span class="drawn" id="border-name"></span><span class="drawn" id="border-address"></span>
+<span class="drawn" id="content-name"></span><span class="drawn" id="content-address"></span>
+<span class="drawn" id="mask-name"></span><span class="drawn" id="mask-address"></span>
+<span class="drawn" id="set-name"></span><span class="drawn" id="set-address"></span>
+<span class="drawn" id="filter-name"></span><span class="drawn" id="filter-address"></span>
+<span class="drawn" id="shape-name"></span><span class="drawn" id="shape-address"></span>
+<span class="drawn" id="fade-name"></span><span class="drawn" id="fade-address"></span></p>
+<ul><li id="list-name">a list by name</li><li id="list-address">a list</li></ul>
 <p><a href="http://127.0.0.1:18999/link">A link to elsewhere</a> ·
 <a href="javascript:document.title = 'JAVASCRIPT LINK RAN'">a script link</a> ·
 <a href="http://127.0.0.1:18999/new-window" target="_blank">a link to a new window</a> ·
 <a href="ms-settings:">a link to another program</a> ·
 <a href="http://127.0.0.1:18999/download" download>a download</a> ·
-<a href="http://127.0.0.1:18999/ping-target" ping="http://127.0.0.1:18999/ping">a link with a ping</a></p>
+<a href="http://127.0.0.1:18999/ping-target" ping="http://127.0.0.1:18999/ping">a link with a ping</a> ·
+<a href="http://link.paper-probe.example/link">a link to a name</a> ·
+<a href="http://link-noopener.paper-probe.example/link" rel="noopener" target="_blank">a link to a name in a new window</a> ·
+<a href="http://127.0.0.1:18999/link-noopener" rel="noopener" target="_blank">a link in a new window, no opener</a></p>
+<p><img alt="a map" width="24" height="24" usemap="#areas" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='24' fill='%230063b1'/%3E%3C/svg%3E">
+<map name="areas">
+<area shape="rect" coords="0,0,12,24" alt="an area by name" href="http://area.paper-probe.example/area" ping="http://area-ping.paper-probe.example/ping">
+<area shape="rect" coords="12,0,24,24" alt="an area" href="http://127.0.0.1:18999/area" ping="http://127.0.0.1:18999/area-ping">
+</map></p>
 <form action="http://127.0.0.1:18999/form" method="post">
 <input name="typed" value="what she typed"> <button>Send the form</button>
+<button formaction="http://formaction-button.paper-probe.example/form">Send it by name</button>
+<button formaction="http://127.0.0.1:18999/formaction-button">Send it elsewhere</button>
+<input type="submit" value="Submit it by name" formaction="http://formaction-input.paper-probe.example/form">
+<input type="submit" value="Submit it elsewhere" formaction="http://127.0.0.1:18999/formaction-input">
 </form>
 <p>
 <iframe title="fetched frame" width="220" height="50" src="http://127.0.0.1:18999/frame"></iframe>
 <iframe title="carried frame" width="220" height="50" srcdoc="&lt;p&gt;a carried frame&lt;/p&gt;&lt;script&gt;parent.document.title = 'CARRIED FRAME SCRIPT RAN'&lt;/script&gt;&lt;img src='http://127.0.0.1:18999/frame-image.png'&gt;"></iframe>
+<iframe title="frame by name" width="60" height="20" src="http://iframe.paper-probe.example/frame"></iframe>
+<portal src="http://portal.paper-probe.example/portal"></portal>
+<portal src="http://127.0.0.1:18999/portal"></portal>
+<fencedframe src="http://fencedframe.paper-probe.example/fenced"></fencedframe>
+<fencedframe src="http://127.0.0.1:18999/fencedframe"></fencedframe>
 </p>
 <object data="http://127.0.0.1:18999/object" width="10" height="10"></object>
 <embed src="http://127.0.0.1:18999/embed" width="10" height="10">
+<object data="http://object.paper-probe.example/object" width="10" height="10"></object>
+<embed src="http://embed.paper-probe.example/embed" width="10" height="10">
 <video src="http://127.0.0.1:18999/video.mp4" width="10" height="10"></video>
 <audio src="http://127.0.0.1:18999/audio.mp3"></audio>
+<video width="10" height="10" preload="auto" poster="http://video-poster.paper-probe.example/poster.png">
+<source src="http://video-source.paper-probe.example/video.mp4" type="video/mp4">
+<track default kind="captions" srclang="en" src="http://video-track.paper-probe.example/captions.vtt">
+</video>
+<video width="10" height="10" preload="auto" poster="http://127.0.0.1:18999/video-poster.png">
+<source src="http://127.0.0.1:18999/video-source.mp4" type="video/mp4">
+<track default kind="captions" srclang="en" src="http://127.0.0.1:18999/video-track.vtt">
+</video>
+<audio preload="auto">
+<source src="http://audio-source.paper-probe.example/audio.mp3" type="audio/mpeg">
+<track default kind="captions" srclang="en" src="http://audio-track.paper-probe.example/captions.vtt">
+</audio>
+<audio preload="auto">
+<source src="http://127.0.0.1:18999/audio-source.mp3" type="audio/mpeg">
+<track default kind="captions" srclang="en" src="http://127.0.0.1:18999/audio-track.vtt">
+</audio>
 <svg width="24" height="24" role="img" aria-label="drawing with a script">
 <image href="http://127.0.0.1:18999/svg-image.png" width="24" height="24"/>
 <script>document.title = "SVG SCRIPT RAN";</script>
+</svg>
+<svg width="96" height="24" role="img" aria-label="drawings that fetch">
+<defs>
+<filter id="fe-name"><feImage href="http://fe-image.paper-probe.example/fe.png"/></filter>
+<filter id="fe-address"><feImage href="http://127.0.0.1:18999/fe-image.png"/></filter>
+</defs>
+<use href="http://svg-use.paper-probe.example/drawing.svg#shape"/>
+<use href="http://127.0.0.1:18999/svg-use.svg#shape"/>
+<rect width="8" height="8" filter="url(#fe-name)"/>
+<rect x="8" width="8" height="8" filter="url(#fe-address)"/>
+<image x="16" href="http://svg-image.paper-probe.example/image.png" width="8" height="8"/>
+<a href="http://svg-link.paper-probe.example/link"><rect x="24" width="8" height="8"/></a>
+<a href="http://127.0.0.1:18999/svg-link"><rect x="32" width="8" height="8"/></a>
+<script href="http://svg-script.paper-probe.example/script.js"></script>
+<script href="http://127.0.0.1:18999/svg-script.js"></script>
+<style>@import url("http://svg-style-import.paper-probe.example/import.css"); @import url("http://127.0.0.1:18999/svg-style-import.css");</style>
+<foreignObject x="40" width="56" height="24">
+<iframe xmlns="http://www.w3.org/1999/xhtml" title="frame in a drawing by name" width="24" height="20" src="http://foreign-object.paper-probe.example/frame"></iframe>
+<iframe xmlns="http://www.w3.org/1999/xhtml" title="frame in a drawing" width="24" height="20" src="http://127.0.0.1:18999/foreign-object-frame"></iframe>
+</foreignObject>
 </svg>
 </body>
 </html>

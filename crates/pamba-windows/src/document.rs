@@ -10,7 +10,9 @@
 //! and is answered there, from memory, with the document's own bytes under a policy that forbids
 //! script and every fetch; every other request it makes is refused, and every other place it
 //! would go is cancelled. Each of these is set before the document is given, and where one is
-//! refused the document is not given: a view that is not inert shows nothing.
+//! refused the document is not given: a view that is not inert shows nothing. Beneath them, the
+//! engine itself is started with every connection sent where nothing listens and every name left
+//! unfound, so that what it reaches for ahead of any request reaches nothing.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -21,7 +23,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, Once, PoisonError};
 
 use pamba::{Asks, Places, Slip};
 use windows_core::{EventRevoker, HSTRING, Interface as _};
@@ -70,6 +72,15 @@ const SHOWN: &str = "Content-Type: text/html; charset=utf-8\n\
      Referrer-Policy: no-referrer\n\
      Cache-Control: no-store";
 const REFUSED: &str = "Cache-Control: no-store";
+/// What the engine is started with, so that what it reaches for ahead of any request leaves the
+/// machine for nowhere:
+/// - `--proxy-server=http://0.0.0.0:1`: every connection goes to the unspecified address, which
+///   nothing can listen on and Windows refuses to connect to;
+/// - `--proxy-bypass-list=<-loopback>`: takes away the engine's own exception for this machine, so
+///   a connection to it goes to that proxy too;
+/// - `--host-resolver-rules="MAP * ~NOTFOUND"`: every name is answered "not found", and no
+///   resolver is asked.
+const OFF_THE_NETWORK: &str = r#"--proxy-server=http://0.0.0.0:1 --proxy-bypass-list=<-loopback> --host-resolver-rules="MAP * ~NOTFOUND""#;
 /// The code given where the whole document did not reach the engine and Windows named no failure -
 /// a document longer than Windows counts, or fewer bytes written than it holds: Windows' own code
 /// for a failure it names no further.
@@ -289,6 +300,9 @@ pub(crate) fn carry_out() {
 
 /// A document the program holds, to be shown inert: made by [`document`], and a part of a drawing
 /// like any control.
+///
+/// From the first document a program shows, its process's web view engine reaches no network, and
+/// Pamba offers no view that does.
 pub struct Document {
     given: Given,
 }
@@ -525,6 +539,24 @@ impl Held {
 /// A step of showing the document that Windows refused, with its code.
 fn refused(error: &windows_core::Error) -> Unshown {
     Unshown::Refused(error.code().0)
+}
+
+/// Gives the engine [`OFF_THE_NETWORK`] for the whole process, once, before the first document's
+/// engine is asked for. The engine reads the variable when it starts; a value the process
+/// inherited, which could carry a debugging port or a proxy of its own, is replaced.
+fn hold_engine_off_the_network() {
+    static HELD: Once = Once::new();
+    HELD.call_once(|| {
+        #[allow(
+            unsafe_code,
+            reason = "the one write of the process's environment, which the engine reads"
+        )]
+        // SAFETY: the standard library's documentation of `set_var` at 1.100.0: "This function is
+        // also always sound to call on Windows, in single-threaded and multi-threaded programs."
+        unsafe {
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", OFF_THE_NETWORK);
+        }
+    });
 }
 
 /// A document in a drawing: the engine's control, and the document's own small state.
@@ -958,6 +990,7 @@ impl Component for Shown {
             self.attempt,
             move || {
                 let answered = told.clone();
+                hold_engine_off_the_network();
                 let asked = control.request_core_web_view2(move |core| {
                     let core = match core {
                         Ok(core) => core

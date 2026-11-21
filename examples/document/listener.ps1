@@ -3,8 +3,9 @@
     Listens on this machine for anything a shown document reaches for, and writes each thing it hears.
 
 .DESCRIPTION
-    `hostile.html` aims every fetch a page can make at 127.0.0.1:18999. Run this beside the `document` example while
-    that file is shown: a document held inert reaches nothing, and the file this writes ends with "heard 0".
+    `hostile.html` aims every fetch a page can make at 127.0.0.1:18999, which this hears, and at a host of the form's
+    own under paper-probe.example, which only a watch for name lookups hears. Run this beside the `document` example
+    while that file is shown: a document held inert reaches nothing, and the file this writes ends with "heard 0".
 
     It accepts connections on the loopback address alone, for the seconds given, answers each with an empty reply and
     writes the first line of what was asked. It runs under Windows PowerShell 5.1, which a clean Windows 11 has, and
