@@ -16,6 +16,9 @@
       find NAME          remembers the middle of the first element of the front window whose name begins with NAME
       click NAME         the left button pressed and released at NAME's remembered middle
       twice NAME MS      two such clicks, MS milliseconds from the first's release to the second's press
+      edge NAME          the left button pressed and released three pixels inside NAME's left edge
+      drag NAME          the left button pressed at NAME's middle, moved forty pixels past its right edge and
+                         released there
       key KEY            a key pressed and let go: Enter, Space, Tab or Shift
       chord KEY1 KEY2    KEY2 pressed and let go while KEY1 is held
       hold KEY MS        a key held MS milliseconds; Windows repeats no injected key, so the hand sends the repeats
@@ -30,6 +33,8 @@
       loaded             writes how many of the load's workers are counting now
       unload             waits for the load to end, and writes whether it ended and how many workers are left
       mark TEXT          writes TEXT
+      taken              writes each step the program wrote since the last mark, with the numbers of its drawings
+                         left out, so that two runs read alike
       wait MS            a pause
 
 .PARAMETER Steps
@@ -134,6 +139,8 @@ $script:fingers = $false
 $script:pen = [IntPtr]::Zero
 $script:load = $null
 $script:loadIds = @()
+# How many lines the log held at the last mark.
+$script:marked = 0
 
 function Write-Act {
     [CmdletBinding()]
@@ -180,15 +187,34 @@ function Move-Pointer {
 function Send-Click {
     [CmdletBinding()]
     [OutputType([void])]
+    param([Parameter(Mandatory)][string] $Name, [switch] $Edge)
+    process {
+        $at = Get-Place -Name $Name
+        $x = if ($Edge) { $at.Left + 3 } else { $at.X }
+        Move-Pointer -X $x -Y $at.Y
+        Write-Act -Text "left button down on $Name$(if ($Edge) { ' at its edge' })"
+        [Pamba.Facts]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+        Start-Sleep -Milliseconds 40
+        [Pamba.Facts]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+        Write-Act -Text "left button up on $Name"
+    }
+}
+
+function Send-Drag {
+    [CmdletBinding()]
+    [OutputType([void])]
     param([Parameter(Mandatory)][string] $Name)
     process {
         $at = Get-Place -Name $Name
         Move-Pointer -X $at.X -Y $at.Y
         Write-Act -Text "left button down on $Name"
         [Pamba.Facts]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-        Start-Sleep -Milliseconds 40
+        # In steps, as a hand moves, so that the control hears the pointer leave it while held.
+        foreach ($step in 1..4) {
+            Move-Pointer -X ([int]($at.X + ($at.Right + 40 - $at.X) * $step / 4)) -Y $at.Y
+        }
         [Pamba.Facts]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-        Write-Act -Text "left button up on $Name"
+        Write-Act -Text "left button up past $Name"
     }
 }
 
@@ -205,6 +231,8 @@ function Find-Place {
                 $places[$Name] = [pscustomobject]@{
                     X       = [int]($bounds.Left + $bounds.Width / 2)
                     Y       = [int]($bounds.Top + $bounds.Height / 2)
+                    Left    = [int] $bounds.Left
+                    Right   = [int] $bounds.Right
                     Element = $element
                 }
                 return
@@ -266,6 +294,8 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
             }
             'find' { Find-Place -Name $rest }
             'click' { Send-Click -Name $rest }
+            'edge' { Send-Click -Name $rest -Edge }
+            'drag' { Send-Drag -Name $rest }
             'twice' {
                 $name, $gap = $rest -split '\s+(?=\d+$)'
                 Send-Click -Name $name
@@ -383,6 +413,15 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
             'mark' {
                 $answers.Add("mark: $rest")
                 Write-Act -Text "mark: $rest"
+                $script:marked = @(Get-Content -LiteralPath $script:log -Encoding UTF8).Count
+            }
+            'taken' {
+                $since = @(Get-Content -LiteralPath $script:log -Encoding UTF8) | Select-Object -Skip $script:marked
+                foreach ($line in $since) {
+                    if ($line -match ' step: (.*)$') {
+                        $answers.Add("taken: $($Matches[1] -replace ', carried drawing \d+, now drawing \d+', '')")
+                    }
+                }
             }
             'wait' { Start-Sleep -Milliseconds ([int] $rest) }
             default { throw "a step this script does not know: $step" }

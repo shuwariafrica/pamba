@@ -1,0 +1,9 @@
+wait 1500
+front presses
+wait 600
+mark two presses a second apart of a press whose step draws nothing
+click Quiet
+wait 1000
+click Quiet
+wait 1000
+taken

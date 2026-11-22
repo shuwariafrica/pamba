@@ -76,6 +76,55 @@ pub trait Program {
     fn subscriptions(&self) -> Vec<Self::Subscription> {
         Vec::new()
     }
+
+    /// What is taken in place of `press`, a press the person made before the window had shown her
+    /// what her last press did, on another control than that one; nothing is taken where it
+    /// returns `None`.
+    ///
+    /// The press never reaches [`update`](Self::update) itself: what this returns does, as a step
+    /// of its own. The default takes nothing, which is safe for a press whose message says only
+    /// "yes". A program returns the same message where taking it twice does no harm, and another
+    /// one where the person must be told her press was not made:
+    ///
+    /// ```
+    /// use pamba::{Never, Program};
+    ///
+    /// #[derive(Clone, Copy)]
+    /// enum Message {
+    ///     ShowBasket,
+    ///     Add(u32),
+    ///     NotAdded(u32),
+    ///     Pay,
+    /// }
+    ///
+    /// struct Till;
+    ///
+    /// impl Program for Till {
+    ///     type Message = Message;
+    ///     type Effect = Never;
+    ///     type Subscription = Never;
+    ///     type Moment = ();
+    ///
+    ///     fn update(&mut self, _message: Message, _now: &()) -> Vec<Never> {
+    ///         Vec::new()
+    ///     }
+    ///
+    ///     fn early(&self, press: Message) -> Option<Message> {
+    ///         match press {
+    ///             Message::ShowBasket => Some(press),
+    ///             Message::Add(item) => Some(Message::NotAdded(item)),
+    ///             Message::NotAdded(_) | Message::Pay => None,
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// assert!(matches!(Till.early(Message::Add(7)), Some(Message::NotAdded(7))));
+    /// assert!(Till.early(Message::Pay).is_none());
+    /// ```
+    fn early(&self, press: Self::Message) -> Option<Self::Message> {
+        let _ = press;
+        None
+    }
 }
 
 /// The effect of a program that asks for none, and the subscription of one that holds none.

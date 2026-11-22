@@ -17,7 +17,9 @@ carries over.
   drawing to the next, and retries an ask the platform cannot carry out yet. `Places::place` gives
   a name to a place round part of a drawing as `Places::named` gives it to a control, and an ask of
   a name the drawing gives to both goes to the control. `Sender::wrapping` gives a part of a
-  program a sender for its own messages, made from the whole's by a function.
+  program a sender for its own messages, made from the whole's by a function. `Program::early`
+  says what is taken in place of a press made before the window had shown what the last press
+  did, and `Loop::early` hands such a press to it.
 - `pamba-host`, what a program asks of the computer it runs on, with no window and no drawing, on
   every platform. `session::switch_user` says once whether the computer offers to leave the screen
   to another person: the act, `SwitchUser`, whose `now` leaves the screen and answers `Stayed`
@@ -32,7 +34,11 @@ carries over.
   an `Unfilled` that says itself in one plain sentence for the program's log.
   `Messages` turns what a control
   reports into a message of the program's, and `Messages::routed` lets a program take a key or a
-  pointer for itself. A pointer's press moves the keyboard only onto something that takes it:
+  pointer for itself. `Messages::press` wires a control's press so that it is taken once: the second
+  activation of one gesture comes to nothing, and so does a press made before the window had shown
+  what the last one did where it fell on the same control, while on another control it goes to the
+  program's `early`. `Messages::callback_press` takes a press that reports a value, such as a
+  menu's item, the same way, and `Messages::routed_press` a key the program takes for itself. A pointer's press moves the keyboard only onto something that takes it:
   a press on the window's ground, on words or on its title band leaves the keyboard where it stood.
   `named` gives a control a name of the program's, and `focus` stands the keyboard at it once the
   drawing after the step stands, asking again for a control Windows shows a moment later, such as a

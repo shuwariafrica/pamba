@@ -1,0 +1,13 @@
+wait 1500
+front presses
+wait 600
+find Arm a freeze
+find Press
+mark a press on the press at its edge, then Enter on it behind a freeze
+click Arm a freeze
+wait 500
+edge Press
+wait 300
+key Enter
+wait 3000
+taken

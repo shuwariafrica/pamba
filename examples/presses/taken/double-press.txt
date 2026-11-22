@@ -1,0 +1,20 @@
+wait 1500
+front presses
+wait 600
+mark two mouse presses inside the double-press time
+twice Press 100
+wait 1500
+taken
+mark two finger taps inside the double-press time
+tap Press
+wait 100
+tap Press
+wait 1500
+taken
+mark Enter twice inside the double-press time
+focus
+key Enter
+wait 100
+key Enter
+wait 1500
+taken

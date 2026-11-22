@@ -12,6 +12,12 @@
 //! press back; and one that makes twenty drawings one after another, each written as its step ends,
 //! as the reactor reports an ask made at that moment done, and at the next frame XAML renders.
 //!
+//! The press is wired as a press, taken once, or with `message`, as the program's wiring says.
+//! Three more are wired as presses: "Another", a second control; "Quiet", whose step changes
+//! nothing drawn; and "Visit", the reactor's own menu of two items. Each step is a line beginning
+//! `step:`, and each press the layer hands to the program's `early` is a step of its own,
+//! `step: early`.
+//!
 //! On a signed-in Windows desktop, start it with the path of a log, then run `facts.ps1` beside
 //! this crate's manifest with a steps file, which writes its own acts into the same log.
 
@@ -38,9 +44,9 @@ mod shown {
 
     use pamba::{Never, Performer, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, ElementObservation, ElementRef, KeyEventInfo, PointerEventInfo, StackPanel,
-        SwapChainPanel, SwapChainPanelEvent, TextBlock, Thickness, View, WindowPlacement,
-        WindowVisuals,
+        Border, Button, ElementObservation, ElementRef, Key, KeyEventInfo, Menu, MenuExt as _,
+        MenuItem, PointerEventInfo, StackPanel, SwapChainPanel, SwapChainPanelEvent, TextBlock,
+        Thickness, View, WindowPlacement, WindowVisuals,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -111,18 +117,73 @@ mod shown {
         Removed,
     }
 
+    /// How the press is wired.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Wiring {
+        Press,
+        Message,
+    }
+
+    /// What a press was made on.
+    #[derive(Clone, Copy, Debug)]
+    enum On {
+        Press,
+        Another,
+        Quiet,
+        Item(Chosen),
+    }
+
+    impl On {
+        fn name(self) -> String {
+            match self {
+                Self::Item(item) => format!("item {item:?}"),
+                other => format!("{other:?}"),
+            }
+        }
+    }
+
+    /// An item of the menu.
+    #[derive(Clone, Copy, Debug)]
+    enum Chosen {
+        Move,
+        Cancel,
+    }
+
     struct Presses {
         armed: Arm,
         shown: Shown,
+        wiring: Wiring,
+        /// Every step but the quiet press's, shown, so that the quiet press's step draws nothing.
+        steps: u32,
     }
 
     #[derive(Clone, Copy, Debug)]
     enum Message {
-        Pressed { drawing: u64 },
-        Doubled { drawing: u64 },
+        Pressed {
+            drawing: u64,
+        },
+        Doubled {
+            drawing: u64,
+        },
         Armed(Arm),
         Restored,
         Chained(u32),
+        Wired(Wiring),
+        Other {
+            drawing: u64,
+        },
+        Quiet {
+            drawing: u64,
+        },
+        Chose {
+            item: Chosen,
+            drawing: u64,
+        },
+        /// A press made before what the last press taken did was shown, on another control.
+        Early {
+            on: On,
+            drawing: u64,
+        },
     }
 
     #[derive(Debug)]
@@ -139,6 +200,9 @@ mod shown {
 
         fn update(&mut self, message: Message, _now: &()) -> Vec<Effect> {
             let now = DRAWING.get();
+            if !matches!(message, Message::Quiet { .. }) {
+                self.steps += 1;
+            }
             match message {
                 Message::Pressed { drawing } => {
                     write(&format!(
@@ -161,7 +225,7 @@ mod shown {
                 }
                 Message::Doubled { drawing } => {
                     write(&format!(
-                        "step: double tapped, carried drawing {drawing}, now drawing {now}"
+                        "heard: double tap, carried drawing {drawing}, now drawing {now}"
                     ));
                     Vec::new()
                 }
@@ -176,7 +240,48 @@ mod shown {
                     Vec::new()
                 }
                 Message::Chained(step) => vec![Effect::Chain(step)],
+                Message::Wired(wiring) => {
+                    write(&format!("step: wired {wiring:?}"));
+                    self.wiring = wiring;
+                    Vec::new()
+                }
+                Message::Other { drawing } => {
+                    write(&format!(
+                        "step: another, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    Vec::new()
+                }
+                Message::Quiet { drawing } => {
+                    write(&format!(
+                        "step: quiet, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    Vec::new()
+                }
+                Message::Chose { item, drawing } => {
+                    write(&format!(
+                        "step: chose {item:?}, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    Vec::new()
+                }
+                Message::Early { on, drawing } => {
+                    write(&format!(
+                        "step: early, {}, carried drawing {drawing}, now drawing {now}",
+                        on.name()
+                    ));
+                    Vec::new()
+                }
             }
+        }
+
+        fn early(&self, press: Message) -> Option<Message> {
+            let (on, drawing) = match press {
+                Message::Pressed { drawing } => (On::Press, drawing),
+                Message::Other { drawing } => (On::Another, drawing),
+                Message::Quiet { drawing } => (On::Quiet, drawing),
+                Message::Chose { item, drawing } => (On::Item(item), drawing),
+                _ => return None,
+            };
+            Some(Message::Early { on, drawing })
         }
     }
 
@@ -226,6 +331,53 @@ mod shown {
         }
     }
 
+    /// What item 13's expected files press beside the press: how the press is wired, a second
+    /// control, a press whose step draws nothing, and the reactor's own menu.
+    fn taken(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> Vec<View> {
+        let rewire = match presses.wiring {
+            Wiring::Press => ("Wire with message", Wiring::Message),
+            Wiring::Message => ("Wire with press", Wiring::Press),
+        };
+        let visit = Menu::new(
+            [
+                MenuItem::item("move", "Move"),
+                MenuItem::item("cancel", "Cancel"),
+            ],
+            messages.callback_press(move |item: Key| {
+                write(&format!("menu click: {item:?}, drawing {drawing}"));
+                let item = match item.as_str() {
+                    Some("move") => Chosen::Move,
+                    _ => Chosen::Cancel,
+                };
+                Message::Chose { item, drawing }
+            }),
+        );
+        vec![
+            TextBlock::new()
+                .text(format!("Step {}", presses.steps))
+                .into(),
+            Button::new()
+                .automation_name(rewire.0)
+                .on_click(messages.message(Message::Wired(rewire.1)))
+                .content(rewire.0)
+                .into(),
+            Button::new()
+                .automation_name("Another")
+                .on_click(messages.press(Message::Other { drawing }))
+                .content("Another")
+                .into(),
+            Button::new()
+                .automation_name("Quiet")
+                .on_click(messages.press(Message::Quiet { drawing }))
+                .content("Quiet")
+                .into(),
+            Button::new()
+                .automation_name("Visit")
+                .content("Visit")
+                .menu(visit),
+        ]
+    }
+
     fn view(presses: &Presses, messages: &Messages<Message>) -> Window {
         let drawing = DRAWING.get() + 1;
         DRAWING.set(drawing);
@@ -234,17 +386,21 @@ mod shown {
                 *rendering = Some(PANEL.with(|panel| panel.observe_surface(rendered)));
             }
         });
+        let clicked = move |()| {
+            write(&format!(
+                "click: drawing {drawing}, double-click time {}",
+                double_click_time()
+            ));
+            Message::Pressed { drawing }
+        };
         let press = Button::new()
             .width(200.0)
             .automation_name("Press")
             .is_enabled(presses.shown == Shown::Enabled)
-            .on_click(messages.callback(move |()| {
-                write(&format!(
-                    "click: drawing {drawing}, double-click time {}",
-                    double_click_time()
-                ));
-                Message::Pressed { drawing }
-            }))
+            .on_click(match presses.wiring {
+                Wiring::Press => messages.callback_press(clicked),
+                Wiring::Message => messages.callback(clicked),
+            })
             .content("Press");
         let arm = |name: &'static str, arm: Arm| {
             Button::new()
@@ -282,8 +438,8 @@ mod shown {
                 None
             }))
             .content(press);
-        let mut children: Vec<View> = vec![
-            TextBlock::new().text(format!("Drawing {drawing}")).into(),
+        let mut children = taken(presses, messages, drawing);
+        children.extend::<[View; 6]>([
             arm("Arm a freeze", Arm::Freeze).into(),
             arm("Arm a removal", Arm::Remove).into(),
             arm("Arm a disabling", Arm::Disable).into(),
@@ -302,7 +458,7 @@ mod shown {
                 .height(8.0)
                 .element_ref(&PANEL.with(Clone::clone))
                 .into(),
-        ];
+        ]);
         // The press stands last, so that removing it moves nothing else: a press waiting in the
         // queue then lands where the press stood, not on a control that moved into its place.
         if presses.shown != Shown::Removed {
@@ -334,6 +490,8 @@ mod shown {
             Presses {
                 armed: Arm::Nothing,
                 shown: Shown::Enabled,
+                wiring: Wiring::Press,
+                steps: 0,
             },
             Vec::new(),
             Hand,

@@ -8,19 +8,22 @@ use std::sync::Arc;
 use pamba::{Dispatcher, Loop, Performer, Program};
 use windows_reactor::{
     App, Border, Callback, Component, ComponentContext, ComponentTimer, CompositionHostEvent,
-    ElementObservation, ElementRef, FocusEventInfo, Grid, LocalSender, RoutedCallback, View,
-    ViewContext,
+    ElementObservation, ElementRef, FocusEventInfo, Grid, KeyEventInfo, LocalSender,
+    RoutedCallback, View, ViewContext,
 };
 
 use crate::arrive;
 use crate::beside::{self, WindowHandle};
+use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::named;
+use crate::press::{At, Judged, Key, Paired, Press, judge, second_key};
 use crate::threads::Threads;
 use crate::unfilled::Unfilled;
 use crate::watch;
 use crate::window::Window;
 use crate::window_thread;
+use crate::xaml::{self, Control};
 
 /// How many queued messages one turn takes, and how many pieces of work asked of the window's
 /// thread one hand-over runs, before the window is drawn and its own events are seen to: a burst
@@ -53,7 +56,9 @@ pub struct Messages<M> {
 }
 
 impl<M: 'static> Messages<M> {
-    /// A callback that sends what `map` makes of the value a control reports.
+    /// A callback that sends what `map` makes of the value a control reports, each time it is
+    /// called: a control whose every activation counts is wired with this or
+    /// [`message`](Self::message), and a press with [`callback_press`](Self::callback_press).
     ///
     /// Give `map` no captures where the value alone says what happened: such a callback is the
     /// same one at every drawing, and its control is left as it is.
@@ -77,12 +82,124 @@ impl<M: 'static> Messages<M> {
         })
     }
 
-    /// A callback that sends `message` each time it is called.
+    /// A callback that sends `message` each time it is called: a control whose every activation
+    /// counts, such as one that adds one at each press, is wired with this, and a press with
+    /// [`press`](Self::press).
     pub fn message(&self, message: M) -> Callback<()>
     where
         M: Clone,
     {
         self.sender.callback(move |()| Event::Did(message.clone()))
+    }
+
+    /// The callback of a control's press, for its `on_click`: `message` is taken once for each
+    /// press the person made after the window had shown her what her last press did.
+    ///
+    /// Of a double press, the second is no press. A press she made before the window had shown
+    /// what her last press did is early: on the same control it is the same press and nothing
+    /// comes of it, and on another it is handed to the program's
+    /// [`early`](pamba::Program::early), which says what is taken in its place. A control that
+    /// clicks while it is held, as `RepeatButton` does, makes many clicks of one gesture and is
+    /// wired with [`message`](Self::message).
+    ///
+    /// A press asked through UI Automation, as a screen reader's command or voice control asks
+    /// it, carries no instant of its own and counts from when it runs, so one asked while the
+    /// window is busy is taken once the drawing is shown.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Messages;
+    /// use pamba_windows::ui::{Button, View};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Pay,
+    /// }
+    ///
+    /// fn pay(messages: &Messages<Message>) -> View {
+    ///     Button::new()
+    ///         .content("Pay")
+    ///         .on_click(messages.press(Message::Pay))
+    ///         .into()
+    /// }
+    /// ```
+    pub fn press(&self, message: M) -> Callback<()>
+    where
+        M: Clone,
+    {
+        // The reactor queues the click when XAML raises it, so this runs before the mark the
+        // root's release put after it: the press that raised it is still kept.
+        self.sender
+            .callback(move |()| Event::Pressed(message.clone(), xaml::clicked(), clock::now()))
+    }
+
+    /// As [`callback`](Self::callback), for a press that reports a value, such as a menu's chosen
+    /// item: what `map` makes of the value is taken once, as [`press`](Self::press) takes a
+    /// control's press.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Messages;
+    /// use pamba_windows::ui::{Button, Key, Menu, MenuExt as _, MenuItem, View};
+    ///
+    /// enum Message {
+    ///     Move,
+    ///     Cancel,
+    /// }
+    ///
+    /// fn visit(messages: &Messages<Message>) -> View {
+    ///     let acts = Menu::new(
+    ///         [
+    ///             MenuItem::item("move", "Move to another day"),
+    ///             MenuItem::item("cancel", "Cancel the visit"),
+    ///         ],
+    ///         messages.callback_press(|item: Key| match item.as_str() {
+    ///             Some("move") => Message::Move,
+    ///             _ => Message::Cancel,
+    ///         }),
+    ///     );
+    ///     Button::new().content("Visit").menu(acts)
+    /// }
+    /// ```
+    pub fn callback_press<T, F>(&self, map: F) -> Callback<T>
+    where
+        F: Fn(T) -> M + 'static,
+    {
+        self.sender
+            .callback(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now()))
+    }
+
+    /// As [`routed`](Self::routed), for a key the program takes for itself where that key is a
+    /// press, taken once as [`press`](Self::press) takes a control's press; a drawing wires a
+    /// control's own press with `press`. A held key's repeats are taken by this callback and are
+    /// no press.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Messages;
+    /// use pamba_windows::ui::{Border, KeyEventInfo, View, VirtualKey};
+    ///
+    /// enum Message {
+    ///     Pay,
+    /// }
+    ///
+    /// fn till(messages: &Messages<Message>, basket: View) -> View {
+    ///     Border::new()
+    ///         .on_preview_key_down(messages.routed_press(|key: KeyEventInfo| {
+    ///             (key.key == VirtualKey::ENTER).then_some(Message::Pay)
+    ///         }))
+    ///         .content(basket)
+    ///         .into()
+    /// }
+    /// ```
+    pub fn routed_press<F>(&self, map: F) -> RoutedCallback<KeyEventInfo>
+    where
+        F: Fn(KeyEventInfo) -> Option<M> + 'static,
+    {
+        let sender = self.sender.clone();
+        RoutedCallback::new(move |key: KeyEventInfo| {
+            let repeat = key.status.was_down;
+            map(key).is_some_and(|message| {
+                repeat || sender.send(Event::Pressed(message, xaml::clicked(), clock::now()))
+            })
+        })
     }
 }
 
@@ -95,6 +212,8 @@ impl<M> fmt::Debug for Messages<M> {
 pub(crate) enum Event<M> {
     /// What a person did in the window.
     Did(M),
+    /// A press, with the input that raised it and the instant its callback ran.
+    Pressed(M, Paired<Control>, At),
     /// The loop's mailbox holds messages.
     Woken,
     /// The window stands.
@@ -155,6 +274,10 @@ struct Host<P: Program, W: Performer<P>, V> {
     laid_out: Rc<Cell<Option<LaidOut>>>,
     /// Told what the checking found, as the latest drawing asks.
     unfilled: RefCell<Option<Callback<Unfilled>>>,
+    /// The control of the last press taken, where it is known.
+    pressed: Option<Control>,
+    /// The last key that made a press, which a second of a double press is judged against.
+    keyed: Option<Key<Control>>,
 }
 
 impl<P, W, V> Host<P, W, V>
@@ -164,6 +287,48 @@ where
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
+    /// Judges a press and takes what comes of it.
+    fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At) {
+        let press = match paired {
+            Paired::Pointer {
+                made,
+                control,
+                second,
+            } => Press {
+                made,
+                grain: 0,
+                second,
+                control,
+            },
+            Paired::Key(key) => {
+                let second = second_key(self.keyed.as_ref(), &key, clock::double_press());
+                let press = Press {
+                    made: key.made,
+                    grain: clock::KEY_GRAIN,
+                    second,
+                    control: Some(key.control),
+                };
+                self.keyed = Some(key);
+                press
+            }
+            Paired::Invoke => Press {
+                made: ran,
+                grain: 0,
+                second: false,
+                control: None,
+            },
+        };
+        match judge(xaml::counts(), self.pressed.as_ref(), &press) {
+            Judged::Taken => {
+                self.running.step(message);
+                self.pressed = press.control;
+                xaml::await_shown();
+            }
+            Judged::SameGesture | Judged::SamePress => {}
+            Judged::Early => self.running.early(message),
+        }
+    }
+
     /// Starts the one task that waits for the loop's next wake.
     fn wait(threads: &Arc<Threads>, context: &ComponentContext<'_, Self>) {
         let threads = Arc::clone(threads);
@@ -265,12 +430,15 @@ where
             _laying: laying,
             laid_out,
             unfilled: RefCell::new(None),
+            pressed: None,
+            keyed: None,
         }
     }
 
     fn update(&mut self, message: Self::Message, context: &ComponentContext<'_, Self>) {
         match message {
             Event::Did(message) => self.running.step(message),
+            Event::Pressed(message, paired, ran) => self.press(message, paired, ran),
             Event::Woken => {
                 Self::hand(context);
                 self.running.turn(TURN);

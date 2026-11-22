@@ -99,6 +99,47 @@ impl<P: Program, W: Performer<P>> Loop<P, W> {
         self.settle(effects);
     }
 
+    /// Hands `press`, a press made before the window had shown what the last one did, to the
+    /// program's [`early`](Program::early), and steps what it gives in its place, where it gives
+    /// anything.
+    ///
+    /// The press itself is never stepped unless the program gives it back:
+    ///
+    /// ```
+    /// use pamba::{Loop, Manual, Never, Program};
+    ///
+    /// struct Till {
+    ///     stepped: Vec<&'static str>,
+    /// }
+    ///
+    /// impl Program for Till {
+    ///     type Message = &'static str;
+    ///     type Effect = Never;
+    ///     type Subscription = Never;
+    ///     type Moment = ();
+    ///
+    ///     fn update(&mut self, message: &'static str, _now: &()) -> Vec<Never> {
+    ///         self.stepped.push(message);
+    ///         Vec::new()
+    ///     }
+    ///
+    ///     fn early(&self, _press: &'static str) -> Option<&'static str> {
+    ///         Some("not added")
+    ///     }
+    /// }
+    ///
+    /// let till = Till { stepped: Vec::new() };
+    /// let mut running = Loop::start(till, Vec::new(), (), Manual::new());
+    /// // The layer judged this press made before the basket's last drawing was shown.
+    /// running.early("add");
+    /// assert_eq!(running.program().stepped, ["not added"]);
+    /// ```
+    pub fn early(&mut self, press: P::Message) {
+        if let Some(message) = self.program.early(press) {
+            self.step(message);
+        }
+    }
+
     /// Takes up to `most` queued messages in order, and asks for another turn where more are
     /// left, so a long burst never holds the thread that draws.
     pub fn turn(&mut self, most: NonZeroUsize) -> Turn {
