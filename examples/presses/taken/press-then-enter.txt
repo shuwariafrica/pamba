@@ -1,0 +1,11 @@
+wait 1500
+front presses
+wait 600
+find Press
+mark a mouse press on Press and then Enter on it inside the double-press time
+click Press
+wait 100
+focus
+key Enter
+wait 1500
+taken

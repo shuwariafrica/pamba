@@ -1,0 +1,5 @@
+mark: an invoke of another control half a second into two seconds of work after a press was shown
+double-click time 500
+taken: pressed, armed Nothing
+taken: busy
+taken: another

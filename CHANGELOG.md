@@ -34,23 +34,26 @@ carries over.
   an `Unfilled` that says itself in one plain sentence for the program's log.
   `Messages` turns what a control
   reports into a message of the program's, and `Messages::routed` lets a program take a key or a
-  pointer for itself. `Messages::press` wires a control's press so that it is taken once: the second
-  activation of one gesture comes to nothing, and so does a press made before the window had shown
-  what the last one did where it fell on the same control, while on another control it goes to the
-  program's `early`. `Messages::callback_press` takes a press that reports a value, such as a
-  menu's item, the same way, and `Messages::routed_press` a key the program takes for itself. A pointer's press moves the keyboard only onto something that takes it:
-  a press on the window's ground, on words or on its title band leaves the keyboard where it stood.
-  `named` gives a control a name of the program's, and `focus` stands the keyboard at it once the
-  drawing after the step stands, asking again for a control Windows shows a moment later, such as a
-  field in an expander the person has just opened. Where the drawing gives the name to no control
-  and to a `place`, `focus` stands the keyboard at the first control inside the place that takes it:
-  a date picker, or whichever control a part of the window holds first. `place` gives part of the
-  drawing a name of the program's as the place where an answer arrives: `bring_into_view` moves
-  every scrolling area it stands in as little as shows it, once the drawing after the step stands,
-  and `announce` says words to a screen reader without moving the keyboard. `copy` puts text on the
-  clipboard. `WindowThread` lets any thread ask work of the window's thread, which runs it there
-  with the window's `WindowHandle` once the window stands, and refuses with `Unrun` once the window
-  has gone. `WindowHandle::bring_forward` restores the window where it was minimised and asks
+  pointer for itself. `Messages::press` wires a control's press so that it is taken once: of presses
+  of one control in quick succession, each within the person's double-press time of the one before,
+  only the first counts, by any hand; a press made before the window had shown what the last one did
+  comes to nothing where it fell on the same control, and on another control goes to the program's
+  `early`, as does a screen reader's or voice control's press that runs within the person's
+  double-press time after the window showed what the last one did. `Messages::callback_press` takes
+  a press that reports a value, such as a menu's item, the same way, and `Messages::routed_press` a
+  key the program takes for itself. A pointer's press moves the keyboard only onto something that
+  takes it: a press on the window's ground, on words or on its title band leaves the keyboard where
+  it stood. `named` gives a control a name of the program's, and `focus` stands the keyboard at it
+  once the drawing after the step stands, asking again for a control Windows shows a moment later,
+  such as a field in an expander the person has just opened. Where the drawing gives the name to no
+  control and to a `place`, `focus` stands the keyboard at the first control inside the place that
+  takes it: a date picker, or whichever control a part of the window holds first. `place` gives part
+  of the drawing a name of the program's as the place where an answer arrives: `bring_into_view`
+  moves every scrolling area it stands in as little as shows it, once the drawing after the step
+  stands, and `announce` says words to a screen reader without moving the keyboard. `copy` puts text
+  on the clipboard. `WindowThread` lets any thread ask work of the window's thread, which runs it
+  there with the window's `WindowHandle` once the window stands, and refuses with `Unrun` once the
+  window has gone. `WindowHandle::bring_forward` restores the window where it was minimised and asks
   Windows for the foreground, and answers `Behind` where Windows keeps it behind. `tell` says a word
   through Windows itself where WinUI could not start.
   `Window::on_appearance` tells a program how Windows draws now, the person's colour mode and her

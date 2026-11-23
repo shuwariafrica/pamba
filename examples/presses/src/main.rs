@@ -9,8 +9,10 @@
 //!
 //! Beside it: presses that arm the next press of the press to stop the window's thread for two
 //! seconds, alone, or with the press removed or disabled by the drawing after; one that brings the
-//! press back; and one that makes twenty drawings one after another, each written as its step ends,
-//! as the reactor reports an ask made at that moment done, and at the next frame XAML renders.
+//! press back; one that makes twenty drawings one after another, each written as its step ends,
+//! as the reactor reports an ask made at that moment done, and at the next frame XAML renders; and
+//! one that keeps the window's thread busy for two seconds once its step ends, with work of its own
+//! that puts itself on the window's dispatcher queue again at normal priority each time it runs.
 //!
 //! The press is wired as a press, taken once, or with `message`, as the program's wiring says.
 //! Three more are wired as presses: "Another", a second control; "Quiet", whose step changes
@@ -34,6 +36,24 @@ fn main() -> Result<(), pamba_windows::Fault> {
 }
 
 #[cfg(windows)]
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    dead_code,
+    elided_lifetimes_in_paths,
+    non_camel_case_types,
+    non_snake_case,
+    non_upper_case_globals,
+    trivial_casts,
+    unreachable_pub,
+    unsafe_code,
+    reason = "written by Microsoft's generator from XAML's own metadata: see `tools/bind`"
+)]
+#[rustfmt::skip]
+mod bindings;
+
+#[cfg(windows)]
 mod shown {
     use std::cell::{Cell, RefCell};
     use std::fs::OpenOptions;
@@ -50,6 +70,8 @@ mod shown {
     };
     use pamba_windows::{Fault, Messages, Window};
 
+    use crate::bindings::{DispatcherQueue, DispatcherQueueHandler, DispatcherQueuePriority};
+
     #[link(name = "user32")]
     unsafe extern "system" {
         fn GetMessageTime() -> i32;
@@ -63,7 +85,7 @@ mod shown {
 
     /// How many drawings make the chain of B3.
     const CHAIN: u32 = 20;
-    /// How long an armed press stops the window's thread.
+    /// How long an armed press stops the window's thread, and how long "Keep busy" keeps it busy.
     const FREEZE: Duration = Duration::from_secs(2);
 
     thread_local! {
@@ -184,12 +206,14 @@ mod shown {
             on: On,
             drawing: u64,
         },
+        Busy,
     }
 
     #[derive(Debug)]
     enum Effect {
         Freeze,
         Chain(u32),
+        Busy,
     }
 
     impl Program for Presses {
@@ -270,6 +294,10 @@ mod shown {
                     ));
                     Vec::new()
                 }
+                Message::Busy => {
+                    write("step: busy");
+                    vec![Effect::Busy]
+                }
             }
         }
 
@@ -285,6 +313,26 @@ mod shown {
         }
     }
 
+    /// Work that puts itself on the window's dispatcher queue again at normal priority each time
+    /// it runs, until `until`, so that the queue never empties at that priority meanwhile.
+    fn busy(until: Instant, runs: u64) {
+        let handler = DispatcherQueueHandler::new(move || {
+            if Instant::now() < until {
+                busy(until, runs + 1);
+            } else {
+                write(&format!("busy: ends after {runs} runs"));
+            }
+            Ok(())
+        });
+        match DispatcherQueue::GetForCurrentThread().and_then(|queue| {
+            queue.TryEnqueueWithPriority(DispatcherQueuePriority::Normal, &handler)
+        }) {
+            Ok(true) => {}
+            Ok(false) => write("busy: refused, the queue is shutting down"),
+            Err(error) => write(&format!("busy: not put: {error}")),
+        }
+    }
+
     struct Hand;
 
     impl Performer<Presses> for Hand {
@@ -296,6 +344,10 @@ mod shown {
                     write("freeze: begins");
                     thread::sleep(FREEZE);
                     write("freeze: ends");
+                }
+                Effect::Busy => {
+                    write("busy: begins");
+                    busy(Instant::now() + FREEZE, 1);
                 }
                 Effect::Chain(step) => {
                     write(&format!("chain {step}: step ended"));
@@ -439,7 +491,7 @@ mod shown {
             }))
             .content(press);
         let mut children = taken(presses, messages, drawing);
-        children.extend::<[View; 6]>([
+        children.extend::<[View; 7]>([
             arm("Arm a freeze", Arm::Freeze).into(),
             arm("Arm a removal", Arm::Remove).into(),
             arm("Arm a disabling", Arm::Disable).into(),
@@ -452,6 +504,11 @@ mod shown {
                 .automation_name("Twenty drawings")
                 .on_click(messages.message(Message::Chained(1)))
                 .content("Twenty drawings")
+                .into(),
+            Button::new()
+                .automation_name("Keep busy")
+                .on_click(messages.message(Message::Busy))
+                .content("Keep busy")
                 .into(),
             SwapChainPanel::new()
                 .width(8.0)

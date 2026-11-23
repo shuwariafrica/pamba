@@ -1,9 +1,15 @@
 //! Whether a press the person made is taken, judged from values alone.
 //!
-//! A press is judged by four things: the instant from which a press counts, the instant her hand
-//! made it, whether Windows called it the second of a double press, and whether it fell on the
-//! control she pressed last. Its instants are on one clock, the computer's performance counter, by
-//! the time the rule sees them; the input's own clock may be coarser, and its grain comes with it.
+//! A press is judged by five things: the instant from which a press counts, the instant her hand
+//! made it, whether it is one gesture with the hand's press before it, whether it fell on the
+//! control she pressed last, and whether a hand made it at all. A hand's press is one gesture with
+//! the hand's press judged just before it where both fell on one control within her double-press
+//! time, by the inputs' own instants, whatever came of that one; so of a quick run on one control
+//! the first alone is judged as a press. A press asked through UI
+//! Automation has no instant of its own and runs when the window's thread comes to it, in no order
+//! the window keeps against its other work, so it is judged as made her double-press time before
+//! it ran: the earliest asking one intention allows. Its instants are on one clock, the
+//! computer's performance counter, by the time the rule sees them; the input's own clock may be coarser, and its grain comes with it.
 //! A click carries no input of its own, so each click is paired with the input heard at the
 //! window's root that raised it. A pointer's press is kept from its press until the last mark put
 //! on the window's queue when it ended has run, and a click takes the oldest released press not
@@ -86,6 +92,15 @@ impl Shown {
     }
 }
 
+/// Who made a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum By {
+    /// A hand, at an instant of its own.
+    Hand,
+    /// UI Automation's invoke, as a screen reader or voice control asks it: no input of a hand.
+    Automation,
+}
+
 /// What the rule judges of one press.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Press<C> {
@@ -93,10 +108,11 @@ pub(crate) struct Press<C> {
     pub(crate) made: At,
     /// How far, in microseconds, `made` may stand from the true instant.
     pub(crate) grain: u64,
-    /// Windows called it the second of a double press.
-    pub(crate) second: bool,
+    /// It is one gesture with the hand's press judged before it: [`same_gesture`].
+    pub(crate) gesture: bool,
     /// The control it fell on; none for an invoke, whose control is not known.
     pub(crate) control: Option<C>,
+    pub(crate) by: By,
 }
 
 /// What comes of a press.
@@ -116,14 +132,14 @@ pub(crate) enum Judged {
 
 /// What comes of `press`, given from when a press counts and the control of the last press taken.
 pub(crate) fn judge<C: PartialEq>(counts: Counts, last: Option<&C>, press: &Press<C>) -> Judged {
-    if press.second {
+    if press.gesture {
         return Judged::SameGesture;
     }
-    // Where the grain leaves it in doubt whether her hand moved before the drawing was shown, it
-    // did.
     let early = match counts {
         Counts::Always => false,
         Counts::NotYet => true,
+        // Where the grain leaves it in doubt whether her hand moved before the drawing was shown,
+        // it did.
         Counts::From(shown) => press.made.0 <= shown.0.saturating_add(press.grain),
     };
     // A press whose control is not known is never the same press: it is told, never dropped.
@@ -138,41 +154,72 @@ pub(crate) fn judge<C: PartialEq>(counts: Counts, last: Option<&C>, press: &Pres
     }
 }
 
-/// A key pressed, as the double press of a key is judged.
+/// A press asked through UI Automation that ran at `ran`, as made `double` microseconds before
+/// it, the person's own double-press time as Windows states it.
+pub(crate) fn invoked<C>(ran: At, double: u64) -> Press<C> {
+    Press {
+        made: At(ran.0.saturating_sub(double)),
+        grain: 0,
+        gesture: false,
+        control: None,
+        by: By::Automation,
+    }
+}
+
+/// The hand's press judged last whose control is known, which the next hand's press is judged
+/// against as one gesture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Before<C> {
+    made: At,
+    grain: u64,
+    control: C,
+}
+
+/// Whether `press` is one gesture with `before`: a hand's, on the same control, made within
+/// `double` microseconds of it, the person's own double-press time as Windows states it. Where the
+/// two instants' grains leave it in doubt, it is: the comparison errs to not taking.
+pub(crate) fn same_gesture<C: PartialEq>(
+    before: Option<&Before<C>>,
+    press: &Press<C>,
+    double: u64,
+) -> bool {
+    let (Some(before), Some(control), By::Hand) = (before, press.control.as_ref(), press.by) else {
+        return false;
+    };
+    let within = double
+        .saturating_add(before.grain)
+        .saturating_add(press.grain);
+    before.control == *control && press.made.0.saturating_sub(before.made.0) <= within
+}
+
+/// What the next press is judged against once `press` has been: a hand's press whose control is
+/// known stands as the press before, one whose control is not known leaves none, and an invoke
+/// leaves the hand's press before it.
+pub(crate) fn judged<C: Clone>(before: Option<Before<C>>, press: &Press<C>) -> Option<Before<C>> {
+    match press.by {
+        By::Automation => before,
+        By::Hand => press.control.clone().map(|control| Before {
+            made: press.made,
+            grain: press.grain,
+            control,
+        }),
+    }
+}
+
+/// A key pressed on the control that held the keyboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Key<C> {
-    /// Windows' code for the key.
-    pub(crate) code: i32,
     pub(crate) made: At,
     /// The control that held the keyboard.
     pub(crate) control: C,
-}
-
-/// Whether `key` is the second of a double press after `previous`: the same key on the same
-/// control, inside `double` microseconds, the person's own double-press time as Windows states it.
-pub(crate) fn second_key<C: PartialEq>(
-    previous: Option<&Key<C>>,
-    key: &Key<C>,
-    double: u64,
-) -> bool {
-    previous.is_some_and(|previous| {
-        previous.code == key.code
-            && previous.control == key.control
-            && key.made.0.saturating_sub(previous.made.0) <= double
-    })
 }
 
 /// What a click is the press of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Paired<C> {
     /// The oldest pointer press released and not yet taken when it ran. Its control is known only
-    /// where every such press fell on one control; `second` where Windows called it the second of
-    /// a double tap.
-    Pointer {
-        made: At,
-        control: Option<C>,
-        second: bool,
-    },
+    /// where every such press fell on one control.
+    Pointer { made: At, control: Option<C> },
     /// A key heard since the click before, on the control that holds the keyboard.
     Key(Key<C>),
     /// No input of a hand: an invoke.
@@ -191,7 +238,6 @@ struct Kept<C> {
     pointer: u32,
     made: At,
     control: C,
-    second: bool,
     /// Its pointer was released, cancelled or lost its capture.
     released: bool,
     /// A click has taken it.
@@ -234,7 +280,6 @@ impl<C: PartialEq + Clone> Pairing<C> {
             pointer,
             made,
             control,
-            second: false,
             released: false,
             spent: false,
             marks: 0,
@@ -266,13 +311,6 @@ impl<C: PartialEq + Clone> Pairing<C> {
         self.kept.retain(|kept| !kept.released || kept.marks > 0);
     }
 
-    /// Windows calls the pointer that went down last the second of a double tap.
-    pub(crate) fn double(&mut self) {
-        if let Some(kept) = self.kept.last_mut() {
-            kept.second = true;
-        }
-    }
-
     /// A key went down that is no held key's repeat.
     pub(crate) fn keyed(&mut self, key: Key<C>) {
         self.key = Some(key);
@@ -299,7 +337,6 @@ impl<C: PartialEq + Clone> Pairing<C> {
         Paired::Pointer {
             made: oldest.made,
             control: one.then(|| oldest.control.clone()),
-            second: oldest.second,
         }
     }
 
@@ -313,7 +350,8 @@ impl<C: PartialEq + Clone> Pairing<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Asking, At, Counts, Judged, Key, Mark, Paired, Pairing, Press, Shown, judge, second_key,
+        Asking, At, Before, By, Counts, Judged, Key, Mark, Paired, Pairing, Press, Shown, invoked,
+        judge, judged, same_gesture,
     };
 
     const SHOWN: At = At(1_000_000);
@@ -323,8 +361,9 @@ mod tests {
         Press {
             made: At(made),
             grain: GRAIN,
-            second: false,
+            gesture: false,
             control: Some(control),
+            by: By::Hand,
         }
     }
 
@@ -383,46 +422,140 @@ mod tests {
     }
 
     #[test]
-    fn the_second_of_a_double_press_is_the_same_gesture_whenever_it_was_made() {
-        let second = Press {
-            second: true,
+    fn one_gesture_is_no_press_whenever_it_was_made() {
+        let again = Press {
+            gesture: true,
             ..press(SHOWN.0 + 10 * GRAIN, 'a')
         };
         assert_eq!(
-            judge(Counts::From(SHOWN), Some(&'a'), &second),
+            judge(Counts::From(SHOWN), Some(&'a'), &again),
             Judged::SameGesture
         );
-        assert_eq!(judge(Counts::Always, None, &second), Judged::SameGesture);
+        assert_eq!(judge(Counts::Always, None, &again), Judged::SameGesture);
     }
 
-    fn key(code: i32, made: u64, control: char) -> Key<char> {
-        Key {
-            code,
-            made: At(made),
-            control,
+    /// The person's double-press time, in microseconds.
+    const DOUBLE: u64 = 500_000;
+
+    /// A pointer's press, whose instant is the input's own to the microsecond.
+    fn hand(made: u64, control: char) -> Press<char> {
+        Press {
+            grain: 0,
+            ..press(made, control)
+        }
+    }
+
+    /// What a press is judged against once `presses` were judged in turn.
+    fn after(presses: &[Press<char>]) -> Option<Before<char>> {
+        presses.iter().fold(None, judged)
+    }
+
+    #[test]
+    fn a_press_of_one_control_within_the_double_press_time_is_one_gesture_with_the_one_before() {
+        let before = after(&[hand(1_000, 'a')]);
+        assert!(same_gesture(
+            before.as_ref(),
+            &hand(1_000 + 100_000, 'a'),
+            DOUBLE
+        ));
+        assert!(same_gesture(
+            before.as_ref(),
+            &hand(1_000 + DOUBLE, 'a'),
+            DOUBLE
+        ));
+        assert!(!same_gesture(
+            before.as_ref(),
+            &hand(1_000 + DOUBLE + 1, 'a'),
+            DOUBLE
+        ));
+        assert!(!same_gesture(None, &hand(1_000, 'a'), DOUBLE));
+    }
+
+    #[test]
+    fn a_press_of_another_control_within_the_time_is_no_gesture_with_the_one_before() {
+        let before = after(&[hand(1_000, 'a')]);
+        assert!(!same_gesture(
+            before.as_ref(),
+            &hand(1_000 + 100_000, 'b'),
+            DOUBLE
+        ));
+    }
+
+    #[test]
+    fn of_a_quick_run_on_one_control_each_is_judged_against_the_press_just_before_it() {
+        let run = [hand(0, 'a'), hand(300_000, 'a')];
+        let third = hand(600_000, 'a');
+        assert!(same_gesture(after(&run).as_ref(), &third, DOUBLE));
+        assert!(!same_gesture(after(&run[..1]).as_ref(), &third, DOUBLE));
+    }
+
+    /// A key's press, whose instant is a message's, coarser by its grain.
+    fn key_press(made: u64, control: char) -> Press<char> {
+        Press {
+            grain: GRAIN,
+            ..press(made, control)
         }
     }
 
     #[test]
-    fn the_same_key_on_the_same_control_inside_the_double_press_time_is_a_double_press() {
-        let first = key(13, 1_000, 'a');
-        assert!(second_key(Some(&first), &key(13, 501_000, 'a'), 500_000));
+    fn a_key_after_a_pointer_on_one_control_within_the_time_is_one_gesture() {
+        let before = after(&[hand(1_000, 'a')]);
+        assert!(same_gesture(
+            before.as_ref(),
+            &key_press(201_000, 'a'),
+            DOUBLE
+        ));
     }
 
     #[test]
-    fn a_key_is_no_double_press_past_the_time_on_another_key_or_control_or_alone() {
-        let first = key(13, 1_000, 'a');
-        assert!(!second_key(Some(&first), &key(13, 501_001, 'a'), 500_000));
-        assert!(!second_key(Some(&first), &key(32, 2_000, 'a'), 500_000));
-        assert!(!second_key(Some(&first), &key(13, 2_000, 'b'), 500_000));
-        assert!(!second_key(None, &key(13, 2_000, 'a'), 500_000));
+    fn a_key_past_the_time_by_less_than_its_grain_is_one_gesture() {
+        let before = after(&[hand(1_000, 'a')]);
+        let made = 1_000 + DOUBLE + GRAIN;
+        assert!(same_gesture(before.as_ref(), &key_press(made, 'a'), DOUBLE));
+        assert!(!same_gesture(
+            before.as_ref(),
+            &key_press(made + 1, 'a'),
+            DOUBLE
+        ));
+    }
+
+    #[test]
+    fn an_invoke_is_never_one_gesture_and_the_hands_press_after_it_is_judged_against_the_one_before()
+     {
+        let before = after(&[hand(1_000, 'a')]);
+        let on = Press {
+            control: Some('a'),
+            ..invoke(101_000)
+        };
+        assert!(!same_gesture(before.as_ref(), &on, DOUBLE));
+        let before = after(&[hand(1_000, 'a'), on]);
+        assert!(same_gesture(before.as_ref(), &hand(201_000, 'a'), DOUBLE));
+    }
+
+    #[test]
+    fn a_press_whose_control_is_not_known_is_no_gesture_and_none_is_judged_against_it() {
+        let unknown = Press {
+            control: None,
+            ..hand(101_000, 'a')
+        };
+        let before = after(&[hand(1_000, 'a')]);
+        assert!(!same_gesture(before.as_ref(), &unknown, DOUBLE));
+        let before = after(&[hand(1_000, 'a'), unknown]);
+        assert_eq!(before, None);
+        assert!(!same_gesture(before.as_ref(), &hand(201_000, 'a'), DOUBLE));
+    }
+
+    fn key(made: u64, control: char) -> Key<char> {
+        Key {
+            made: At(made),
+            control,
+        }
     }
 
     fn pointer(made: u64, control: Option<char>) -> Paired<char> {
         Paired::Pointer {
             made: At(made),
             control,
-            second: false,
         }
     }
 
@@ -491,8 +624,8 @@ mod tests {
         let mut pairing = Pairing::default();
         let mark = released(&mut pairing, 1, 10, 'a');
         pairing.marked(mark);
-        pairing.keyed(key(13, 20, 'a'));
-        assert_eq!(pairing.click(Some(&'a')), Paired::Key(key(13, 20, 'a')));
+        pairing.keyed(key(20, 'a'));
+        assert_eq!(pairing.click(Some(&'a')), Paired::Key(key(20, 'a')));
     }
 
     #[test]
@@ -517,14 +650,14 @@ mod tests {
     #[test]
     fn a_key_makes_the_click_only_on_the_control_that_holds_the_keyboard() {
         let mut pairing = Pairing::default();
-        pairing.keyed(key(13, 20, 'a'));
+        pairing.keyed(key(20, 'a'));
         assert_eq!(pairing.click(Some(&'b')), Paired::Invoke);
     }
 
     #[test]
     fn a_key_heard_before_the_click_before_is_no_clicks_press() {
         let mut pairing = Pairing::default();
-        pairing.keyed(key(13, 20, 'a'));
+        pairing.keyed(key(20, 'a'));
         let _ = pairing.click(Some(&'a'));
         assert_eq!(pairing.click(Some(&'a')), Paired::Invoke);
     }
@@ -534,33 +667,61 @@ mod tests {
         assert_eq!(Pairing::<char>::default().click(Some(&'a')), Paired::Invoke);
     }
 
+    fn invoke(ran: u64) -> Press<char> {
+        invoked(At(ran), DOUBLE)
+    }
+
     #[test]
-    fn windows_double_tap_marks_the_press_that_went_down_last() {
-        let mut pairing = Pairing::default();
-        released(&mut pairing, 1, 10, 'a');
-        released(&mut pairing, 1, 20, 'a');
-        pairing.double();
-        assert_eq!(pairing.click(None), pointer(10, Some('a')));
+    fn an_invoke_that_ran_within_her_double_press_time_after_the_showing_is_early() {
+        let counts = Shown::Awaiting(ASKING).frame().drawn(SHOWN).counts();
+        let ran = SHOWN.0 + DOUBLE - 1;
+        assert_eq!(judge(counts, Some(&'a'), &invoke(ran)), Judged::Early);
+    }
+
+    #[test]
+    fn an_invoke_that_ran_her_double_press_time_after_the_showing_or_later_is_taken() {
+        let counts = Shown::Awaiting(ASKING).frame().drawn(SHOWN).counts();
+        // At the instant itself the comparison errs to early, as a hand's does with no grain.
+        let at = SHOWN.0 + DOUBLE;
+        assert_eq!(judge(counts, Some(&'a'), &invoke(at)), Judged::Early);
+        assert_eq!(judge(counts, Some(&'a'), &invoke(at + 1)), Judged::Taken);
         assert_eq!(
-            pairing.click(None),
-            Paired::Pointer {
-                made: At(20),
-                control: Some('a'),
-                second: true
-            }
+            judge(counts, Some(&'a'), &invoke(at + SECOND)),
+            Judged::Taken
         );
     }
 
     #[test]
+    fn an_invoke_while_the_showing_has_not_come_is_early() {
+        let counts = Shown::Awaiting(ASKING).frame().counts();
+        let ran = SHOWN.0 + DOUBLE + SECOND;
+        assert_eq!(judge(counts, Some(&'a'), &invoke(ran)), Judged::Early);
+    }
+
+    #[test]
+    fn an_invoke_where_no_press_was_taken_is_taken() {
+        assert_eq!(judge(Counts::Always, None, &invoke(SHOWN.0)), Judged::Taken);
+        assert_eq!(judge(Counts::Always, None, &invoke(1)), Judged::Taken);
+    }
+
+    #[test]
     fn an_early_invoke_is_told_and_never_the_same_press() {
-        let invoke = Press {
-            made: At(SHOWN.0 - 1),
-            grain: 0,
-            second: false,
-            control: None,
-        };
-        assert_eq!(judge(Counts::From(SHOWN), None, &invoke), Judged::Early);
-        assert_eq!(judge(Counts::NotYet, Some(&'a'), &invoke), Judged::Early);
+        assert_eq!(
+            judge(Counts::From(SHOWN), Some(&'a'), &invoke(SHOWN.0 + 1)),
+            Judged::Early
+        );
+        assert_eq!(
+            judge(Counts::NotYet, Some(&'a'), &invoke(SHOWN.0)),
+            Judged::Early
+        );
+    }
+
+    #[test]
+    fn a_hands_press_past_the_grain_after_the_showing_is_taken_within_her_double_press_time() {
+        let counts = Shown::Awaiting(ASKING).frame().drawn(SHOWN).counts();
+        let made = SHOWN.0 + GRAIN + 1;
+        assert_eq!(judge(counts, Some(&'a'), &press(made, 'a')), Judged::Taken);
+        assert_eq!(judge(counts, Some(&'a'), &press(made, 'b')), Judged::Taken);
     }
 
     const SECOND: u64 = 1_000_000;

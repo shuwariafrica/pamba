@@ -17,7 +17,7 @@ use crate::beside::{self, WindowHandle};
 use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::named;
-use crate::press::{At, Judged, Key, Paired, Press, judge, second_key};
+use crate::press::{At, Before, By, Judged, Paired, Press, invoked, judge, judged, same_gesture};
 use crate::threads::Threads;
 use crate::unfilled::Unfilled;
 use crate::watch;
@@ -95,16 +95,23 @@ impl<M: 'static> Messages<M> {
     /// The callback of a control's press, for its `on_click`: `message` is taken once for each
     /// press the person made after the window had shown her what her last press did.
     ///
-    /// Of a double press, the second is no press. A press she made before the window had shown
-    /// what her last press did is early: on the same control it is the same press and nothing
-    /// comes of it, and on another it is handed to the program's
-    /// [`early`](pamba::Program::early), which says what is taken in its place. A control that
-    /// clicks while it is held, as `RepeatButton` does, makes many clicks of one gesture and is
-    /// wired with [`message`](Self::message).
+    /// Of presses of one control made in quick succession, each within the person's double-press
+    /// time of the one before, the first is judged and the rest are no press, by mouse, finger,
+    /// pen or key alike, so she pauses to press again. A control whose every activation counts,
+    /// as a `RepeatButton` held down, is wired with [`message`](Self::message). A press she made
+    /// before the window had shown what her last press did is early: on the same control it is
+    /// the same press and nothing comes of it, and on another it is handed to the program's
+    /// [`early`](pamba::Program::early), which says what is taken in its place.
     ///
     /// A press asked through UI Automation, as a screen reader's command or voice control asks
-    /// it, carries no instant of its own and counts from when it runs, so one asked while the
-    /// window is busy is taken once the drawing is shown.
+    /// it, carries no instant of its own, so it is judged as made the person's double-press time
+    /// before it ran: one that runs within that time after the window showed what the last press
+    /// did goes to `early`, and so does one asked while the window was busy. A program that drives
+    /// the window waits that long after a press.
+    ///
+    /// A control that changes its own look at each click, as a check box does, is wired with
+    /// `message`: XAML changes it before the click is raised, so a click that is not taken would
+    /// leave it showing what the program does not hold.
     ///
     /// ```no_run
     /// use pamba_windows::Messages;
@@ -276,8 +283,9 @@ struct Host<P: Program, W: Performer<P>, V> {
     unfilled: RefCell<Option<Callback<Unfilled>>>,
     /// The control of the last press taken, where it is known.
     pressed: Option<Control>,
-    /// The last key that made a press, which a second of a double press is judged against.
-    keyed: Option<Key<Control>>,
+    /// The hand's press judged last whose control is known, which the next is judged against as
+    /// one gesture.
+    before: Option<Before<Control>>,
 }
 
 impl<P, W, V> Host<P, W, V>
@@ -289,36 +297,28 @@ where
 {
     /// Judges a press and takes what comes of it.
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At) {
-        let press = match paired {
-            Paired::Pointer {
-                made,
-                control,
-                second,
-            } => Press {
+        let double = clock::double_press();
+        let mut press = match paired {
+            Paired::Pointer { made, control } => Press {
                 made,
                 grain: 0,
-                second,
+                gesture: false,
                 control,
+                by: By::Hand,
             },
-            Paired::Key(key) => {
-                let second = second_key(self.keyed.as_ref(), &key, clock::double_press());
-                let press = Press {
-                    made: key.made,
-                    grain: clock::KEY_GRAIN,
-                    second,
-                    control: Some(key.control),
-                };
-                self.keyed = Some(key);
-                press
-            }
-            Paired::Invoke => Press {
-                made: ran,
-                grain: 0,
-                second: false,
-                control: None,
+            Paired::Key(key) => Press {
+                made: key.made,
+                grain: clock::KEY_GRAIN,
+                gesture: false,
+                control: Some(key.control),
+                by: By::Hand,
             },
+            Paired::Invoke => invoked(ran, double),
         };
-        match judge(xaml::counts(), self.pressed.as_ref(), &press) {
+        press.gesture = same_gesture(self.before.as_ref(), &press, double);
+        let judging = judge(xaml::counts(), self.pressed.as_ref(), &press);
+        self.before = judged(self.before.take(), &press);
+        match judging {
             Judged::Taken => {
                 self.running.step(message);
                 self.pressed = press.control;
@@ -431,7 +431,7 @@ where
             laid_out,
             unfilled: RefCell::new(None),
             pressed: None,
-            keyed: None,
+            before: None,
         }
     }
 

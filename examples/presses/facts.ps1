@@ -26,8 +26,12 @@
       tap NAME           a finger down and up at NAME's middle
       pen NAME           a pen down and up at NAME's middle
       invoke NAME        UI Automation's Invoke on NAME
+      invoke-apart NAME  UI Automation's Invoke on NAME from a runspace of its own, without waiting for it to return;
+                         the runspace writes its return into the log
+      settle             waits for every invoke-apart to return, and writes any that failed
       focus              writes the name, kind and class of the control that holds the keyboard
       click-time MS      sets the double-click time as the person's own setting is set, and writes it read back
+      double-time        writes the double-click time as the person's setting holds it
       load SECONDS       starts Use-Processor.ps1 beside this script for that long, and writes how many workers it
                          started once they have
       loaded             writes how many of the load's workers are counting now
@@ -137,6 +141,8 @@ $places = @{}
 $script:front = $null
 $script:fingers = $false
 $script:pen = [IntPtr]::Zero
+# Each invoke-apart not yet settled: its shell, its handle and the name it invoked.
+$script:apart = [System.Collections.Generic.List[object]]::new()
 $script:load = $null
 $script:loadIds = @()
 # How many lines the log held at the last mark.
@@ -365,6 +371,38 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 $at.Element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
                 Write-Act -Text "invoked $rest"
             }
+            'invoke-apart' {
+                $at = Get-Place -Name $rest
+                $shell = [PowerShell]::Create()
+                [void] $shell.AddScript({
+                        param($Element, $Name, $Log)
+                        $Element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                        $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes(
+                            "hand tick=$([Pamba.Facts]::GetTickCount64()) invoked apart $Name`n")
+                        $stream = [System.IO.FileStream]::new($Log, [System.IO.FileMode]::Append,
+                            [System.Security.AccessControl.FileSystemRights]::AppendData, [System.IO.FileShare]::ReadWrite,
+                            4096, [System.IO.FileOptions]::None)
+                        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+                    }).AddArgument($at.Element).AddArgument($rest).AddArgument($script:log)
+                Write-Act -Text "invoke apart $rest"
+                $script:apart.Add([pscustomobject]@{ Shell = $shell; Handle = $shell.BeginInvoke(); Name = $rest })
+            }
+            'settle' {
+                foreach ($asked in $script:apart) {
+                    try {
+                        [void] $asked.Shell.EndInvoke($asked.Handle)
+                        if ($asked.Shell.HadErrors) {
+                            $failed = "invoke apart $($asked.Name) failed: $($asked.Shell.Streams.Error -join '; ')"
+                            $answers.Add($failed)
+                            Write-Act -Text $failed
+                        }
+                    } finally {
+                        $asked.Shell.Dispose()
+                    }
+                }
+                $script:apart.Clear()
+                Write-Act -Text 'settled'
+            }
             'focus' {
                 $held = Get-Focus
                 $answers.Add($held)
@@ -376,6 +414,11 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                     throw "Windows refused the double-click time $rest"
                 }
                 $read = "double-click time set $rest, read back $([Pamba.Facts]::GetDoubleClickTime())"
+                $answers.Add($read)
+                Write-Act -Text $read
+            }
+            'double-time' {
+                $read = "double-click time $([Pamba.Facts]::GetDoubleClickTime())"
                 $answers.Add($read)
                 Write-Act -Text $read
             }

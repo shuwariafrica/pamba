@@ -1,0 +1,16 @@
+wait 1500
+front presses
+wait 600
+find Press
+find Another
+find Keep busy
+mark an invoke of another control half a second into two seconds of work after a press was shown
+double-time
+click Press
+wait 1000
+click Keep busy
+wait 500
+invoke-apart Another
+wait 3000
+settle
+taken

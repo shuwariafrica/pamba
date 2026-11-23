@@ -10,7 +10,7 @@
 //! have caused, a scroll and words said, and, before a scroll, the layout XAML would make on its
 //! next pass. It also refuses the keyboard's leaving a control where [`keep`](crate::keep) says
 //! the keyboard stays, and hears at the root, for handled events too, what each press is made of:
-//! a pointer going down and ending, a key's preview, Windows' double tap, and each frame drawn. What
+//! a pointer going down and ending, a key's preview, and each frame drawn. What
 //! it keeps of XAML, the window's root and the registrations of its handlers, is kept for the
 //! thread the window stands on, and let go with the window; of a control it keeps only an identity
 //! to compare.
@@ -24,11 +24,10 @@ use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
     AutomationProperties, BringIntoViewOptions, CompositionTarget, Control as XamlControl,
     DependencyObject, DispatcherQueue, DispatcherQueueHandler, DispatcherQueuePriority,
-    DoubleTappedEventHandler, DoubleTappedRoutedEventArgs, FocusManager,
-    FocusManagerGotFocusEventArgs, FocusState, FrameworkElement, FrameworkElementAutomationPeer,
-    KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler,
-    PointerRoutedEventArgs, Rect, RoutedEvent, ScrollView, ScrollViewer, UIElement,
-    VisualTreeHelper, XamlRoot,
+    FocusManager, FocusManagerGotFocusEventArgs, FocusState, FrameworkElement,
+    FrameworkElementAutomationPeer, KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs,
+    PointerEventHandler, PointerRoutedEventArgs, Rect, RoutedEvent, ScrollView, ScrollViewer,
+    UIElement, VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
@@ -394,25 +393,16 @@ impl Hearing {
                 Ok(())
             })
         };
-        let double = DoubleTappedEventHandler::new(|_, _: Ref<'_, DoubleTappedRoutedEventArgs>| {
-            PAIRING.with_borrow_mut(Pairing::double);
-            Ok(())
-        });
         // The preview travels from the root down, so the root hears a key before the control
         // acts on it.
         let key = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
             if let Some(args) = args.as_ref()
                 && args.KeyStatus().is_ok_and(|status| !status.WasKeyDown)
-                && let Ok(code) = args.Key()
                 && let Some(control) = control_of(args.OriginalSource().ok())
             {
                 let made = clock::key_made();
                 PAIRING.with_borrow_mut(|pairing| {
-                    pairing.keyed(Key {
-                        code: code.0,
-                        made,
-                        control,
-                    });
+                    pairing.keyed(Key { made, control });
                 });
             }
             Ok(())
@@ -422,7 +412,6 @@ impl Hearing {
             (UIElement::PointerReleasedEvent()?, boxed(ended())?),
             (UIElement::PointerCanceledEvent()?, boxed(ended())?),
             (UIElement::PointerCaptureLostEvent()?, boxed(ended())?),
-            (UIElement::DoubleTappedEvent()?, boxed(double)?),
             (UIElement::PreviewKeyDownEvent()?, boxed(key)?),
         ];
         for (event, handler) in &handlers {

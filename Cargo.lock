@@ -164,6 +164,7 @@ dependencies = [
  "pamba",
  "pamba-windows",
  "pamba-windows-build",
+ "windows-core",
 ]
 
 [[package]]

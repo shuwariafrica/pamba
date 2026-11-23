@@ -678,154 +678,6 @@ impl windows_core::RuntimeType for DispatcherQueuePriority {
         b"Microsoft.UI.Dispatching.DispatcherQueuePriority",
     );
 }
-windows_core::imp::define_interface!(
-    DoubleTappedEventHandler,
-    DoubleTappedEventHandler_Vtbl,
-    0xf7a501b9_e277_5611_87b0_0e0607622183
-);
-impl windows_core::RuntimeType for DoubleTappedEventHandler {
-    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::new()
-        .push_slice(b"delegate(")
-        .push_other(windows_core::imp::ConstBuffer::for_interface::<Self>())
-        .push_slice(b")");
-}
-impl DoubleTappedEventHandler {
-    pub fn new<
-        F: Fn(
-                windows_core::Ref<windows_core::IInspectable>,
-                windows_core::Ref<DoubleTappedRoutedEventArgs>,
-            ) -> windows_core::Result<()>
-            + Send
-            + Sync
-            + 'static,
-    >(
-        invoke: F,
-    ) -> Self {
-        let com = windows_core::imp::DelegateBox::<Self, F>::new(
-            &DoubleTappedEventHandlerBox::<F>::VTABLE,
-            invoke,
-        );
-        unsafe { core::mem::transmute(windows_core::imp::box_new(com)) }
-    }
-    pub fn Invoke<P0, P1>(&self, sender: P0, e: P1) -> windows_core::Result<()>
-    where
-        P0: windows_core::Param<windows_core::IInspectable>,
-        P1: windows_core::Param<DoubleTappedRoutedEventArgs>,
-    {
-        unsafe {
-            (windows_core::Interface::vtable(self).Invoke)(
-                windows_core::Interface::as_raw(self),
-                sender.param().abi(),
-                e.param().abi(),
-            )
-            .ok()
-        }
-    }
-}
-#[repr(C)]
-pub struct DoubleTappedEventHandler_Vtbl {
-    base__: windows_core::IUnknown_Vtbl,
-    Invoke: unsafe extern "system" fn(
-        this: *mut core::ffi::c_void,
-        sender: *mut core::ffi::c_void,
-        e: *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
-}
-struct DoubleTappedEventHandlerBox<
-    F: Fn(
-            windows_core::Ref<windows_core::IInspectable>,
-            windows_core::Ref<DoubleTappedRoutedEventArgs>,
-        ) -> windows_core::Result<()>
-        + Send
-        + Sync
-        + 'static,
->(core::marker::PhantomData<(fn() -> F,)>);
-impl<
-    F: Fn(
-            windows_core::Ref<windows_core::IInspectable>,
-            windows_core::Ref<DoubleTappedRoutedEventArgs>,
-        ) -> windows_core::Result<()>
-        + Send
-        + Sync
-        + 'static,
-> DoubleTappedEventHandlerBox<F>
-{
-    const VTABLE: DoubleTappedEventHandler_Vtbl = DoubleTappedEventHandler_Vtbl {
-        base__: windows_core::IUnknown_Vtbl {
-            QueryInterface:
-                windows_core::imp::DelegateBox::<DoubleTappedEventHandler, F>::QueryInterface,
-            AddRef: windows_core::imp::DelegateBox::<DoubleTappedEventHandler, F>::AddRef,
-            Release: windows_core::imp::DelegateBox::<DoubleTappedEventHandler, F>::Release,
-        },
-        Invoke: Self::Invoke,
-    };
-    unsafe extern "system" fn Invoke(
-        this: *mut core::ffi::c_void,
-        sender: *mut core::ffi::c_void,
-        e: *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT {
-        unsafe {
-            let this = &*(this as *mut *mut core::ffi::c_void
-                as *mut windows_core::imp::DelegateBox<DoubleTappedEventHandler, F>);
-            (this.invoke)(
-                core::mem::transmute_copy(&sender),
-                core::mem::transmute_copy(&e),
-            )
-            .into()
-        }
-    }
-}
-#[repr(transparent)]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DoubleTappedRoutedEventArgs(windows_core::IUnknown);
-windows_core::imp::interface_hierarchy!(
-    DoubleTappedRoutedEventArgs,
-    windows_core::IUnknown,
-    windows_core::IInspectable
-);
-windows_core::imp::required_hierarchy!(DoubleTappedRoutedEventArgs, RoutedEventArgs);
-impl DoubleTappedRoutedEventArgs {
-    pub fn new() -> windows_core::Result<Self> {
-        Self::IActivationFactory(|f| f.ActivateInstance::<Self>())
-    }
-    fn IActivationFactory<
-        R,
-        F: FnOnce(&windows_core::imp::IGenericFactory) -> windows_core::Result<R>,
-    >(
-        callback: F,
-    ) -> windows_core::Result<R> {
-        static SHARED: windows_core::imp::FactoryCache<
-            DoubleTappedRoutedEventArgs,
-            windows_core::imp::IGenericFactory,
-        > = windows_core::imp::FactoryCache::new();
-        SHARED.call(callback)
-    }
-    pub fn OriginalSource(&self) -> windows_core::Result<windows_core::IInspectable> {
-        let this = &windows_core::Interface::cast::<IRoutedEventArgs>(self)?;
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).OriginalSource)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        }
-    }
-}
-impl windows_core::RuntimeType for DoubleTappedRoutedEventArgs {
-    const SIGNATURE: windows_core::imp::ConstBuffer =
-        windows_core::imp::ConstBuffer::for_class::<Self, IDoubleTappedRoutedEventArgs>();
-}
-unsafe impl windows_core::Interface for DoubleTappedRoutedEventArgs {
-    type Vtable = <IDoubleTappedRoutedEventArgs as windows_core::Interface>::Vtable;
-    const IID: windows_core::GUID = <IDoubleTappedRoutedEventArgs as windows_core::Interface>::IID;
-    const INSPECTABLE: bool = true;
-}
-impl windows_core::RuntimeName for DoubleTappedRoutedEventArgs {
-    const NAME: &'static str = "Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs";
-}
-unsafe impl Send for DoubleTappedRoutedEventArgs {}
-unsafe impl Sync for DoubleTappedRoutedEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventHandler<T>(windows_core::IUnknown, core::marker::PhantomData<T>)
@@ -1496,16 +1348,6 @@ pub struct IDispatcherQueueStatics_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
-    IDoubleTappedRoutedEventArgs,
-    IDoubleTappedRoutedEventArgs_Vtbl,
-    0x32b9549d_11d8_53a5_a953_02409537a11f,
-    b"Microsoft.UI.Xaml.Input.IDoubleTappedRoutedEventArgs"
-);
-#[repr(C)]
-pub struct IDoubleTappedRoutedEventArgs_Vtbl {
-    pub base__: windows_core::IInspectable_Vtbl,
-}
-windows_core::imp::define_winrt_interface!(
     IFocusManager,
     IFocusManager_Vtbl,
     0x9fd07bc5_d2d4_53fe_a31a_846de8b7a257,
@@ -1630,8 +1472,7 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IKeyRoutedEventArgs_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    pub Key:
-        unsafe extern "system" fn(*mut core::ffi::c_void, *mut VirtualKey) -> windows_core::HRESULT,
+    Key: usize,
     pub KeyStatus: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut CorePhysicalKeyStatus,
@@ -2107,10 +1948,7 @@ pub struct IUIElementStatics_Vtbl {
     ) -> windows_core::HRESULT,
     PointerWheelChangedEvent: usize,
     TappedEvent: usize,
-    pub DoubleTappedEvent: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        *mut *mut core::ffi::c_void,
-    ) -> windows_core::HRESULT,
+    DoubleTappedEvent: usize,
     HoldingEvent: usize,
     RightTappedEvent: usize,
     ManipulationStartingEvent: usize,
@@ -2290,16 +2128,6 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(KeyRoutedEventArgs, RoutedEventArgs);
 impl KeyRoutedEventArgs {
-    pub fn Key(&self) -> windows_core::Result<VirtualKey> {
-        unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(self).Key)(
-                windows_core::Interface::as_raw(self),
-                &mut result__,
-            )
-            .map(|| result__)
-        }
-    }
     pub fn KeyStatus(&self) -> windows_core::Result<CorePhysicalKeyStatus> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -3140,16 +2968,6 @@ impl UIElement {
         Self::IUIElementStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).PointerCanceledEvent)(
-                windows_core::Interface::as_raw(this),
-                &mut result__,
-            )
-            .and_then(|| windows_core::imp::from_abi(result__))
-        })
-    }
-    pub fn DoubleTappedEvent() -> windows_core::Result<RoutedEvent> {
-        Self::IUIElementStatics(|this| unsafe {
-            let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).DoubleTappedEvent)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )

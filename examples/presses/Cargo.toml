@@ -12,6 +12,7 @@ publish = false
 [target.'cfg(windows)'.dependencies]
 pamba.workspace = true
 pamba-windows.workspace = true
+windows-core.workspace = true
 
 [build-dependencies]
 pamba-windows-build.workspace = true

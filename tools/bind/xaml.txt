@@ -40,18 +40,16 @@ Windows.Foundation.EventHandler
 
 // What a press is made of, heard at the window's root for handled events too: each pointer going down, with its own
 // time, its number and the element it fell on, and its release, cancelling or loss of capture; each key's preview,
-// which reaches the root before the control acts on the key, and whether it is a held key's repeat; Windows' own
-// double tap; the control an element stands in; each frame XAML renders, and the one frame asked after a press.
-Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_DoubleTappedEvent, get_PreviewKeyDownEvent}
+// which reaches the root before the control acts on the key, and whether it is a held key's repeat; the control an
+// element stands in; each frame XAML renders, and the one frame asked after a press.
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent}
 Microsoft.UI.Xaml.RoutedEvent
 Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
 Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer}
 Microsoft.UI.Xaml.Input.Pointer::get_PointerId
 Microsoft.UI.Input.PointerPoint::get_Timestamp
 Microsoft.UI.Xaml.Input.PointerEventHandler
-Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs
-Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
-Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_Key, get_KeyStatus}
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::get_KeyStatus
 Windows.System.VirtualKey
 Windows.UI.Core.CorePhysicalKeyStatus
 Microsoft.UI.Xaml.Input.KeyEventHandler

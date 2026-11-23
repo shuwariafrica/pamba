@@ -1,0 +1,14 @@
+wait 1500
+front presses
+wait 600
+find Arm a freeze
+find Press
+find Another
+mark an invoke of another control behind a freeze
+click Arm a freeze
+wait 500
+click Press
+wait 500
+invoke Another
+wait 3000
+taken

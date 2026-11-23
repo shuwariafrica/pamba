@@ -9,6 +9,7 @@
 //! ```text
 //! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
+//! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
 //!
 //! The sets:
@@ -21,6 +22,8 @@
 //! - `document`: the web view's core, for a document shown inert and printed. Its metadata is
 //!   `lib/Microsoft.Web.WebView2.Core.winmd` in the NuGet package `Microsoft.Web.WebView2` at the
 //!   version `pamba-windows-build` stages, and the set moves with that package.
+//! - `presses`: the window's dispatcher queue, for the `presses` example to keep the window's
+//!   thread busy. Its metadata is the `xaml` set's, and it moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -95,6 +98,26 @@ const SETS: &[Set] = &[
         )],
         filter: "document.txt",
         output: "crates/pamba-windows/src/document/bindings.rs",
+    },
+    Set {
+        name: "presses",
+        // The `xaml` set's metadata.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "presses.txt",
+        output: "examples/presses/src/bindings.rs",
     },
 ];
 

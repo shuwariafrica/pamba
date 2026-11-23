@@ -1,0 +1,10 @@
+wait 1500
+front presses
+wait 600
+find Press
+mark two mouse presses on Press inside the double-press time, the middle then the edge
+click Press
+wait 100
+edge Press
+wait 1500
+taken

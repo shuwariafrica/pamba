@@ -1,0 +1,7 @@
+mark: three mouse presses on Press inside the double-press time of each other
+taken: pressed, armed Nothing
+mark: three finger taps on Press inside the double-press time of each other
+taken: pressed, armed Nothing
+focus: "Press" ControlType.Button Button
+mark: three Enters on Press inside the double-press time of each other
+taken: pressed, armed Nothing
