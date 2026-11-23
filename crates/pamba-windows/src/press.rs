@@ -679,7 +679,7 @@ mod tests {
     }
 
     #[test]
-    fn an_invoke_that_ran_her_double_press_time_after_the_showing_or_later_is_taken() {
+    fn an_invoke_later_than_her_double_press_time_after_the_showing_is_taken_and_at_it_early() {
         let counts = Shown::Awaiting(ASKING).frame().drawn(SHOWN).counts();
         // At the instant itself the comparison errs to early, as a hand's does with no grain.
         let at = SHOWN.0 + DOUBLE;
