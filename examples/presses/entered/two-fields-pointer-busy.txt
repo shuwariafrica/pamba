@@ -1,0 +1,30 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+mark 4006381333931 into Entry, then 1234567890128 into Second entry, thread busy, then a pointer on Take the fields
+click Entry
+wait 300
+invoke-apart Keep busy
+wait 50
+click Entry
+type 4006381333931 5
+click Second entry
+type 1234567890128 5
+wait 100
+click Take the fields
+wait 3000
+settle
+focus
+taken

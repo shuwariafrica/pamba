@@ -1,0 +1,21 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Second entry
+find Secret
+find Keep busy
+mark 4006381333931 into Second entry, Tab, 1234567890128 into Secret, then Enter, thread busy
+click Second entry
+wait 300
+invoke-apart Keep busy
+wait 50
+click Second entry
+type 4006381333931 5
+key Tab
+type 1234567890128 5
+key Enter
+wait 3000
+settle
+focus
+taken

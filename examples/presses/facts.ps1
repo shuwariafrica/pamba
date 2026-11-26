@@ -19,7 +19,7 @@
       edge NAME          the left button pressed and released three pixels inside NAME's left edge
       drag NAME          the left button pressed at NAME's middle, moved forty pixels past its right edge and
                          released there
-      key KEY            a key pressed and let go: Enter, Space, Tab or Shift
+      key KEY            a key pressed and let go: Enter, Space, Tab, Shift, Control or V
       type DIGITS MS     each digit's key pressed and let go, MS milliseconds from one digit to the next by a
                          stopwatch, as a scanner types; one act is written once all are sent, with each
                          digit's tick count
@@ -39,6 +39,11 @@
                          started once they have
       loaded             writes how many of the load's workers are counting now
       unload             waits for the load to end, and writes whether it ended and how many workers are left
+      paste TEXT         puts TEXT on the clipboard, for a chord of Control and V to paste
+      cover              shows a window of the hand's own over the whole screen, in front of every other
+      uncover            closes that window
+      count PROCESS      writes how many processes of that name stand, so that a take shows that no other program
+                         of the example's name was the window its steps worked
       mark TEXT          writes TEXT
       taken              writes each step the program wrote since the last mark, with the numbers of its drawings
                          left out, so that two runs read alike
@@ -137,7 +142,7 @@ public static bool Pen(System.IntPtr device, int x, int y, uint flags) {
 # size and the pointer's moves are in one set of pixels.
 [void][Pamba.Facts]::SetProcessDpiAwarenessContext([IntPtr] -4)
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$keyNames = @{ Enter = 0x0D; Space = 0x20; Tab = 0x09; Shift = 0x10 }
+$keyNames = @{ Enter = 0x0D; Space = 0x20; Tab = 0x09; Shift = 0x10; Control = 0x11; V = 0x56 }
 $script:log = $Log
 $answers = [System.Collections.Generic.List[string]]::new()
 $places = @{}
@@ -487,6 +492,30 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                         $answers.Add("taken: $($Matches[1] -replace ', carried drawing \d+, now drawing \d+', '')")
                     }
                 }
+            }
+            'count' {
+                # Get-Process errs where no process of the name stands, and that is the answer none.
+                $standing = "standing $rest`: $(@(Get-Process -Name $rest -ErrorAction Ignore).Count)"
+                $answers.Add($standing)
+                Write-Act -Text $standing
+            }
+            'paste' {
+                [System.Windows.Forms.Clipboard]::SetText($rest)
+                Write-Act -Text "clipboard holds $rest"
+            }
+            'cover' {
+                $script:cover = [System.Windows.Forms.Form]::new()
+                $script:cover.Text = 'Cover'
+                $script:cover.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+                $script:cover.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                $script:cover.TopMost = $true
+                $script:cover.Show()
+                Write-Act -Text "covered by a window over $($script:cover.Bounds)"
+            }
+            'uncover' {
+                $script:cover.Close()
+                $script:cover.Dispose()
+                Write-Act -Text 'uncovered'
             }
             'wait' { Start-Sleep -Milliseconds ([int] $rest) }
             default { throw "a step this script does not know: $step" }

@@ -1,0 +1,28 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+mark Set by the program takes the keyboard, thread busy, the step sets its text, then a pointer on Take the fields
+click Set by the program
+wait 300
+invoke-apart Keep busy
+wait 50
+click Set by the program
+click Set the text
+wait 100
+click Take the fields
+wait 3000
+settle
+focus
+taken

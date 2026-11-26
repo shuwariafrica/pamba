@@ -10,6 +10,23 @@ Microsoft.UI.Xaml.Input.FocusManagerGotFocusEventArgs::NewFocusedElement
 Microsoft.UI.Xaml.UIElement::get_XamlRoot
 Microsoft.UI.Xaml.XamlRoot::Content
 
+// The text fields a press waits for: each field's change as it begins, which Windows raises inside the edit, and
+// its change as told, the keyboard's getting of a control, which Windows raises as the keyboard moves and before what
+// the person typed after it, and the two controls that hold a text box of their own.
+Microsoft.UI.Xaml.Input.FocusManager::{add_GettingFocus, remove_GettingFocus}
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_NewFocusedElement
+Microsoft.UI.Xaml.Controls.TextBox::{get_Text, add_TextChanging, remove_TextChanging, add_TextChanged, remove_TextChanged}
+Microsoft.UI.Xaml.Controls.TextBoxTextChangingEventArgs
+Microsoft.UI.Xaml.Controls.TextChangedEventHandler
+Microsoft.UI.Xaml.Controls.TextChangedEventArgs
+Microsoft.UI.Xaml.Controls.PasswordBox::{add_PasswordChanging, remove_PasswordChanging, add_PasswordChanged, remove_PasswordChanged}
+Microsoft.UI.Xaml.Controls.PasswordBoxPasswordChangingEventArgs
+Microsoft.UI.Xaml.RoutedEventHandler
+Microsoft.UI.Xaml.Controls.AutoSuggestBox::{get_Text, add_TextChanged, remove_TextChanged}
+Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs
+Windows.Foundation.TypedEventHandler
+Microsoft.UI.Xaml.Controls.ComboBox
+
 // The walk from the root to a place, by the tag its border holds, and from the place up through what scrolls it.
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId

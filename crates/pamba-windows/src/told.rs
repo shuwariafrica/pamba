@@ -4,6 +4,7 @@ use std::fmt;
 
 use pamba::Slip;
 
+use crate::hold::Held;
 use crate::unfilled::Unfilled;
 
 /// What the layer tells a program of its window, through
@@ -49,6 +50,8 @@ pub enum Told {
     Unfilled(Unfilled),
     /// A slip in the program's drawing.
     Slip(Slip),
+    /// A press held two seconds for what the person entered before it, and held still.
+    Held(Held),
 }
 
 impl fmt::Display for Told {
@@ -56,6 +59,7 @@ impl fmt::Display for Told {
         match self {
             Self::Unfilled(unfilled) => unfilled.fmt(formatter),
             Self::Slip(slip) => slip.fmt(formatter),
+            Self::Held(held) => held.fmt(formatter),
         }
     }
 }
@@ -63,6 +67,12 @@ impl fmt::Display for Told {
 impl From<Unfilled> for Told {
     fn from(unfilled: Unfilled) -> Self {
         Self::Unfilled(unfilled)
+    }
+}
+
+impl From<Held> for Told {
+    fn from(held: Held) -> Self {
+        Self::Held(held)
     }
 }
 

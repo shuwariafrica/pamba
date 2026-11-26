@@ -1,0 +1,27 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+find Scanned suggest
+mark 4006381333931 typed 5 ms apart into Scanned suggest, then Enter, whose step empties it and keeps the thread busy; behind that stall the same code and Enter
+click Scanned suggest
+wait 300
+type 4006381333931 5
+key Enter
+wait 400
+type 4006381333931 5
+key Enter
+wait 3000
+focus
+taken

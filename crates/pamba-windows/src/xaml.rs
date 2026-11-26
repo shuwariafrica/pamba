@@ -50,6 +50,7 @@ use crate::press::{Asking, At, Counts, Key, Paired, Pairing, Shown};
 )]
 #[rustfmt::skip]
 mod bindings;
+pub(crate) mod fields;
 
 /// The activity every word said is raised under, so that a screen reader or a listener can tell
 /// them from what other programs say.
@@ -67,6 +68,9 @@ struct Held {
     /// The handler that refuses the keyboard's leaving, removed when this is dropped; none where
     /// XAML refused the registration, and the keyboard then moves as XAML moves it.
     _keeping: Option<EventRevoker>,
+    /// The handler of the keyboard's getting a control, removed when this is dropped; none where
+    /// XAML refused the registration, and a field is then heard from the keyboard's arrival.
+    _getting: Option<EventRevoker>,
     /// Called the first time the root is known.
     reached: fn(),
 }
@@ -89,22 +93,35 @@ pub(crate) fn stands(reached: fn()) {
     let listening = FocusManager::GotFocus(|_, focused| took(focused.as_ref()));
     // Raised on this thread before the keyboard leaves a control, and refused inside the handler.
     let keeping = FocusManager::LosingFocus(|_, losing| leaving(losing.as_ref())).ok();
+    // Raised on this thread as the keyboard moves, before the input that follows the move.
+    let getting = FocusManager::GettingFocus(|_, getting| {
+        fields::heard(
+            getting
+                .as_ref()
+                .and_then(|getting| getting.NewFocusedElement().ok())
+                .map(IInspectable::from),
+        );
+    })
+    .ok();
     HELD.with_borrow_mut(|held| {
         *held = listening.ok().map(|listening| Held {
             root: None,
             hearing: None,
             _listening: listening,
             _keeping: keeping,
+            _getting: getting,
             reached,
         });
     });
 }
 
-/// The window has gone: the handler is removed and the root let go.
+/// The window has gone: the handlers are removed, the root let go, and the fields heard let go
+/// with every press held for them.
 pub(crate) fn gone() {
     let held = HELD.with_borrow_mut(Option::take);
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(held);
+    fields::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
     for wait in [Wait::Press, Wait::News] {
         wait.set(Shown::Unwatched);
@@ -113,6 +130,12 @@ pub(crate) fn gone() {
 }
 
 fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
+    // The keyboard can come with no getting raised, so its arrival is heard too.
+    fields::heard(
+        focused
+            .and_then(|focused| focused.NewFocusedElement().ok())
+            .map(IInspectable::from),
+    );
     let first = HELD.with_borrow_mut(|held| {
         let held = held.as_mut().filter(|held| held.root.is_none())?;
         let root = focused?

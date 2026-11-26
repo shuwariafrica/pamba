@@ -12,7 +12,9 @@
 //! press back; one that makes twenty drawings one after another, each written as its step ends,
 //! as the reactor reports an ask made at that moment done, and at the next frame XAML renders; and
 //! one that keeps the window's thread busy for two seconds once its step ends, with work of its own
-//! that puts itself on the window's dispatcher queue again at normal priority each time it runs.
+//! that puts itself on the window's dispatcher queue again at normal priority each time it runs;
+//! "Busy soon" does the same 600 ms after its step, so that the keyboard can be moved into a field
+//! before the thread is busy.
 //!
 //! The press is wired as a press, taken once, or with `message`, as the program's wiring says.
 //! Three more are wired as presses: "Another", a second control; "Quiet", whose step changes
@@ -33,6 +35,18 @@
 //! that carry its text as the drawing held it, Enter in the field and "Take the entry"; and "Show
 //! the row", wired with `message`, which shows a row holding "In the row" above "Moved", so that
 //! "Moved" moves down.
+//!
+//! Beside those, a field of each kind the layer waits for at a press, each wired with `callback`:
+//! "Second entry", which "Remove the second entry" takes out of the drawing and brings back, and
+//! "Secret", a password box, one after the other in the keyboard's order; "Suggest", a suggesting
+//! box; "Choice", an editable list, whose typed text the reactor tells no program; and "Set by the
+//! program", whose text "Set the text" sets in its step. Enter in any of them, or "Take the
+//! fields", is a press whose step writes every field as the program's state holds it.
+//!
+//! Below them, "Scanned entry", a text box, and "Scanned suggest", a suggesting box, whose texts
+//! the drawing declares, as a counter's field for one scanned code at a time: Enter in either is a
+//! press whose step writes both as the state holds them, empties both, and keeps the window's
+//! thread busy for two seconds, so that the next code is entered behind the stall.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run `facts.ps1` beside
 //! this crate's manifest with a steps file, which writes its own acts into the same log.
@@ -79,9 +93,10 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, ElementObservation, ElementRef, Key, KeyEventInfo, Menu, MenuExt as _,
-        MenuItem, Orientation, PointerEventInfo, StackPanel, SwapChainPanel, SwapChainPanelEvent,
-        TextBlock, TextBox, Thickness, View, VirtualKey, WindowPlacement, WindowVisuals, keyed,
+        AutoSuggestBox, Border, Button, ComboBox, ElementObservation, ElementRef, Key,
+        KeyEventInfo, Menu, MenuExt as _, MenuItem, Orientation, PasswordBox, PointerEventInfo,
+        StackPanel, SwapChainPanel, SwapChainPanelEvent, TextBlock, TextBox, Thickness, View,
+        VirtualKey, WindowPlacement, WindowVisuals, keyed,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -102,6 +117,8 @@ mod shown {
     const CHAIN: u32 = 20;
     /// How long an armed press stops the window's thread, and how long "Keep busy" keeps it busy.
     const FREEZE: Duration = Duration::from_secs(2);
+    /// How long after its step "Busy soon" makes the thread busy.
+    const SOON: Duration = Duration::from_millis(600);
 
     thread_local! {
         static LOG: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -228,6 +245,19 @@ mod shown {
         entry: String,
         /// "In the row" is shown above "Moved".
         row: bool,
+        /// The fields beside the entry, each as its last change told.
+        second: String,
+        secret: String,
+        suggest: String,
+        told_set: String,
+        chosen: Option<usize>,
+        /// What the program itself sets "Set by the program" to.
+        set: String,
+        /// "Second entry" is drawn.
+        second_shown: bool,
+        /// The scanned fields, each as its last change told, and emptied by the step of Enter.
+        scanned: String,
+        scanned_suggest: String,
     }
 
     #[derive(Clone, Debug)]
@@ -258,6 +288,7 @@ mod shown {
             drawing: u64,
         },
         Busy,
+        BusySoon,
         Send {
             number: u32,
             drawing: u64,
@@ -297,6 +328,23 @@ mod shown {
         Moved {
             drawing: u64,
         },
+        TypedSecond(String),
+        TypedSecret(String),
+        TypedSuggest(String),
+        TypedSet(String),
+        Chosen(Option<usize>),
+        SetText,
+        RemoveSecond,
+        EnteredIn {
+            by: &'static str,
+            drawing: u64,
+        },
+        TypedScanned(String),
+        TypedScannedSuggest(String),
+        /// Enter in a scanned field.
+        Scanned {
+            drawing: u64,
+        },
     }
 
     #[derive(Debug)]
@@ -304,6 +352,7 @@ mod shown {
         Freeze,
         Chain(u32),
         Busy,
+        BusySoon,
         Send { number: u32, after: Duration },
         Work { after: Duration },
     }
@@ -390,14 +439,100 @@ mod shown {
                     write("step: busy");
                     vec![Effect::Busy]
                 }
+                Message::BusySoon => {
+                    write("step: busy soon");
+                    vec![Effect::BusySoon]
+                }
                 later => self.later(later, now),
             }
         }
     }
 
     impl Presses {
+        /// The steps of the fields beside the entry and of the presses that take them.
+        fn fields(&mut self, message: Message, now: u64) -> Vec<Effect> {
+            match message {
+                Message::TypedSecond(text) => {
+                    write(&format!("state: second {text:?}"));
+                    self.second = text;
+                    Vec::new()
+                }
+                Message::TypedSecret(text) => {
+                    write(&format!("state: secret {text:?}"));
+                    self.secret = text;
+                    Vec::new()
+                }
+                Message::TypedSuggest(text) => {
+                    write(&format!("state: suggest {text:?}"));
+                    self.suggest = text;
+                    Vec::new()
+                }
+                Message::TypedSet(text) => {
+                    write(&format!("state: set {text:?}"));
+                    self.told_set = text;
+                    Vec::new()
+                }
+                Message::Chosen(index) => {
+                    write(&format!("state: chosen {index:?}"));
+                    self.chosen = index;
+                    Vec::new()
+                }
+                Message::SetText => {
+                    "set by the step".clone_into(&mut self.set);
+                    write(&format!("step: set the text to {:?}", self.set));
+                    Vec::new()
+                }
+                Message::RemoveSecond => {
+                    self.second_shown = !self.second_shown;
+                    write(&format!("step: second entry drawn {}", self.second_shown));
+                    Vec::new()
+                }
+                Message::EnteredIn { by, drawing } => {
+                    write(&format!(
+                        "step: entered in the fields by {by}, state entry {:?}, second {:?}, secret {:?}, \
+                         suggest {:?}, set {:?}, chosen {:?}, carried drawing {drawing}, now drawing {now}",
+                        self.entry,
+                        self.second,
+                        self.secret,
+                        self.suggest,
+                        self.told_set,
+                        self.chosen
+                    ));
+                    Vec::new()
+                }
+                Message::TypedScanned(text) => {
+                    write(&format!("state: scanned {text:?}"));
+                    self.scanned = text;
+                    Vec::new()
+                }
+                Message::TypedScannedSuggest(text) => {
+                    write(&format!("state: scanned suggest {text:?}"));
+                    self.scanned_suggest = text;
+                    Vec::new()
+                }
+                Message::Scanned { drawing } => {
+                    write(&format!(
+                        "step: scanned, state scanned {:?}, scanned suggest {:?}, carried drawing \
+                         {drawing}, now drawing {now}; both emptied, the thread kept busy",
+                        self.scanned, self.scanned_suggest
+                    ));
+                    self.scanned.clear();
+                    self.scanned_suggest.clear();
+                    vec![Effect::Busy]
+                }
+                other => {
+                    write(&format!("fields: not a field's message {other:?}"));
+                    Vec::new()
+                }
+            }
+        }
+
         /// The steps of item 18's facts: work whose outcome comes later, and what the person
         /// enters.
+        #[expect(
+            clippy::too_many_lines,
+            reason = "one match holds each step of the work and of what the person enters"
+        )]
         fn later(&mut self, message: Message, now: u64) -> Vec<Effect> {
             match message {
                 Message::Send { number, drawing } => {
@@ -485,6 +620,17 @@ mod shown {
                     ));
                     Vec::new()
                 }
+                field @ (Message::TypedSecond(_)
+                | Message::TypedSecret(_)
+                | Message::TypedSuggest(_)
+                | Message::TypedSet(_)
+                | Message::Chosen(_)
+                | Message::SetText
+                | Message::RemoveSecond
+                | Message::EnteredIn { .. }
+                | Message::TypedScanned(_)
+                | Message::TypedScannedSuggest(_)
+                | Message::Scanned { .. }) => self.fields(field, now),
                 // Stepped by `update` itself.
                 Message::Pressed { .. }
                 | Message::Doubled { .. }
@@ -496,7 +642,8 @@ mod shown {
                 | Message::Quiet { .. }
                 | Message::Chose { .. }
                 | Message::Early { .. }
-                | Message::Busy => Vec::new(),
+                | Message::Busy
+                | Message::BusySoon => Vec::new(),
             }
         }
     }
@@ -569,6 +716,10 @@ mod shown {
                     write("busy: begins");
                     busy(Instant::now() + FREEZE, 1);
                 }
+                Effect::BusySoon => messages.spawn(|| {
+                    thread::sleep(SOON);
+                    Message::Busy
+                }),
                 Effect::Send { number, after } => messages.spawn(move || {
                     thread::sleep(after);
                     Message::Sent(number)
@@ -861,6 +1012,126 @@ mod shown {
             .content(press)
     }
 
+    /// The scanned fields, whose Enter empties both and keeps the thread busy.
+    fn scanned(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
+        Border::new()
+            .on_preview_key_down(messages.routed_press(move |key: KeyEventInfo| {
+                (key.key == VirtualKey::ENTER).then(|| {
+                    write(&format!("enter in a scanned field, drawing {drawing}"));
+                    Message::Scanned { drawing }
+                })
+            }))
+            .content(
+                StackPanel::new().spacing(12.0).children([
+                    TextBox::new()
+                        .width(240.0)
+                        .automation_name("Scanned entry")
+                        .text(&presses.scanned)
+                        .on_text_changed(
+                            messages
+                                .callback(|text: Rc<str>| Message::TypedScanned(text.to_string())),
+                        )
+                        .into(),
+                    AutoSuggestBox::new()
+                        .width(240.0)
+                        .automation_name("Scanned suggest")
+                        .text(&presses.scanned_suggest)
+                        .on_text_changed(messages.callback(|text: Rc<str>| {
+                            Message::TypedScannedSuggest(text.to_string())
+                        }))
+                        .into(),
+                ]),
+            )
+            .into()
+    }
+
+    /// A field of each kind beside the entry, and the presses that take them.
+    fn fields(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
+        let mut fields: Vec<View> = Vec::new();
+        if presses.second_shown {
+            fields.push(
+                TextBox::new()
+                    .width(240.0)
+                    .automation_name("Second entry")
+                    .on_text_changed(
+                        messages.callback(|text: Rc<str>| Message::TypedSecond(text.to_string())),
+                    )
+                    .into(),
+            );
+        }
+        fields.extend([
+            PasswordBox::new()
+                .width(240.0)
+                .automation_name("Secret")
+                .on_password_changed(
+                    messages.callback(|text: Rc<str>| Message::TypedSecret(text.to_string())),
+                )
+                .into(),
+            AutoSuggestBox::new()
+                .width(240.0)
+                .automation_name("Suggest")
+                .on_text_changed(
+                    messages.callback(|text: Rc<str>| Message::TypedSuggest(text.to_string())),
+                )
+                .into(),
+            ComboBox::new()
+                .width(240.0)
+                .automation_name("Choice")
+                .is_editable(true)
+                .items_source(["Apple", "Banana"])
+                .on_selection_changed(messages.callback(Message::Chosen))
+                .into(),
+            TextBox::new()
+                .width(240.0)
+                .automation_name("Set by the program")
+                .text(&presses.set)
+                .on_text_changed(
+                    messages.callback(|text: Rc<str>| Message::TypedSet(text.to_string())),
+                )
+                .into(),
+        ]);
+        StackPanel::new()
+            .spacing(12.0)
+            .width(280.0)
+            .children([
+                Border::new()
+                    .on_preview_key_down(messages.routed_press(move |key: KeyEventInfo| {
+                        (key.key == VirtualKey::ENTER).then(|| {
+                            write(&format!("enter in the fields, drawing {drawing}"));
+                            Message::EnteredIn {
+                                by: "Enter",
+                                drawing,
+                            }
+                        })
+                    }))
+                    .content(StackPanel::new().spacing(12.0).children(fields))
+                    .into(),
+                Button::new()
+                    .automation_name("Take the fields")
+                    .on_click(messages.callback_press(move |()| {
+                        write(&format!("fields click, drawing {drawing}"));
+                        Message::EnteredIn {
+                            by: "pointer",
+                            drawing,
+                        }
+                    }))
+                    .content("Take the fields")
+                    .into(),
+                Button::new()
+                    .automation_name("Set the text")
+                    .on_click(messages.message(Message::SetText))
+                    .content("Set the text")
+                    .into(),
+                Button::new()
+                    .automation_name("Remove the second entry")
+                    .on_click(messages.message(Message::RemoveSecond))
+                    .content("Remove the second entry")
+                    .into(),
+                scanned(presses, messages, drawing),
+            ])
+            .into()
+    }
+
     fn view(presses: &Presses, messages: &Messages<Message>) -> Window {
         let drawing = DRAWING.get() + 1;
         DRAWING.set(drawing);
@@ -878,7 +1149,7 @@ mod shown {
         };
         let mut children = taken(presses, messages, drawing);
         children.push(sending(presses, messages, drawing));
-        children.extend::<[View; 7]>([
+        children.extend::<[View; 8]>([
             arm("Arm a freeze", Arm::Freeze).into(),
             arm("Arm a removal", Arm::Remove).into(),
             arm("Arm a disabling", Arm::Disable).into(),
@@ -896,6 +1167,11 @@ mod shown {
                 .automation_name("Keep busy")
                 .on_click(messages.message(Message::Busy))
                 .content("Keep busy")
+                .into(),
+            Button::new()
+                .automation_name("Busy soon")
+                .on_click(messages.message(Message::BusySoon))
+                .content("Busy soon")
                 .into(),
             SwapChainPanel::new()
                 .width(8.0)
@@ -919,13 +1195,14 @@ mod shown {
                     .children(children)
                     .into(),
                 later(presses, messages, drawing),
+                fields(presses, messages, drawing),
             ]);
         Window::new(content)
             .title("Presses")
             .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
                 x: 300,
                 y: 120,
-                width: 1120,
+                width: 1440,
                 height: 820,
                 maximized: false,
             }))
@@ -950,6 +1227,15 @@ mod shown {
                 work: Work::NotBegun,
                 entry: String::new(),
                 row: false,
+                second: String::new(),
+                secret: String::new(),
+                suggest: String::new(),
+                told_set: String::new(),
+                chosen: None,
+                set: String::new(),
+                second_shown: true,
+                scanned: String::new(),
+                scanned_suggest: String::new(),
             },
             Vec::new(),
             Hand,

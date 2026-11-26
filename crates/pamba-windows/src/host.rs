@@ -4,6 +4,7 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pamba::{Dispatcher, Loop, Performer, Pressed, Program, Slip};
 use windows_reactor::{
@@ -74,6 +75,23 @@ impl<M: 'static> Messages<M> {
         }
     }
 
+    /// A callback that hands the press `event` makes of the value it is called with to
+    /// [`pressing`], or nothing in a drawing made with no window.
+    fn pressing<T, F>(&self, event: F) -> Callback<T>
+    where
+        F: Fn(T) -> Event<M> + 'static,
+    {
+        match &self.sender {
+            Some(sender) => {
+                let sender = sender.clone();
+                Callback::new(move |value| {
+                    pressing(&sender, event(value));
+                })
+            }
+            None => Callback::new(|_: T| ()),
+        }
+    }
+
     /// A callback that sends what `map` makes of the value a control reports, each time it is
     /// called: a control whose every activation counts is wired with this or
     /// [`message`](Self::message), and a press with [`callback_press`](Self::callback_press).
@@ -138,7 +156,21 @@ impl<M: 'static> Messages<M> {
     /// program that drives the window waits that long after a press.
     ///
     /// The message names the act; what the person entered is read from the state in `update`, as
-    /// the step that took her entry left it.
+    /// the step that took her entry left it. That rests on the layer: a press is stepped after
+    /// every text she entered in a field before it. Where a field holds text the program has not
+    /// yet been told of, as when the window was busy while she typed, the press waits until the
+    /// field has told it. A message that carries text taken from the drawing holds the text of the
+    /// drawing its callback was made by, which behind a busy window is older than what she typed.
+    ///
+    /// The wait covers a `TextBox`, a `PasswordBox` and an `AutoSuggestBox`, each from when it
+    /// first takes the keyboard. An `AutoSuggestBox` tells its text from a timer of Windows' own,
+    /// about a sixth of a second after her last key, so a press within that time waits for it with
+    /// nothing busy, and what she enters in that time is told with it. The wait does not give text entered after the press behind the same busy window, which reaches
+    /// the program with the telling that ends the wait; text typed into an editable `ComboBox`,
+    /// which reaches no program; text in a `RichEditBox`; text put into a field that never held
+    /// the keyboard, as one dropped onto it or set by an assistive tool; or a key made before any
+    /// field holds the keyboard, which reaches no field. No time ends the wait: a press that has
+    /// waited two seconds is told once through [`Told::Held`](crate::Told::Held), and waits on.
     ///
     /// A control that changes its own look at each click, as a check box does, is wired with
     /// `message`: XAML changes it before the click is raised, so a click that is not taken would
@@ -167,12 +199,14 @@ impl<M: 'static> Messages<M> {
         // The reactor queues the click when XAML raises it, so this runs before the mark the
         // root's release put after it: the press that raised it is still kept.
         let news = self.news;
-        self.sending(move |()| Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news))
+        self.pressing(move |()| {
+            Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news)
+        })
     }
 
     /// As [`callback`](Self::callback), for a press that reports a value, such as a menu's chosen
     /// item: what `map` makes of the value is taken once, as [`press`](Self::press) takes a
-    /// control's press.
+    /// control's press, and waits as it does for what the person entered before it.
     ///
     /// ```no_run
     /// use pamba_windows::Messages;
@@ -202,13 +236,13 @@ impl<M: 'static> Messages<M> {
         F: Fn(T) -> M + 'static,
     {
         let news = self.news;
-        self.sending(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
+        self.pressing(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
     }
 
     /// As [`routed`](Self::routed), for a key the program takes for itself where that key is a
-    /// press, taken once as [`press`](Self::press) takes a control's press; a drawing wires a
-    /// control's own press with `press`. A held key's repeats are taken by this callback and are
-    /// no press.
+    /// press, taken once as [`press`](Self::press) takes a control's press, and waiting as it does
+    /// for what the person entered before it; a drawing wires a control's own press with `press`.
+    /// A held key's repeats are taken by this callback and are no press.
     ///
     /// ```no_run
     /// use pamba_windows::Messages;
@@ -238,11 +272,38 @@ impl<M: 'static> Messages<M> {
             map(key).is_some_and(|message| {
                 repeat
                     || sender.as_ref().is_some_and(|sender| {
-                        sender.send(Event::Pressed(message, xaml::clicked(), clock::now(), news))
+                        pressing(
+                            sender,
+                            Event::Pressed(message, xaml::clicked(), clock::now(), news),
+                        )
                     })
             })
         })
     }
+}
+
+/// Sends a press's event now, or holds it until every field that holds text its program has not
+/// been told of has told or left the window, and tells the host that a press is held, so that it
+/// counts how long. Says whether the press was held or sent.
+fn pressing<M: 'static>(sender: &LocalSender<Event<M>>, event: Event<M>) -> bool {
+    let sent = Rc::new(Cell::new(false));
+    let sending = (sender.clone(), Rc::clone(&sent));
+    let held = xaml::fields::pressed(
+        Box::new(move || {
+            let (sender, sent) = sending;
+            sent.set(sender.send(event));
+        }),
+        on_the_clock(clock::now()),
+    );
+    if held {
+        let _ = sender.send(Event::Holding);
+    }
+    held || sent.get()
+}
+
+/// An instant of the layer's clock as the rule of the hold reads it.
+fn on_the_clock(at: At) -> Duration {
+    Duration::from_micros(at.0)
 }
 
 impl<M> fmt::Debug for Messages<M> {
@@ -270,6 +331,10 @@ pub(crate) enum Event<M> {
     Check,
     /// A hand-over of work asked of the window's thread has run.
     Ran,
+    /// A press is held for what the person entered before it.
+    Holding,
+    /// A held press may have waited two seconds.
+    Long,
 }
 
 struct Parts<P: Program, W, V> {
@@ -307,6 +372,10 @@ struct Host<P: Program, W: Performer<P>, V> {
     pause: Option<ComponentTimer>,
     /// The pause before the window's content is next checked, while it runs.
     fill: Option<ComponentTimer>,
+    /// The pause until the next held press will have waited two seconds, while one is held.
+    long: Option<ComponentTimer>,
+    /// How many drawings have been made: the fields a drawing took out are read once it stands.
+    drawings: Cell<u64>,
     /// How far the checking of the window's content has come since the window first stood.
     checked: Sequence,
     /// The layer's own element around the program's content, whose laid-out size is observed.
@@ -384,6 +453,14 @@ where
         if self.running.program().answered() {
             xaml::answered();
         }
+    }
+
+    /// The pause until the next held press not yet told of will have waited two seconds, where one
+    /// is held.
+    fn long(context: &ComponentContext<'_, Self>) -> Option<ComponentTimer> {
+        let at = xaml::fields::long_at()?;
+        let now = on_the_clock(clock::now());
+        Some(context.set_timeout(at.saturating_sub(now), Event::Long))
     }
 
     /// Starts the one task that waits for the loop's next wake.
@@ -482,6 +559,8 @@ where
             took: Callback::new(|_: FocusEventInfo| named::took()),
             pause: None,
             fill: None,
+            long: None,
+            drawings: Cell::new(0),
             checked: Sequence::default(),
             laid,
             _laying: laying,
@@ -534,6 +613,21 @@ where
                 self.pause = None;
                 named::retry();
             }
+            // Counted by a timer on the window's queue from when the press was first held, so
+            // that a stall before the layer took the press does not count toward it.
+            Event::Holding => {
+                if self.long.is_none() {
+                    self.long = Self::long(context);
+                }
+            }
+            Event::Long => {
+                for held in xaml::fields::waited(on_the_clock(clock::now())) {
+                    if let Some(told) = self.told.borrow().as_ref() {
+                        told.call(Told::Held(held));
+                    }
+                }
+                self.long = Self::long(context);
+            }
         }
     }
 
@@ -546,6 +640,17 @@ where
             arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)))
         });
         slips.extend(keyed.into_iter().map(Slip::from));
+        self.drawings.set(self.drawings.get().wrapping_add(1));
+        // A field the drawing took out leaves once the drawing stands, which ends the wait of a
+        // press held for it.
+        context.use_effect(
+            "pamba-windows: the fields a drawing took out",
+            self.drawings.get(),
+            || {
+                xaml::fields::drawn();
+                None
+            },
+        );
         // The reactor runs this once this drawing stands, with every control and place it names
         // in place, and only where an ask of either was made since the drawing before.
         context.use_effect(
