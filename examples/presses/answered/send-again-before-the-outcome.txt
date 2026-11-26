@@ -1,0 +1,21 @@
+wait 1500
+front presses
+wait 600
+find Send
+find Change the number
+find Answer after three seconds
+mark the press last made, made again before the outcome with the number changed and then unchanged
+double-time
+click Answer after three seconds
+wait 700
+click Send
+wait 700
+click Change the number
+wait 700
+click Send
+wait 3000
+click Send
+wait 700
+click Send
+wait 4000
+taken

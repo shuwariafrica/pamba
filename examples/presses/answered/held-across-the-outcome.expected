@@ -1,0 +1,7 @@
+mark: a press on another control after the first frame and before the outcome, with the window held across the outcome
+double-click time 500
+taken: answer after 1000 ms
+taken: send 1
+taken: hold
+taken: sent 1
+taken: early, Another

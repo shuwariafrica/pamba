@@ -1,0 +1,14 @@
+wait 1500
+front presses
+wait 600
+find Entry
+find Keep busy
+find Take the entry
+mark 4006381333931 typed 50 ms apart, thread idle, then Enter
+click Entry
+wait 300
+type 4006381333931 50
+key Enter
+wait 3000
+focus
+taken

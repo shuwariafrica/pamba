@@ -1,0 +1,14 @@
+wait 1500
+front presses
+wait 600
+find Show the row
+find Moved
+find Hold the window
+mark the row shown and a pointer at Moved's old place, both during a hold
+click Hold the window
+wait 300
+click Show the row
+wait 100
+click Moved
+wait 3000
+taken

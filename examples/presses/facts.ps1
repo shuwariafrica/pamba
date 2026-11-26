@@ -20,6 +20,9 @@
       drag NAME          the left button pressed at NAME's middle, moved forty pixels past its right edge and
                          released there
       key KEY            a key pressed and let go: Enter, Space, Tab or Shift
+      type DIGITS MS     each digit's key pressed and let go, MS milliseconds from one digit to the next by a
+                         stopwatch, as a scanner types; one act is written once all are sent, with each
+                         digit's tick count
       chord KEY1 KEY2    KEY2 pressed and let go while KEY1 is held
       hold KEY MS        a key held MS milliseconds; Windows repeats no injected key, so the hand sends the repeats
                          at Windows' keyboard delay and speed
@@ -312,6 +315,25 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 Send-Key -Key $rest -Down $true
                 Start-Sleep -Milliseconds 30
                 Send-Key -Key $rest -Down $false
+            }
+            'type' {
+                $digits, $gap = $rest -split '\s+'
+                if ($digits -notmatch '^[0-9]+$') { throw "type sends digits alone: $digits" }
+                # Start-Sleep keeps to Windows' timer, a sixty-fourth of a second, so the digits are
+                # spaced by a stopwatch from one start, and written once they are all sent.
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                $ticks = [System.Collections.Generic.List[string]]::new()
+                $at = 0
+                foreach ($digit in $digits.ToCharArray()) {
+                    while ($clock.Elapsed.TotalMilliseconds -lt $at) { }
+                    $code = [byte] [char] $digit
+                    $scan = [byte] [Pamba.Facts]::MapVirtualKey($code, 0)
+                    [Pamba.Facts]::keybd_event($code, $scan, 0, [UIntPtr]::Zero)
+                    [Pamba.Facts]::keybd_event($code, $scan, 2, [UIntPtr]::Zero)
+                    $ticks.Add("$digit@$([Pamba.Facts]::GetTickCount64())")
+                    $at += [int] $gap
+                }
+                Write-Act -Text "typed $digits $gap ms apart: $($ticks -join ' ')"
             }
             'chord' {
                 $held, $pressed = $rest -split '\s+'

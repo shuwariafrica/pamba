@@ -1,0 +1,18 @@
+wait 1500
+front presses
+wait 600
+find Send
+find Another
+find Hold the window
+find Answer after one second
+mark a press on another control after the first frame and before the outcome, with the window held across the outcome
+double-time
+click Answer after one second
+wait 700
+click Send
+wait 300
+click Hold the window
+wait 300
+click Another
+wait 4000
+taken

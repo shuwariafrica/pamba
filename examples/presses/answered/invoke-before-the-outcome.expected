@@ -1,0 +1,6 @@
+mark: an invoke of another control asked before the outcome
+double-click time 500
+taken: answer after 3000 ms
+taken: send 1
+taken: early, Another
+taken: sent 1

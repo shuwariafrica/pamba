@@ -20,6 +20,20 @@
 //! `step:`, and each press the layer hands to the program's `early` is a step of its own,
 //! `step: early`.
 //!
+//! "Send" is a press whose outcome comes later: its step asks for work, whose outcome is sent after
+//! one second or three, as "Answer after one second" and "Answer after three seconds" set, and the
+//! program is not answered between. It carries the number "Change the number" counts up, and a
+//! press of "Send" made again before the outcome is told where its number differs from the one on
+//! its way, `step: not sent`. "Begin" asks for the same work and shows at once that it has begun,
+//! so the program stays answered; its outcome comes as news, and the drawing after it puts another
+//! act on "Act", whose click writes which act its callback carried. "Hold the window" stops the
+//! window's thread for two seconds.
+//!
+//! Beside them, what the person enters: the field "Entry", wired with `callback`, and two presses
+//! that carry its text as the drawing held it, Enter in the field and "Take the entry"; and "Show
+//! the row", wired with `message`, which shows a row holding "In the row" above "Moved", so that
+//! "Moved" moves down.
+//!
 //! On a signed-in Windows desktop, start it with the path of a log, then run `facts.ps1` beside
 //! this crate's manifest with a steps file, which writes its own acts into the same log.
 
@@ -59,14 +73,15 @@ mod shown {
     use std::fs::OpenOptions;
     use std::io::Write as _;
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Border, Button, ElementObservation, ElementRef, Key, KeyEventInfo, Menu, MenuExt as _,
-        MenuItem, PointerEventInfo, StackPanel, SwapChainPanel, SwapChainPanelEvent, TextBlock,
-        Thickness, View, WindowPlacement, WindowVisuals,
+        MenuItem, Orientation, PointerEventInfo, StackPanel, SwapChainPanel, SwapChainPanelEvent,
+        TextBlock, TextBox, Thickness, View, VirtualKey, WindowPlacement, WindowVisuals,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -147,21 +162,46 @@ mod shown {
     }
 
     /// What a press was made on.
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Debug)]
     enum On {
         Press,
         Another,
         Quiet,
         Item(Chosen),
+        Send(u32),
+        Begin,
+        /// "Act", whichever act its callback carried: the click writes that.
+        Act,
+        Entry(String),
+        InTheRow,
+        Moved,
     }
 
     impl On {
-        fn name(self) -> String {
+        fn name(&self) -> String {
             match self {
                 Self::Item(item) => format!("item {item:?}"),
+                Self::Send(number) => format!("Send {number}"),
+                Self::Entry(text) => format!("entry {text:?}"),
+                Self::InTheRow => "In the row".to_owned(),
                 other => format!("{other:?}"),
             }
         }
+    }
+
+    /// How far the work "Begin" asks for has come.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Work {
+        NotBegun,
+        Begun,
+        Done,
+    }
+
+    /// What "Act" does: it is changed by the drawing after the work's outcome.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Act {
+        CancelTheWork,
+        PrintTheReceipt,
     }
 
     /// An item of the menu.
@@ -177,9 +217,20 @@ mod shown {
         wiring: Wiring,
         /// Every step but the quiet press's, shown, so that the quiet press's step draws nothing.
         steps: u32,
+        /// What "Send" carries.
+        number: u32,
+        /// The number sent whose outcome has not come.
+        sending: Option<u32>,
+        /// How long the outcome of work takes.
+        answer: Duration,
+        work: Work,
+        /// What the field holds, as its last change told.
+        entry: String,
+        /// "In the row" is shown above "Moved".
+        row: bool,
     }
 
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Debug)]
     enum Message {
         Pressed {
             drawing: u64,
@@ -201,12 +252,51 @@ mod shown {
             item: Chosen,
             drawing: u64,
         },
-        /// A press made before what the last press taken did was shown, on another control.
+        /// A press the layer handed to the program's `early`.
         Early {
             on: On,
             drawing: u64,
         },
         Busy,
+        Send {
+            number: u32,
+            drawing: u64,
+        },
+        /// The outcome of sending this number.
+        Sent(u32),
+        /// A press of "Send" made again before the outcome, with another number than the one on
+        /// its way.
+        NotSent {
+            number: u32,
+            on_way: u32,
+        },
+        Changed,
+        Held,
+        AnswerAfter(Duration),
+        Begin {
+            drawing: u64,
+        },
+        /// The outcome of the work "Begin" asked for.
+        Done,
+        Act {
+            act: Act,
+            drawing: u64,
+        },
+        /// The field's text changed to this.
+        Typed(String),
+        /// A press that carries the field's text as the drawing held it.
+        Entered {
+            text: String,
+            by: &'static str,
+            drawing: u64,
+        },
+        Row,
+        InTheRow {
+            drawing: u64,
+        },
+        Moved {
+            drawing: u64,
+        },
     }
 
     #[derive(Debug)]
@@ -214,6 +304,8 @@ mod shown {
         Freeze,
         Chain(u32),
         Busy,
+        Send { number: u32, after: Duration },
+        Work { after: Duration },
     }
 
     impl Program for Presses {
@@ -298,6 +390,128 @@ mod shown {
                     write("step: busy");
                     vec![Effect::Busy]
                 }
+                later => self.later(later, now),
+            }
+        }
+    }
+
+    impl Presses {
+        /// The steps of item 18's facts: work whose outcome comes later, and what the person
+        /// enters.
+        fn later(&mut self, message: Message, now: u64) -> Vec<Effect> {
+            match message {
+                Message::Send { number, drawing } => {
+                    write(&format!(
+                        "step: send {number}, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    self.sending = Some(number);
+                    vec![Effect::Send {
+                        number,
+                        after: self.answer,
+                    }]
+                }
+                Message::Sent(number) => {
+                    write(&format!("step: sent {number}"));
+                    if self.sending == Some(number) {
+                        self.sending = None;
+                    }
+                    Vec::new()
+                }
+                Message::NotSent { number, on_way } => {
+                    write(&format!(
+                        "step: not sent, {number} differs from {on_way} on its way"
+                    ));
+                    Vec::new()
+                }
+                Message::Changed => {
+                    self.number += 1;
+                    write(&format!("step: number {}", self.number));
+                    Vec::new()
+                }
+                Message::Held => {
+                    write("step: hold");
+                    vec![Effect::Freeze]
+                }
+                Message::AnswerAfter(after) => {
+                    write(&format!("step: answer after {} ms", after.as_millis()));
+                    self.answer = after;
+                    Vec::new()
+                }
+                Message::Begin { drawing } => {
+                    write(&format!(
+                        "step: begin, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    self.work = Work::Begun;
+                    vec![Effect::Work { after: self.answer }]
+                }
+                Message::Done => {
+                    write("step: done");
+                    self.work = Work::Done;
+                    Vec::new()
+                }
+                Message::Act { act, drawing } => {
+                    write(&format!(
+                        "step: act {act:?}, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    Vec::new()
+                }
+                Message::Typed(text) => {
+                    write(&format!("state: entry {text:?}"));
+                    self.entry = text;
+                    Vec::new()
+                }
+                Message::Entered { text, by, drawing } => {
+                    write(&format!(
+                        "step: entered by {by}, carried {text:?}, state {:?}, carried drawing \
+                     {drawing}, now drawing {now}",
+                        self.entry
+                    ));
+                    Vec::new()
+                }
+                Message::Row => {
+                    write("step: row");
+                    self.row = !self.row;
+                    Vec::new()
+                }
+                Message::InTheRow { drawing } => {
+                    write(&format!(
+                        "step: in the row, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    Vec::new()
+                }
+                Message::Moved { drawing } => {
+                    write(&format!(
+                        "step: moved, carried drawing {drawing}, now drawing {now}"
+                    ));
+                    Vec::new()
+                }
+                // Stepped by `update` itself.
+                Message::Pressed { .. }
+                | Message::Doubled { .. }
+                | Message::Armed(_)
+                | Message::Restored
+                | Message::Chained(_)
+                | Message::Wired(_)
+                | Message::Other { .. }
+                | Message::Quiet { .. }
+                | Message::Chose { .. }
+                | Message::Early { .. }
+                | Message::Busy => Vec::new(),
+            }
+        }
+    }
+
+    impl Pressed for Presses {
+        fn answered(&self) -> bool {
+            self.sending.is_none()
+        }
+
+        fn again(&self, press: Message) -> Option<Message> {
+            match (press, self.sending) {
+                (Message::Send { number, .. }, Some(on_way)) if number != on_way => {
+                    Some(Message::NotSent { number, on_way })
+                }
+                _ => None,
             }
         }
 
@@ -307,6 +521,12 @@ mod shown {
                 Message::Other { drawing } => (On::Another, drawing),
                 Message::Quiet { drawing } => (On::Quiet, drawing),
                 Message::Chose { item, drawing } => (On::Item(item), drawing),
+                Message::Send { number, drawing } => (On::Send(number), drawing),
+                Message::Begin { drawing } => (On::Begin, drawing),
+                Message::Act { drawing, .. } => (On::Act, drawing),
+                Message::Entered { text, drawing, .. } => (On::Entry(text), drawing),
+                Message::InTheRow { drawing } => (On::InTheRow, drawing),
+                Message::Moved { drawing } => (On::Moved, drawing),
                 _ => return None,
             };
             Some(Message::Early { on, drawing })
@@ -349,6 +569,14 @@ mod shown {
                     write("busy: begins");
                     busy(Instant::now() + FREEZE, 1);
                 }
+                Effect::Send { number, after } => messages.spawn(move || {
+                    thread::sleep(after);
+                    Message::Sent(number)
+                }),
+                Effect::Work { after } => messages.spawn(move || {
+                    thread::sleep(after);
+                    Message::Done
+                }),
                 Effect::Chain(step) => {
                     write(&format!("chain {step}: step ended"));
                     AWAITED.with_borrow_mut(|awaited| *awaited = Some((step, messages.clone())));
@@ -430,14 +658,161 @@ mod shown {
         ]
     }
 
-    fn view(presses: &Presses, messages: &Messages<Message>) -> Window {
-        let drawing = DRAWING.get() + 1;
-        DRAWING.set(drawing);
-        RENDERING.with_borrow_mut(|rendering| {
-            if rendering.is_none() {
-                *rendering = Some(PANEL.with(|panel| panel.observe_surface(rendered)));
-            }
-        });
+    /// What item 18's expected files press: a press whose outcome comes later, what it carries,
+    /// how long its outcome takes, and a way to stop the window's thread across that outcome.
+    fn sending(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
+        let button = |name: &'static str, message: Message| {
+            Button::new()
+                .automation_name(name)
+                .on_click(messages.message(message))
+                .content(name)
+                .into()
+        };
+        let send: View = Button::new()
+            .automation_name("Send")
+            .on_click(messages.press(Message::Send {
+                number: presses.number,
+                drawing,
+            }))
+            .content("Send")
+            .into();
+        let row = |children: Vec<View>| -> View {
+            StackPanel::new()
+                .orientation(Orientation::Horizontal)
+                .spacing(12.0)
+                .children(children)
+                .into()
+        };
+        StackPanel::new()
+            .spacing(12.0)
+            .children([
+                row(vec![
+                    TextBlock::new()
+                        .text(format!("Number {}", presses.number))
+                        .into(),
+                    send,
+                    button("Change the number", Message::Changed),
+                    button("Hold the window", Message::Held),
+                ]),
+                row(vec![
+                    button(
+                        "Answer after one second",
+                        Message::AnswerAfter(Duration::from_secs(1)),
+                    ),
+                    button(
+                        "Answer after three seconds",
+                        Message::AnswerAfter(Duration::from_secs(3)),
+                    ),
+                ]),
+            ])
+            .into()
+    }
+
+    /// Work whose outcome comes as news, and what the person enters: "Begin" and "Act", the field
+    /// with its two presses, and the row that moves "Moved" down.
+    fn later(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
+        let act = if presses.work == Work::Done {
+            Act::PrintTheReceipt
+        } else {
+            Act::CancelTheWork
+        };
+        let wired = |name: &'static str, message: Message| -> View {
+            Button::new()
+                .automation_name(name)
+                .on_click(messages.press(message))
+                .content(name)
+                .into()
+        };
+        let entry = presses.entry.clone();
+        let entered = presses.entry.clone();
+        let field = Border::new()
+            .on_preview_key_down(messages.routed_press(move |key: KeyEventInfo| {
+                (key.key == VirtualKey::ENTER).then(|| {
+                    write(&format!(
+                        "enter click: carries {entry:?}, drawing {drawing}"
+                    ));
+                    Message::Entered {
+                        text: entry.clone(),
+                        by: "Enter",
+                        drawing,
+                    }
+                })
+            }))
+            .content(
+                TextBox::new()
+                    .width(240.0)
+                    .automation_name("Entry")
+                    .on_text_changed(
+                        messages.callback(|text: Rc<str>| Message::Typed(text.to_string())),
+                    ),
+            );
+        let take = Button::new()
+            .automation_name("Take the entry")
+            .on_click(messages.callback_press(move |()| {
+                write(&format!(
+                    "take click: carries {entered:?}, drawing {drawing}"
+                ));
+                Message::Entered {
+                    text: entered.clone(),
+                    by: "pointer",
+                    drawing,
+                }
+            }))
+            .content("Take the entry");
+        let mut moved: Vec<View> = vec![
+            Button::new()
+                .automation_name("Show the row")
+                .on_click(messages.message(Message::Row))
+                .content("Show the row")
+                .into(),
+        ];
+        if presses.row {
+            moved.push(
+                Button::new()
+                    .automation_name("In the row")
+                    .on_click(messages.callback_press(move |()| {
+                        write(&format!("row click: In the row, drawing {drawing}"));
+                        Message::InTheRow { drawing }
+                    }))
+                    .content("In the row")
+                    .into(),
+            );
+        }
+        moved.push(
+            Button::new()
+                .automation_name("Moved")
+                .on_click(messages.callback_press(move |()| {
+                    write(&format!("row click: Moved, drawing {drawing}"));
+                    Message::Moved { drawing }
+                }))
+                .content("Moved")
+                .into(),
+        );
+        StackPanel::new()
+            .spacing(12.0)
+            .width(360.0)
+            .children([
+                wired("Begin", Message::Begin { drawing }),
+                TextBlock::new()
+                    .text(format!("Work {:?}", presses.work))
+                    .into(),
+                Button::new()
+                    .automation_name("Act")
+                    .on_click(messages.callback_press(move |()| {
+                        write(&format!("act click: {act:?}, drawing {drawing}"));
+                        Message::Act { act, drawing }
+                    }))
+                    .content(format!("Act: {act:?}"))
+                    .into(),
+                field.into(),
+                take.into(),
+                StackPanel::new().spacing(12.0).children(moved).into(),
+            ])
+            .into()
+    }
+
+    /// The press, and the border around it that hears what rises to it from the press.
+    fn heard(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> Border {
         let clicked = move |()| {
             write(&format!(
                 "click: drawing {drawing}, double-click time {}",
@@ -454,16 +829,10 @@ mod shown {
                 Wiring::Message => messages.callback(clicked),
             })
             .content("Press");
-        let arm = |name: &'static str, arm: Arm| {
-            Button::new()
-                .automation_name(name)
-                .on_click(messages.message(Message::Armed(arm)))
-                .content(name)
-        };
         // The reactor gives a button no handler for a pointer going down, a key or a double tap,
         // so the border around the press hears what rises to it from the press, and a key going
         // down before the press does.
-        let press = Border::new()
+        Border::new()
             .on_double_tapped(messages.callback(move |()| {
                 write(&format!("double tap: drawing {drawing}"));
                 Message::Doubled { drawing }
@@ -489,8 +858,26 @@ mod shown {
                 ));
                 None
             }))
-            .content(press);
+            .content(press)
+    }
+
+    fn view(presses: &Presses, messages: &Messages<Message>) -> Window {
+        let drawing = DRAWING.get() + 1;
+        DRAWING.set(drawing);
+        RENDERING.with_borrow_mut(|rendering| {
+            if rendering.is_none() {
+                *rendering = Some(PANEL.with(|panel| panel.observe_surface(rendered)));
+            }
+        });
+        let press = heard(presses, messages, drawing);
+        let arm = |name: &'static str, arm: Arm| {
+            Button::new()
+                .automation_name(name)
+                .on_click(messages.message(Message::Armed(arm)))
+                .content(name)
+        };
         let mut children = taken(presses, messages, drawing);
+        children.push(sending(presses, messages, drawing));
         children.extend::<[View; 7]>([
             arm("Arm a freeze", Arm::Freeze).into(),
             arm("Arm a removal", Arm::Remove).into(),
@@ -522,16 +909,24 @@ mod shown {
             children.push(press.into());
         }
         let content = StackPanel::new()
-            .spacing(12.0)
+            .orientation(Orientation::Horizontal)
+            .spacing(24.0)
             .margin(Thickness::uniform(16.0))
-            .children(children);
+            .children([
+                StackPanel::new()
+                    .spacing(12.0)
+                    .width(660.0)
+                    .children(children)
+                    .into(),
+                later(presses, messages, drawing),
+            ]);
         Window::new(content)
             .title("Presses")
             .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
                 x: 300,
                 y: 120,
-                width: 700,
-                height: 720,
+                width: 1120,
+                height: 820,
                 maximized: false,
             }))
     }
@@ -549,6 +944,12 @@ mod shown {
                 shown: Shown::Enabled,
                 wiring: Wiring::Press,
                 steps: 0,
+                number: 1,
+                sending: None,
+                answer: Duration::from_secs(1),
+                work: Work::NotBegun,
+                entry: String::new(),
+                row: false,
             },
             Vec::new(),
             Hand,
