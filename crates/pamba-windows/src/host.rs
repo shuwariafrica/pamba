@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use pamba::{Dispatcher, Loop, Performer, Program};
+use pamba::{Dispatcher, Loop, Performer, Pressed, Program};
 use windows_reactor::{
     App, Border, Callback, Component, ComponentContext, ComponentTimer, CompositionHostEvent,
     ElementObservation, ElementRef, FocusEventInfo, Grid, KeyEventInfo, LocalSender,
@@ -17,7 +17,9 @@ use crate::beside::{self, WindowHandle};
 use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::named;
-use crate::press::{At, Before, By, Judged, Paired, Press, invoked, judge, judged, same_gesture};
+use crate::press::{
+    At, Before, Beside, By, Judged, Paired, Press, invoked, judge, judged, same_gesture,
+};
 use crate::threads::Threads;
 use crate::unfilled::Unfilled;
 use crate::watch;
@@ -53,6 +55,8 @@ impl Error for Fault {}
 /// Turns what a control reports into a message of the program's.
 pub struct Messages<M> {
     sender: LocalSender<Event<M>>,
+    /// How many turns had taken news from the loop's mailbox when this drawing was made.
+    news: u64,
 }
 
 impl<M: 'static> Messages<M> {
@@ -93,21 +97,30 @@ impl<M: 'static> Messages<M> {
     }
 
     /// The callback of a control's press, for its `on_click`: `message` is taken once for each
-    /// press the person made after the window had shown her what her last press did.
+    /// press the person made after the window had shown her what her last press came to and the
+    /// drawing that followed the last news the program took.
     ///
     /// Of presses of one control made in quick succession, each within the person's double-press
     /// time of the one before, the first is judged and the rest are no press, by mouse, finger,
     /// pen or key alike, so she pauses to press again. A control whose every activation counts,
-    /// as a `RepeatButton` held down, is wired with [`message`](Self::message). A press she made
-    /// before the window had shown what her last press did is early: on the same control it is
-    /// the same press and nothing comes of it, and on another it is handed to the program's
-    /// [`early`](pamba::Program::early), which says what is taken in its place.
+    /// as a `RepeatButton` held down, is wired with [`message`](Self::message).
+    ///
+    /// What a press came to is shown at the first frame drawn once the program is
+    /// [`answered`](pamba::Pressed::answered). A press she made on the same control before then is
+    /// handed to the program's [`again`](pamba::Pressed::again). Every other early press is handed
+    /// to its [`early`](pamba::Pressed::early): one on another control before then; one made before
+    /// the drawing that followed news was shown, or on a drawing older than the news, whichever
+    /// control it fell on; and one made while the program says it is not answered for another
+    /// reason. Each says what is taken in its place.
     ///
     /// A press asked through UI Automation, as a screen reader's command or voice control asks
     /// it, carries no instant of its own, so it is judged as made the person's double-press time
     /// before it ran: one that runs within that time after the window showed what the last press
-    /// did goes to `early`, and so does one asked while the window was busy. A program that drives
-    /// the window waits that long after a press.
+    /// came to, or the news, goes to `early`, and so does one asked while the window was busy. A
+    /// program that drives the window waits that long after a press.
+    ///
+    /// The message names the act; what the person entered is read from the state in `update`, as
+    /// the step that took her entry left it.
     ///
     /// A control that changes its own look at each click, as a check box does, is wired with
     /// `message`: XAML changes it before the click is raised, so a click that is not taken would
@@ -135,8 +148,10 @@ impl<M: 'static> Messages<M> {
     {
         // The reactor queues the click when XAML raises it, so this runs before the mark the
         // root's release put after it: the press that raised it is still kept.
-        self.sender
-            .callback(move |()| Event::Pressed(message.clone(), xaml::clicked(), clock::now()))
+        let news = self.news;
+        self.sender.callback(move |()| {
+            Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news)
+        })
     }
 
     /// As [`callback`](Self::callback), for a press that reports a value, such as a menu's chosen
@@ -170,8 +185,9 @@ impl<M: 'static> Messages<M> {
     where
         F: Fn(T) -> M + 'static,
     {
+        let news = self.news;
         self.sender
-            .callback(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now()))
+            .callback(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
     }
 
     /// As [`routed`](Self::routed), for a key the program takes for itself where that key is a
@@ -201,10 +217,11 @@ impl<M: 'static> Messages<M> {
         F: Fn(KeyEventInfo) -> Option<M> + 'static,
     {
         let sender = self.sender.clone();
+        let news = self.news;
         RoutedCallback::new(move |key: KeyEventInfo| {
             let repeat = key.status.was_down;
             map(key).is_some_and(|message| {
-                repeat || sender.send(Event::Pressed(message, xaml::clicked(), clock::now()))
+                repeat || sender.send(Event::Pressed(message, xaml::clicked(), clock::now(), news))
             })
         })
     }
@@ -219,8 +236,9 @@ impl<M> fmt::Debug for Messages<M> {
 pub(crate) enum Event<M> {
     /// What a person did in the window.
     Did(M),
-    /// A press, with the input that raised it and the instant its callback ran.
-    Pressed(M, Paired<Control>, At),
+    /// A press, with the input that raised it, the instant its callback ran, and how many turns had
+    /// taken news when the drawing that made its callback was made.
+    Pressed(M, Paired<Control>, At, u64),
     /// The loop's mailbox holds messages.
     Woken,
     /// The window stands.
@@ -286,17 +304,19 @@ struct Host<P: Program, W: Performer<P>, V> {
     /// The hand's press judged last whose control is known, which the next is judged against as
     /// one gesture.
     before: Option<Before<Control>>,
+    /// How many turns have taken news from the loop's mailbox: each turn that stepped anything.
+    news: u64,
 }
 
 impl<P, W, V> Host<P, W, V>
 where
-    P: Program + 'static,
+    P: Pressed + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
     /// Judges a press and takes what comes of it.
-    fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At) {
+    fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
         let double = clock::double_press();
         let mut press = match paired {
             Paired::Pointer { made, control } => Press {
@@ -316,16 +336,32 @@ where
             Paired::Invoke => invoked(ran, double),
         };
         press.gesture = same_gesture(self.before.as_ref(), &press, double);
-        let judging = judge(xaml::counts(), self.pressed.as_ref(), &press);
+        let beside = Beside {
+            news: xaml::news_counts(),
+            drawn_before_news: news < self.news,
+            answered: self.running.program().answered(),
+        };
+        let judging = judge(xaml::counts(), self.pressed.as_ref(), beside, &press);
         self.before = judged(self.before.take(), &press);
         match judging {
             Judged::Taken => {
                 self.running.step(message);
                 self.pressed = press.control;
-                xaml::await_shown();
+                xaml::taken();
             }
-            Judged::SameGesture | Judged::SamePress => {}
+            Judged::SameGesture => return,
+            Judged::Again => self.running.again(message),
             Judged::Early => self.running.early(message),
+        }
+        self.answer();
+    }
+
+    /// A step has ended: where the program is answered, a press taken that waits on that has its
+    /// frame asked for. Read after every step, so that the outcome of work stepped at any door
+    /// ends the wait.
+    fn answer(&self) {
+        if self.running.program().answered() {
+            xaml::answered();
         }
     }
 
@@ -363,7 +399,7 @@ where
 
 impl<P, W, V> Component for Host<P, W, V>
 where
-    P: Program + 'static,
+    P: Pressed + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
@@ -432,16 +468,24 @@ where
             unfilled: RefCell::new(None),
             pressed: None,
             before: None,
+            news: 0,
         }
     }
 
     fn update(&mut self, message: Self::Message, context: &ComponentContext<'_, Self>) {
         match message {
-            Event::Did(message) => self.running.step(message),
-            Event::Pressed(message, paired, ran) => self.press(message, paired, ran),
+            Event::Did(message) => {
+                self.running.step(message);
+                self.answer();
+            }
+            Event::Pressed(message, paired, ran, news) => self.press(message, paired, ran, news),
             Event::Woken => {
                 Self::hand(context);
-                self.running.turn(TURN);
+                if self.running.turn(TURN).stepped > 0 {
+                    self.news = self.news.saturating_add(1);
+                    xaml::news();
+                }
+                self.answer();
                 Self::wait(&self.threads, context);
             }
             Event::Opened => {
@@ -476,6 +520,7 @@ where
     fn view(&self, _input: &Self::Input, context: &mut ViewContext<'_, Self>) -> View {
         let messages = Messages {
             sender: context.sender(),
+            news: self.news,
         };
         let ((window, asks), arrivals) =
             arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)));
@@ -546,7 +591,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// executable nor installed - or ended the window itself.
 pub fn run<P, W, V>(program: P, effects: Vec<P::Effect>, performer: W, view: V) -> Result<(), Fault>
 where
-    P: Program + 'static,
+    P: Pressed + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,

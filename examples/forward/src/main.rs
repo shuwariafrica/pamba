@@ -50,7 +50,7 @@ mod shown {
     use std::thread::{self, ThreadId};
     use std::time::{Duration, Instant};
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Button, Orientation, StackPanel, Thickness, WindowPlacement, WindowVisuals,
     };
@@ -174,6 +174,13 @@ mod shown {
                 }
                 Message::CloseWithWorkKept => vec![Effect::CloseWithWorkKept],
             }
+        }
+    }
+
+    // No control here is wired as a press, so no press waits on what it asked for.
+    impl Pressed for Forward {
+        fn answered(&self) -> bool {
+            true
         }
     }
 

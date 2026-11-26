@@ -16,6 +16,7 @@
 //! to compare.
 
 use std::cell::{Cell, RefCell};
+use std::thread::LocalKey;
 
 use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref};
 use windows_reference::IReference;
@@ -105,9 +106,10 @@ pub(crate) fn gone() {
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(held);
     PAIRING.with_borrow_mut(Pairing::forget);
-    SHOWN.set(Shown::Unwatched);
-    let asked = ASKED.with_borrow_mut(Option::take);
-    drop(asked);
+    for wait in [Wait::Press, Wait::News] {
+        wait.set(Shown::Unwatched);
+        wait.let_go();
+    }
 }
 
 fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
@@ -349,12 +351,83 @@ fn control_of(element: Option<IInspectable>) -> Option<Control> {
 thread_local! {
     /// What the root has heard that a click may be the press of.
     static PAIRING: RefCell<Pairing<Control>> = RefCell::new(Pairing::default());
+    /// How far what the last press taken came to has been shown.
     static SHOWN: Cell<Shown> = const { Cell::new(Shown::Unwatched) };
-    /// The next frame asked for. It is never given twice on a thread, so that a mark left on the
+    /// How far the drawing that followed the last news has been shown.
+    static NEWS: Cell<Shown> = const { Cell::new(Shown::Unwatched) };
+    /// The next frame asked for, after a press or after news. It is never given twice on a thread, so that a mark left on the
     /// queue by a window gone ends no wait of the next.
     static ASKINGS: Cell<u64> = const { Cell::new(0) };
-    /// The handler of the one frame asked for, until it comes.
+    /// The handler of the frame asked for after a press, until it comes.
     static ASKED: RefCell<Option<EventRevoker>> = const { RefCell::new(None) };
+    /// The handler of the frame asked for after news, until it comes.
+    static NEWS_ASKED: RefCell<Option<EventRevoker>> = const { RefCell::new(None) };
+}
+
+/// What a frame is asked for, each with its own [`Shown`] and its own frame asked.
+#[derive(Clone, Copy)]
+enum Wait {
+    /// What the last press taken came to.
+    Press,
+    /// The drawing that followed the last news.
+    News,
+}
+
+impl Wait {
+    fn shown(self) -> &'static LocalKey<Cell<Shown>> {
+        match self {
+            Self::Press => &SHOWN,
+            Self::News => &NEWS,
+        }
+    }
+
+    fn get(self) -> Shown {
+        self.shown().get()
+    }
+
+    fn set(self, shown: Shown) {
+        self.shown().set(shown);
+    }
+
+    fn asked(self) -> &'static LocalKey<RefCell<Option<EventRevoker>>> {
+        match self {
+            Self::Press => &ASKED,
+            Self::News => &NEWS_ASKED,
+        }
+    }
+
+    /// The frame asked for is let go, where one is.
+    fn let_go(self) {
+        let asked = self.asked().with_borrow_mut(Option::take);
+        // Dropped outside the borrow: removing the handler calls into XAML.
+        drop(asked);
+    }
+
+    /// Asks XAML for its next frame, once, for this wait, which now awaits `asking`; and when it
+    /// comes a mark is put on the window's queue, which ends the wait where no frame was drawn
+    /// before it ran.
+    fn ask(self, asking: Asking) {
+        let asked = CompositionTarget::Rendering(move |_, _| {
+            self.set(self.get().frame());
+            put(move || self.set(self.get().marked(asking, clock::now())));
+            // Let go once this handler has returned: the revoker is taken out of its cell first.
+            self.let_go();
+        });
+        // Where XAML refuses, no frame is asked and the wait ends at the next frame drawn for
+        // another reason: until then a press is early, which is the side the rule errs to.
+        let asked = asked.ok();
+        let replaced = self
+            .asked()
+            .with_borrow_mut(|held| std::mem::replace(held, asked));
+        drop(replaced);
+    }
+}
+
+/// The next frame asked for on this thread.
+fn asking() -> Asking {
+    let asking = Asking(ASKINGS.get());
+    ASKINGS.set(asking.0.wrapping_add(1));
+    asking
 }
 
 /// The root's handlers, for the window's life: each routed event with the handler XAML was given,
@@ -418,9 +491,12 @@ impl Hearing {
             content.AddHandler(event, handler, true)?;
         }
         // Of the frame asked for alone: a frame the window draws for its own reasons before then
-        // drew before the press's step was shown.
+        // drew before the press's step, or the news, was shown.
         let rendered = CompositionTarget::Rendered(|_, _| {
-            SHOWN.set(SHOWN.get().drawn(clock::now()));
+            let now = clock::now();
+            for wait in [Wait::Press, Wait::News] {
+                wait.set(wait.get().drawn(now));
+            }
         })?;
         Ok(Self {
             content,
@@ -470,31 +546,46 @@ fn put(work: impl Fn() + Send + Sync + 'static) {
         .and_then(|queue| queue.TryEnqueueWithPriority(DispatcherQueuePriority::Normal, &handler));
 }
 
-/// A press has been taken and its step has ended: XAML is asked for its next frame, once, which
-/// shows what the press did, or comes with nothing to draw where the step changed nothing; and
-/// when it comes a mark is put on the window's queue, which ends the wait where no frame was
-/// drawn before it ran.
-pub(crate) fn await_shown() {
-    let asking = Asking(ASKINGS.get());
-    ASKINGS.set(asking.0.wrapping_add(1));
-    SHOWN.set(Shown::Awaiting(asking));
-    let asked = CompositionTarget::Rendering(move |_, _| {
-        SHOWN.set(SHOWN.get().frame());
-        put(move || SHOWN.set(SHOWN.get().marked(asking, clock::now())));
-        // Let go once this handler has returned: the revoker is taken out of its cell first.
-        let asked = ASKED.with_borrow_mut(Option::take);
-        drop(asked);
-    });
-    // Where XAML refuses, no frame is asked and the wait ends at the next frame drawn for another
-    // reason: until then a press is early, which is the side the rule errs to.
-    let asked = asked.ok();
-    let replaced = ASKED.with_borrow_mut(|held| std::mem::replace(held, asked));
-    drop(replaced);
+/// A press has been taken and its step has ended: until a step leaves the program answered, no
+/// frame is asked for and every press is early. A frame asked for the press before is let go.
+pub(crate) fn taken() {
+    Wait::Press.let_go();
+    Wait::Press.set(Shown::Unanswered);
+}
+
+/// A step has ended with the program answered. Where a press taken waits on that, XAML is asked
+/// for its next frame, once, which shows what the press came to, or comes with nothing to draw
+/// where the state shows nothing new; and when it comes a mark is put on the window's queue,
+/// which ends the wait where no frame was drawn before it ran.
+pub(crate) fn answered() {
+    let shown = Wait::Press.get();
+    if shown != Shown::Unanswered {
+        return;
+    }
+    let asking = asking();
+    Wait::Press.set(shown.answered(asking));
+    Wait::Press.ask(asking);
+}
+
+/// A turn has taken news from the loop's mailbox and stepped it: XAML is asked for its next frame,
+/// once, which shows the drawing that followed it, and a frame asked for earlier news is let go.
+pub(crate) fn news() {
+    Wait::News.let_go();
+    let asking = asking();
+    Wait::News.set(Shown::Awaiting(asking));
+    Wait::News.ask(asking);
 }
 
 /// From when a press counts: always before the first press is taken, and after one from the first
-/// frame drawn after the frame asked for after its step, or from the mark put when that frame
-/// came where it ran first.
+/// frame drawn after the frame asked for once the program was answered, or from the mark put when
+/// that frame came where it ran first.
 pub(crate) fn counts() -> Counts {
-    SHOWN.get().counts()
+    Wait::Press.get().counts()
+}
+
+/// From when a press counts by the news: always before news first comes, and after it from the
+/// first frame drawn after the frame asked for, or from the mark put when that frame came where it
+/// ran first.
+pub(crate) fn news_counts() -> Counts {
+    Wait::News.get().counts()
 }

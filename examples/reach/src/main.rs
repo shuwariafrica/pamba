@@ -33,7 +33,7 @@ mod shown {
     use std::io::Write as _;
     use std::path::PathBuf;
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Border, Button, FocusEventInfo, HorizontalAlignment, InputModifiers,
         InputSystemCursorShape, KeyEventInfo, Orientation, PointerEventInfo, ScrollViewer,
@@ -187,6 +187,13 @@ mod shown {
                     ]
                 }
             }
+        }
+    }
+
+    // No control here is wired as a press, so no press waits on what it asked for.
+    impl Pressed for Reach {
+        fn answered(&self) -> bool {
+            true
         }
     }
 

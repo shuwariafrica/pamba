@@ -2,7 +2,7 @@
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use pamba::{Never, Program};
+use pamba::{Never, Pressed, Program};
 
 /// How many times the button was pressed.
 struct Counter {
@@ -25,6 +25,13 @@ impl Program for Counter {
             Message::Pressed => self.count += 1,
         }
         Vec::new()
+    }
+}
+
+// No control here is wired as a press, so no press waits on what it asked for.
+impl Pressed for Counter {
+    fn answered(&self) -> bool {
+        true
     }
 }
 

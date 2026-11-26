@@ -379,7 +379,7 @@ mod shown {
     use std::thread;
     use std::time::Duration;
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Border, HorizontalAlignment, TextBlock, ThemeBrush, VerticalAlignment, WindowPlacement,
         WindowSize, WindowVisuals,
@@ -460,6 +460,13 @@ mod shown {
                     placed.width, placed.height, placed.x, placed.y, placed.maximized
                 ))],
             }
+        }
+    }
+
+    // No control here is wired as a press, so no press waits on what it asked for.
+    impl Pressed for Fill {
+        fn answered(&self) -> bool {
+            true
         }
     }
 
