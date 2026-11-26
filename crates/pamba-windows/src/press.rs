@@ -1,8 +1,10 @@
 //! Whether a press the person made is taken, judged from values alone.
 //!
-//! A press is judged by five things: the instant from which a press counts, the instant her hand
-//! made it, whether it is one gesture with the hand's press before it, whether it fell on the
-//! control she pressed last, and whether a hand made it at all. A hand's press is one gesture with
+//! A press is judged by the instants from which a press counts, one by what her last press came to
+//! and one by the last news the program took; by whether the program says its state holds what
+//! her last press came to; by whether its callback was drawn before that news; and by the instant
+//! her hand made it, whether it is one gesture with the hand's press before it, whether it fell on
+//! the control she pressed last, and whether a hand made it at all. A hand's press is one gesture with
 //! the hand's press judged just before it where both fell on one control within her double-press
 //! time, by the inputs' own instants, whatever came of that one; so of a quick run on one control
 //! the first alone is judged as a press. A press asked through UI
@@ -22,28 +24,31 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct At(pub(crate) u64);
 
-/// From when a press counts.
+/// From when a press counts, by what one thing came to: her last press taken, or the last news.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Counts {
-    /// No press has been taken in this window: every press counts.
+    /// There has been no such thing in this window: every press counts.
     Always,
-    /// A press has been taken, and the drawing that followed it is not yet on the screen.
+    /// What it came to is not yet on the screen.
     NotYet,
-    /// The drawing that followed the last press taken was on the screen at this instant.
+    /// What it came to was on the screen at this instant.
     From(At),
 }
 
-/// One frame asked for after a press taken, so that the mark put when it came is told from a mark
-/// put for an earlier one.
+/// One frame asked for after a press taken or after news, so that the mark put when it came is told
+/// from a mark put for an earlier one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Asking(pub(crate) u64);
 
-/// How far what the last press taken did has been shown, from which [`Counts`] follows.
+/// How far what the last press taken came to, or the last news, has been shown, from which
+/// [`Counts`] follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Shown {
-    /// No press has been taken.
+    /// No press has been taken, or no news has come.
     Unwatched,
-    /// A press has been taken, and the frame asked for after its step has not come.
+    /// A press has been taken, and the program is not answered: no frame is asked for.
+    Unanswered,
+    /// The frame asked for, once the program was answered or once news came, has not come.
     Awaiting(Asking),
     /// That frame came, and since then no frame was drawn and the mark put then has not run.
     Framed(Asking),
@@ -53,6 +58,16 @@ pub(crate) enum Shown {
 }
 
 impl Shown {
+    /// A step has left the program answered: where a press taken waits on that, the frame of
+    /// `asking` is asked for now. Asked once, it is not asked again.
+    #[must_use]
+    pub(crate) fn answered(self, asking: Asking) -> Self {
+        match self {
+            Self::Unanswered => Self::Awaiting(asking),
+            other => other,
+        }
+    }
+
     /// The frame asked for came.
     #[must_use]
     pub(crate) fn frame(self) -> Self {
@@ -86,7 +101,7 @@ impl Shown {
     pub(crate) fn counts(self) -> Counts {
         match self {
             Self::Unwatched => Counts::Always,
-            Self::Awaiting(_) | Self::Framed(_) => Counts::NotYet,
+            Self::Unanswered | Self::Awaiting(_) | Self::Framed(_) => Counts::NotYet,
             Self::Showing(at) => Counts::From(at),
         }
     }
@@ -122,35 +137,58 @@ pub(crate) enum Judged {
     Taken,
     /// It is the second activation of one gesture, and no press.
     SameGesture,
-    /// It was made before she was shown what her last press did, on the same control: nothing
-    /// comes of it.
-    SamePress,
-    /// It was made before she was shown what her last press did, on another control: the program
-    /// says what is taken in its place.
+    /// It was made on the control she pressed last, before she was shown what that press came
+    /// to: the program's `again` says what is taken in its place.
+    Again,
+    /// It is early in any other way: the program's `early` says what is taken in its place.
     Early,
 }
 
-/// What comes of `press`, given from when a press counts and the control of the last press taken.
-pub(crate) fn judge<C: PartialEq>(counts: Counts, last: Option<&C>, press: &Press<C>) -> Judged {
+/// What a press is judged by beside her last press: the news, and the program's own word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Beside {
+    /// From when a press counts by the last news the program took.
+    pub(crate) news: Counts,
+    /// The press's callback was made by a drawing older than the last news.
+    pub(crate) drawn_before_news: bool,
+    /// The program says its state holds what her last press came to.
+    pub(crate) answered: bool,
+}
+
+/// What comes of `press`, given from when a press counts by her last press, the control of that
+/// press, and what stands beside it.
+pub(crate) fn judge<C: PartialEq>(
+    counts: Counts,
+    last: Option<&C>,
+    beside: Beside,
+    press: &Press<C>,
+) -> Judged {
     if press.gesture {
         return Judged::SameGesture;
     }
-    let early = match counts {
+    let by_last = early_by(counts, press);
+    if !by_last && !early_by(beside.news, press) && !beside.drawn_before_news && beside.answered {
+        return Judged::Taken;
+    }
+    // A press whose control is not known is never made again: it is told, never dropped. One early
+    // by the news or by the program's word alone goes to `early` whichever control it fell on:
+    // what her last press came to has been shown, so it is no press made again.
+    let again = by_last
+        && press
+            .control
+            .as_ref()
+            .is_some_and(|control| last == Some(control));
+    if again { Judged::Again } else { Judged::Early }
+}
+
+/// Whether `press` was made before what `counts` waits on was shown.
+fn early_by<C>(counts: Counts, press: &Press<C>) -> bool {
+    match counts {
         Counts::Always => false,
         Counts::NotYet => true,
         // Where the grain leaves it in doubt whether her hand moved before the drawing was shown,
         // it did.
         Counts::From(shown) => press.made.0 <= shown.0.saturating_add(press.grain),
-    };
-    // A press whose control is not known is never the same press: it is told, never dropped.
-    let same = press
-        .control
-        .as_ref()
-        .is_some_and(|control| last == Some(control));
-    match (early, same) {
-        (false, _) => Judged::Taken,
-        (true, true) => Judged::SamePress,
-        (true, false) => Judged::Early,
     }
 }
 
@@ -350,9 +388,21 @@ impl<C: PartialEq + Clone> Pairing<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Asking, At, Before, By, Counts, Judged, Key, Mark, Paired, Pairing, Press, Shown, invoked,
-        judge, judged, same_gesture,
+        Asking, At, Before, Beside, By, Counts, Judged, Key, Mark, Paired, Pairing, Press, Shown,
+        invoked, judged, same_gesture,
     };
+
+    /// Nothing beside her last press: no news, and a program answered throughout.
+    const QUIET: Beside = Beside {
+        news: Counts::Always,
+        drawn_before_news: false,
+        answered: true,
+    };
+
+    /// What comes of `press` by her last press alone, with nothing beside it.
+    fn judge(counts: Counts, last: Option<&char>, press: &Press<char>) -> Judged {
+        super::judge(counts, last, QUIET, press)
+    }
 
     const SHOWN: At = At(1_000_000);
     const GRAIN: u64 = 16_000;
@@ -395,7 +445,7 @@ mod tests {
         let made = SHOWN.0 - 1;
         assert_eq!(
             judge(Counts::From(SHOWN), Some(&'a'), &press(made, 'a')),
-            Judged::SamePress
+            Judged::Again
         );
     }
 
@@ -413,7 +463,7 @@ mod tests {
         let made = SHOWN.0 + 10 * GRAIN;
         assert_eq!(
             judge(Counts::NotYet, Some(&'a'), &press(made, 'a')),
-            Judged::SamePress
+            Judged::Again
         );
         assert_eq!(
             judge(Counts::NotYet, Some(&'a'), &press(made, 'b')),
@@ -787,6 +837,167 @@ mod tests {
             grain: 0,
             ..press(SHOWN.0 - 1, 'a')
         };
-        assert_eq!(judge(counts, Some(&'a'), &second), Judged::SamePress);
+        assert_eq!(judge(counts, Some(&'a'), &second), Judged::Again);
+    }
+
+    /// What stands beside her last press while the program says it is not answered.
+    const UNANSWERED: Beside = Beside {
+        answered: false,
+        ..QUIET
+    };
+
+    #[test]
+    fn a_press_taken_whose_step_leaves_the_program_unanswered_counts_none_after_it() {
+        let counts = Shown::Unanswered.counts();
+        assert_eq!(counts, Counts::NotYet);
+        let made = SHOWN.0 + 10 * SECOND;
+        let judging = |control| super::judge(counts, Some(&'a'), UNANSWERED, &press(made, control));
+        assert_eq!(judging('b'), Judged::Early);
+        assert_eq!(judging('a'), Judged::Again);
+    }
+
+    #[test]
+    fn the_frame_is_asked_for_at_the_first_step_that_leaves_the_program_answered() {
+        let awaiting = Shown::Unanswered.answered(ASKING);
+        assert_eq!(awaiting, Shown::Awaiting(ASKING));
+        // A later step that leaves it answered asks no other frame.
+        assert_eq!(awaiting.answered(Asking(ASKING.0 + 1)), awaiting);
+        let framed = awaiting.frame();
+        assert_eq!(framed.answered(Asking(ASKING.0 + 1)), framed);
+        let showing = framed.drawn(SHOWN);
+        assert_eq!(showing.answered(Asking(ASKING.0 + 1)), showing);
+        // Where no press was taken, nothing waits on an answer.
+        assert_eq!(Shown::Unwatched.answered(ASKING), Shown::Unwatched);
+    }
+
+    #[test]
+    fn once_answered_a_press_at_the_frames_instant_or_before_is_early_and_one_after_it_is_taken() {
+        let counts = Shown::Unanswered
+            .answered(ASKING)
+            .frame()
+            .drawn(SHOWN)
+            .counts();
+        assert_eq!(counts, Counts::From(SHOWN));
+        let at = |made| Press {
+            grain: 0,
+            ..press(made, 'b')
+        };
+        assert_eq!(judge(counts, Some(&'a'), &at(SHOWN.0 - 1)), Judged::Early);
+        assert_eq!(judge(counts, Some(&'a'), &at(SHOWN.0)), Judged::Early);
+        assert_eq!(judge(counts, Some(&'a'), &at(SHOWN.0 + 1)), Judged::Taken);
+    }
+
+    #[test]
+    fn a_frame_or_a_mark_while_the_program_is_unanswered_changes_nothing() {
+        let unanswered = Shown::Unanswered;
+        assert_eq!(unanswered.frame(), unanswered);
+        assert_eq!(unanswered.drawn(SHOWN), unanswered);
+        assert_eq!(unanswered.marked(ASKING, SHOWN), unanswered);
+    }
+
+    /// The instant the drawing that followed the last news was shown.
+    const NEWS: At = At(SHOWN.0 + 10 * SECOND);
+
+    /// What stands beside her last press once the news's drawing was shown at [`NEWS`].
+    const NEWS_SHOWN: Beside = Beside {
+        news: Counts::From(NEWS),
+        ..QUIET
+    };
+
+    #[test]
+    fn a_press_made_at_or_before_the_news_was_shown_is_early_on_any_control_and_after_it_taken() {
+        let at = |made, control| Press {
+            grain: 0,
+            ..press(made, control)
+        };
+        let counts = Counts::From(SHOWN);
+        let judging =
+            |made, control| super::judge(counts, Some(&'a'), NEWS_SHOWN, &at(made, control));
+        assert_eq!(judging(NEWS.0 - 1, 'b'), Judged::Early);
+        assert_eq!(judging(NEWS.0, 'b'), Judged::Early);
+        assert_eq!(judging(NEWS.0, 'a'), Judged::Early);
+        assert_eq!(judging(NEWS.0 + 1, 'b'), Judged::Taken);
+        assert_eq!(judging(NEWS.0 + 1, 'a'), Judged::Taken);
+    }
+
+    #[test]
+    fn while_the_news_is_not_yet_shown_every_press_is_early() {
+        let beside = Beside {
+            news: Shown::Awaiting(ASKING).frame().counts(),
+            ..QUIET
+        };
+        let made = NEWS.0 + 10 * SECOND;
+        for control in ['a', 'b'] {
+            assert_eq!(
+                super::judge(
+                    Counts::From(SHOWN),
+                    Some(&'a'),
+                    beside,
+                    &press(made, control)
+                ),
+                Judged::Early
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_whose_callback_was_drawn_before_the_news_is_early_whatever_its_instant() {
+        let beside = Beside {
+            drawn_before_news: true,
+            ..NEWS_SHOWN
+        };
+        let made = NEWS.0 + 10 * SECOND;
+        for control in ['a', 'b'] {
+            assert_eq!(
+                super::judge(
+                    Counts::From(SHOWN),
+                    Some(&'a'),
+                    beside,
+                    &press(made, control)
+                ),
+                Judged::Early
+            );
+        }
+    }
+
+    #[test]
+    fn a_press_early_by_her_last_press_and_by_the_news_on_the_control_pressed_last_is_made_again() {
+        let beside = Beside {
+            news: Counts::NotYet,
+            ..QUIET
+        };
+        let made = NEWS.0;
+        assert_eq!(
+            super::judge(Counts::NotYet, Some(&'a'), beside, &press(made, 'a')),
+            Judged::Again
+        );
+        assert_eq!(
+            super::judge(Counts::NotYet, Some(&'a'), beside, &press(made, 'b')),
+            Judged::Early
+        );
+    }
+
+    #[test]
+    fn an_invoke_that_ran_within_her_double_press_time_after_the_news_was_shown_is_early() {
+        let counts = Counts::From(SHOWN);
+        let judging = |ran| super::judge(counts, Some(&'a'), NEWS_SHOWN, &invoke(ran));
+        assert_eq!(judging(NEWS.0 + DOUBLE - 1), Judged::Early);
+        assert_eq!(judging(NEWS.0 + DOUBLE + 1), Judged::Taken);
+    }
+
+    #[test]
+    fn a_press_while_the_program_is_unanswered_for_no_press_of_hers_is_early_on_any_control() {
+        let made = SHOWN.0 + 10 * SECOND;
+        for control in ['a', 'b'] {
+            assert_eq!(
+                super::judge(
+                    Counts::From(SHOWN),
+                    Some(&'a'),
+                    UNANSWERED,
+                    &press(made, control)
+                ),
+                Judged::Early
+            );
+        }
     }
 }
