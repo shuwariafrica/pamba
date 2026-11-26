@@ -15,6 +15,12 @@
 //! field that carries the shared name itself; the field inside the expander; and the new field.
 //! A place whose border carries no reference of its name leaves the keyboard on the press that
 //! asked, so the first answer is the first to differ.
+//!
+//! Started with `--given-twice` after the log's path, it gives one name to two fields and a press
+//! that asks the keyboard of it, and writes what the layer tells it (`Window::on_told`) to the log
+//! as a `told:` line: the name and the two places in this source that gave it. Without the layer's
+//! rule it ends at its first drawing. With `steps-given-twice.txt` the hand reads the first field
+//! (`expected-answers-given-twice.txt`), and the log is `expected-log-given-twice.txt`.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -39,7 +45,7 @@ mod shown {
         Border, Button, CalendarDatePicker, ElementRef, Expander, FocusEventInfo, StackPanel,
         TextBlock, TextBox, Thickness, View, WindowPlacement, WindowVisuals,
     };
-    use pamba_windows::{Fault, Messages, Window};
+    use pamba_windows::{Fault, Messages, Told, Window};
 
     /// The names the drawing gives.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -51,6 +57,7 @@ mod shown {
         Shared,
         Closed,
         New,
+        GivenTwice,
     }
 
     struct Inside {
@@ -61,15 +68,25 @@ mod shown {
         open: bool,
         new: bool,
         twice: bool,
+        names: Names,
     }
 
-    #[derive(Clone, Copy, Debug)]
+    /// How many fields the drawing gives one name.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Names {
+        Once,
+        /// One name to two fields, as `--given-twice` asks.
+        GivenTwice,
+    }
+
+    #[derive(Clone, Debug)]
     enum Message {
         Ask(Name),
         Twice,
         Open,
         Draw,
         FieldTook,
+        Told(Told),
     }
 
     #[derive(Debug)]
@@ -106,6 +123,10 @@ mod shown {
                 Message::Draw => {
                     self.new = true;
                     vec![Effect::Ask(Name::New)]
+                }
+                Message::Told(told) => {
+                    write(&self.log, &format!("told: {told}"));
+                    Vec::new()
                 }
             }
         }
@@ -167,7 +188,7 @@ mod shown {
     }
 
     fn view(inside: &Inside, messages: &Messages<Message>) -> Window {
-        let presses = vec![
+        let mut presses = vec![
             press("Ask the day", Message::Ask(Name::Day), messages),
             press("Ask the words", Message::Ask(Name::Words), messages),
             press(
@@ -225,6 +246,23 @@ mod shown {
         if inside.new {
             places.push(pamba_windows::place(Name::New, field("The new field")).into());
         }
+        if inside.names == Names::GivenTwice {
+            presses.push(press(
+                "Ask the name given twice",
+                Message::Ask(Name::GivenTwice),
+                messages,
+            ));
+            places.push(
+                field("The first given the name")
+                    .element_ref(&pamba_windows::named(Name::GivenTwice))
+                    .into(),
+            );
+            places.push(
+                field("The second given the name")
+                    .element_ref(&pamba_windows::named(Name::GivenTwice))
+                    .into(),
+            );
+        }
         let content = StackPanel::new()
             .spacing(8.0)
             .margin(Thickness::uniform(16.0))
@@ -241,12 +279,22 @@ mod shown {
                 height: 900,
                 maximized: false,
             }))
+            .on_told(messages.callback(Message::Told))
     }
 
     pub(super) fn run() -> Result<(), Fault> {
-        let log = std::env::args_os()
-            .nth(1)
+        let mut arguments = std::env::args_os().skip(1);
+        let log = arguments
+            .next()
             .map_or_else(|| PathBuf::from("inside.log"), PathBuf::from);
+        let names = if arguments
+            .next()
+            .is_some_and(|switch| switch == "--given-twice")
+        {
+            Names::GivenTwice
+        } else {
+            Names::Once
+        };
         write(&log, "started");
         let round_field = ElementRef::new();
         pamba_windows::run(
@@ -256,10 +304,55 @@ mod shown {
                 open: false,
                 new: false,
                 twice: false,
+                names,
             },
             Vec::new(),
             Hand { log, round_field },
             view,
         )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::path::PathBuf;
+
+        use pamba::{GivenTo, Slip};
+        use pamba_windows::slips;
+        use pamba_windows::ui::ElementRef;
+
+        use super::{Inside, Names, view};
+
+        fn inside(names: Names) -> Inside {
+            Inside {
+                log: PathBuf::new(),
+                round_field: ElementRef::new(),
+                open: false,
+                new: false,
+                twice: false,
+                names,
+            }
+        }
+
+        #[test]
+        fn without_its_switch_the_drawing_slips_on_nothing() {
+            assert_eq!(slips(&inside(Names::Once), view), []);
+        }
+
+        #[test]
+        fn with_its_switch_the_drawing_gives_one_name_to_two_fields() {
+            let slipped = slips(&inside(Names::GivenTwice), view);
+            let [Slip::GivenTwice(twice)] = slipped.as_slice() else {
+                panic!("one name was given twice, and nothing else slipped: {slipped:?}");
+            };
+            assert_eq!(
+                (twice.name.as_str(), twice.to, twice.times),
+                ("GivenTwice", GivenTo::Control, 2)
+            );
+            assert_eq!((twice.first.file(), twice.again.file()), (file!(), file!()));
+            assert!(
+                twice.first.line() < twice.again.line(),
+                "the fields' places: {twice:?}"
+            );
+        }
     }
 }

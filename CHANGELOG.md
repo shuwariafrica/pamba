@@ -32,7 +32,7 @@ carries over.
   Microsoft's `windows-reactor`, whose controls are all under `ui`. A moment after the window first
   stands, the layer checks that its content fills it, and where it does not, has Windows tell the
   window its size again. The check reads the size the content is laid out at as well as the size of
-  its child window, and `Window::on_unfilled` tells the program what it found and mended, as an
+  its child window, and `Window::on_told` tells the program what it found and mended, as an
   `Unfilled` that says itself in one plain sentence for the program's log. `Messages` turns what a
   control reports into a message of the program's, and `Messages::routed` lets a program take a key
   or a pointer for itself. `Messages::press` wires a control's press so that it is taken once: of
@@ -68,6 +68,15 @@ carries over.
   time zone the computer is in. `CalendarDay::new` says why three figures are no day (`NoDay`), and
   `ui::Days` holds the days a picker offers with the day it holds among them, refusing a day that is
   not offered (`NotOffered`): Windows would show another day in its place.
+- A name a drawing gives to two controls, or to two places, does not end the program: the first
+  in the drawing's order keeps the name, and the end of the drawing tells of it as a `Slip`, with
+  the name and the two lines of the program's code that gave it. `named` and `place` take any name
+  that is `Debug`, and a program's wrapper of either is `#[track_caller]`, so that the line told is
+  the drawing's. `Places::end` gives a drawing's slips. `Window::on_told` is the window's one
+  callback for what the layer tells: a `Told`, an unfilled start or a slip, each told once.
+  `slips` reads one drawing's slips with no window, for a case over every state a program can be
+  in. `Slip` and `Told` gain kinds as the layer learns to find them, and a program takes those it
+  does not name in one arm.
 - `pamba-windows-build`, what the build script of a program on the Windows layer calls, so that
   the program starts on a Windows computer that has no Windows App Runtime installed. It stages
   the runtime beside the executable, with the licence texts of its two packages in `licenses`,

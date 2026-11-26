@@ -10,6 +10,11 @@
 //! is resolved. Windows' date picker holds an instant, whose day depends on where the computer
 //! is. [`CalendarDay`] is a day as a program holds one, and [`DayPicker`] gives the picker a day
 //! and takes one from it.
+//!
+//! The layer beneath does not refuse four things a drawing can hold: it ends the program at the
+//! drawing, and this layer cannot check them first. They are an [`ElementRef`] of the program's
+//! own making given to two controls, one [`Key`] given to two children of one element, a drawing
+//! more than 128 deep or of 65,536 objects or more, and a number that is not finite.
 
 pub use windows_reactor::*;
 

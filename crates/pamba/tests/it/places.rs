@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::panic::Location;
 
 use pamba::Places;
 
@@ -24,9 +25,9 @@ fn draw(places: &mut Places<u32>, made: &Made, names: &[Place]) -> Vec<u32> {
     places.begin();
     let references = names
         .iter()
-        .map(|name| places.named(*name, || made.next()))
+        .map(|name| places.named(*name, Location::caller(), || made.next()))
         .collect();
-    places.end();
+    assert_eq!(places.end(), [], "a name was told as given twice");
     references
 }
 
@@ -256,19 +257,31 @@ fn give(
 ) -> (Option<u32>, Option<u32>) {
     places.begin();
     let got = match gives {
-        Gives::Control => (Some(places.named(name, || made.next())), None),
-        Gives::Place => (None, Some(places.place(name, || made.next()))),
+        Gives::Control => (
+            Some(places.named(name, Location::caller(), || made.next())),
+            None,
+        ),
+        Gives::Place => (
+            None,
+            Some(places.place(name, Location::caller(), || made.next())),
+        ),
         Gives::Both => {
-            let control = places.named(name, || made.next());
-            (Some(control), Some(places.place(name, || made.next())))
+            let control = places.named(name, Location::caller(), || made.next());
+            (
+                Some(control),
+                Some(places.place(name, Location::caller(), || made.next())),
+            )
         }
         Gives::PlaceThenControl => {
-            let place = places.place(name, || made.next());
-            (Some(places.named(name, || made.next())), Some(place))
+            let place = places.place(name, Location::caller(), || made.next());
+            (
+                Some(places.named(name, Location::caller(), || made.next())),
+                Some(place),
+            )
         }
         Gives::Nothing => (None, None),
     };
-    places.end();
+    assert_eq!(places.end(), [], "a name was told as given twice");
     got
 }
 

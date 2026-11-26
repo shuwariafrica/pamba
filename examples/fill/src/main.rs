@@ -14,9 +14,9 @@
 //! which holds the window's content. Either is wrong where it differs from the window's client
 //! rectangle by more than two pixels either way.
 //!
-//! What the layer tells the program of a window it did not find filled (`Window::on_unfilled`)
-//! is written when it is told as two lines, its sentence and its value, and each placement it is
-//! told (`Window::on_placement`) as another:
+//! What the layer tells the program of a window it did not find filled (`Window::on_told`) is
+//! written when it is told as two lines, its sentence and its value, anything else the layer
+//! tells as its sentence, and each placement it is told (`Window::on_placement`) as another:
 //!
 //! ```text
 //! told: the area that holds the window's content stood smaller than the window; the window was mended 1 time, and the content was then found to fill it
@@ -384,7 +384,7 @@ mod shown {
         Border, HorizontalAlignment, TextBlock, ThemeBrush, VerticalAlignment, WindowPlacement,
         WindowSize, WindowVisuals,
     };
-    use pamba_windows::{Fault, Messages, Unfilled, Window};
+    use pamba_windows::{Fault, Messages, Told, Window};
 
     use crate::windows::{induce, induce_layout, reading};
 
@@ -405,11 +405,11 @@ mod shown {
         Layout,
     }
 
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Debug)]
     enum Message {
         Sized(WindowSize),
         Read,
-        Told(Unfilled),
+        Told(Told),
         Placed(WindowPlacement),
     }
 
@@ -451,10 +451,11 @@ mod shown {
                     }
                     effects
                 }
-                Message::Told(told) => vec![
-                    Effect::Note(format!("told: {told}")),
-                    Effect::Note(format!("told value: {told:?}")),
+                Message::Told(Told::Unfilled(unfilled)) => vec![
+                    Effect::Note(format!("told: {unfilled}")),
+                    Effect::Note(format!("told value: {unfilled:?}")),
                 ],
+                Message::Told(other) => vec![Effect::Note(format!("told: {other}"))],
                 Message::Placed(placed) => vec![Effect::Note(format!(
                     "placed: {}x{} at {}, {}, maximised {}",
                     placed.width, placed.height, placed.x, placed.y, placed.maximized
@@ -530,7 +531,7 @@ mod shown {
                 maximized: true,
             }))
             .on_size(messages.callback(Message::Sized))
-            .on_unfilled(messages.callback(Message::Told))
+            .on_told(messages.callback(Message::Told))
             .on_placement(messages.callback(Message::Placed))
     }
 

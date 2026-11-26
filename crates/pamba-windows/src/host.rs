@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use pamba::{Dispatcher, Loop, Performer, Pressed, Program};
+use pamba::{Dispatcher, Loop, Performer, Pressed, Program, Slip};
 use windows_reactor::{
     App, Border, Callback, Component, ComponentContext, ComponentTimer, CompositionHostEvent,
     ElementObservation, ElementRef, FocusEventInfo, Grid, KeyEventInfo, LocalSender,
@@ -21,7 +21,7 @@ use crate::press::{
     At, Before, Beside, By, Judged, Paired, Press, invoked, judge, judged, same_gesture,
 };
 use crate::threads::Threads;
-use crate::unfilled::Unfilled;
+use crate::told::Told;
 use crate::watch;
 use crate::window::Window;
 use crate::window_thread;
@@ -54,12 +54,25 @@ impl Error for Fault {}
 
 /// Turns what a control reports into a message of the program's.
 pub struct Messages<M> {
-    sender: LocalSender<Event<M>>,
+    /// None in a drawing made with no window, whose callbacks send nowhere.
+    sender: Option<LocalSender<Event<M>>>,
     /// How many turns had taken news from the loop's mailbox when this drawing was made.
     news: u64,
 }
 
 impl<M: 'static> Messages<M> {
+    /// A callback that sends what `event` makes of the value it is called with, or nothing in a
+    /// drawing made with no window.
+    fn sending<T, F>(&self, event: F) -> Callback<T>
+    where
+        F: Fn(T) -> Event<M> + 'static,
+    {
+        match &self.sender {
+            Some(sender) => sender.callback(event),
+            None => Callback::new(|_: T| ()),
+        }
+    }
+
     /// A callback that sends what `map` makes of the value a control reports, each time it is
     /// called: a control whose every activation counts is wired with this or
     /// [`message`](Self::message), and a press with [`callback_press`](Self::callback_press).
@@ -70,7 +83,7 @@ impl<M: 'static> Messages<M> {
     where
         F: Fn(T) -> M + 'static,
     {
-        self.sender.callback(move |value| Event::Did(map(value)))
+        self.sending(move |value| Event::Did(map(value)))
     }
 
     /// A callback Windows asks while it still routes the event, for a key or a pointer the
@@ -82,7 +95,11 @@ impl<M: 'static> Messages<M> {
     {
         let sender = self.sender.clone();
         RoutedCallback::new(move |value| {
-            map(value).is_some_and(|message| sender.send(Event::Did(message)))
+            map(value).is_some_and(|message| {
+                sender
+                    .as_ref()
+                    .is_some_and(|sender| sender.send(Event::Did(message)))
+            })
         })
     }
 
@@ -93,7 +110,7 @@ impl<M: 'static> Messages<M> {
     where
         M: Clone,
     {
-        self.sender.callback(move |()| Event::Did(message.clone()))
+        self.sending(move |()| Event::Did(message.clone()))
     }
 
     /// The callback of a control's press, for its `on_click`: `message` is taken once for each
@@ -149,9 +166,7 @@ impl<M: 'static> Messages<M> {
         // The reactor queues the click when XAML raises it, so this runs before the mark the
         // root's release put after it: the press that raised it is still kept.
         let news = self.news;
-        self.sender.callback(move |()| {
-            Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news)
-        })
+        self.sending(move |()| Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news))
     }
 
     /// As [`callback`](Self::callback), for a press that reports a value, such as a menu's chosen
@@ -186,8 +201,7 @@ impl<M: 'static> Messages<M> {
         F: Fn(T) -> M + 'static,
     {
         let news = self.news;
-        self.sender
-            .callback(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
+        self.sending(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
     }
 
     /// As [`routed`](Self::routed), for a key the program takes for itself where that key is a
@@ -221,7 +235,10 @@ impl<M: 'static> Messages<M> {
         RoutedCallback::new(move |key: KeyEventInfo| {
             let repeat = key.status.was_down;
             map(key).is_some_and(|message| {
-                repeat || sender.send(Event::Pressed(message, xaml::clicked(), clock::now(), news))
+                repeat
+                    || sender.as_ref().is_some_and(|sender| {
+                        sender.send(Event::Pressed(message, xaml::clicked(), clock::now(), news))
+                    })
             })
         })
     }
@@ -297,8 +314,11 @@ struct Host<P: Program, W: Performer<P>, V> {
     _laying: ElementObservation,
     /// The last laid-out size the observation gave; none until the first.
     laid_out: Rc<Cell<Option<LaidOut>>>,
-    /// Told what the checking found, as the latest drawing asks.
-    unfilled: RefCell<Option<Callback<Unfilled>>>,
+    /// Told what the checking found and what a drawing slipped on, as the latest drawing asks.
+    told: RefCell<Option<Callback<Told>>>,
+    /// How many drawings have slipped: the slips of the drawing that raised it are told once it
+    /// stands.
+    slipped: Cell<u64>,
     /// The control of the last press taken, where it is known.
     pressed: Option<Control>,
     /// The hand's press judged last whose control is known, which the next is judged against as
@@ -465,7 +485,8 @@ where
             laid,
             _laying: laying,
             laid_out,
-            unfilled: RefCell::new(None),
+            told: RefCell::new(None),
+            slipped: Cell::new(0),
             pressed: None,
             before: None,
             news: 0,
@@ -495,10 +516,8 @@ where
                 self.fill = match fill::check(&mut self.checked, self.laid_out.get()) {
                     Checked::Again => Some(context.set_timeout(fill::BETWEEN, Event::Check)),
                     Checked::Ended(told) => {
-                        if let (Some(told), Some(unfilled)) =
-                            (told, self.unfilled.borrow().as_ref())
-                        {
-                            unfilled.call(told);
+                        if let (Some(unfilled), Some(told)) = (told, self.told.borrow().as_ref()) {
+                            told.call(Told::Unfilled(unfilled));
                         }
                         None
                     }
@@ -519,10 +538,10 @@ where
 
     fn view(&self, _input: &Self::Input, context: &mut ViewContext<'_, Self>) -> View {
         let messages = Messages {
-            sender: context.sender(),
+            sender: Some(context.sender()),
             news: self.news,
         };
-        let ((window, asks), arrivals) =
+        let ((window, asks, slips), arrivals) =
             arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)));
         // The reactor runs this once this drawing stands, with every control and place it names
         // in place, and only where an ask of either was made since the drawing before.
@@ -545,7 +564,25 @@ where
         }
         // The reactor reports the colour mode alone, so the mode goes to the watch, which reads
         // what else decides how Windows draws and tells the program of the two as one fact.
-        self.unfilled.replace(window.unfilled);
+        self.told.replace(window.told);
+        // A program's callback sends a message, and the reactor is inside this drawing's call
+        // while the view runs: a slip is told once the drawing stands.
+        if !slips.is_empty() {
+            self.slipped.set(self.slipped.get().wrapping_add(1));
+        }
+        let told = self.told.borrow().clone();
+        context.use_effect(
+            "pamba-windows: what the drawing slipped on",
+            self.slipped.get(),
+            move || {
+                if let Some(told) = told {
+                    for slip in slips {
+                        told.call(Told::Slip(slip));
+                    }
+                }
+                None
+            },
+        );
         let asks = window.appeared.is_some();
         watch::asks(window.appeared);
         if asks {
@@ -583,7 +620,8 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// Opens `program`'s window and runs it until the window is closed.
 ///
 /// `effects` are the ones the program's construction asked for. `view` is called after every
-/// step, and what it returns is brought onto the screen by changing only what differs.
+/// step, and what it returns is brought onto the screen by changing only what differs. What
+/// in a drawing ends the program is in [`ui`](crate::ui)'s own documentation.
 ///
 /// # Errors
 ///
@@ -610,4 +648,165 @@ where
             message: error.message(),
         }
     })
+}
+
+/// The slips of one drawing of `view` over `program`, made on the calling thread with no window
+/// and no WinUI: what a case calls over every state a program can be in, to show that none draws
+/// so. Where a window of the program stands on the thread, its names and asks are left as they
+/// were. The drawing's callbacks send nowhere, and the callback its window gives
+/// [`on_told`](Window::on_told) is not called.
+///
+/// ```
+/// use pamba_windows::ui::{Button, StackPanel};
+/// use pamba_windows::{Messages, Window, named, slips};
+///
+/// #[derive(Clone, Copy)]
+/// enum Basket {
+///     Empty,
+///     Full,
+/// }
+///
+/// fn view(basket: &Basket, _: &Messages<()>) -> Window {
+///     let pay = Button::new().content("Pay").element_ref(&named("pay"));
+///     match basket {
+///         Basket::Empty => Window::new(pay),
+///         Basket::Full => {
+///             let clear = Button::new().content("Clear").element_ref(&named("clear"));
+///             Window::new(StackPanel::new().children([pay.into(), clear.into()]))
+///         }
+///     }
+/// }
+///
+/// for basket in [Basket::Empty, Basket::Full] {
+///     assert_eq!(slips(&basket, view), []);
+/// }
+/// ```
+pub fn slips<P, M: 'static>(
+    program: &P,
+    view: impl FnOnce(&P, &Messages<M>) -> Window,
+) -> Vec<Slip> {
+    let messages = Messages {
+        sender: None,
+        news: 0,
+    };
+    named::apart(|| {
+        arrive::apart(|| {
+            let ((_window, _asks, slips), _arrivals) =
+                arrive::drawing(|| named::drawing(|| view(program, &messages)));
+            slips
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use pamba::{GivenTo, Slip};
+    use windows_reactor::{Button, Callback, StackPanel, View};
+
+    use super::{Messages, slips};
+    use crate::named::{self, named};
+    use crate::told::Told;
+    use crate::window::Window;
+
+    fn buttons(references: &[windows_reactor::ElementRef]) -> Window {
+        let buttons: Vec<View> = references
+            .iter()
+            .map(|reference| Button::new().content("Pay").element_ref(reference).into())
+            .collect();
+        Window::new(StackPanel::new().children(buttons))
+    }
+
+    #[test]
+    fn a_name_given_to_two_buttons_is_told_at_the_lines_that_gave_it() {
+        let lines = Cell::new((0, 0));
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let (first, at_first) = (named("pay"), line!());
+            let (again, at_again) = (named("pay"), line!());
+            lines.set((at_first, at_again));
+            buttons(&[first, again])
+        });
+        let [Slip::GivenTwice(twice)] = slipped.as_slice() else {
+            panic!("one name was given twice, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(
+            (twice.name.as_str(), twice.to, twice.times),
+            ("\"pay\"", GivenTo::Control, 2)
+        );
+        let (at_first, at_again) = lines.get();
+        assert_eq!(
+            (twice.first.file(), twice.first.line()),
+            (file!(), at_first),
+            "the first place told is not the drawing's"
+        );
+        assert_eq!(
+            (twice.again.file(), twice.again.line()),
+            (file!(), at_again),
+            "the second place told is not the drawing's"
+        );
+    }
+
+    #[test]
+    fn a_drawing_that_gives_each_name_once_slips_on_nothing() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            buttons(&[named("pay"), named("clear")])
+        });
+        assert_eq!(slipped, []);
+    }
+
+    #[test]
+    fn a_press_wired_in_a_drawing_with_no_window_is_made() {
+        let slipped = slips(&(), |(), messages: &Messages<()>| {
+            Window::new(
+                Button::new()
+                    .content("Pay")
+                    .element_ref(&named("pay"))
+                    .on_click(messages.press(())),
+            )
+        });
+        assert_eq!(slipped, []);
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_gives_its_slips_and_calls_no_callback() {
+        let called = Rc::new(Cell::new(0_u32));
+        let calls = Rc::clone(&called);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            buttons(&[named("pay"), named("pay")]).on_told(Callback::new(move |_: Told| {
+                calls.set(calls.get() + 1);
+            }))
+        });
+        assert_eq!(slipped.len(), 1, "the drawing's slips: {slipped:?}");
+        assert_eq!(called.get(), 0, "the window's callback was called");
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_leaves_the_standing_window_s_names_and_asks() {
+        named::stands(|| ());
+        let (kept, asks, _) = named::drawing(|| named("pay"));
+        named::focus("pay");
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            named::focus("clear");
+            buttons(&[named("pay"), named("pay"), named("clear")])
+        });
+        assert_eq!(slipped.len(), 1, "the drawing's slips: {slipped:?}");
+        let (again, asks_after, slipped) = named::drawing(|| named("pay"));
+        named::gone();
+        assert!(
+            again == kept,
+            "the standing window's name lost its reference"
+        );
+        assert_eq!(
+            asks_after,
+            asks + 1,
+            "the asks of the standing window changed"
+        );
+        assert_eq!(
+            slipped,
+            [],
+            "the standing window was told of another drawing's slips"
+        );
+    }
 }

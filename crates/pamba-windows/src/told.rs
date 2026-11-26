@@ -1,0 +1,73 @@
+//! What the layer tells a program of its window.
+
+use std::fmt;
+
+use pamba::Slip;
+
+use crate::unfilled::Unfilled;
+
+/// What the layer tells a program of its window, through
+/// [`Window::on_told`](crate::Window::on_told): something it found and dealt with, which asks no
+/// answer of the program.
+///
+/// `Display` gives the line for a log: the held value's own sentence.
+///
+/// More kinds are added as the layer learns to find them. The shortest program writes everything
+/// it is told into its log; one that treats a kind apart names it and takes every other kind in
+/// one arm, so that a kind a later release finds reaches its log with no change to the program.
+///
+/// ```
+/// use std::cell::RefCell;
+/// use std::rc::Rc;
+///
+/// use pamba_windows::ui::{Callback, TextBlock};
+/// use pamba_windows::{Told, Window};
+///
+/// let log = Rc::new(RefCell::new(Vec::<String>::new()));
+///
+/// // Everything the window is told goes to the log.
+/// let lines = Rc::clone(&log);
+/// let window = Window::new(TextBlock::new().text("Ready"))
+///     .on_told(Callback::new(move |told: Told| lines.borrow_mut().push(told.to_string())));
+/// # drop(window);
+///
+/// // Unfilled starts are counted apart; everything else goes to the log.
+/// let unfilled = Rc::new(RefCell::new(0_u32));
+/// let (count, lines) = (Rc::clone(&unfilled), Rc::clone(&log));
+/// let window = Window::new(TextBlock::new().text("Ready")).on_told(Callback::new(
+///     move |told: Told| match told {
+///         Told::Unfilled(_) => *count.borrow_mut() += 1,
+///         other => lines.borrow_mut().push(other.to_string()),
+///     },
+/// ));
+/// # drop(window);
+/// ```
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// The window's content was not found filling the window when it first stood.
+    Unfilled(Unfilled),
+    /// A slip in the program's drawing.
+    Slip(Slip),
+}
+
+impl fmt::Display for Told {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unfilled(unfilled) => unfilled.fmt(formatter),
+            Self::Slip(slip) => slip.fmt(formatter),
+        }
+    }
+}
+
+impl From<Unfilled> for Told {
+    fn from(unfilled: Unfilled) -> Self {
+        Self::Unfilled(unfilled)
+    }
+}
+
+impl From<Slip> for Told {
+    fn from(slip: Slip) -> Self {
+        Self::Slip(slip)
+    }
+}

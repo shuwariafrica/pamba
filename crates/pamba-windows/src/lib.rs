@@ -11,7 +11,9 @@
 //! there with the window's `WindowHandle`: `bring_forward` brings the window in front of the
 //! others. Where WinUI itself cannot start, so that no window of the program can say so,
 //! `tell` says it through Windows. A window whose content does not fill it when it first stands is
-//! mended, and the program is told through `Window::on_unfilled`. Microsoft's
+//! mended, a name a drawing gives twice is kept by the first it is given to, and the program is
+//! told of each through `Window::on_told`; `slips` reads a drawing's slips with no window, for a
+//! case over every state a program can be in. Microsoft's
 //! `windows-reactor` draws beneath this crate, and a program names this crate alone: a fault of
 //! the layer beneath is mended here, once, for every program.
 //!
@@ -35,6 +37,7 @@ mod named;
 mod press;
 mod tell;
 mod threads;
+mod told;
 pub mod ui;
 mod unfilled;
 mod watch;
@@ -45,9 +48,10 @@ mod xaml;
 pub use arrive::{announce, bring_into_view, place};
 pub use beside::{Behind, WindowHandle};
 pub use clipboard::{Uncopied, copy};
-pub use host::{Fault, Messages, run};
+pub use host::{Fault, Messages, run, slips};
 pub use named::{focus, named};
 pub use tell::tell;
+pub use told::Told;
 pub use unfilled::Unfilled;
 pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};

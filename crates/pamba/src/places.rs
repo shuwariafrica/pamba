@@ -3,6 +3,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
+use std::panic::Location;
 
 /// A name of any type, compared and hashed with its type.
 trait Name: Any {
@@ -75,6 +76,157 @@ struct Given<R> {
     reference: R,
     /// The drawing that last gave the name to this kind of thing.
     drawn: u64,
+    /// Where that drawing first gave it.
+    at: &'static Location<'static>,
+    /// How many things of this kind that drawing gave it to.
+    times: u32,
+    /// The last drawing that gave it to more than one.
+    twice: Option<u64>,
+    /// Where, among what the drawing being made tells, this name's telling stands.
+    told: Option<usize>,
+}
+
+impl<R> Given<R> {
+    /// A name's first giving, by the drawing `drawn`.
+    fn first(reference: R, drawn: u64, at: &'static Location<'static>) -> Self {
+        Self {
+            reference,
+            drawn,
+            at,
+            times: 1,
+            twice: None,
+            told: None,
+        }
+    }
+}
+
+impl<R> Held<R> {
+    fn kind(&mut self, to: GivenTo) -> &mut Option<Given<R>> {
+        match to {
+            GivenTo::Control => &mut self.control,
+            GivenTo::Place => &mut self.place,
+        }
+    }
+}
+
+/// What a drawing gives a name to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GivenTo {
+    /// A control, which an ask reaches itself.
+    Control,
+    /// A place round a part of what is drawn, which the platform passes an ask on from.
+    Place,
+}
+
+/// A name one drawing gave to more than one control, or to more than one place.
+///
+/// The first of them keeps the name, and nothing asked of the name reaches the others. A drawer
+/// gets one of these from [`Places::end`] and tells its program, since the program's drawing is
+/// what gave the name twice.
+///
+/// ```
+/// use std::panic::Location;
+///
+/// use pamba::{GivenTo, Places, Slip};
+///
+/// let mut places = Places::new();
+/// places.begin();
+/// let (first, again) = (Location::caller(), Location::caller());
+/// let pay = places.named("pay", first, || "the press that pays");
+/// let other = places.named("pay", again, || "a second press");
+/// let told = places.end();
+/// // Each takes a reference of its own, and an ask of the name reaches the first.
+/// assert_eq!((pay, other), ("the press that pays", "a second press"));
+/// let [Slip::GivenTwice(told)] = told.as_slice() else {
+///     unreachable!("one name was given twice, and nothing else slipped");
+/// };
+/// assert_eq!((told.name.as_str(), told.to, told.times), ("\"pay\"", GivenTo::Control, 2));
+/// assert_eq!((told.first, told.again), (first, again));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenTwice {
+    /// The name, as its `Debug` writes it.
+    pub name: String,
+    /// What the drawing gave it to.
+    pub to: GivenTo,
+    /// How many of them the drawing gave it to.
+    pub times: u32,
+    /// Where the drawing first gave it: what was given it there keeps the name.
+    pub first: &'static Location<'static>,
+    /// Where the drawing gave it the second time.
+    pub again: &'static Location<'static>,
+}
+
+impl fmt::Display for GivenTwice {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let things = match self.to {
+            GivenTo::Control => "controls",
+            GivenTo::Place => "places",
+        };
+        write!(
+            formatter,
+            "one drawing gave the name {} to {} {things}, first at {} and again at {}: the first keeps it",
+            self.name, self.times, self.first, self.again
+        )
+    }
+}
+
+/// A slip in a program's drawing, which the places found and did not let end the program.
+///
+/// A drawer gets these from [`Places::end`] and tells its program of each once the drawing
+/// stands. `Display` gives the line for a program's log: the kind's own sentence.
+///
+/// More kinds are added as the loop learns to find them. A program that treats one kind apart
+/// names it in a `match` and takes every other kind together, so a kind a later release finds
+/// reaches the program's log with no change to the program.
+///
+/// ```
+/// use std::panic::Location;
+///
+/// use pamba::{Places, Slip};
+///
+/// let mut places = Places::new();
+/// places.begin();
+/// let _ = places.named("pay", Location::caller(), || 1);
+/// let _ = places.named("pay", Location::caller(), || 2);
+/// let slips = places.end();
+///
+/// // Every slip goes to the log.
+/// let mut log = Vec::new();
+/// for slip in &slips {
+///     log.push(format!("the window: {slip}"));
+/// }
+/// assert!(log[0].starts_with("the window: one drawing gave the name \"pay\" to 2 controls"));
+///
+/// // Names given twice are kept apart; every other slip goes to the log.
+/// let (mut twice, mut log) = (Vec::new(), Vec::<String>::new());
+/// for slip in slips {
+///     match slip {
+///         Slip::GivenTwice(given) => twice.push(given.name),
+///         other => log.push(other.to_string()),
+///     }
+/// }
+/// assert_eq!(twice, ["\"pay\""]);
+/// ```
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Slip {
+    /// One name given to more than one control, or to more than one place.
+    GivenTwice(GivenTwice),
+}
+
+impl fmt::Display for Slip {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GivenTwice(twice) => twice.fmt(formatter),
+        }
+    }
+}
+
+impl From<GivenTwice> for Slip {
+    fn from(twice: GivenTwice) -> Self {
+        Self::GivenTwice(twice)
+    }
 }
 
 impl<R: Clone> Held<R> {
@@ -102,24 +254,28 @@ impl<R: Clone> Held<R> {
 /// newest drawing gives the name to one, else to the place.
 ///
 /// ```
+/// use std::panic::Location;
+///
 /// use pamba::Places;
 ///
 /// let mut places = Places::new();
 /// places.ask("expiry");
 /// places.begin();
 /// // The day's control takes no name of its own: the part of the window round it does.
-/// let expiry = places.place("expiry", || "the border");
-/// places.end();
+/// let expiry = places.place("expiry", Location::caller(), || "the border");
+/// assert!(places.end().is_empty());
 /// assert_eq!(places.take_asked(), Some(expiry));
 /// ```
 ///
-/// A name is any value that can be compared and hashed, such as a case of the program's own enum
-/// of places. Names of different types are different names.
+/// A name is any value that can be compared, hashed and written out for a developer, such as a
+/// case of the program's own enum of places. Names of different types are different names.
 ///
 /// ```
+/// use std::panic::Location;
+///
 /// use pamba::Places;
 ///
-/// #[derive(PartialEq, Eq, Hash)]
+/// #[derive(Debug, PartialEq, Eq, Hash)]
 /// enum Place {
 ///     Pay,
 /// }
@@ -127,10 +283,12 @@ impl<R: Clone> Held<R> {
 /// let mut places = Places::new();
 /// // A step's effect asks for the keyboard at the press that pays.
 /// places.ask(Place::Pay);
-/// // The drawing that follows gives the name to a control, by the platform's reference to it.
+/// // The drawing that follows gives the name to a control, by the platform's reference to it,
+/// // and says where the program's drawing gave it.
 /// places.begin();
-/// let pay = places.named(Place::Pay, || "the control");
-/// places.end();
+/// let pay = places.named(Place::Pay, Location::caller(), || "the control");
+/// // It gave no name twice.
+/// assert!(places.end().is_empty());
 /// // Once that drawing stands, the ask is carried out on the reference, once.
 /// assert_eq!(places.take_asked(), Some(pay));
 /// assert_eq!(places.take_asked(), None);
@@ -142,13 +300,15 @@ impl<R: Clone> Held<R> {
 /// carry out the ask it took, it retries after a pause of its own choosing:
 ///
 /// ```
+/// use std::panic::Location;
+///
 /// use pamba::Places;
 ///
 /// let mut places = Places::with_retries(2);
 /// places.ask("the field in what she opened");
 /// places.begin();
-/// let field = places.named("the field in what she opened", || "the control");
-/// places.end();
+/// let field = places.named("the field in what she opened", Location::caller(), || "the control");
+/// assert!(places.end().is_empty());
 /// assert_eq!(places.take_asked(), Some(field));
 /// // The platform cannot stand the keyboard there yet: the ask is kept, and after a pause it is
 /// // taken again, by its name in the newest drawing.
@@ -165,6 +325,8 @@ pub struct Places<R> {
     retries: u8,
     /// The ask last taken, while it may still be retried.
     taken: Option<Taken>,
+    /// The names the drawing being made has given twice, where that is news.
+    twice: Vec<GivenTwice>,
 }
 
 /// An ask that was taken and may still be retried.
@@ -195,81 +357,139 @@ impl<R> Places<R> {
             asks: 0,
             retries: times,
             taken: None,
+            twice: Vec::new(),
         }
     }
 
     /// A drawing starts: the names given from here to [`end`](Self::end) are this drawing's.
     pub fn begin(&mut self) {
         self.drawing += 1;
+        // A drawing that was begun and never ended tells nothing.
+        self.twice.clear();
     }
 
     /// The reference for the control this drawing calls `name`: the one the drawing before had
-    /// for it, or `new`'s where that drawing gave the name to no control.
+    /// for it, or `new`'s where that drawing gave the name to no control. `at` is where the
+    /// program's drawing gives the name, which a drawer takes from its own caller.
     ///
-    /// A drawing gives one name to one control: given to two, they share the reference.
-    pub fn named<K>(&mut self, name: K, new: impl FnOnce() -> R) -> R
-    where
-        K: Hash + Eq + 'static,
-        R: Clone,
-    {
-        self.give(name, |held| &mut held.control, new)
-    }
-
-    /// The reference for the place this drawing calls `name`: the one the drawing before had for
-    /// it, or `new`'s where that drawing gave the name to no place.
-    ///
-    /// A drawing gives one name to one place: given to two, they share the reference.
-    pub fn place<K>(&mut self, name: K, new: impl FnOnce() -> R) -> R
-    where
-        K: Hash + Eq + 'static,
-        R: Clone,
-    {
-        self.give(name, |held| &mut held.place, new)
-    }
-
-    /// The reference this drawing gives `name`'s `kind`: the drawing before's, else `new`'s.
-    fn give<K>(
+    /// A drawing gives one name to one control. Given to a second, the first keeps the name: the
+    /// second takes `new`'s reference, which is kept nowhere and which no ask reaches, and
+    /// [`end`](Self::end) tells of it.
+    pub fn named<K>(
         &mut self,
         name: K,
-        kind: fn(&mut Held<R>) -> &mut Option<Given<R>>,
+        at: &'static Location<'static>,
         new: impl FnOnce() -> R,
     ) -> R
     where
-        K: Hash + Eq + 'static,
+        K: Hash + Eq + fmt::Debug + 'static,
+        R: Clone,
+    {
+        self.give(name, GivenTo::Control, at, new)
+    }
+
+    /// The reference for the place this drawing calls `name`: the one the drawing before had for
+    /// it, or `new`'s where that drawing gave the name to no place. `at` is where the program's
+    /// drawing gives the name, which a drawer takes from its own caller.
+    ///
+    /// A drawing gives one name to one place. Given to a second, the first keeps the name: the
+    /// second takes `new`'s reference, which is kept nowhere and which no ask reaches, and
+    /// [`end`](Self::end) tells of it.
+    pub fn place<K>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> R
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
+        R: Clone,
+    {
+        self.give(name, GivenTo::Place, at, new)
+    }
+
+    /// The reference this drawing gives the control or the place called `name`: the drawing
+    /// before's, else `new`'s, and `new`'s unkept where this drawing has given it to one already.
+    fn give<K>(
+        &mut self,
+        name: K,
+        to: GivenTo,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> R
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
         let drawing = self.drawing;
         let borrowed: &dyn Name = &name;
-        if let Some(held) = self.held.get_mut(borrowed) {
-            let given = kind(held).get_or_insert_with(|| Given {
-                reference: new(),
-                drawn: drawing,
-            });
-            given.drawn = drawing;
-            return given.reference.clone();
-        }
-        let reference = new();
-        let mut held = Held {
-            control: None,
-            place: None,
+        let Some(held) = self.held.get_mut(borrowed) else {
+            let reference = new();
+            let mut held = Held {
+                control: None,
+                place: None,
+            };
+            *held.kind(to) = Some(Given::first(reference.clone(), drawing, at));
+            self.held.insert(Kept(Box::new(name)), held);
+            return reference;
         };
-        *kind(&mut held) = Some(Given {
-            reference: reference.clone(),
-            drawn: drawing,
-        });
-        self.held.insert(Kept(Box::new(name)), held);
-        reference
+        match held.kind(to) {
+            // This drawing has given the name to one such thing already, and that one keeps it.
+            Some(given) if given.drawn == drawing => {
+                given.times = given.times.saturating_add(1);
+                if given.times == 2 {
+                    // Told at the first of a run of drawings that give the name twice: a program
+                    // that answers the telling draws again, and is not told again for that.
+                    let goes_on = given.twice.is_some_and(|last| last + 1 == drawing);
+                    given.twice = Some(drawing);
+                    if !goes_on {
+                        given.told = Some(self.twice.len());
+                        self.twice.push(GivenTwice {
+                            name: format!("{name:?}"),
+                            to,
+                            times: 2,
+                            first: given.at,
+                            again: at,
+                        });
+                    }
+                } else if let Some(told) = given.told.and_then(|told| self.twice.get_mut(told)) {
+                    told.times = given.times;
+                }
+                new()
+            }
+            Some(given) => {
+                given.drawn = drawing;
+                given.at = at;
+                given.times = 1;
+                given.told = None;
+                given.reference.clone()
+            }
+            none => {
+                let reference = new();
+                *none = Some(Given::first(reference.clone(), drawing, at));
+                reference
+            }
+        }
     }
 
     /// The drawing is made: of each name's control and place, the one it did not give is dropped
     /// with its reference, and a name it gave to neither is dropped.
-    pub fn end(&mut self) {
+    ///
+    /// Gives this drawing's slips. Today those are the names it gave to more than one control,
+    /// or to more than one place, and the drawing before did not: one for each name and kind,
+    /// at the first drawing of a run of drawings that do so. A drawer tells its program of each.
+    #[must_use = "a slip in the drawing is the program's to be told of"]
+    pub fn end(&mut self) -> Vec<Slip> {
         let drawing = self.drawing;
         self.held.retain(|_, held| {
             held.control.take_if(|given| given.drawn != drawing);
             held.place.take_if(|given| given.drawn != drawing);
             held.control.is_some() || held.place.is_some()
         });
+        std::mem::take(&mut self.twice)
+            .into_iter()
+            .map(Slip::GivenTwice)
+            .collect()
     }
 
     /// The program asks for the place called `name`. It replaces an ask not yet taken, and ends
@@ -383,9 +603,11 @@ impl<R> fmt::Debug for Places<R> {
 /// the drawer carries the first kind out and tells the asker of the second.
 ///
 /// ```
+/// use std::panic::Location;
+///
 /// use pamba::{Asks, Places};
 ///
-/// #[derive(PartialEq, Eq, Hash)]
+/// #[derive(Debug, PartialEq, Eq, Hash)]
 /// enum Paper {
 ///     Receipt,
 /// }
@@ -395,8 +617,8 @@ impl<R> fmt::Debug for Places<R> {
 /// asks.ask(Paper::Receipt, "print");
 /// // The drawing that follows gives the name to what it draws.
 /// places.begin();
-/// let receipt = places.named(Paper::Receipt, || "the document");
-/// places.end();
+/// let receipt = places.named(Paper::Receipt, Location::caller(), || "the document");
+/// assert!(places.end().is_empty());
 /// // Once that drawing stands, the ask is taken with the document it is for, once.
 /// assert_eq!(asks.take(&places), [(Some(receipt), "print")]);
 /// assert_eq!(asks.take(&places), []);

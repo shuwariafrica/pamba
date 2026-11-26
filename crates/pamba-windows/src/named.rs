@@ -18,11 +18,13 @@
 //! keyboard or the program asks for another place.
 
 use std::cell::RefCell;
+use std::fmt::Debug;
 use std::hash::Hash;
+use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
-use pamba::Places;
+use pamba::{Places, Slip};
 use windows_reactor::ElementRef;
 
 /// How many times an ask Windows refuses is made again. With [`PAUSE`] it bounds the wait at about
@@ -78,9 +80,32 @@ pub(crate) fn gone() {
     NAMED.with_borrow_mut(|named| *named = None);
 }
 
+/// Runs `make` with names of its own, which no window stands for and no ask of which is carried
+/// out; the names of a window standing on this thread are as they were once it returns, or once
+/// it unwinds.
+pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Named>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let standing = self.0.take();
+            NAMED.with_borrow_mut(|named| *named = standing);
+        }
+    }
+    let _restore = Restore(NAMED.with_borrow_mut(|named| {
+        named.replace(Named {
+            places: Places::with_retries(RETRIES),
+            taken: false,
+            waits: None,
+            pause: Rc::new(|| ()),
+        })
+    }));
+    make()
+}
+
 /// Makes one drawing: the names `draw` gives are kept, and those the drawing before gave and this
-/// one did not are dropped. Gives what `draw` made and the count of asks made so far.
-pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64) {
+/// one did not are dropped. Gives what `draw` made, the count of asks made so far, and the slips
+/// of the drawing that are news.
+pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
             named.places.begin();
@@ -88,13 +113,13 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64) {
     });
     // Not borrowed while the program draws: its drawing calls `named` and `place`.
     let drawn = draw();
-    let asks = NAMED.with_borrow_mut(|named| {
-        named.as_mut().map_or(0, |named| {
-            named.places.end();
-            named.places.asks()
+    let (asks, told) = NAMED.with_borrow_mut(|named| {
+        named.as_mut().map_or((0, Vec::new()), |named| {
+            let told = named.places.end();
+            (named.places.asks(), told)
         })
     });
-    (drawn, asks)
+    (drawn, asks, told)
 }
 
 /// Carries out the newest ask, where one waits for this drawing: the control the drawing gave that
@@ -200,9 +225,14 @@ pub(crate) fn took() {
 ///
 /// The name is the program's own: any value that can be compared and hashed, such as a case of an
 /// enum of the places its logic speaks of. The control keeps the name for as long as each drawing
-/// gives it. A drawing gives one name to one control: given to two, it stands for one of them
-/// only. The same name may also be given to a [`place`](crate::place), and [`focus`] then asks the
-/// control.
+/// gives it. Where one drawing gives a name to more than one control, the first in the drawing's
+/// order keeps it and an ask of the name reaches it; each later one has a reference of its own,
+/// which no ask reaches. The drawing's end tells of it once, through the window's
+/// [`on_told`](crate::Window::on_told), and [`slips`](crate::slips) reads it in a case with no
+/// window. The place told is the line of the program's code that called this, so a function of
+/// the program's that calls it for the drawing is `#[track_caller]`, for the place told to be the
+/// drawing's. The same name may also be given to a [`place`](crate::place), and [`focus`] then
+/// asks the control.
 ///
 /// Called while no window of the program is being drawn, it gives a reference that stands for no
 /// control.
@@ -210,7 +240,7 @@ pub(crate) fn took() {
 /// ```no_run
 /// use pamba_windows::ui::Button;
 ///
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// enum Place {
 ///     Pay,
 /// }
@@ -222,18 +252,22 @@ pub(crate) fn took() {
 /// pamba_windows::focus(Place::Pay);
 /// ```
 #[must_use]
-pub fn named<K: Hash + Eq + 'static>(name: K) -> ElementRef {
+#[track_caller]
+pub fn named<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
+    let at = Location::caller();
     NAMED.with_borrow_mut(|named| match named {
-        Some(named) => named.places.named(name, ElementRef::new),
+        Some(named) => named.places.named(name, at, ElementRef::new),
         None => ElementRef::new(),
     })
 }
 
 /// The reference a place's border carries for the place this drawing calls `name`; one that
 /// stands for nothing while no window of the program is being drawn.
-pub(crate) fn place<K: Hash + Eq + 'static>(name: K) -> ElementRef {
+#[track_caller]
+pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
+    let at = Location::caller();
     NAMED.with_borrow_mut(|named| match named {
-        Some(named) => named.places.place(name, ElementRef::new),
+        Some(named) => named.places.place(name, at, ElementRef::new),
         None => ElementRef::new(),
     })
 }
@@ -268,7 +302,7 @@ pub(crate) fn place<K: Hash + Eq + 'static>(name: K) -> ElementRef {
 /// ```no_run
 /// use pamba_windows::ui::CalendarDatePicker;
 ///
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// enum Place {
 ///     Expiry,
 /// }

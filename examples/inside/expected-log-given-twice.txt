@@ -1,0 +1,5 @@
+started
+step: Told(Slip(GivenTwice(GivenTwice { name: "GivenTwice", to: Control, times: 2, first: Location { file: "examples\\inside\\src\\main.rs", line: 257, column: 35 }, again: Location { file: "examples\\inside\\src\\main.rs", line: 262, column: 35 } })))
+told: one drawing gave the name GivenTwice to 2 controls, first at examples\inside\src\main.rs:257:35 and again at examples\inside\src\main.rs:262:35: the first keeps it
+step: Ask(GivenTwice)
+ask: GivenTwice
