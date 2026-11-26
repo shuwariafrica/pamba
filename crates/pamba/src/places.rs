@@ -100,29 +100,52 @@ impl<R> Given<R> {
     }
 }
 
-impl<R> Held<R> {
-    fn kind(&mut self, to: GivenTo) -> &mut Option<Given<R>> {
-        match to {
-            GivenTo::Control => &mut self.control,
-            GivenTo::Place => &mut self.place,
+/// What `Places` keeps a name for.
+#[derive(Clone, Copy)]
+enum Kind {
+    Control,
+    Place,
+}
+
+impl Kind {
+    const fn given_to(self) -> GivenTo {
+        match self {
+            Self::Control => GivenTo::Control,
+            Self::Place => GivenTo::Place,
         }
     }
 }
 
-/// What a drawing gives a name to.
+impl<R> Held<R> {
+    fn kind(&mut self, kind: Kind) -> &mut Option<Given<R>> {
+        match kind {
+            Kind::Control => &mut self.control,
+            Kind::Place => &mut self.place,
+        }
+    }
+}
+
+/// What a drawing gives a name or a key to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GivenTo {
     /// A control, which an ask reaches itself.
     Control,
     /// A place round a part of what is drawn, which the platform passes an ask on from.
     Place,
+    /// A child of an element, among its other children: each is drawn, the later ones under a
+    /// key of the drawer's making.
+    Child,
+    /// An item of a menu, its submenus' items included: the later ones are left out, with
+    /// whatever stands beneath them.
+    MenuItem,
 }
 
-/// A name one drawing gave to more than one control, or to more than one place.
+/// A name one drawing gave to more than one control or place, or a key it gave to more than one
+/// child of an element or item of a menu.
 ///
-/// The first of them keeps the name, and nothing asked of the name reaches the others. A drawer
-/// gets one of these from [`Places::end`] and tells its program, since the program's drawing is
-/// what gave the name twice.
+/// The first of them keeps the name or the key, and nothing asked of a name reaches the others.
+/// A drawer gets one of these from [`Places::end`], or makes one for a key, and tells its
+/// program, since the program's drawing is what gave it twice.
 ///
 /// ```
 /// use std::panic::Location;
@@ -145,7 +168,7 @@ pub enum GivenTo {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GivenTwice {
-    /// The name, as its `Debug` writes it.
+    /// The name, as its `Debug` writes it; for a key, as the drawer says.
     pub name: String,
     /// What the drawing gave it to.
     pub to: GivenTo,
@@ -153,21 +176,38 @@ pub struct GivenTwice {
     pub times: u32,
     /// Where the drawing first gave it: what was given it there keeps the name.
     pub first: &'static Location<'static>,
-    /// Where the drawing gave it the second time.
+    /// Where the drawing gave it the second time: for a key, where it gave them all, as
+    /// `first` is.
     pub again: &'static Location<'static>,
 }
 
 impl fmt::Display for GivenTwice {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let things = match self.to {
-            GivenTo::Control => "controls",
-            GivenTo::Place => "places",
+        let (given, things, others) = match self.to {
+            GivenTo::Control => ("name", "controls", ""),
+            GivenTo::Place => ("name", "places", ""),
+            GivenTo::Child => (
+                "key",
+                "children of one element",
+                ", and the others are drawn",
+            ),
+            GivenTo::MenuItem => ("key", "items of one menu", ", and the others are left out"),
         };
         write!(
             formatter,
-            "one drawing gave the name {} to {} {things}, first at {} and again at {}: the first keeps it",
-            self.name, self.times, self.first, self.again
-        )
+            "one drawing gave the {given} {} to {} {things}",
+            self.name, self.times
+        )?;
+        if self.first == self.again {
+            write!(formatter, " at {}", self.first)?;
+        } else {
+            write!(
+                formatter,
+                ", first at {} and again at {}",
+                self.first, self.again
+            )?;
+        }
+        write!(formatter, ": the first keeps it{others}")
     }
 }
 
@@ -385,7 +425,7 @@ impl<R> Places<R> {
         K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
-        self.give(name, GivenTo::Control, at, new)
+        self.give(name, Kind::Control, at, new)
     }
 
     /// The reference for the place this drawing calls `name`: the one the drawing before had for
@@ -405,7 +445,7 @@ impl<R> Places<R> {
         K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
-        self.give(name, GivenTo::Place, at, new)
+        self.give(name, Kind::Place, at, new)
     }
 
     /// The reference this drawing gives the control or the place called `name`: the drawing
@@ -413,7 +453,7 @@ impl<R> Places<R> {
     fn give<K>(
         &mut self,
         name: K,
-        to: GivenTo,
+        kind: Kind,
         at: &'static Location<'static>,
         new: impl FnOnce() -> R,
     ) -> R
@@ -429,11 +469,11 @@ impl<R> Places<R> {
                 control: None,
                 place: None,
             };
-            *held.kind(to) = Some(Given::first(reference.clone(), drawing, at));
+            *held.kind(kind) = Some(Given::first(reference.clone(), drawing, at));
             self.held.insert(Kept(Box::new(name)), held);
             return reference;
         };
-        match held.kind(to) {
+        match held.kind(kind) {
             // This drawing has given the name to one such thing already, and that one keeps it.
             Some(given) if given.drawn == drawing => {
                 given.times = given.times.saturating_add(1);
@@ -446,7 +486,7 @@ impl<R> Places<R> {
                         given.told = Some(self.twice.len());
                         self.twice.push(GivenTwice {
                             name: format!("{name:?}"),
-                            to,
+                            to: kind.given_to(),
                             times: 2,
                             first: given.at,
                             again: at,

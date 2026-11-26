@@ -1,0 +1,7 @@
+started
+step: Told(Slip(GivenTwice(GivenTwice { name: "\"copy\"", to: MenuItem, times: 2, first: Location { file: "examples\\inside\\src\\main.rs", line: 309, column: 20 }, again: Location { file: "examples\\inside\\src\\main.rs", line: 309, column: 20 } })))
+told: one drawing gave the key "copy" to 2 items of one menu at examples\inside\src\main.rs:309:20: the first keeps it, and the others are left out
+step: Told(Slip(GivenTwice(GivenTwice { name: "\"ann\"", to: Child, times: 2, first: Location { file: "examples\\inside\\src\\main.rs", line: 321, column: 29 }, again: Location { file: "examples\\inside\\src\\main.rs", line: 321, column: 29 } })))
+told: one drawing gave the key "ann" to 2 children of one element at examples\inside\src\main.rs:321:29: the first keeps it, and the others are drawn
+step: Chose(Some("copy"))
+chose: copy

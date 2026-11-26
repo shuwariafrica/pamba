@@ -21,6 +21,12 @@
 //! as a `told:` line: the name and the two places in this source that gave it. Without the layer's
 //! rule it ends at its first drawing. With `steps-given-twice.txt` the hand reads the first field
 //! (`expected-answers-given-twice.txt`), and the log is `expected-log-given-twice.txt`.
+//!
+//! Started with `--keyed-twice` instead, it gives one key to two fields of one column and to two
+//! items of the menu of its Edit press, through `keyed`, and writes what it is told to the log the
+//! same way. Both fields stand, and the menu holds Copy alone, whose choice is the step `Chose`.
+//! With `steps-keyed-twice.txt` the hand reads `expected-answers-keyed-twice.txt`, and the log is
+//! `expected-log-keyed-twice.txt`. Without the layer's rule it ends at its first drawing.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -42,8 +48,9 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, CalendarDatePicker, ElementRef, Expander, FocusEventInfo, StackPanel,
-        TextBlock, TextBox, Thickness, View, WindowPlacement, WindowVisuals,
+        Border, Button, CalendarDatePicker, ElementRef, Expander, FocusEventInfo, Key, Menu,
+        MenuExt as _, MenuItem, StackPanel, TextBlock, TextBox, Thickness, View, WindowPlacement,
+        WindowVisuals, keyed,
     };
     use pamba_windows::{Fault, Messages, Told, Window};
 
@@ -71,12 +78,15 @@ mod shown {
         names: Names,
     }
 
-    /// How many fields the drawing gives one name.
+    /// What the drawing gives twice, as the switch after the log's path asks.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Names {
         Once,
         /// One name to two fields, as `--given-twice` asks.
         GivenTwice,
+        /// One key to two children of one element and to two items of one menu, as
+        /// `--keyed-twice` asks.
+        KeyedTwice,
     }
 
     #[derive(Clone, Debug)]
@@ -86,6 +96,8 @@ mod shown {
         Open,
         Draw,
         FieldTook,
+        /// The menu's item chosen, by its key's text.
+        Chose(Option<String>),
         Told(Told),
     }
 
@@ -123,6 +135,10 @@ mod shown {
                 Message::Draw => {
                     self.new = true;
                     vec![Effect::Ask(Name::New)]
+                }
+                Message::Chose(item) => {
+                    write(&self.log, &format!("chose: {}", item.unwrap_or_default()));
+                    Vec::new()
                 }
                 Message::Told(told) => {
                     write(&self.log, &format!("told: {told}"));
@@ -263,6 +279,11 @@ mod shown {
                     .into(),
             );
         }
+        if inside.names == Names::KeyedTwice {
+            let (edit, rows) = keyed_twice(messages);
+            presses.push(edit);
+            places.push(rows);
+        }
         let content = StackPanel::new()
             .spacing(8.0)
             .margin(Thickness::uniform(16.0))
@@ -282,18 +303,38 @@ mod shown {
             .on_told(messages.callback(Message::Told))
     }
 
+    /// A press whose menu gives one key to two items, and a column that gives one key to two
+    /// fields, each through `keyed`.
+    fn keyed_twice(messages: &Messages<Message>) -> (View, View) {
+        let acts = keyed([
+            MenuItem::item("copy", "Copy"),
+            MenuItem::item("copy", "Copy again"),
+        ]);
+        let edit = Button::new()
+            .automation_name("Edit")
+            .content("Edit")
+            .menu(Menu::new(
+                acts,
+                messages.callback(|key: Key| Message::Chose(key.as_str().map(str::to_owned))),
+            ));
+        let rows = StackPanel::new()
+            .keyed_children(keyed([
+                ("ann", field("Ann's row")),
+                ("ann", field("Ann's row again")),
+            ]))
+            .into();
+        (edit, rows)
+    }
+
     pub(super) fn run() -> Result<(), Fault> {
         let mut arguments = std::env::args_os().skip(1);
         let log = arguments
             .next()
             .map_or_else(|| PathBuf::from("inside.log"), PathBuf::from);
-        let names = if arguments
-            .next()
-            .is_some_and(|switch| switch == "--given-twice")
-        {
-            Names::GivenTwice
-        } else {
-            Names::Once
+        let names = match arguments.next() {
+            Some(switch) if switch == "--given-twice" => Names::GivenTwice,
+            Some(switch) if switch == "--keyed-twice" => Names::KeyedTwice,
+            _ => Names::Once,
         };
         write(&log, "started");
         let round_field = ElementRef::new();
@@ -352,6 +393,24 @@ mod shown {
             assert!(
                 twice.first.line() < twice.again.line(),
                 "the fields' places: {twice:?}"
+            );
+        }
+
+        #[test]
+        fn with_its_second_switch_the_drawing_keys_two_children_and_two_items_alike() {
+            let told: Vec<_> = slips(&inside(Names::KeyedTwice), view)
+                .into_iter()
+                .map(|slip| match slip {
+                    Slip::GivenTwice(twice) => (twice.name, twice.to, twice.times),
+                    other => panic!("only keys were given twice: {other:?}"),
+                })
+                .collect();
+            assert_eq!(
+                told,
+                [
+                    ("\"copy\"".to_owned(), GivenTo::MenuItem, 2),
+                    ("\"ann\"".to_owned(), GivenTo::Child, 2),
+                ]
             );
         }
     }

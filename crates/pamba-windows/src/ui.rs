@@ -13,11 +13,15 @@
 //!
 //! The layer beneath does not refuse four things a drawing can hold: it ends the program at the
 //! drawing, and this layer cannot check them first. They are an [`ElementRef`] of the program's
-//! own making given to two controls, one [`Key`] given to two children of one element, a drawing
-//! more than 128 deep or of 65,536 objects or more, and a number that is not finite.
+//! own making given to two controls, one [`Key`] given to two children of one element or to two
+//! items of one menu, a drawing more than 128 deep or of 65,536 objects or more, and a number that
+//! is not finite. Keyed children and a menu's items made by [`keyed`] hold no key twice: it draws
+//! them by a rule and tells the program. A key joined by [`KeyedView::new`], and items handed to
+//! [`Menu::new`] as they are, do not pass through this layer.
 
 pub use windows_reactor::*;
 
 pub use crate::appearance::{Accent, Appearance, FillColor};
 pub use crate::contrast::Contrast;
 pub use crate::days::{CalendarDay, DayPicker, Days, NoDay, NotOffered};
+pub use crate::keys::{Keyed, keyed};

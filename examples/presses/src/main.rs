@@ -81,7 +81,7 @@ mod shown {
     use pamba_windows::ui::{
         Border, Button, ElementObservation, ElementRef, Key, KeyEventInfo, Menu, MenuExt as _,
         MenuItem, Orientation, PointerEventInfo, StackPanel, SwapChainPanel, SwapChainPanelEvent,
-        TextBlock, TextBox, Thickness, View, VirtualKey, WindowPlacement, WindowVisuals,
+        TextBlock, TextBox, Thickness, View, VirtualKey, WindowPlacement, WindowVisuals, keyed,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -619,10 +619,10 @@ mod shown {
             Wiring::Message => ("Wire with press", Wiring::Press),
         };
         let visit = Menu::new(
-            [
+            keyed([
                 MenuItem::item("move", "Move"),
                 MenuItem::item("cancel", "Cancel"),
-            ],
+            ]),
             messages.callback_press(move |item: Key| {
                 write(&format!("menu click: {item:?}, drawing {drawing}"));
                 let item = match item.as_str() {

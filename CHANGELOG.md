@@ -77,6 +77,11 @@ carries over.
   `slips` reads one drawing's slips with no window, for a case over every state a program can be
   in. `Slip` and `Told` gain kinds as the layer learns to find them, and a program takes those it
   does not name in one arm.
+- A key given to two children of one element, or to two items of one menu, does not end the
+  program where `ui::keyed` makes them. Among children the first keeps the key and each later one
+  is drawn under a key the layer makes; among a menu's items, its submenus' included, the first
+  keeps it and each later one is left out. Each key is told as a `Slip`, with the line of the
+  `keyed` call, once for each run of drawings that give it twice.
 - `pamba-windows-build`, what the build script of a program on the Windows layer calls, so that
   the program starts on a Windows computer that has no Windows App Runtime installed. It stages
   the runtime beside the executable, with the licence texts of its two packages in `licenses`,

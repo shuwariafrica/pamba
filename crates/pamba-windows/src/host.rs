@@ -16,6 +16,7 @@ use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
+use crate::keys;
 use crate::named;
 use crate::press::{
     At, Before, Beside, By, Judged, Paired, Press, invoked, judge, judged, same_gesture,
@@ -541,8 +542,10 @@ where
             sender: Some(context.sender()),
             news: self.news,
         };
-        let ((window, asks, slips), arrivals) =
-            arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)));
+        let (((window, asks, mut slips), arrivals), keyed) = keys::drawing(|| {
+            arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)))
+        });
+        slips.extend(keyed.into_iter().map(Slip::from));
         // The reactor runs this once this drawing stands, with every control and place it names
         // in place, and only where an ask of either was made since the drawing before.
         context.use_effect(
@@ -612,6 +615,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         watch::gone();
         named::gone();
         arrive::gone();
+        keys::gone();
         window_thread::gone();
         self.threads.end();
     }
@@ -652,8 +656,9 @@ where
 
 /// The slips of one drawing of `view` over `program`, made on the calling thread with no window
 /// and no WinUI: what a case calls over every state a program can be in, to show that none draws
-/// so. Where a window of the program stands on the thread, its names and asks are left as they
-/// were. The drawing's callbacks send nowhere, and the callback its window gives
+/// so. Where a window of the program stands on the thread, its names, its asks and the keys its
+/// drawings gave twice are left as they were. The drawing's callbacks send nowhere, and the
+/// callback its window gives
 /// [`on_told`](Window::on_told) is not called.
 ///
 /// ```
@@ -691,9 +696,13 @@ pub fn slips<P, M: 'static>(
     };
     named::apart(|| {
         arrive::apart(|| {
-            let ((_window, _asks, slips), _arrivals) =
-                arrive::drawing(|| named::drawing(|| view(program, &messages)));
-            slips
+            keys::apart(|| {
+                let (((_window, _asks, mut slips), _arrivals), keyed) = keys::drawing(|| {
+                    arrive::drawing(|| named::drawing(|| view(program, &messages)))
+                });
+                slips.extend(keyed.into_iter().map(Slip::from));
+                slips
+            })
         })
     })
 }
@@ -704,9 +713,12 @@ mod tests {
     use std::rc::Rc;
 
     use pamba::{GivenTo, Slip};
-    use windows_reactor::{Button, Callback, StackPanel, View};
+    use windows_reactor::{
+        Button, Callback, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel, TextBlock, View,
+    };
 
     use super::{Messages, slips};
+    use crate::keys::{self, keyed};
     use crate::named::{self, named};
     use crate::told::Told;
     use crate::window::Window;
@@ -808,5 +820,93 @@ mod tests {
             [],
             "the standing window was told of another drawing's slips"
         );
+    }
+
+    /// The one place what a slip tells was given at, where it gives one place twice.
+    fn one_place(slipped: &[Slip]) -> (&str, GivenTo, u32, u32) {
+        let [Slip::GivenTwice(twice)] = slipped else {
+            panic!("one key was given twice, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(twice.first, twice.again, "a key is told at one place");
+        assert_eq!(
+            twice.first.file(),
+            file!(),
+            "the place told is not the drawing's"
+        );
+        (
+            twice.name.as_str(),
+            twice.to,
+            twice.times,
+            twice.first.line(),
+        )
+    }
+
+    #[test]
+    fn a_key_given_to_two_children_is_told_at_the_line_of_the_keyed_call() {
+        let line = Cell::new(0);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let ann = || ("ann", TextBlock::new());
+            let (rows, at) = (keyed([ann(), ann()]), line!());
+            line.set(at);
+            Window::new(StackPanel::new().keyed_children(rows))
+        });
+        assert_eq!(
+            one_place(&slipped),
+            ("\"ann\"", GivenTo::Child, 2, line.get())
+        );
+    }
+
+    #[test]
+    fn a_key_given_to_two_items_of_one_menu_is_told_at_the_line_of_the_keyed_call() {
+        let line = Cell::new(0);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let copy = || MenuItem::item("copy", "Copy");
+            let (acts, at) = (keyed([copy(), copy()]), line!());
+            line.set(at);
+            Window::new(
+                Button::new()
+                    .content("Edit")
+                    .menu(Menu::new(acts, Callback::new(|_: Key| ()))),
+            )
+        });
+        assert_eq!(
+            one_place(&slipped),
+            ("\"copy\"", GivenTo::MenuItem, 2, line.get())
+        );
+    }
+
+    /// Keys two children alike, at one place.
+    fn rows() -> Vec<KeyedView> {
+        keyed([(7_u64, TextBlock::new()), (7_u64, TextBlock::new())])
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_begins_no_run_of_the_standing_window_s() {
+        let ((), told) = keys::drawing(|| drop(rows()));
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(StackPanel::new().keyed_children(rows()))
+        });
+        keys::gone();
+        assert_eq!(told.len(), 1, "the standing window's drawing: {told:?}");
+        assert_eq!(
+            slipped.len(),
+            1,
+            "a drawing with no window was told as part of the standing window's run: {slipped:?}"
+        );
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_leaves_the_standing_window_s_runs() {
+        let ((), told) = keys::drawing(|| drop(rows()));
+        assert_eq!(
+            told.len(),
+            1,
+            "the standing window's first drawing: {told:?}"
+        );
+        let slipped = slips(&(), |(), _: &Messages<()>| Window::new(TextBlock::new()));
+        assert_eq!(slipped, []);
+        let ((), told) = keys::drawing(|| drop(rows()));
+        keys::gone();
+        assert_eq!(told, [], "another drawing broke the standing window's run");
     }
 }

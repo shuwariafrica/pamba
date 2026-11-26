@@ -1,4 +1,5 @@
-//! A name one drawing gives to more than one control, or to more than one place.
+//! A name one drawing gives to more than one control or place, and a key it gives to more than
+//! one child or item of a menu.
 
 use std::panic::Location;
 
@@ -216,6 +217,51 @@ fn the_telling_reads_as_a_line_of_a_program_s_log() {
         Slip::from(told).to_string(),
         line,
         "a slip's line is its kind's own sentence"
+    );
+}
+
+/// A telling of `to` at one place, `here`, where the drawing gave it all.
+fn told_at_one_place(name: &str, to: GivenTo, here: &'static Location<'static>) -> String {
+    GivenTwice {
+        name: name.to_owned(),
+        to,
+        times: 2,
+        first: here,
+        again: here,
+    }
+    .to_string()
+}
+
+#[test]
+fn a_name_given_twice_at_one_place_reads_with_the_place_once() {
+    let here = Location::caller();
+    assert_eq!(
+        told_at_one_place("Opener", GivenTo::Control, here),
+        format!("one drawing gave the name Opener to 2 controls at {here}: the first keeps it")
+    );
+}
+
+#[test]
+fn a_key_given_to_two_children_reads_as_the_first_keeping_it_and_the_others_drawn() {
+    let here = Location::caller();
+    assert_eq!(
+        told_at_one_place("\"ann\"", GivenTo::Child, here),
+        format!(
+            "one drawing gave the key \"ann\" to 2 children of one element at {here}: the first \
+             keeps it, and the others are drawn"
+        )
+    );
+}
+
+#[test]
+fn a_key_given_to_two_items_of_a_menu_reads_as_the_first_keeping_it_and_the_others_left_out() {
+    let here = Location::caller();
+    assert_eq!(
+        told_at_one_place("\"copy\"", GivenTo::MenuItem, here),
+        format!(
+            "one drawing gave the key \"copy\" to 2 items of one menu at {here}: the first keeps \
+             it, and the others are left out"
+        )
     );
 }
 

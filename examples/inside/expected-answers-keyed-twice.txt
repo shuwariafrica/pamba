@@ -1,0 +1,5 @@
+focus: "Ann's row again" ControlType.Edit TextBox
+focus: "Ann's row" ControlType.Edit TextBox
+focus: "Copy" ControlType.MenuItem MenuFlyoutItem
+focus: "Copy" ControlType.MenuItem MenuFlyoutItem
+focus: "Edit" ControlType.Button Button
