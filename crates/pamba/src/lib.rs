@@ -11,6 +11,9 @@
 //! no window, thread or clock. A program with its real performer runs the same way under
 //! [`Manual`].
 //!
+//! A program a person presses in a window is [`Pressed`] as well: it says whether its state holds
+//! what her last press came to, and what is taken in place of a press she made too early.
+//!
 //! What a platform's layer needs beside the loop is here too: [`Places`] keeps the places a
 //! program names for what one drawing after another shows, so that what the program asks of a
 //! place reaches the control that stands there. [`Asks`] keeps, beside it, what a program asks of a
@@ -24,6 +27,7 @@ mod mailbox;
 mod manual;
 mod performer;
 mod places;
+mod pressed;
 mod program;
 mod run;
 
@@ -31,5 +35,6 @@ pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};
 pub use places::{Asks, Places};
+pub use pressed::Pressed;
 pub use program::{Never, Program};
 pub use run::{Loop, ROOM, Turn};

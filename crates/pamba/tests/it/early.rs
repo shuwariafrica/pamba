@@ -1,4 +1,4 @@
-use pamba::{Loop, Manual, Never, Program};
+use pamba::{Loop, Manual, Never, Pressed, Program};
 
 use crate::probe::{Message, Probe, World};
 
@@ -24,6 +24,12 @@ impl Program for Till {
     fn update(&mut self, message: &'static str, _now: &()) -> Vec<Never> {
         self.stepped.push(message);
         Vec::new()
+    }
+}
+
+impl Pressed for Till {
+    fn answered(&self) -> bool {
+        true
     }
 
     fn early(&self, press: &'static str) -> Option<&'static str> {
