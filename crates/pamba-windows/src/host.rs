@@ -19,9 +19,7 @@ use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
 use crate::named;
-use crate::press::{
-    At, Before, Beside, By, Judged, Paired, Press, invoked, judge, judged, same_gesture,
-};
+use crate::press::{At, Before, Beside, Judged, Paired, judge, judged, same_gesture};
 use crate::threads::Threads;
 use crate::told::Told;
 use crate::watch;
@@ -137,9 +135,12 @@ impl<M: 'static> Messages<M> {
     /// drawing that followed the last news the program took.
     ///
     /// Of presses of one control made in quick succession, each within the person's double-press
-    /// time of the one before, the first is judged and the rest are no press, by mouse, finger,
-    /// pen or key alike, so she pauses to press again. A control whose every activation counts,
-    /// as a `RepeatButton` held down, is wired with [`message`](Self::message).
+    /// time of the one before and with no other key pressed between them, the first is judged and
+    /// the rest are no press, by mouse, finger, pen or key alike, so she pauses to press again. A
+    /// press made after she pressed another key is a press of its own however soon it comes, as
+    /// the Enter of a second entry typed or scanned into one field is. A control whose every
+    /// activation counts, as a `RepeatButton` held down, is wired with
+    /// [`message`](Self::message).
     ///
     /// What a press came to is shown at the first frame drawn once the program is
     /// [`answered`](pamba::Pressed::answered). A press she made on the same control before then is
@@ -156,21 +157,23 @@ impl<M: 'static> Messages<M> {
     /// program that drives the window waits that long after a press.
     ///
     /// The message names the act; what the person entered is read from the state in `update`, as
-    /// the step that took her entry left it. That rests on the layer: a press is stepped after
-    /// every text she entered in a field before it. Where a field holds text the program has not
-    /// yet been told of, as when the window was busy while she typed, the press waits until the
-    /// field has told it. A message that carries text taken from the drawing holds the text of the
-    /// drawing its callback was made by, which behind a busy window is older than what she typed.
+    /// the step that took her entry left it. That rests on the layer: a press, stepped or handed to
+    /// `early` or `again`, comes after every text she entered in a field before it. Where a field
+    /// holds text the program has not yet been told of, as when the window was busy while she
+    /// typed, the press waits until the field has told it. A message that carries text taken from
+    /// the drawing holds the text of the drawing its callback was made by, which behind a busy
+    /// window is older than what she typed.
     ///
     /// The wait covers a `TextBox`, a `PasswordBox` and an `AutoSuggestBox`, each from when it
     /// first takes the keyboard. An `AutoSuggestBox` tells its text from a timer of Windows' own,
     /// about a sixth of a second after her last key, so a press within that time waits for it with
-    /// nothing busy, and what she enters in that time is told with it. The wait does not give text entered after the press behind the same busy window, which reaches
-    /// the program with the telling that ends the wait; text typed into an editable `ComboBox`,
-    /// which reaches no program; text in a `RichEditBox`; text put into a field that never held
-    /// the keyboard, as one dropped onto it or set by an assistive tool; or a key made before any
-    /// field holds the keyboard, which reaches no field. No time ends the wait: a press that has
-    /// waited two seconds is told once through [`Told::Held`](crate::Told::Held), and waits on.
+    /// nothing busy, and what she enters in that time is told with it. The wait does not give text
+    /// entered after the press behind the same busy window, which reaches the program with the
+    /// telling that ends the wait; text typed into an editable `ComboBox`, which reaches no
+    /// program; text in a `RichEditBox`; text put into a field that never held the keyboard, as one
+    /// dropped onto it or set by an assistive tool; or a key made before any field holds the
+    /// keyboard, which reaches no field. No time ends the wait: a press that has waited two seconds
+    /// is told once through [`Told::Held`](crate::Told::Held), and waits on.
     ///
     /// A control that changes its own look at each click, as a check box does, is wired with
     /// `message`: XAML changes it before the click is raised, so a click that is not taken would
@@ -408,23 +411,7 @@ where
     /// Judges a press and takes what comes of it.
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
         let double = clock::double_press();
-        let mut press = match paired {
-            Paired::Pointer { made, control } => Press {
-                made,
-                grain: 0,
-                gesture: false,
-                control,
-                by: By::Hand,
-            },
-            Paired::Key(key) => Press {
-                made: key.made,
-                grain: clock::KEY_GRAIN,
-                gesture: false,
-                control: Some(key.control),
-                by: By::Hand,
-            },
-            Paired::Invoke => invoked(ran, double),
-        };
+        let mut press = paired.press(ran, double, clock::KEY_GRAIN);
         press.gesture = same_gesture(self.before.as_ref(), &press, double);
         let beside = Beside {
             news: xaml::news_counts(),

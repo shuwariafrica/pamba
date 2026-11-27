@@ -1,0 +1,4 @@
+mark: 4006381333931 typed 5 ms apart into Choice, thread busy, then Enter
+focus: "Choice" ControlType.Edit TextBox
+taken: busy
+taken: entered in the fields by Enter, state entry "", second "", secret "", suggest "", set "", chosen None

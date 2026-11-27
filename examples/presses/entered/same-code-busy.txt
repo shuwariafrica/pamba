@@ -22,6 +22,6 @@ key Enter
 wait 400
 type 4006381333931 5
 key Enter
-wait 3000
+wait 4500
 focus
 taken

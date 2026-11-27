@@ -128,6 +128,9 @@ pub(crate) struct Press<C> {
     /// The control it fell on; none for an invoke, whose control is not known.
     pub(crate) control: Option<C>,
     pub(crate) by: By,
+    /// Since the click before ran, the root heard a key go down other than the one this press is
+    /// paired with: her hand did something between the two presses.
+    pub(crate) between: bool,
 }
 
 /// What comes of a press.
@@ -201,6 +204,7 @@ pub(crate) fn invoked<C>(ran: At, double: u64) -> Press<C> {
         gesture: false,
         control: None,
         by: By::Automation,
+        between: false,
     }
 }
 
@@ -227,7 +231,9 @@ pub(crate) fn same_gesture<C: PartialEq>(
     let within = double
         .saturating_add(before.grain)
         .saturating_add(press.grain);
-    before.control == *control && press.made.0.saturating_sub(before.made.0) <= within
+    !press.between
+        && before.control == *control
+        && press.made.0.saturating_sub(before.made.0) <= within
 }
 
 /// What the next press is judged against once `press` has been: a hand's press whose control is
@@ -250,18 +256,60 @@ pub(crate) struct Key<C> {
     pub(crate) made: At,
     /// The control that held the keyboard.
     pub(crate) control: C,
+    /// The key that went down.
+    pub(crate) code: Code,
 }
+
+/// Which key went down, as Windows numbers its virtual keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Code(pub(crate) i32);
 
 /// What a click is the press of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Paired<C> {
     /// The oldest pointer press released and not yet taken when it ran. Its control is known only
-    /// where every such press fell on one control.
-    Pointer { made: At, control: Option<C> },
-    /// A key heard since the click before, on the control that holds the keyboard.
-    Key(Key<C>),
+    /// where every such press fell on one control. `between`: a key went down since the click
+    /// before ran.
+    Pointer {
+        made: At,
+        control: Option<C>,
+        between: bool,
+    },
+    /// A key heard since the click before, on the control that holds the keyboard. `between`: two
+    /// different keys went down since the click before ran.
+    Key { key: Key<C>, between: bool },
     /// No input of a hand: an invoke.
     Invoke,
+}
+
+impl<C> Paired<C> {
+    /// The press this pairing makes of a click that ran at `ran`, given her double-press time and
+    /// the grain of a key's instant.
+    pub(crate) fn press(self, ran: At, double: u64, key_grain: u64) -> Press<C> {
+        match self {
+            Self::Pointer {
+                made,
+                control,
+                between,
+            } => Press {
+                made,
+                grain: 0,
+                gesture: false,
+                control,
+                by: By::Hand,
+                between,
+            },
+            Self::Key { key, between } => Press {
+                made: key.made,
+                grain: key_grain,
+                gesture: false,
+                control: Some(key.control),
+                by: By::Hand,
+                between,
+            },
+            Self::Invoke => invoked(ran, double),
+        }
+    }
 }
 
 /// A press's mark, put on the window's dispatcher queue when its pointer ended, and handed to
@@ -293,6 +341,10 @@ pub(crate) struct Pairing<C> {
     /// queue by a window gone finds nothing of the next.
     next: u64,
     key: Option<Key<C>>,
+    /// The first key heard since the click before ran.
+    first: Option<Code>,
+    /// A key other than `first` was heard since the click before ran.
+    mixed: bool,
 }
 
 impl<C> Default for Pairing<C> {
@@ -301,6 +353,8 @@ impl<C> Default for Pairing<C> {
             kept: Vec::new(),
             next: 0,
             key: None,
+            first: None,
+            mixed: false,
         }
     }
 }
@@ -351,12 +405,19 @@ impl<C: PartialEq + Clone> Pairing<C> {
 
     /// A key went down that is no held key's repeat.
     pub(crate) fn keyed(&mut self, key: Key<C>) {
+        // Told by which keys went down, never by how many: behind a stall the keys of other
+        // waiting presses are heard here too, and two Enters are one key however often it goes
+        // down.
+        self.mixed |= self.first.is_some_and(|first| first != key.code);
+        self.first.get_or_insert(key.code);
         self.key = Some(key);
     }
 
     /// What a click that runs now is the press of, given the control that holds the keyboard.
     pub(crate) fn click(&mut self, holding: Option<&C>) -> Paired<C> {
         let key = self.key.take();
+        let keyed = self.first.take().is_some();
+        let mixed = std::mem::take(&mut self.mixed);
         // A press still down is no click's.
         let mut open = self
             .kept
@@ -364,7 +425,10 @@ impl<C: PartialEq + Clone> Pairing<C> {
             .filter(|kept| kept.released && !kept.spent);
         let Some(oldest) = open.next() else {
             return match key {
-                Some(key) if holding == Some(&key.control) => Paired::Key(key),
+                Some(key) if holding == Some(&key.control) => Paired::Key {
+                    key,
+                    between: mixed,
+                },
                 _ => Paired::Invoke,
             };
         };
@@ -375,6 +439,7 @@ impl<C: PartialEq + Clone> Pairing<C> {
         Paired::Pointer {
             made: oldest.made,
             control: one.then(|| oldest.control.clone()),
+            between: keyed,
         }
     }
 
@@ -382,14 +447,16 @@ impl<C: PartialEq + Clone> Pairing<C> {
     pub(crate) fn forget(&mut self) {
         self.kept.clear();
         self.key = None;
+        self.first = None;
+        self.mixed = false;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        Asking, At, Before, Beside, By, Counts, Judged, Key, Mark, Paired, Pairing, Press, Shown,
-        invoked, judged, same_gesture,
+        Asking, At, Before, Beside, By, Code, Counts, Judged, Key, Mark, Paired, Pairing, Press,
+        Shown, invoked, judged, same_gesture,
     };
 
     /// Nothing beside her last press: no news, and a program answered throughout.
@@ -414,6 +481,7 @@ mod tests {
             gesture: false,
             control: Some(control),
             by: By::Hand,
+            between: false,
         }
     }
 
@@ -532,6 +600,21 @@ mod tests {
     }
 
     #[test]
+    fn a_press_of_one_control_within_the_time_after_another_key_is_no_gesture() {
+        let before = after(&[hand(1_000, 'a')]);
+        let after_key = Press {
+            between: true,
+            ..key_press(101_000, 'a')
+        };
+        assert!(!same_gesture(before.as_ref(), &after_key, DOUBLE));
+        assert!(same_gesture(
+            before.as_ref(),
+            &key_press(101_000, 'a'),
+            DOUBLE
+        ));
+    }
+
+    #[test]
     fn of_a_quick_run_on_one_control_each_is_judged_against_the_press_just_before_it() {
         let run = [hand(0, 'a'), hand(300_000, 'a')];
         let third = hand(600_000, 'a');
@@ -595,10 +678,19 @@ mod tests {
         assert!(!same_gesture(before.as_ref(), &hand(201_000, 'a'), DOUBLE));
     }
 
+    const ENTER: Code = Code(13);
+    const SPACE: Code = Code(32);
+    const DIGIT: Code = Code(52);
+
     fn key(made: u64, control: char) -> Key<char> {
+        typed(made, control, ENTER)
+    }
+
+    fn typed(made: u64, control: char, code: Code) -> Key<char> {
         Key {
             made: At(made),
             control,
+            code,
         }
     }
 
@@ -606,6 +698,7 @@ mod tests {
         Paired::Pointer {
             made: At(made),
             control,
+            between: false,
         }
     }
 
@@ -675,7 +768,13 @@ mod tests {
         let mark = released(&mut pairing, 1, 10, 'a');
         pairing.marked(mark);
         pairing.keyed(key(20, 'a'));
-        assert_eq!(pairing.click(Some(&'a')), Paired::Key(key(20, 'a')));
+        assert_eq!(
+            pairing.click(Some(&'a')),
+            Paired::Key {
+                key: key(20, 'a'),
+                between: false
+            }
+        );
     }
 
     #[test]
@@ -715,6 +814,157 @@ mod tests {
     #[test]
     fn a_click_with_no_input_is_an_invoke() {
         assert_eq!(Pairing::<char>::default().click(Some(&'a')), Paired::Invoke);
+    }
+
+    /// Whether the click a pairing gives says that her hand did something since the click before.
+    fn between(paired: &Paired<char>) -> Option<bool> {
+        match paired {
+            Paired::Pointer { between, .. } | Paired::Key { between, .. } => Some(*between),
+            Paired::Invoke => None,
+        }
+    }
+
+    #[test]
+    fn a_keys_click_after_one_key_or_the_same_key_twice_has_nothing_between() {
+        let mut pairing = Pairing::default();
+        pairing.keyed(key(10, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+        pairing.keyed(key(20, 'a'));
+        pairing.keyed(key(30, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+    }
+
+    #[test]
+    fn a_keys_click_after_two_different_keys_has_something_between() {
+        let mut pairing = Pairing::default();
+        pairing.keyed(typed(10, 'a', DIGIT));
+        pairing.keyed(key(20, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(true));
+        // The other key may come after the click's own.
+        pairing.keyed(key(30, 'a'));
+        pairing.keyed(typed(40, 'a', SPACE));
+        pairing.keyed(key(50, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(true));
+    }
+
+    #[test]
+    fn a_pointers_click_after_any_key_has_something_between_and_after_none_has_not() {
+        let mut pairing = Pairing::default();
+        pairing.keyed(key(10, 'a'));
+        released(&mut pairing, 1, 20, 'a');
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(true));
+        released(&mut pairing, 1, 30, 'a');
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+    }
+
+    #[test]
+    fn a_click_forgets_what_was_heard_before_it_on_every_path() {
+        let mut pairing = Pairing::default();
+        // A key's click.
+        pairing.keyed(typed(10, 'a', DIGIT));
+        pairing.keyed(key(20, 'a'));
+        let _ = pairing.click(Some(&'a'));
+        pairing.keyed(key(30, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+        // A pointer's click.
+        pairing.keyed(typed(40, 'a', DIGIT));
+        released(&mut pairing, 1, 50, 'a');
+        let _ = pairing.click(Some(&'a'));
+        released(&mut pairing, 1, 60, 'a');
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+        // An invoke: the keys fell where the keyboard no longer is.
+        pairing.keyed(typed(70, 'b', DIGIT));
+        pairing.keyed(key(80, 'b'));
+        assert_eq!(pairing.click(Some(&'a')), Paired::Invoke);
+        pairing.keyed(key(90, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+    }
+
+    #[test]
+    fn a_window_gone_forgets_the_keys_heard() {
+        let mut pairing = Pairing::default();
+        pairing.keyed(typed(10, 'a', DIGIT));
+        pairing.forget();
+        pairing.keyed(key(20, 'a'));
+        assert_eq!(between(&pairing.click(Some(&'a'))), Some(false));
+    }
+
+    /// One input of her hand on control `a`, each click run before the next input is heard, as a
+    /// desk with nothing busy hears them.
+    #[derive(Clone, Copy)]
+    enum Input {
+        /// A key that raises the field's click.
+        Enter,
+        /// A key that types into the field and raises no click.
+        Digit,
+        /// A pointer's press and release, which raises its click.
+        Pointer,
+    }
+
+    /// Whether each click of `run`, given as the microseconds before each input, is the same
+    /// gesture as the press before it, through the pairing, the press it makes and rule 1.
+    fn gestures(run: &[(u64, Input)]) -> Vec<bool> {
+        let (mut pairing, mut before, mut at, mut clicks) =
+            (Pairing::default(), None, 0, Vec::new());
+        for (gap, input) in run {
+            at += gap;
+            let paired = match input {
+                Input::Digit => {
+                    pairing.keyed(typed(at, 'a', DIGIT));
+                    continue;
+                }
+                Input::Enter => {
+                    pairing.keyed(key(at, 'a'));
+                    pairing.click(Some(&'a'))
+                }
+                Input::Pointer => {
+                    let mark = released(&mut pairing, 1, at, 'a');
+                    let paired = pairing.click(Some(&'a'));
+                    pairing.marked(mark);
+                    paired
+                }
+            };
+            let press = paired.press(At(at), DOUBLE, GRAIN);
+            clicks.push(same_gesture(before.as_ref(), &press, DOUBLE));
+            before = judged(before, &press);
+        }
+        clicks
+    }
+
+    /// A code of thirteen digits and Enter, the first digit `after` the input before and each key
+    /// `apart`.
+    fn code(after: u64, apart: u64) -> Vec<(u64, Input)> {
+        let mut run = vec![(after, Input::Digit)];
+        run.extend(std::iter::repeat_n((apart, Input::Digit), 12));
+        run.push((apart, Input::Enter));
+        run
+    }
+
+    #[test]
+    fn a_second_code_entered_into_one_field_is_a_press_of_its_own_at_every_pace() {
+        // The kept script's pace; a scan with nothing busy; a scanner that sends two codes at once.
+        for (after, apart) in [(400_000, 5_000), (100_000, 5_000), (1_000, 1_000)] {
+            let mut run = vec![(1_000_000, Input::Enter)];
+            run.extend(code(after, apart));
+            let apart_by: u64 = run.iter().skip(1).map(|(gap, _)| gap).sum();
+            assert!(
+                apart_by <= DOUBLE + 2 * GRAIN,
+                "inside her time: {after} {apart}"
+            );
+            assert_eq!(gestures(&run), [false, false], "{after} {apart}");
+        }
+    }
+
+    #[test]
+    fn a_quick_run_of_one_controls_presses_with_nothing_between_is_one_press() {
+        for input in [Input::Enter, Input::Pointer] {
+            let run = [(200_000, input); 5];
+            assert_eq!(gestures(&run), [false, true, true, true, true]);
+        }
+        // A scanner that ends a code with two Enters.
+        let mut run = code(1_000_000, 5_000);
+        run.push((5_000, Input::Enter));
+        assert_eq!(gestures(&run), [false, true]);
     }
 
     fn invoke(ran: u64) -> Press<char> {

@@ -32,7 +32,7 @@ use self::bindings::{
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
-use crate::press::{Asking, At, Counts, Key, Paired, Pairing, Shown};
+use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 
 #[allow(
     clippy::all,
@@ -494,11 +494,16 @@ impl Hearing {
         let key = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
             if let Some(args) = args.as_ref()
                 && args.KeyStatus().is_ok_and(|status| !status.WasKeyDown)
+                && let Ok(key) = args.Key()
                 && let Some(control) = control_of(args.OriginalSource().ok())
             {
                 let made = clock::key_made();
                 PAIRING.with_borrow_mut(|pairing| {
-                    pairing.keyed(Key { made, control });
+                    pairing.keyed(Key {
+                        made,
+                        control,
+                        code: Code(key.0),
+                    });
                 });
             }
             Ok(())

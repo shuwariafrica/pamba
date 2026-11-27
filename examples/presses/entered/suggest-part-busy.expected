@@ -1,0 +1,4 @@
+mark: 400638 typed 5 ms apart into Suggest with nothing busy, the thread busy within the box's 150 ms, then 1333931 and Enter behind the stall
+focus: "Suggest" ControlType.Edit TextBox
+taken: busy soon
+taken: entered in the fields by Enter, state entry "", second "", secret "", suggest "4006381333931", set "", chosen None

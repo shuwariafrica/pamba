@@ -13,8 +13,9 @@
 //! as the reactor reports an ask made at that moment done, and at the next frame XAML renders; and
 //! one that keeps the window's thread busy for two seconds once its step ends, with work of its own
 //! that puts itself on the window's dispatcher queue again at normal priority each time it runs;
-//! "Busy soon" does the same 600 ms after its step, so that the keyboard can be moved into a field
-//! before the thread is busy.
+//! "Busy soon" does the same 600 ms after its step, with work put on the window's queue and no
+//! message through the program's loop, so that the keyboard can be moved into a field before the
+//! thread is busy and the stall is neither a press nor news.
 //!
 //! The press is wired as a press, taken once, or with `message`, as the program's wiring says.
 //! Three more are wired as presses: "Another", a second control; "Quiet", whose step changes
@@ -46,7 +47,9 @@
 //! Below them, "Scanned entry", a text box, and "Scanned suggest", a suggesting box, whose texts
 //! the drawing declares, as a counter's field for one scanned code at a time: Enter in either is a
 //! press whose step writes both as the state holds them, empties both, and keeps the window's
-//! thread busy for two seconds, so that the next code is entered behind the stall.
+//! thread busy for two seconds, so that the next code is entered behind the stall. Below them,
+//! "Quick scan", a text box whose Enter is a press whose step writes it, empties it and keeps
+//! nothing busy, for codes entered one after another at a counter's pace.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run `facts.ps1` beside
 //! this crate's manifest with a steps file, which writes its own acts into the same log.
@@ -257,6 +260,8 @@ mod shown {
         second_shown: bool,
         /// The scanned fields, each as its last change told, and emptied by the step of Enter.
         scanned: String,
+        /// "Quick scan", as its last change told, and emptied by the step of Enter.
+        quick: String,
         scanned_suggest: String,
     }
 
@@ -343,6 +348,11 @@ mod shown {
         TypedScannedSuggest(String),
         /// Enter in a scanned field.
         Scanned {
+            drawing: u64,
+        },
+        TypedQuick(String),
+        /// Enter in "Quick scan".
+        QuickScanned {
             drawing: u64,
         },
     }
@@ -520,6 +530,20 @@ mod shown {
                     self.scanned_suggest.clear();
                     vec![Effect::Busy]
                 }
+                Message::TypedQuick(text) => {
+                    write(&format!("state: quick {text:?}"));
+                    self.quick = text;
+                    Vec::new()
+                }
+                Message::QuickScanned { drawing } => {
+                    write(&format!(
+                        "step: quick scan, state quick {:?}, carried drawing {drawing}, now drawing \
+                         {now}; emptied, nothing kept busy",
+                        self.quick
+                    ));
+                    self.quick.clear();
+                    Vec::new()
+                }
                 other => {
                     write(&format!("fields: not a field's message {other:?}"));
                     Vec::new()
@@ -630,7 +654,9 @@ mod shown {
                 | Message::EnteredIn { .. }
                 | Message::TypedScanned(_)
                 | Message::TypedScannedSuggest(_)
-                | Message::Scanned { .. }) => self.fields(field, now),
+                | Message::Scanned { .. }
+                | Message::TypedQuick(_)
+                | Message::QuickScanned { .. }) => self.fields(field, now),
                 // Stepped by `update` itself.
                 Message::Pressed { .. }
                 | Message::Doubled { .. }
@@ -658,6 +684,10 @@ mod shown {
                 (Message::Send { number, .. }, Some(on_way)) if number != on_way => {
                     Some(Message::NotSent { number, on_way })
                 }
+                // Its step takes the scanned entry out of the state, so one made again with
+                // nothing entered since finds nothing to take, and one made after the next scan is
+                // that scan's press.
+                (press @ Message::Scanned { .. }, _) => Some(press),
                 _ => None,
             }
         }
@@ -716,10 +746,25 @@ mod shown {
                     write("busy: begins");
                     busy(Instant::now() + FREEZE, 1);
                 }
-                Effect::BusySoon => messages.spawn(|| {
-                    thread::sleep(SOON);
-                    Message::Busy
-                }),
+                // A step the loop takes from its mailbox is news, so the pause runs on a thread of
+                // its own and the busy work is put on the window's queue.
+                Effect::BusySoon => match DispatcherQueue::GetForCurrentThread() {
+                    Ok(queue) => {
+                        thread::spawn(move || {
+                            thread::sleep(SOON);
+                            let handler = DispatcherQueueHandler::new(|| {
+                                write("busy: begins");
+                                busy(Instant::now() + FREEZE, 1);
+                                Ok(())
+                            });
+                            // Refused only while the queue shuts down with the window, when there
+                            // is nothing left to keep busy.
+                            let _ = queue
+                                .TryEnqueueWithPriority(DispatcherQueuePriority::Normal, &handler);
+                        });
+                    }
+                    Err(error) => write(&format!("busy: not put: {error}")),
+                },
                 Effect::Send { number, after } => messages.spawn(move || {
                     thread::sleep(after);
                     Message::Sent(number)
@@ -1012,6 +1057,27 @@ mod shown {
             .content(press)
     }
 
+    /// "Quick scan", whose Enter empties it and keeps nothing busy.
+    fn quick(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
+        Border::new()
+            .on_preview_key_down(messages.routed_press(move |key: KeyEventInfo| {
+                (key.key == VirtualKey::ENTER).then(|| {
+                    write(&format!("enter in quick scan, drawing {drawing}"));
+                    Message::QuickScanned { drawing }
+                })
+            }))
+            .content(
+                TextBox::new()
+                    .width(240.0)
+                    .automation_name("Quick scan")
+                    .text(&presses.quick)
+                    .on_text_changed(
+                        messages.callback(|text: Rc<str>| Message::TypedQuick(text.to_string())),
+                    ),
+            )
+            .into()
+    }
+
     /// The scanned fields, whose Enter empties both and keeps the thread busy.
     fn scanned(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
         Border::new()
@@ -1128,6 +1194,7 @@ mod shown {
                     .content("Remove the second entry")
                     .into(),
                 scanned(presses, messages, drawing),
+                quick(presses, messages, drawing),
             ])
             .into()
     }
@@ -1236,6 +1303,7 @@ mod shown {
                 second_shown: true,
                 scanned: String::new(),
                 scanned_suggest: String::new(),
+                quick: String::new(),
             },
             Vec::new(),
             Hand,

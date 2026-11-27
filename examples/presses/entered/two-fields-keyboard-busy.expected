@@ -1,0 +1,4 @@
+mark: 4006381333931 into Second entry, Tab, 1234567890128 into Secret, then Enter, thread busy
+focus: "Secret" ControlType.Edit PasswordBox
+taken: busy
+taken: entered in the fields by Enter, state entry "", second "4006381333931", secret "1234567890128", suggest "", set "", chosen None

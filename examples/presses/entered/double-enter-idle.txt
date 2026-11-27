@@ -1,0 +1,24 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+find Quick scan
+mark Enter twice at once in an empty Quick scan, nothing typed and nothing busy
+click Quick scan
+wait 300
+key Enter
+key Enter
+wait 2000
+focus
+taken

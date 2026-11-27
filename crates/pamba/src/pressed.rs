@@ -70,7 +70,8 @@ pub trait Pressed: Program {
     fn answered(&self) -> bool;
 
     /// What is taken in place of `press`, an early press other than one made again on the control
-    /// pressed last; nothing is taken where it returns `None`.
+    /// pressed last; nothing is taken where it returns `None`. It reads the state as the press's
+    /// own step would have read it.
     ///
     /// It is handed three kinds of press: one on another control than the one she pressed last,
     /// made before the window had shown her what that press came to; one on any control that is
@@ -131,12 +132,69 @@ pub trait Pressed: Program {
 
     /// What is taken in place of `press`, a press the person made again on the control she
     /// pressed last, before the window had shown her what that press came to; nothing is taken
-    /// where it returns `None`.
+    /// where it returns `None`. It reads the state as the press's own step would have read it.
     ///
     /// The press never reaches [`update`](Program::update) itself: what this returns does, as a
     /// step of its own. The default takes nothing: it is the same press. A program whose press
     /// carries what she entered returns, where `press` holds something else than the press on its
-    /// way, the message that tells her the second was not made.
+    /// way, the message that tells her the second was not made. One whose press takes what she
+    /// entered out of the state returns the press itself where its step leaves nothing of the
+    /// entry to take twice: made again with nothing entered since, it takes nothing, and made
+    /// after she entered the next, it is that entry's press.
+    ///
+    /// ```
+    /// use pamba::{Never, Pressed, Program};
+    ///
+    /// #[derive(Clone, Copy, Debug, PartialEq)]
+    /// enum Message {
+    ///     Scan,
+    ///     Pay,
+    /// }
+    ///
+    /// #[derive(Default)]
+    /// struct Till {
+    ///     entry: String,
+    ///     basket: Vec<String>,
+    /// }
+    ///
+    /// impl Program for Till {
+    ///     type Message = Message;
+    ///     type Effect = Never;
+    ///     type Subscription = Never;
+    ///     type Moment = ();
+    ///
+    ///     fn update(&mut self, message: Message, _now: &()) -> Vec<Never> {
+    ///         if message == Message::Scan && !self.entry.is_empty() {
+    ///             self.basket.push(std::mem::take(&mut self.entry));
+    ///         }
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// impl Pressed for Till {
+    ///     fn answered(&self) -> bool {
+    ///         true
+    ///     }
+    ///
+    ///     fn again(&self, press: Message) -> Option<Message> {
+    ///         match press {
+    ///             Message::Scan => Some(press),
+    ///             // A payment made again is paid twice.
+    ///             Message::Pay => None,
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// let mut till = Till {
+    ///     entry: "4006381333931".into(),
+    ///     ..Till::default()
+    /// };
+    /// till.update(Message::Scan, &());
+    /// assert_eq!(till.again(Message::Scan), Some(Message::Scan));
+    /// till.update(Message::Scan, &());
+    /// assert_eq!(till.basket, ["4006381333931"]);
+    /// assert_eq!(till.again(Message::Pay), None);
+    /// ```
     fn again(&self, press: Self::Message) -> Option<Self::Message> {
         let _ = press;
         None

@@ -1,0 +1,4 @@
+mark: 4006381333931 and Enter typed 5 ms apart into Quick scan, whose step empties it and keeps nothing busy; 100 ms later 1234567890128 and Enter
+focus: "Quick scan" ControlType.Edit TextBox
+taken: quick scan, state quick "4006381333931"; emptied, nothing kept busy
+taken: quick scan, state quick "1234567890128"; emptied, nothing kept busy

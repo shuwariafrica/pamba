@@ -1982,7 +1982,8 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IKeyRoutedEventArgs_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    Key: usize,
+    pub Key:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut VirtualKey) -> windows_core::HRESULT,
     pub KeyStatus: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut CorePhysicalKeyStatus,
@@ -2972,6 +2973,16 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(KeyRoutedEventArgs, RoutedEventArgs);
 impl KeyRoutedEventArgs {
+    pub fn Key(&self) -> windows_core::Result<VirtualKey> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Key)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn KeyStatus(&self) -> windows_core::Result<CorePhysicalKeyStatus> {
         unsafe {
             let mut result__ = core::mem::zeroed();

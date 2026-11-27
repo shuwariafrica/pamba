@@ -1,0 +1,4 @@
+mark: 4006381333931 typed 5 ms apart, thread busy, then a pointer on Take the entry 100 ms after the last character
+focus: "Take the entry" ControlType.Button Button
+taken: busy
+taken: entered by pointer, carried "", state "4006381333931"
