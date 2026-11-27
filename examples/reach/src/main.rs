@@ -4,7 +4,8 @@
 //! follows the pointer and the arrow keys; a press that copies; a block that takes the pointer
 //! inside a scroller; a window that opens at a place it names and says where it stands; and the
 //! keyboard stood where the program asks: at the line when the program starts and when a press
-//! asks it, and at a press that the drawing shows only once another has been pressed.
+//! asks it, at a press that the drawing shows only once another has been pressed, and at a
+//! field that a menu's item shows, once the menu has closed.
 //! Every thing it observes is appended, a line each, to the file its first argument names.
 //!
 //! It is the proof a move of the reactor's commit owes. On a signed-in Windows desktop, start it
@@ -12,8 +13,14 @@
 //! manifest; the steps name the screen places of a window at 300, 200 on a screen at 100 per
 //! cent scale, and the process to bring to the front). The log is then `expected-log.txt` line
 //! for line, and what the script read of the pointer, the clipboard and the keyboard's focus is
-//! `expected-answers.txt`. Lines 19 to 22 of the log are a finger's: it drags the line, and
+//! `expected-answers.txt`. Lines 18 to 21 of the log are a finger's: it drags the line, and
 //! inside the scroller it is taken by the scroll before the block sees it move.
+//!
+//! For a proof alone, `reach <log> stand-in` draws the form's field unable to take the keyboard
+//! when the menu's item first shows it, and able at the program's own next step, a fifth of a
+//! second later: a stand-in for a control Windows will not yet give the keyboard to, so that the
+//! first ask is refused and the ask made again is what takes the field. Without the word the field
+//! is drawn as any other.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -36,14 +43,18 @@ mod shown {
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Border, Button, FocusEventInfo, HorizontalAlignment, InputModifiers,
-        InputSystemCursorShape, KeyEventInfo, Orientation, PointerEventInfo, ScrollViewer,
-        StackPanel, TextBlock, ThemeBrush, Thickness, View, VirtualKey, WindowPlacement,
-        WindowVisuals,
+        InputSystemCursorShape, Key as Item, KeyEventInfo, Menu, MenuExt as _, MenuItem,
+        Orientation, PointerEventInfo, ScrollViewer, StackPanel, TextBlock, TextBox, ThemeBrush,
+        Thickness, View, VirtualKey, WindowPlacement, WindowVisuals,
     };
     use pamba_windows::{Fault, Messages, Window};
 
     /// How far one press of an arrow key moves the line.
     const STEP: f64 = 10.0;
+
+    /// How long the stand-in's field stays unable: past the layer's first try, which comes once the
+    /// form's first drawing stands, and within the quarter of a second of tries that follow it.
+    const ABLE_AFTER: std::time::Duration = std::time::Duration::from_millis(200);
 
     struct Reach {
         /// How far the line stands from the window's left edge.
@@ -56,6 +67,19 @@ mod shown {
         moves: u32,
         /// Whether the press that opens has been pressed, so that what it opens is drawn.
         opened: bool,
+        /// The form the menu's item shows.
+        form: Form,
+        /// Whether the form's field stands in for a control Windows will not yet give the keyboard
+        /// to: drawn unable to take it when the form is first shown, for the proof alone.
+        stand_in: bool,
+    }
+
+    /// The form, and whether its field can take the keyboard.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Form {
+        Closed,
+        Unable,
+        Able,
     }
 
     /// The controls the program asks the keyboard to stand at.
@@ -63,6 +87,7 @@ mod shown {
     enum Place {
         Line,
         Opened,
+        Form,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -85,12 +110,20 @@ mod shown {
         ScrollerMoved,
         Stand,
         Open,
+        Chose,
+        CloseForm,
+        /// The stand-in's field can take the keyboard now.
+        FieldAble,
     }
 
     #[derive(Debug)]
     enum Effect {
         Note(String),
         Copy(String),
+        /// The stand-in's field made able at the program's next step, sent from another thread
+        /// [`ABLE_AFTER`] later: the layer first tries an ask at the end of the turn that drew the
+        /// field, so a step sent at once would make the field able before that try.
+        Able,
         Stand(Place),
     }
 
@@ -186,6 +219,33 @@ mod shown {
                         Effect::Stand(Place::Opened),
                     ]
                 }
+                Message::Chose => {
+                    self.form = if self.stand_in {
+                        Form::Unable
+                    } else {
+                        Form::Able
+                    };
+                    let mut effects = vec![
+                        Effect::Note(
+                            "chose Move, and asked to stand the keyboard at the form".to_owned(),
+                        ),
+                        Effect::Stand(Place::Form),
+                    ];
+                    if self.stand_in {
+                        effects.push(Effect::Able);
+                    }
+                    effects
+                }
+                Message::FieldAble => {
+                    if self.form == Form::Unable {
+                        self.form = Form::Able;
+                    }
+                    note("the stand-in: the form's field can take the keyboard now")
+                }
+                Message::CloseForm => {
+                    self.form = Form::Closed;
+                    note("the form is closed")
+                }
             }
         }
     }
@@ -212,7 +272,7 @@ mod shown {
     impl Performer<Reach> for Hand {
         fn moment(&mut self) {}
 
-        fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
+        fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
             match effect {
                 Effect::Note(line) => self.note(&line),
                 Effect::Copy(text) => match pamba_windows::copy(&text) {
@@ -220,6 +280,14 @@ mod shown {
                     Err(why) => self.note(&format!("not copied: {why}")),
                 },
                 Effect::Stand(place) => pamba_windows::focus(place),
+                Effect::Able => {
+                    let sender = messages.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(ABLE_AFTER);
+                        // Refused only once the window has gone.
+                        let _ = sender.send(Message::FieldAble);
+                    });
+                }
             }
         }
 
@@ -330,6 +398,46 @@ mod shown {
             .children(pressed)
     }
 
+    /// A menu whose item first shows a field and asks the keyboard there. Windows refuses that ask
+    /// while the menu closes and puts the keyboard back on the menu's press, so the field takes it
+    /// only when the ask is made again; and a press that closes the form, so that it can be chosen
+    /// once more.
+    fn form(reach: &Reach, messages: &Messages<Message>) -> StackPanel {
+        let visit = Menu::new(
+            [MenuItem::item("move", "Move")],
+            messages.callback_press(|_: Item| Message::Chose),
+        );
+        let mut row: Vec<View> = vec![
+            Button::new()
+                .width(160.0)
+                .height(32.0)
+                .automation_name("Visit")
+                .content("Visit")
+                .menu(visit),
+            Button::new()
+                .width(160.0)
+                .height(32.0)
+                .automation_name("Close the form")
+                .on_click(messages.message(Message::CloseForm))
+                .content("Close the form")
+                .into(),
+        ];
+        if reach.form != Form::Closed {
+            row.push(
+                TextBox::new()
+                    .width(220.0)
+                    .is_enabled(reach.form == Form::Able)
+                    .automation_name("Form")
+                    .element_ref(&pamba_windows::named(Place::Form))
+                    .into(),
+            );
+        }
+        StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(12.0)
+            .children(row)
+    }
+
     fn view(reach: &Reach, messages: &Messages<Message>) -> Window {
         let content = StackPanel::new()
             .spacing(12.0)
@@ -346,6 +454,7 @@ mod shown {
                 line(reach, messages),
                 scroller(messages),
                 asks(reach, messages),
+                form(reach, messages),
             ));
         Window::new(content)
             .title("Reach")
@@ -360,11 +469,17 @@ mod shown {
     }
 
     pub(super) fn run() -> Result<(), Fault> {
-        let log = std::env::args_os()
-            .nth(1)
+        let mut arguments = std::env::args_os().skip(1);
+        let log = arguments
+            .next()
             .map_or_else(|| PathBuf::from("reach.log"), PathBuf::from);
+        let stand_in = arguments.next().is_some_and(|word| word == "stand-in");
         let hand = Hand { log };
-        hand.note("reach starts");
+        hand.note(if stand_in {
+            "reach starts, its form's field a stand-in"
+        } else {
+            "reach starts"
+        });
         let reach = Reach {
             line: 100.0,
             taken: None,
@@ -372,6 +487,8 @@ mod shown {
             copies: 0,
             moves: 0,
             opened: false,
+            form: Form::Closed,
+            stand_in,
         };
         // The program starts with the keyboard at the line, which is not the first control that
         // can take it.

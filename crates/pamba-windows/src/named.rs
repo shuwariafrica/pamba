@@ -14,8 +14,10 @@
 //! told of being opened (`microsoft-ui-xaml`, `Expander.cpp`, `OnIsExpandedPropertyChanged`,
 //! and the state `ExpandDown` of `Expander.xaml`). A control that is not shown cannot take the
 //! keyboard, and Windows refuses the ask. So an ask Windows refuses is made again after a
-//! [`PAUSE`], [`RETRIES`] times at most, and is given up as soon as any control takes the
-//! keyboard or the program asks for another place.
+//! [`PAUSE`], [`RETRIES`] times at most, and is given up when the person's own hand acts in the
+//! window, by a pointer's press or a key going down, or the program asks for another place. A
+//! control taking the keyboard gives nothing up: Windows moves the keyboard by itself too, as it
+//! puts it back on a menu's button while the menu closes.
 
 use std::cell::RefCell;
 use std::fmt::Debug;
@@ -27,12 +29,13 @@ use std::time::Duration;
 use pamba::{Places, Slip};
 use windows_reactor::ElementRef;
 
-/// How many times an ask Windows refuses is made again. With [`PAUSE`] it bounds the wait at about
-/// a quarter of a second: Windows shows what was opened within a frame or two, a slow computer
-/// takes several, and past that the person has gone on.
+/// How many times an ask Windows refuses is made again, where the person's own hand has not given
+/// it up first. With [`PAUSE`] it bounds the wait at about a quarter of a second: Windows shows
+/// what was opened within a frame or two, and a slow computer takes several.
 const RETRIES: u8 = 6;
 
-/// How long after Windows refuses an ask it is made again: two or three frames.
+/// How long after Windows refuses an ask it is made again: two or three frames, in which a press or
+/// a key of the person's gives it up.
 pub(crate) const PAUSE: Duration = Duration::from_millis(40);
 
 struct Named {
@@ -206,18 +209,28 @@ pub(crate) fn retry() {
 }
 
 /// A control of the window holds the keyboard. The first time, an ask that waited for the
-/// window's content is carried out. An ask that was to be made again is given up: the person, or
-/// the ask itself, has put the keyboard somewhere, and nothing is to take it from there.
+/// window's content is carried out. An ask that is to be made again stays: Windows also moves the
+/// keyboard by itself, and only [`by_hand`] gives the ask up.
 pub(crate) fn took() {
     let waited = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
         named.taken = true;
-        named.places.give_up();
         named.waits.take()
     });
     if let Some(control) = waited {
         let _ = control.request_focus();
     }
+}
+
+/// The person's own hand has acted in the window's content: a pointer went down, or a key that was
+/// not already held. An ask that was to be made again is given up, since she has gone on from
+/// where the step left her.
+pub(crate) fn by_hand() {
+    NAMED.with_borrow_mut(|named| {
+        if let Some(named) = named {
+            named.places.give_up();
+        }
+    });
 }
 
 /// A reference for the control this drawing calls `name`, to give the control with
@@ -291,9 +304,9 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// The control may also be one Windows shows a moment after the step, as it shows what an
 /// expander holds once the expander's opening begins. Windows refuses the keyboard to a control
 /// it does not show, so a refused ask is made again 40 milliseconds later, six times at most, of
-/// what the newest drawing then gives the name. It is given up as soon as any control takes the
-/// keyboard, since the person has then put it somewhere herself, and when the program asks for
-/// another place.
+/// what the newest drawing then gives the name. It is given up when the person presses a pointer
+/// or a key in the window, since she has then gone on by her own hand, and when the program asks
+/// for another place.
 ///
 /// The keyboard stays where it is where no window of the program stands on this thread, where the
 /// drawing gives the name to nothing, where a place holds nothing that takes the keyboard, and

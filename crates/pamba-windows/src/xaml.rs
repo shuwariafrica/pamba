@@ -32,6 +32,7 @@ use self::bindings::{
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
+use crate::named;
 use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 
 #[allow(
@@ -464,6 +465,7 @@ struct Hearing {
 impl Hearing {
     fn new(content: UIElement) -> windows_core::Result<Self> {
         let pressed = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+            named::by_hand();
             if let Some(args) = args.as_ref()
                 && let (Ok(pointer), Ok(point)) = (
                     args.Pointer().and_then(|pointer| pointer.PointerId()),
@@ -494,17 +496,20 @@ impl Hearing {
         let key = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
             if let Some(args) = args.as_ref()
                 && args.KeyStatus().is_ok_and(|status| !status.WasKeyDown)
-                && let Ok(key) = args.Key()
-                && let Some(control) = control_of(args.OriginalSource().ok())
             {
-                let made = clock::key_made();
-                PAIRING.with_borrow_mut(|pairing| {
-                    pairing.keyed(Key {
-                        made,
-                        control,
-                        code: Code(key.0),
+                named::by_hand();
+                if let Ok(key) = args.Key()
+                    && let Some(control) = control_of(args.OriginalSource().ok())
+                {
+                    let made = clock::key_made();
+                    PAIRING.with_borrow_mut(|pairing| {
+                        pairing.keyed(Key {
+                            made,
+                            control,
+                            code: Code(key.0),
+                        });
                     });
-                });
+                }
             }
             Ok(())
         });

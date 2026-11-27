@@ -50,9 +50,11 @@ carries over.
   the window's ground, on words or on its title band leaves the keyboard where it stood. `named`
   gives a control a name of the program's, and `focus` stands the keyboard at it once the drawing
   after the step stands, asking again for a control Windows shows a moment later, such as a field in
-  an expander the person has just opened. Where the drawing gives the name to no control and to a
-  `place`, `focus` stands the keyboard at the first control inside the place that takes it: a date
-  picker, or whichever control a part of the window holds first. `place` gives part of the drawing a
+  an expander the person has just opened, until the person presses a pointer or a key in the window,
+  so that a form a menu's item opens takes the keyboard after the menu closes. Where the drawing
+  gives the name to no control and to a `place`, `focus` stands the keyboard at the first control
+  inside the place that takes it: a date picker, or whichever control a part of the window holds
+  first. `place` gives part of the drawing a
   name of the program's as the place where an answer arrives: `bring_into_view` moves every
   scrolling area it stands in as little as shows it, once the drawing after the step stands, and
   `announce` says words to a screen reader without moving the keyboard. `copy` puts text on the

@@ -6,3 +6,5 @@ focus: "The line" ControlType.Group NamedContainerAutomationPeer
 clipboard: "pamba reach 2"
 focus: "The line" ControlType.Group NamedContainerAutomationPeer
 focus: "Opened" ControlType.Button Button
+focus: "Form" ControlType.Edit TextBox
+focus: "Form" ControlType.Edit TextBox
