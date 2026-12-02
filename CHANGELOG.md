@@ -76,6 +76,8 @@ carries over.
   Windows marks a button, outside its edge, a border made a stop included. `ui::ScrollViewer` holds
   its content clear of its every edge by the room that mark takes, so a stop at a scroller's edge is
   marked whole, and `ui::InsetContent::inset_content` puts content into a `ScrollView` the same way.
+  A stop the keyboard comes to beyond a scrolling area's edge, in any scrolling area, is brought
+  into view with its mark whole.
   `place` gives part of the drawing a name of the program's as the place where an answer arrives:
   `bring_into_view` moves every scrolling area it stands in as little as shows it, once the drawing
   after the step stands, and `announce` says words to a screen reader without moving the keyboard.
