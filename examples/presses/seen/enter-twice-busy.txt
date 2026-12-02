@@ -1,0 +1,13 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Pay the card
+mark Enter twice 180 ms apart on the till form's busy press, the form held back by a stall
+find Open the till form, busy
+focus-on Open the till form, busy
+wait 700
+key-twice Enter 180
+wait 3500
+focus
+taken

@@ -1,0 +1,13 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Pay the card
+mark Enter on the till form's press, then 1234 typed and Enter 5 ms apart from the instant of the first Enter
+focus-on Open the till form
+wait 700
+key Enter
+type 1234 5
+key Enter
+wait 1200
+taken

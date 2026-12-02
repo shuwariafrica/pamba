@@ -36,6 +36,9 @@
                          empty where the range is a caret alone
       shot NAME          a picture of the front window, as NAME.png beside the answers file
       down-and-back      the front window minimised and restored, as a person puts it down and takes it up again
+      focus-on NAME      UI Automation stands the keyboard on NAME, pressing nothing
+      key-twice KEY MS   KEY pressed and let go twice, MS milliseconds from the first's going down to the second's
+                         by a stopwatch; one act is written with both tick counts
       chord KEY1 KEY2    KEY2 pressed and let go while KEY1 is held
       hold KEY MS        a key held MS milliseconds; Windows repeats no injected key, so the hand sends the repeats
                          at Windows' keyboard delay and speed
@@ -443,6 +446,28 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 [void][Pamba.Facts]::ShowWindow($window, 9)
                 [void][Pamba.Facts]::SetForegroundWindow($window)
                 Write-Act -Text 'window taken up again'
+            }
+            'focus-on' {
+                $at = Get-Place -Name $rest
+                $at.Element.SetFocus()
+                Write-Act -Text "keyboard stood on $rest"
+            }
+            'key-twice' {
+                $key, $gap = $rest -split '\s+'
+                if (-not $keyNames.ContainsKey($key)) { throw "a key this script does not know: $key" }
+                $code = [byte] $keyNames[$key]
+                $scan = [byte] [Pamba.Facts]::MapVirtualKey($code, 0)
+                $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                [Pamba.Facts]::keybd_event($code, $scan, 0, [UIntPtr]::Zero)
+                $first = [Pamba.Facts]::GetTickCount64()
+                Start-Sleep -Milliseconds 30
+                [Pamba.Facts]::keybd_event($code, $scan, 2, [UIntPtr]::Zero)
+                while ($clock.Elapsed.TotalMilliseconds -lt [int] $gap) { }
+                [Pamba.Facts]::keybd_event($code, $scan, 0, [UIntPtr]::Zero)
+                $second = [Pamba.Facts]::GetTickCount64()
+                Start-Sleep -Milliseconds 30
+                [Pamba.Facts]::keybd_event($code, $scan, 2, [UIntPtr]::Zero)
+                Write-Act -Text "$key twice, $gap ms apart: down at $first and $second"
             }
             'chord' {
                 $held, $pressed = $rest -split '\s+'
