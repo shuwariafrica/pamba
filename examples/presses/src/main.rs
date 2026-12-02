@@ -58,6 +58,10 @@
 //! taken`, and nothing where she did not; keys that did not arrive are a step of their own, `step:
 //! unarrived`. Enter in the field takes the figure as well.
 //!
+//! Beside the till, "Pay the card" draws "Confirm the card" where it stood, of the same size, and
+//! "Confirm the card" draws "Pay the card" back: a double click on the first lands its second press
+//! on the confirmation, which the program answers with nothing, `step: confirm unseen`.
+//!
 //! On a signed-in Windows desktop, start it with the path of a log, then run `facts.ps1` beside
 //! this crate's manifest with a steps file, which writes its own acts into the same log.
 
@@ -271,6 +275,8 @@ mod shown {
         quick: String,
         /// The till form is open, its figure as its last change told.
         till: Option<String>,
+        /// "Confirm the card" stands where "Pay the card" stood.
+        confirming: bool,
         scanned_suggest: String,
     }
 
@@ -378,6 +384,10 @@ mod shown {
             keys: usize,
             taking: bool,
         },
+        PayCard,
+        ConfirmCard,
+        /// A press of the card the layer handed to the program's `unseen`, which it did not take.
+        Unseen(&'static str),
     }
 
     /// Where the program asks the keyboard to stand.
@@ -487,6 +497,20 @@ mod shown {
                 | Message::TypedTill(_)
                 | Message::Tilled { .. }
                 | Message::Unarrived { .. }) => self.till(till),
+                Message::PayCard => {
+                    write("step: pay the card");
+                    self.confirming = true;
+                    Vec::new()
+                }
+                Message::ConfirmCard => {
+                    write("step: confirm the card");
+                    self.confirming = false;
+                    Vec::new()
+                }
+                Message::Unseen(what) => {
+                    write(&format!("step: {what} unseen"));
+                    Vec::new()
+                }
                 later => self.later(later, now),
             }
         }
@@ -728,7 +752,10 @@ mod shown {
                 | Message::TypedQuick(_)
                 | Message::QuickScanned { .. }) => self.fields(field, now),
                 // Stepped by `update` itself.
-                Message::OpenTill { .. }
+                Message::PayCard
+                | Message::ConfirmCard
+                | Message::Unseen(_)
+                | Message::OpenTill { .. }
                 | Message::TypedTill(_)
                 | Message::Tilled { .. }
                 | Message::Unarrived { .. }
@@ -754,6 +781,18 @@ mod shown {
         // As a counter takes a figure: Enter ends an entry, and alone takes nothing.
         fn ahead(&self, place: &Place, typed: usize) -> Option<Message> {
             (*place == Place::TillFigure && typed > 0).then_some(Message::Tilled { by: "ahead" })
+        }
+
+        // An affirmation she cannot have seen is taken nothing of; the press that only opens it is.
+        fn unseen(&self, press: Message) -> Option<Message> {
+            match press {
+                Message::ConfirmCard => Some(Message::Unseen("confirm")),
+                Message::PayCard => Some(Message::PayCard),
+                other => Some(Message::Unseen(match other {
+                    Message::Tilled { .. } => "till",
+                    _ => "another press",
+                })),
+            }
         }
 
         fn lost(&self, place: &Place, lost: Lost) -> Option<Message> {
@@ -1297,9 +1336,21 @@ mod shown {
                 .content(name)
                 .into()
         };
+        let card = if presses.confirming {
+            ("Confirm the card", Message::ConfirmCard)
+        } else {
+            ("Pay the card", Message::PayCard)
+        };
         let mut children = vec![
             open("Open the till form", false),
             open("Open the till form, busy", true),
+            Button::new()
+                .width(200.0)
+                .height(40.0)
+                .automation_name(card.0)
+                .on_click(messages.press(card.1))
+                .content(card.0)
+                .into(),
         ];
         if let Some(figure) = &presses.till {
             children.push(
@@ -1432,6 +1483,7 @@ mod shown {
                 scanned_suggest: String::new(),
                 quick: String::new(),
                 till: None,
+                confirming: false,
             },
             Vec::new(),
             Hand,
