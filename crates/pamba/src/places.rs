@@ -314,7 +314,8 @@ impl fmt::Display for GivenTwice {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Slip {
-    /// One name given to more than one control, or to more than one place.
+    /// One name given twice in a drawing: to two controls or two places, or as the key of two
+    /// children of one element or two items of one menu.
     GivenTwice(GivenTwice),
 }
 

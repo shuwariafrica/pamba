@@ -1,8 +1,9 @@
-//! Pamba's Windows layer: a `pamba::Program` drawn with WinUI 3.
+//! Pamba's Windows layer: a program a person presses, a [`pamba::Pressed`], drawn with WinUI 3.
 //!
 //! `run` opens the program's window and runs its loop on the window's thread. What is drawn is a
 //! function of the program, written with the controls of `ui`; a control's event becomes a
-//! message of the program's through `Messages`. What a program's effect asks of a control
+//! message of the program's through `Messages`, whose `press` says which of her presses, and of
+//! what she types ahead of the keyboard, reach the program, and when. What a program's effect asks of a control
 //! reaches it by a name the drawing gives it with `named`: `focus` stands the keyboard there.
 //! What arrives in answer stands in a place the drawing gives with `place`: `bring_into_view`
 //! scrolls it into sight, and `announce` says the answer to a screen reader.

@@ -645,8 +645,7 @@ mod shown {
             }
         }
 
-        /// The steps of item 18's facts: work whose outcome comes later, and what the person
-        /// enters.
+        /// The steps of work whose outcome comes later, and of what the person enters.
         #[expect(
             clippy::too_many_lines,
             reason = "one match holds each step of the work and of what the person enters"
@@ -935,8 +934,8 @@ mod shown {
         }
     }
 
-    /// What item 13's expected files press beside the press: how the press is wired, a second
-    /// control, a press whose step draws nothing, and the reactor's own menu.
+    /// What is pressed beside the press: how the press is wired, a second control, a press whose
+    /// step draws nothing, and the reactor's own menu.
     fn taken(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> Vec<View> {
         let rewire = match presses.wiring {
             Wiring::Press => ("Wire with message", Wiring::Message),
@@ -982,8 +981,8 @@ mod shown {
         ]
     }
 
-    /// What item 18's expected files press: a press whose outcome comes later, what it carries,
-    /// how long its outcome takes, and a way to stop the window's thread across that outcome.
+    /// A press whose outcome comes later, what it carries, how long its outcome takes, and a way to
+    /// stop the window's thread across that outcome.
     fn sending(presses: &Presses, messages: &Messages<Message>, drawing: u64) -> View {
         let button = |name: &'static str, message: Message| {
             Button::new()

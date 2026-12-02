@@ -5,13 +5,17 @@
 //! metadata the reactor's own bindings are written from. This module is the only one that names
 //! those bindings.
 //!
-//! It sets no property and no child of anything the reactor draws, and keeps no reference to one
-//! from one call to the next: it calls only what the person's own input or her screen reader could
-//! have caused, a scroll and words said, and, before a scroll, the layout XAML would make on its
-//! next pass. It also refuses the keyboard's leaving a control where [`keep`](crate::keep) says
-//! the keyboard stays, and hears at the root, for handled events too, what each press is made of:
-//! a pointer going down and ending, a key's preview, and each frame drawn. What
-//! it keeps of XAML, the window's root and the registrations of its handlers, is kept for the
+//! It adds no child to anything the reactor draws, and keeps no reference to one from one call to
+//! the next. Of what the reactor draws it changes only what a rule of the person's input asks: the
+//! keyboard's mark on each element that takes the keyboard, outside its edge as Windows marks a
+//! button; a one-line field's selection as the keyboard comes to it; what she typed ahead of a
+//! field, typed into it when it comes; a control's capture of a press she did not see, let go; and
+//! the rectangle a stop is brought into view by, widened by the mark's room. Besides, it calls what
+//! her own input or her screen reader could have caused, a scroll and words said, with the layout
+//! XAML would make on its next pass before a scroll; refuses the keyboard's leaving a control where
+//! [`keep`](crate::keep) says the keyboard stays; and hears at the root, for handled events too,
+//! what each press is made of: a pointer going down and ending, a key's preview, and each frame
+//! drawn. What it keeps of XAML, the window's root and the registrations of its handlers, is kept for the
 //! thread the window stands on, and let go with the window; of a control it keeps only an identity
 //! to compare.
 

@@ -16,8 +16,8 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::time::Duration;
 
-/// How long a press is held before the program is told of it: ten times the longest wait taken
-/// on the look machine (200.4 ms).
+/// How long a press is held before the program is told of it: ten times the longest wait measured
+/// on a Windows desktop (200.4 ms).
 pub(crate) const LONG: Duration = Duration::from_secs(2);
 
 /// What the layer tells a program, through [`Told::Held`](crate::Told::Held), once for each press

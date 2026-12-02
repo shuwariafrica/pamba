@@ -1,6 +1,6 @@
 //! A window that opens filling the screen, read from Windows a moment after it stands.
 //!
-//! It asks, as Azkaban does, for a window restored at 40, 40 and 1,280 by 672 that opens
+//! It asks, as a program for a laptop's screen might, for a window restored at 40, 40 and 1,280 by 672 that opens
 //! maximised, and fills it with one colour and a line of words at its middle, so that a picture
 //! shows whether the content fills the window. Half a second after Windows first tells it the
 //! window's size, and again three seconds after, it writes one line of what Windows holds:

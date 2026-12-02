@@ -21,7 +21,8 @@ carries over.
   presses in a window says beside its logic: `answered`, whether its state holds what her last press
   came to, which every such program states; `again`, what is taken in place of a press made again on
   the control pressed last before the window had shown that; and `early`, what is taken in place of
-  every other press made too early. `Loop::again` and `Loop::early` hand such presses to them.
+  every other press made too early. `Loop::again`, `Loop::early` and `Loop::unseen` hand such
+  presses to them.
   `Pressed::Place` is the type a program names the keyboard's places by (`Never` where it asks the
   keyboard nowhere). What a person types after a press whose step asks the keyboard to a place, and
   before the keyboard has come there, is typed into the place when it comes, all of it or none: her
@@ -37,7 +38,11 @@ carries over.
   administrator has not hidden switching and another person can sign in: more than one enabled
   account, or a computer joined to a domain or to Entra.
 - `pamba-windows`, the Windows layer. `run` opens a program's window, drawn with WinUI 3 through
-  Microsoft's `windows-reactor`, whose controls are all under `ui`. A moment after the window first
+  Microsoft's `windows-reactor` 0.101.0, whose controls are all under `ui`. A window's backdrop is a
+  `SystemBackdrop` given to `WindowVisuals::backdrop`, and a reactor `Component` a program writes
+  itself draws in `view(&self, input, &mut ViewContext<Self>)`. A control made pass-through with
+  `is_hit_test_visible(false)` cannot be pressed by the pointer at all; a program disables a press
+  with `is_enabled(false)`. A moment after the window first
   stands, the layer checks that its content fills it, and where it does not, has Windows tell the
   window its size again. The check reads the size the content is laid out at as well as the size of
   its child window, and `Window::on_told` tells the program what it found and mended, as an
@@ -59,7 +64,8 @@ carries over.
   the window's ground, on words or on its title band leaves the keyboard where it stood. `named`
   gives a control a name of the program's, and `focus` stands the keyboard at it once the drawing
   after the step stands, asking again for a control Windows shows a moment later, such as a field in
-  an expander the person has just opened, until the person presses a pointer or a key in the window,
+  an expander the person has just opened, until the person presses a pointer or a key that moves
+  the keyboard,
   so that a form a menu's item opens takes the keyboard after the menu closes. Where the drawing
   gives the name to no control and to a `place`, `focus` stands the keyboard at the first control
   inside the place that takes it: a date picker, or whichever control a part of the window holds

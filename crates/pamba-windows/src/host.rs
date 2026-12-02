@@ -31,12 +31,12 @@ use crate::window_thread;
 use crate::xaml::typing::{self, Outcome, Typed};
 use crate::xaml::{self, Control};
 
-/// How many queued messages one turn takes, and how many pieces of work asked of the window's
-/// thread one hand-over runs, before the window is drawn and its own events are seen to: a burst
-/// beyond it is taken over several.
 /// Windows' number of the key that takes.
 const ENTER: i32 = 13;
 
+/// How many queued messages one turn takes, and how many pieces of work asked of the window's
+/// thread one hand-over runs, before the window is drawn and its own events are seen to: a burst
+/// beyond it is taken over several.
 const TURN: NonZeroUsize = match NonZeroUsize::new(64) {
     Some(turn) => turn,
     None => unreachable!(),
