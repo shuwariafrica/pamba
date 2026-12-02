@@ -33,9 +33,6 @@ use super::{Control, control_of, root};
 use crate::clock;
 use crate::press::{At, Came, Put, Since, unseen};
 
-const ENTER: i32 = 13;
-const SPACE: i32 = 32;
-
 struct Seen {
     /// What made the newest drawing.
     making: Put,
@@ -364,7 +361,7 @@ pub(super) fn typed() {
 /// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether it is
 /// taken from what holds the keyboard as a press on what she cannot have seen.
 pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
-    if code != ENTER && (code != SPACE || in_field) {
+    if !super::typing::presses(code, in_field) {
         return false;
     }
     SEEN.with_borrow(|seen| {

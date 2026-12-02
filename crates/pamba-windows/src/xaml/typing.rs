@@ -5,7 +5,9 @@
 //! it types is heard after the control that holds the keyboard has had it. A field takes a
 //! character inside its own handling of it, where the change of its text begins, so a character
 //! heard with no change begun since its key went down was taken by no field. A key that types no
-//! character edits.
+//! character edits. A key that presses, Enter or a Space where no field holds the keyboard, types
+//! nothing: the character Windows raises for it is not kept, or it would stand in the window of the
+//! very press it makes.
 //!
 //! While a press's window is open, no key of hers presses what holds the keyboard: her Enter, and
 //! a Space struck where no field holds the keyboard, are taken from it at their going down and at
@@ -322,31 +324,16 @@ pub(super) fn down(args: &KeyRoutedEventArgs) -> bool {
         .and_then(fields::field_of)
         .is_some();
     TYPING.with_borrow_mut(|typing| {
-        // A key gone down before this one whose character never came typed none: it edits.
-        if let Some(before) = typing.key.take() {
-            typing.struck(Struck::Edits, before);
-        }
-        typing.changed = false;
-        let open = typing.ask.is_some();
-        let taken = open && (code == ENTER || (code == SPACE && !in_field));
-        if !taken && super::seen::key(code, in_field, made) {
-            // A press on what she cannot have seen: taken at both edges, and kept by no window.
-            typing.swallowed.push(code);
-            return true;
-        }
-        if taken {
-            typing.swallowed.push(code);
-            let struck = if code == ENTER {
-                Struck::Takes
-            } else {
-                Struck::Typed(' ')
-            };
-            typing.struck(struck, made);
-        } else {
-            typing.key = Some(made);
-        }
-        taken
+        typing.down(code, in_field, made, || {
+            super::seen::key(code, in_field, made)
+        })
     })
+}
+
+/// Whether the key `code` presses what holds the keyboard: Enter, and Space where no field holds
+/// it.
+pub(super) fn presses(code: i32, in_field: bool) -> bool {
+    code == ENTER || (code == SPACE && !in_field)
 }
 
 /// A held key's repeat, in its preview at the root: taken where its first going down was.
@@ -387,33 +374,132 @@ pub(super) fn character(args: &CharacterReceivedRoutedEventArgs) {
         .as_ref()
         .and_then(fields::field_of)
         .is_some();
-    let untaken = TYPING.with_borrow_mut(|typing| {
-        let made = typing.key.take()?;
-        if typing.changed && !character.is_control() {
-            super::seen::typed();
-        }
-        let struck = if character.is_control() {
-            Struck::Edits
-        } else if typing.changed {
-            Struck::TakenElsewhere
-        } else {
-            Struck::Typed(character)
-        };
-        typing.struck(struck, made);
-        // Outside a window, a character a field holding the keyboard did not take is told.
-        (typing.window.is_none() && in_field && matches!(struck, Struck::Typed(_))).then_some(())
-    });
-    if untaken.is_some() {
+    let untaken = TYPING.with_borrow_mut(|typing| typing.character(character, in_field));
+    if untaken {
         hand(Typed::Untaken);
     }
 }
 
 impl Typing {
+    /// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether
+    /// it is taken from what holds the keyboard. `unseen` says whether it is a press on what she
+    /// cannot have seen, asked only of a key no open ask takes.
+    fn down(&mut self, code: i32, in_field: bool, made: At, unseen: impl FnOnce() -> bool) -> bool {
+        // A key gone down before this one whose character never came typed none: it edits.
+        if let Some(before) = self.key.take() {
+            self.struck(Struck::Edits, before);
+        }
+        self.changed = false;
+        let pressing = presses(code, in_field);
+        let taken = self.ask.is_some() && pressing;
+        if !taken && unseen() {
+            // A press on what she cannot have seen: taken at both edges, and kept by no window.
+            self.swallowed.push(code);
+            return true;
+        }
+        if taken {
+            self.swallowed.push(code);
+            let struck = if code == ENTER {
+                Struck::Takes
+            } else {
+                Struck::Typed(' ')
+            };
+            self.struck(struck, made);
+        } else if !pressing {
+            self.key = Some(made);
+        }
+        taken
+    }
+
+    /// A character heard after the control holding the keyboard had it, in a field or not: whether
+    /// it is one a field holding the keyboard did not take outside any window, which is told.
+    fn character(&mut self, character: char, in_field: bool) -> bool {
+        let Some(made) = self.key.take() else {
+            return false;
+        };
+        if self.changed && !character.is_control() {
+            super::seen::typed();
+        }
+        let struck = if character.is_control() {
+            Struck::Edits
+        } else if self.changed {
+            Struck::TakenElsewhere
+        } else {
+            Struck::Typed(character)
+        };
+        self.struck(struck, made);
+        self.window.is_none() && in_field && matches!(struck, Struck::Typed(_))
+    }
+
     /// A key she struck: the open window's, or kept for a press not yet heard.
     fn struck(&mut self, struck: Struck, made: At) {
         match &mut self.window {
             Some(window) if self.ask.is_some() => window.struck(struck),
             Some(_) | None => self.heard.heard(made, struck),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ENTER, SPACE, Typing, presses};
+    use crate::ahead::{Struck, Window};
+    use crate::press::At;
+
+    const SEVEN: i32 = 0x37;
+    const MADE: At = At(10);
+
+    /// The window a press made at `MADE` opens with, from the keys heard before it was.
+    fn opened(typing: &mut Typing) -> Window {
+        Window::opened(MADE, typing.heard.take())
+    }
+
+    /// The window a press made at `MADE` opens with where only `struck` was heard.
+    fn holding(struck: &[Struck]) -> Window {
+        let mut window = Window::opened(MADE, []);
+        for struck in struck {
+            window.struck(*struck);
+        }
+        window
+    }
+
+    #[test]
+    fn the_key_that_makes_a_press_leaves_nothing_in_its_window() {
+        for (code, character, in_field) in [
+            (ENTER, '\r', false),
+            (ENTER, '\r', true),
+            (SPACE, ' ', false),
+        ] {
+            let mut typing = Typing::default();
+            assert!(!typing.down(code, in_field, MADE, || false));
+            assert!(!typing.character(character, in_field));
+            assert_eq!(
+                opened(&mut typing),
+                holding(&[]),
+                "key {code} in a field {in_field}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_that_types_at_the_press_instant_is_in_its_window() {
+        let mut typing = Typing::default();
+        assert!(!typing.down(SEVEN, false, MADE, || false));
+        assert!(!typing.character('7', false));
+        assert!(!typing.down(SPACE, true, MADE, || false));
+        typing.character(' ', true);
+        assert_eq!(
+            opened(&mut typing),
+            holding(&[Struck::Typed('7'), Struck::Typed(' ')])
+        );
+    }
+
+    #[test]
+    fn enter_and_a_space_outside_a_field_press_and_nothing_else_does() {
+        assert!(presses(ENTER, false));
+        assert!(presses(ENTER, true));
+        assert!(presses(SPACE, false));
+        assert!(!presses(SPACE, true));
+        assert!(!presses(SEVEN, false));
     }
 }
