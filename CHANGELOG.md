@@ -65,8 +65,9 @@ carries over.
   first. No key of hers presses what holds the keyboard while what she types waits for the place it
   was asked to, and `Told::Lost` tells the window's log of every key that did not arrive. Enter, and
   Space where no field holds the keyboard, do not press a control that `focus` brought under the
-  keyboard, or that the keyboard came to as a drawing took out, collapsed or disabled what held it,
-  until her double-press time has passed since it came; where her own press made the drawing, her
+  keyboard, that the keyboard came to as a drawing took out, collapsed or disabled what held it, or
+  that a drawing gave another name where the keyboard rests, as when another press is drawn in the
+  place of the one she pressed, until her double-press time has passed since it came; where her own press made the drawing, her
   typing into the control makes it hers sooner. Every other move of the keyboard is hers: a screen
   reader's, any program's through UI Automation, and the program's own where it asks
   `windows-reactor` directly rather than through `focus`. A mouse resting where a drawing puts a
