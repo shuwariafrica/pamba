@@ -22,13 +22,13 @@ pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.4.0" }
 # one commit of it that was read and run, which is what a build takes. The lock is moved forward when Pamba needs
 # something newer, to a commit a week old where one serves; each move runs Pamba's cases and `examples/reach` on a
 # Windows desktop, and its commit says what it was moved for. Pamba is in no registry while it names a git source.
-windows-reactor = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
+windows-reactor = { git = "https://github.com/microsoft/windows-rs", rev = "ac9f713f12ba61f08ad93636c7b5d602988b8320", version = "0.101.0" }
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of that same commit, and
 # names the runtime crates of that same commit, which the reactor takes already.
-windows-bindgen = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
-windows-core = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
-windows-collections = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
-windows-reference = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
+windows-bindgen = { git = "https://github.com/microsoft/windows-rs", rev = "ac9f713f12ba61f08ad93636c7b5d602988b8320", version = "0.101.0" }
+windows-core = { git = "https://github.com/microsoft/windows-rs", rev = "ac9f713f12ba61f08ad93636c7b5d602988b8320", version = "0.101.0" }
+windows-collections = { git = "https://github.com/microsoft/windows-rs", rev = "ac9f713f12ba61f08ad93636c7b5d602988b8320", version = "0.101.0" }
+windows-reference = { git = "https://github.com/microsoft/windows-rs", rev = "ac9f713f12ba61f08ad93636c7b5d602988b8320", version = "0.101.0" }
 windows-threading = "0.100.0"
 
 [workspace.lints.rust]

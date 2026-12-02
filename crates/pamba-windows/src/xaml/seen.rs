@@ -299,7 +299,7 @@ pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> bool {
     if !mouse {
         return false;
     }
-    let source = args.OriginalSource().ok();
+    let source = super::source(args);
     let Some(control) = control_of(source.clone()) else {
         return false;
     };

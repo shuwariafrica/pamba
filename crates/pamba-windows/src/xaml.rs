@@ -19,8 +19,8 @@ use std::cell::{Cell, RefCell};
 use std::thread::LocalKey;
 
 use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref};
-use windows_reference::IReference;
 
+use self::agile::boxed;
 use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
     AutomationProperties, BringIntoViewOptions, CharacterReceivedRoutedEventArgs,
@@ -28,8 +28,8 @@ use self::bindings::{
     DispatcherQueueHandler, DispatcherQueuePriority, FocusManager, FocusManagerGotFocusEventArgs,
     FocusState, FrameworkElement, FrameworkElementAutomationPeer, KeyEventHandler,
     KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs, Rect,
-    RoutedEvent, ScrollView, ScrollViewer, TypedEventHandler, UIElement, VisualTreeHelper,
-    XamlRoot,
+    RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TypedEventHandler, UIElement,
+    VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
@@ -51,6 +51,8 @@ use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 )]
 #[rustfmt::skip]
 mod bindings;
+
+mod agile;
 mod arrival;
 pub(crate) mod fields;
 pub(crate) mod seen;
@@ -498,7 +500,7 @@ impl Hearing {
             if let Some(args) = args.as_ref()
                 && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                 && point.is_some()
-                && let Some(control) = control_of(args.OriginalSource().ok())
+                && let Some(control) = control_of(source(args))
             {
                 PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control));
             }
@@ -535,7 +537,7 @@ impl Hearing {
             }
             if first
                 && let Ok(key) = args.Key()
-                && let Some(control) = control_of(args.OriginalSource().ok())
+                && let Some(control) = control_of(source(args))
             {
                 let made = clock::key_made();
                 PAIRING.with_borrow_mut(|pairing| {
@@ -619,12 +621,11 @@ impl Drop for Hearing {
 }
 
 /// A handler boxed as `AddHandler` takes it: a delegate answers no `IInspectable` of its own.
-fn boxed<T>(handler: T) -> windows_core::Result<IInspectable>
-where
-    IReference<T>: From<T>,
-    T: windows_core::RuntimeType + 'static,
-{
-    IReference::from(handler).cast()
+/// The element a routed event was raised on, which the generator binds on `RoutedEventArgs` alone.
+fn source(args: &impl windows_core::Interface) -> Option<IInspectable> {
+    args.cast::<RoutedEventArgs>()
+        .and_then(|args| args.OriginalSource())
+        .ok()
 }
 
 /// What a click that runs now is the press of.

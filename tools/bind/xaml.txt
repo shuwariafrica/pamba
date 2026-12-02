@@ -16,16 +16,16 @@ Microsoft.UI.Xaml.XamlRoot::Content
 Microsoft.UI.Xaml.Input.FocusManager::{add_GettingFocus, remove_GettingFocus}
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_NewFocusedElement
 Microsoft.UI.Xaml.Controls.TextBox::{get_Text, add_TextChanging, remove_TextChanging, add_TextChanged, remove_TextChanged}
-Microsoft.UI.Xaml.Controls.TextBoxTextChangingEventArgs
+Microsoft.UI.Xaml.Controls.TextBoxTextChangingEventArgs::{}
 Microsoft.UI.Xaml.Controls.TextChangedEventHandler
-Microsoft.UI.Xaml.Controls.TextChangedEventArgs
+Microsoft.UI.Xaml.Controls.TextChangedEventArgs::{}
 Microsoft.UI.Xaml.Controls.PasswordBox::{add_PasswordChanging, remove_PasswordChanging, add_PasswordChanged, remove_PasswordChanged}
-Microsoft.UI.Xaml.Controls.PasswordBoxPasswordChangingEventArgs
+Microsoft.UI.Xaml.Controls.PasswordBoxPasswordChangingEventArgs::{}
 Microsoft.UI.Xaml.RoutedEventHandler
 Microsoft.UI.Xaml.Controls.AutoSuggestBox::{get_Text, add_TextChanged, remove_TextChanged}
-Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs
+Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs::{}
 Windows.Foundation.TypedEventHandler
-Microsoft.UI.Xaml.Controls.ComboBox
+Microsoft.UI.Xaml.Controls.ComboBox::{}
 
 // The walk from the root to a place, by the tag its border holds, and from the place up through what scrolls it.
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
@@ -60,7 +60,7 @@ Windows.Foundation.EventHandler
 // which reaches the root before the control acts on the key, which key went down and whether it is a held key's repeat;
 // the control an element stands in; each frame XAML renders, and the one frame asked after a press.
 Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent}
-Microsoft.UI.Xaml.RoutedEvent
+Microsoft.UI.Xaml.RoutedEvent::{}
 Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
 Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer}
 Microsoft.UI.Xaml.Input.Pointer::get_PointerId
@@ -70,9 +70,9 @@ Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_Key, get_KeyStatus}
 Windows.System.VirtualKey
 Windows.UI.Core.CorePhysicalKeyStatus
 Microsoft.UI.Xaml.Input.KeyEventHandler
-Microsoft.UI.Xaml.Controls.Control
+Microsoft.UI.Xaml.Controls.Control::{}
 Microsoft.UI.Xaml.Media.CompositionTarget::{add_Rendered, remove_Rendered, add_Rendering, remove_Rendering}
-Microsoft.UI.Xaml.Media.RenderedEventArgs
+Microsoft.UI.Xaml.Media.RenderedEventArgs::{}
 
 // The layer's own mark on the window's dispatcher queue, at the priority the reactor queues a click at, put when a
 // pointer's release, cancelling or lost capture is heard and when the frame asked after a press comes: it runs once
@@ -115,7 +115,7 @@ Windows.Foundation.Point
 
 // The controls that take a press, walked once each drawing is shown, with where each stands on the window: what a
 // drawing made or moved under a pointer's press less than her double-press time before it is no press she saw.
-Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{}
 Microsoft.UI.Xaml.UIElement::TransformToVisual
 Microsoft.UI.Xaml.Media.GeneralTransform::TransformBounds
 Microsoft.UI.Xaml.UIElement::{add_BringIntoViewRequested, remove_BringIntoViewRequested}

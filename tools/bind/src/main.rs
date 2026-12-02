@@ -176,7 +176,7 @@ fn main() -> ExitCode {
         .inputs(&inputs)
         .input_default()
         .output(&written)
-        .flat()
+        .full()
         .filter_file(here.join(set.filter))
         .write();
     let outcome = fs::read_to_string(&written)

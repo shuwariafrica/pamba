@@ -327,9 +327,7 @@ pub(super) fn down(args: &KeyRoutedEventArgs) -> bool {
         return false;
     }
     let made = clock::key_made();
-    let in_field = args
-        .OriginalSource()
-        .ok()
+    let in_field = super::source(args)
         .as_ref()
         .and_then(fields::field_of)
         .is_some();
@@ -378,9 +376,7 @@ pub(super) fn character(args: &CharacterReceivedRoutedEventArgs) {
     else {
         return;
     };
-    let in_field = args
-        .OriginalSource()
-        .ok()
+    let in_field = super::source(args)
         .as_ref()
         .and_then(fields::field_of)
         .is_some();
