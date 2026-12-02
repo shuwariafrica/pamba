@@ -355,6 +355,16 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(AutomationPeer, DependencyObject);
 impl AutomationPeer {
+    pub fn GetName(&self) -> windows_core::Result<windows_core::HSTRING> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetName)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
     pub fn RaiseNotificationEvent(
         &self,
         notificationkind: AutomationNotificationKind,
@@ -2267,6 +2277,17 @@ windows_core::imp::required_hierarchy!(
     DependencyObject
 );
 impl FrameworkElementAutomationPeer {
+    pub fn GetName(&self) -> windows_core::Result<windows_core::HSTRING> {
+        let this = &windows_core::Interface::cast::<IAutomationPeer>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).GetName)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
     pub fn RaiseNotificationEvent(
         &self,
         notificationkind: AutomationNotificationKind,
@@ -2524,7 +2545,10 @@ pub struct IAutomationPeer_Vtbl {
     GetItemType: usize,
     GetLabeledBy: usize,
     GetLocalizedControlType: usize,
-    GetName: usize,
+    pub GetName: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     GetOrientation: usize,
     HasKeyboardFocus: usize,
     IsContentElement: usize,

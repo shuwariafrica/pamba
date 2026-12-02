@@ -9,7 +9,11 @@
 //! working through UI Automation, moves the keyboard on her behalf. A drawing that disables or
 //! collapses what holds the keyboard has XAML move it on while the drawing is applied, with the
 //! state of her input before, and one that takes it out has XAML move it with no getting at all,
-//! found once the drawing is shown: either move is put by whatever made the drawing. Enter, and
+//! found once the drawing is shown: either move is put by whatever made the drawing. A drawing can
+//! also leave the keyboard where it was and make what holds it another thing: the reactor lays out
+//! a list of views by place, so a control that held one press is given the next one's. Once each
+//! drawing is shown, the name a screen reader says of what holds the keyboard is read, and one
+//! other than it said before came there then, put by whatever made the drawing. Enter, and
 //! Space where no field holds the keyboard, are taken from a control that came under the keyboard
 //! by what made a drawing less than her double-press time before, at their going down and their
 //! release, unless she has typed into it since and her own input made the drawing.
@@ -24,14 +28,14 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
-use windows_core::Interface as _;
+use windows_core::{HSTRING, Interface as _};
 
 use super::bindings::{
     ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject, FocusInputDeviceKind,
     FocusManager, FocusState, FrameworkElement, GettingFocusEventArgs, Point, PointerDeviceType,
     PointerRoutedEventArgs, Rect, UIElement, Visibility, VisualTreeHelper,
 };
-use super::{Control, control_of, root};
+use super::{Control, control_of, peer, root};
 use crate::clock;
 use crate::press::{At, Came, Put, Since, unseen};
 
@@ -46,6 +50,9 @@ struct Seen {
     holding: Option<Control>,
     /// When the keyboard came to the control that holds it, and what put it there.
     keyboard: Option<Came>,
+    /// The name a screen reader says of that control, as the keyboard's coming or the last drawing
+    /// shown left it; none where it could not be read.
+    named: Option<HSTRING>,
     /// A key of hers typed into that control since.
     typed: bool,
     /// Where a mouse or a pen last rested, and the control read there once the last drawing was
@@ -66,6 +73,7 @@ thread_local! {
         applying: false,
         holding: None,
         keyboard: None,
+        named: None,
         typed: false,
         rest: None,
         resting: None,
@@ -128,6 +136,7 @@ pub(crate) fn gone() {
         seen.applying = false;
         seen.holding = None;
         seen.keyboard = None;
+        seen.named = None;
         seen.typed = false;
         seen.rest = None;
         seen.resting = None;
@@ -332,12 +341,11 @@ pub(super) fn getting(getting: &GettingFocusEventArgs) {
     };
     let device = getting.InputDevice().unwrap_or(FocusInputDeviceKind::None);
     let left = leaving(getting.OldFocusedElement().ok());
-    let to = control_of(
-        getting
-            .NewFocusedElement()
-            .ok()
-            .and_then(|element| element.cast().ok()),
-    );
+    let element = getting
+        .NewFocusedElement()
+        .ok()
+        .and_then(|element| element.cast().ok());
+    let (to, named) = (control_of(element.clone()), name_of(element));
     let at = clock::now();
     SEEN.with_borrow_mut(|seen| {
         let Some(by) = put(state, device, behind(seen, left)) else {
@@ -345,6 +353,7 @@ pub(super) fn getting(getting: &GettingFocusEventArgs) {
         };
         seen.keyboard = Some(Came { at, by });
         seen.holding = to;
+        seen.named = named;
         seen.typed = false;
     });
 }
@@ -425,27 +434,49 @@ fn leaving(element: Option<DependencyObject>) -> Left {
 
 /// What holds the keyboard as a drawing is shown. XAML moves the keyboard from a control a drawing
 /// took out without telling of a getting, so a control other than the one the last getting named
-/// came there now, put by whatever made the drawing.
+/// came there now, put by whatever made the drawing; and so did the same control named otherwise.
 fn read_keyboard() {
-    let now = root()
-        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
-        .and_then(|element| control_of(Some(element)));
+    let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
+    let (now, named) = (control_of(element.clone()), name_of(element));
     let at = clock::now();
-    SEEN.with_borrow_mut(|seen| {
-        if moved_unheard(seen.holding, now) {
-            seen.keyboard = Some(Came {
-                at,
-                by: seen.making,
-            });
-            seen.holding = now;
-            seen.typed = false;
-        }
-    });
+    SEEN.with_borrow_mut(|seen| shown(seen, now, named, at));
+}
+
+/// The keyboard stands at `now`, named `named`, as a drawing is shown at `at`.
+fn shown(seen: &mut Seen, now: Option<Control>, named: Option<HSTRING>, at: At) {
+    let moved = moved_unheard(seen.holding, now);
+    if moved || renamed(seen.holding, now, seen.named.as_ref(), named.as_ref()) {
+        seen.keyboard = Some(Came {
+            at,
+            by: seen.making,
+        });
+        seen.holding = now;
+        seen.typed = false;
+    }
+    if moved || (now.is_some() && now == seen.holding) {
+        seen.named = named;
+    }
 }
 
 /// Whether the keyboard stands at a control other than the one its last getting named.
 fn moved_unheard(holding: Option<Control>, now: Option<Control>) -> bool {
     holding.is_some() && now.is_some() && holding != now
+}
+
+/// Whether the control the last getting named still holds the keyboard under another name. A name
+/// that could not be read either time changes nothing: the rule errs to taking a press there.
+fn renamed(
+    holding: Option<Control>,
+    now: Option<Control>,
+    was: Option<&HSTRING>,
+    named: Option<&HSTRING>,
+) -> bool {
+    holding.is_some() && holding == now && was.zip(named).is_some_and(|(was, named)| was != named)
+}
+
+/// The name a screen reader says of the control `element` stands in.
+fn name_of(element: Option<windows_core::IInspectable>) -> Option<HSTRING> {
+    peer(&control_element(element)?)?.GetName().ok()
 }
 
 /// A field holding the keyboard took a character of hers.
@@ -475,11 +506,14 @@ pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::typing::{ENTER, given};
+    use windows_core::HSTRING;
+
     use super::{
         Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Put, SEEN, asking, behind,
-        drawing, key, making, moved_unheard, put,
+        drawing, key, making, moved_unheard, put, renamed, shown,
     };
     use crate::ahead::{Arrival, Struck, Window};
+    use crate::clock;
     use crate::press::At;
 
     const CAME: At = At(1_000_000);
@@ -627,6 +661,91 @@ mod tests {
         assert_eq!(now(Left::Unable), Behind::Drawing(Put::Step));
         let _asked = asking();
         assert_eq!(now(Left::Unable), Behind::Drawing(Put::Step));
+    }
+
+    const HELD: Control = Control(7);
+
+    /// Her own move brought the keyboard at `CAME` to `HELD`, named `name`; then a drawing that
+    /// `maker` made is shown at `CAME` plus `after`, the keyboard still at `HELD`, named `then`.
+    /// Says whether an Enter half her double-press time after that drawing is taken from `HELD`.
+    fn shown_then_entered(maker: Put, name: &str, then: &str, after: u64) -> bool {
+        SEEN.with_borrow_mut(|seen| {
+            seen.keyboard = Some(Came {
+                at: CAME,
+                by: Put::Her,
+            });
+            seen.holding = Some(HELD);
+            seen.named = Some(HSTRING::from(name));
+            seen.typed = false;
+        });
+        making(maker);
+        let drawn = At(CAME.0 + after);
+        SEEN.with_borrow_mut(|seen| shown(seen, Some(HELD), Some(HSTRING::from(then)), drawn));
+        key(ENTER, false, At(drawn.0 + clock::double_press() / 2))
+    }
+
+    #[test]
+    fn a_press_her_step_gives_the_control_she_pressed_is_another_she_has_not_seen() {
+        assert!(shown_then_entered(
+            Put::Step,
+            "Gone on press",
+            "Unable on press",
+            1
+        ));
+    }
+
+    #[test]
+    fn news_that_lays_another_press_under_her_keyboard_is_unseen_however_she_came() {
+        assert!(shown_then_entered(
+            Put::News,
+            "Remove, Consultation",
+            "Remove, Massage",
+            1
+        ));
+    }
+
+    #[test]
+    fn a_drawing_that_leaves_her_press_as_it_was_takes_nothing_from_her_enter() {
+        assert!(!shown_then_entered(Put::Step, "Pay", "Pay", 1));
+        assert!(!shown_then_entered(Put::News, "Pay", "Pay", 1));
+    }
+
+    #[test]
+    fn the_press_under_her_keyboard_is_known_by_its_new_name_once_shown() {
+        let double = clock::double_press();
+        assert!(shown_then_entered(
+            Put::News,
+            "Gone on press",
+            "Unable on press",
+            1
+        ));
+        // Past her double-press time the press is hers to have seen; a later drawing that leaves
+        // it as shown holds nothing.
+        let later = At(CAME.0 + 2 * double);
+        SEEN.with_borrow_mut(|seen| {
+            shown(
+                seen,
+                Some(HELD),
+                Some(HSTRING::from("Unable on press")),
+                later,
+            );
+        });
+        assert!(!key(ENTER, false, At(later.0 + double / 2)));
+    }
+
+    #[test]
+    fn a_name_that_could_not_be_read_moves_nothing() {
+        let (name, other) = (HSTRING::from("Pay"), HSTRING::from("Cancel"));
+        assert!(renamed(Some(HELD), Some(HELD), Some(&name), Some(&other)));
+        assert!(!renamed(Some(HELD), Some(HELD), None, Some(&other)));
+        assert!(!renamed(Some(HELD), Some(HELD), Some(&name), None));
+        assert!(!renamed(
+            Some(HELD),
+            Some(Control(8)),
+            Some(&name),
+            Some(&other)
+        ));
+        assert!(!renamed(None, None, Some(&name), Some(&other)));
     }
 
     #[test]

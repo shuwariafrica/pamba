@@ -40,9 +40,9 @@ Microsoft.UI.Xaml.Controls.ScrollView::{ViewportWidth, ViewportHeight}
 Microsoft.UI.Xaml.UIElement::StartBringIntoViewWithOptions
 Microsoft.UI.Xaml.BringIntoViewOptions::{CreateInstance, put_TargetRect}
 
-// Words said to a screen reader, from an element's automation peer.
+// Words said to a screen reader, from an element's automation peer, and the name it says of what holds the keyboard.
 Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer::CreatePeerForElement
-Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::RaiseNotificationEvent
+Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::{RaiseNotificationEvent, GetName}
 Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind::Other
 Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing::All
 
