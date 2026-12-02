@@ -505,8 +505,27 @@ where
         } = outcome;
         let place = asked.name::<P::Place>();
         let written = || format!("{asked:?}");
-        if let Some(taking) = ended.taking {
-            let pressed = place.and_then(|place| self.running.program().ahead(place, taking.typed));
+        // Her Enter is asked of the program first, as she struck it before the keys that did not
+        // arrive; it is judged once a frame is drawn, against the news the program's answer to
+        // those keys made, which is no news to her.
+        let pressed = ended.taking.map(|taking| {
+            place.and_then(|place| self.running.program().ahead(place, taking.typed))
+        });
+        if let Some(lost) = ended.lost {
+            self.tell(Told::Lost(Unarrived {
+                place: written(),
+                lost,
+            }));
+            if let Some(message) = place.and_then(|place| self.running.program().lost(place, lost))
+            {
+                xaml::seen::making(Put::News);
+                self.running.step(message);
+                self.news = self.news.saturating_add(1);
+                xaml::news();
+                self.answer();
+            }
+        }
+        if let Some(pressed) = pressed {
             match pressed {
                 // Judged as her press on the place once the first frame after the keyboard came
                 // there is drawn: the key itself was made before what her last press opened was
@@ -533,20 +552,6 @@ where
                         taking: true,
                     },
                 })),
-            }
-        }
-        if let Some(lost) = ended.lost {
-            self.tell(Told::Lost(Unarrived {
-                place: written(),
-                lost,
-            }));
-            if let Some(message) = place.and_then(|place| self.running.program().lost(place, lost))
-            {
-                xaml::seen::making(Put::News);
-                self.running.step(message);
-                self.news = self.news.saturating_add(1);
-                xaml::news();
-                self.answer();
             }
         }
     }
