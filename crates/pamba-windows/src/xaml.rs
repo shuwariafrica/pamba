@@ -51,6 +51,7 @@ use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 )]
 #[rustfmt::skip]
 mod bindings;
+mod arrival;
 pub(crate) mod fields;
 pub(crate) mod seen;
 pub(crate) mod typing;
@@ -105,6 +106,8 @@ pub(crate) fn stands(reached: fn()) {
                 .map(IInspectable::from),
         );
         if let Some(getting) = getting.as_ref() {
+            arrival::getting(getting);
+            typing::got();
             seen::getting(getting);
             typing::getting(getting);
         }
@@ -139,12 +142,14 @@ pub(crate) fn gone() {
 }
 
 fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
+    let element = focused
+        .and_then(|focused| focused.NewFocusedElement().ok())
+        .map(IInspectable::from);
+    if let Some(element) = &element {
+        arrival::arrived(element);
+    }
     // The keyboard can come with no getting raised, so its arrival is heard too.
-    fields::heard(
-        focused
-            .and_then(|focused| focused.NewFocusedElement().ok())
-            .map(IInspectable::from),
-    );
+    fields::heard(element);
     let first = HELD.with_borrow_mut(|held| {
         let held = held.as_mut().filter(|held| held.root.is_none())?;
         let root = focused?

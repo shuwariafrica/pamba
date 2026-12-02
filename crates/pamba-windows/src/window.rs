@@ -7,6 +7,15 @@ use crate::told::Told;
 ///
 /// A pointer's press moves the keyboard only onto something that takes it: a press on the ground,
 /// on words or on the title band leaves the keyboard where it stood.
+///
+/// Where the keyboard stands is marked by Windows, on a control by its own style and on anything
+/// else that takes the keyboard, such as a border made a stop, as on a control: after a key of
+/// hers, and after the program's ask where her last input was a key, never after a pointer's
+/// press. A field of one line (a text box, a secret's box, the box of a find) holds its text
+/// selected when the keyboard comes to it by a key of hers that moved it or by the program's ask,
+/// so that what she types replaces what it held. Her pointer's press places her caret, Windows'
+/// own moves (the window coming forward, a menu or a list closing) leave her text and caret as
+/// they were, and words on several lines are never selected.
 #[derive(Debug)]
 pub struct Window {
     pub(crate) content: View,

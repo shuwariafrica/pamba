@@ -89,6 +89,16 @@ impl AutoSuggestBox {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -463,6 +473,16 @@ impl ButtonBase {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -666,6 +686,16 @@ impl ComboBox {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
@@ -914,6 +944,16 @@ impl ContentControl {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -1062,6 +1102,16 @@ impl Control {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
@@ -1702,6 +1752,15 @@ impl FrameworkElement {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
         }
     }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
@@ -2394,6 +2453,34 @@ pub struct IFrameworkElement_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
     pub ActualHeight:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    Width: usize,
+    SetWidth: usize,
+    Height: usize,
+    SetHeight: usize,
+    MinWidth: usize,
+    SetMinWidth: usize,
+    MaxWidth: usize,
+    SetMaxWidth: usize,
+    MinHeight: usize,
+    SetMinHeight: usize,
+    MaxHeight: usize,
+    SetMaxHeight: usize,
+    HorizontalAlignment: usize,
+    SetHorizontalAlignment: usize,
+    VerticalAlignment: usize,
+    SetVerticalAlignment: usize,
+    Margin: usize,
+    SetMargin: usize,
+    Name: usize,
+    SetName: usize,
+    BaseUri: usize,
+    DataContext: usize,
+    SetDataContext: usize,
+    AllowFocusOnInteraction: usize,
+    SetAllowFocusOnInteraction: usize,
+    FocusVisualMargin: usize,
+    pub SetFocusVisualMargin:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Thickness) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IFrameworkElementAutomationPeer,
@@ -3323,6 +3410,16 @@ impl ItemsControl {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -3729,6 +3826,16 @@ impl PasswordBox {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn PasswordChanged<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
@@ -4442,6 +4549,16 @@ impl ScrollView {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn ViewportWidth(&self) -> windows_core::Result<f64> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -4634,6 +4751,16 @@ impl ScrollViewer {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn ViewportWidth(&self) -> windows_core::Result<f64> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -4811,6 +4938,16 @@ impl Selector {
             .map(|| result__)
         }
     }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -4965,6 +5102,16 @@ impl TextBox {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetFocusVisualMargin(&self, value: Thickness) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetFocusVisualMargin)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn Text(&self) -> windows_core::Result<windows_core::HSTRING> {
@@ -5369,6 +5516,24 @@ impl<
             .into()
         }
     }
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Thickness {
+    pub Left: f64,
+    pub Top: f64,
+    pub Right: f64,
+    pub Bottom: f64,
+}
+impl windows_core::imp::TypeKind for Thickness {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for Thickness {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"struct(Microsoft.UI.Xaml.Thickness;f8;f8;f8;f8)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Xaml.Thickness");
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]

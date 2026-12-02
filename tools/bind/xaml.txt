@@ -91,8 +91,10 @@ Microsoft.UI.Xaml.Input.GettingFocusEventArgs::{get_FocusState, get_InputDevice}
 Microsoft.UI.Xaml.Input.FocusInputDeviceKind
 Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_SelectionStart, get_SelectionLength, Select}
 
-// Windows' own mark on what takes the keyboard and is no control, and a field's text selected as the keyboard comes.
+// Windows' own mark on what takes the keyboard and is no control, standing outside its edge as a button's does, and a
+// field's text selected as the keyboard comes.
 Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
+Microsoft.UI.Xaml.FrameworkElement::put_FocusVisualMargin
 Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn}
 Microsoft.UI.Xaml.Controls.PasswordBox::SelectAll
 

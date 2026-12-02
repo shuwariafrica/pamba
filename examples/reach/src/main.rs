@@ -5,7 +5,10 @@
 //! inside a scroller; a window that opens at a place it names and says where it stands; and the
 //! keyboard stood where the program asks: at the line when the program starts and when a press
 //! asks it, at a press that the drawing shows only once another has been pressed, and at a
-//! field that a menu's item shows, once the menu has closed.
+//! field that a menu's item shows, once the menu has closed. Below them, a field that holds `12`,
+//! and a press that stands the keyboard in it: the layer selects its text as the keyboard comes,
+//! so what she types replaces it. The line draws no mark of its own for the keyboard: Windows
+//! marks it, as it marks a control.
 //! Every thing it observes is appended, a line each, to the file its first argument names.
 //!
 //! It is the proof a move of the reactor's commit owes. On a signed-in Windows desktop, start it
@@ -63,6 +66,8 @@ mod shown {
         taken: Option<(f64, f64)>,
         focused: bool,
         copies: u32,
+        /// What the figure's field holds, as it last told.
+        figure: String,
         /// The moves seen since the pointer last went down in the scroller.
         moves: u32,
         /// Whether the press that opens has been pressed, so that what it opens is drawn.
@@ -88,6 +93,7 @@ mod shown {
         Line,
         Opened,
         Form,
+        Figure,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -114,6 +120,8 @@ mod shown {
         CloseForm,
         /// The stand-in's field can take the keyboard now.
         FieldAble,
+        Figure(String),
+        StandFigure,
     }
 
     #[derive(Debug)]
@@ -206,6 +214,7 @@ mod shown {
                     self.moves += 1;
                     Vec::new()
                 }
+                figure @ (Message::Figure(_) | Message::StandFigure) => self.figured(figure),
                 Message::Stand => vec![
                     Effect::Note("asked to stand the keyboard at the line".to_owned()),
                     Effect::Stand(Place::Line),
@@ -246,6 +255,24 @@ mod shown {
                     self.form = Form::Closed;
                     note("the form is closed")
                 }
+            }
+        }
+    }
+
+    impl Reach {
+        /// The steps of the figure's field and of the press that stands the keyboard in it.
+        fn figured(&mut self, message: Message) -> Vec<Effect> {
+            match message {
+                Message::Figure(figure) => {
+                    let line = format!("the figure holds {figure}");
+                    self.figure = figure;
+                    note(&line)
+                }
+                Message::StandFigure => vec![
+                    Effect::Note("asked to stand the keyboard at the figure".to_owned()),
+                    Effect::Stand(Place::Figure),
+                ],
+                other => note(&format!("not the figure's message: {other:?}")),
             }
         }
     }
@@ -306,7 +333,7 @@ mod shown {
             .height(120.0)
             .horizontal_alignment(HorizontalAlignment::Left)
             .margin(Thickness::new(reach.line, 0.0, 0.0, 0.0))
-            .background(if reach.focused || reach.taken.is_some() {
+            .background(if reach.taken.is_some() {
                 ThemeBrush::Accent
             } else {
                 ThemeBrush::CardStroke
@@ -440,6 +467,30 @@ mod shown {
             .children(row)
     }
 
+    /// A field that holds a value when the keyboard comes to it, and the press that asks it there.
+    fn figure(reach: &Reach, messages: &Messages<Message>) -> StackPanel {
+        StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(12.0)
+            .children((
+                TextBox::new()
+                    .width(160.0)
+                    .automation_name("The figure")
+                    .text(&reach.figure)
+                    .element_ref(&pamba_windows::named(Place::Figure))
+                    .on_text_changed(
+                        messages
+                            .callback(|text: std::rc::Rc<str>| Message::Figure(text.to_string())),
+                    ),
+                Button::new()
+                    .width(160.0)
+                    .height(32.0)
+                    .automation_name("Stand at the figure")
+                    .on_click(messages.message(Message::StandFigure))
+                    .content("Stand at the figure"),
+            ))
+    }
+
     fn view(reach: &Reach, messages: &Messages<Message>) -> Window {
         let content = StackPanel::new()
             .spacing(12.0)
@@ -457,6 +508,7 @@ mod shown {
                 scroller(messages),
                 asks(reach, messages),
                 form(reach, messages),
+                figure(reach, messages),
             ));
         Window::new(content)
             .title("Reach")
@@ -486,6 +538,7 @@ mod shown {
             line: 100.0,
             taken: None,
             focused: false,
+            figure: "12".to_owned(),
             copies: 0,
             moves: 0,
             opened: false,

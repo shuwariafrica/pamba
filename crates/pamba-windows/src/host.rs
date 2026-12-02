@@ -625,6 +625,7 @@ where
                 let _ = sender.send(Event::Pause);
             },
             |asked, came| match came {
+                Came::Carried => typing::carried(),
                 Came::Arrived => typing::arrived(asked),
                 Came::GivenUp => typing::given_up(Some(asked)),
             },

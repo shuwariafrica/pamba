@@ -72,6 +72,9 @@ struct Typing {
     swallowed: Vec<i32>,
     /// When she last moved on by her own hand.
     moved: Option<At>,
+    /// When the keyboard was last got, and when the layer last carried an ask out.
+    got: Option<At>,
+    carried: Option<At>,
     /// What waits for the host, in order.
     waiting: Vec<Typed>,
     wake: Option<Wake>,
@@ -179,14 +182,26 @@ pub(crate) fn given_up(asked: Option<&Asked>) {
 /// The keyboard has come where `asked` sent it, `element` holding it: what she typed is given
 /// there, in this answer, before the window's thread comes to her next key.
 pub(crate) fn arrived(asked: &Asked) {
+    let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
+    // The field's text is selected before anything she typed ahead is given, so that it replaces
+    // what the field held, as her typing would.
+    let held_already = TYPING.with_borrow(|typing| {
+        typing
+            .got
+            .is_none_or(|got| typing.carried.is_some_and(|carried| got < carried))
+    });
+    if let Some(element) = &element {
+        super::arrival::asked(element, held_already);
+    }
     let window = TYPING.with_borrow_mut(|typing| {
         let open = typing.ask.as_ref().is_some_and(|ask| asked.is(ask));
         if !open {
             return None;
         }
         // A key whose character was never heard typed none: it edits.
-        if let (Some(made), Some(window)) = (typing.key.take(), typing.window.as_mut()) {
-            let _ = made;
+        if typing.key.take().is_some()
+            && let Some(window) = typing.window.as_mut()
+        {
             window.struck(Struck::Edits);
         }
         typing.ask.take();
@@ -195,7 +210,6 @@ pub(crate) fn arrived(asked: &Asked) {
     let Some(window) = window else {
         return;
     };
-    let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
     let control = control_of(element.clone());
     let field = element.as_ref().and_then(fields::field_of);
     // A secret's box is given nothing: her later typing would land before what was given.
@@ -272,6 +286,18 @@ pub(super) fn getting(getting: &GettingFocusEventArgs) {
     if hers {
         moved(clock::key_made());
     }
+}
+
+/// The keyboard is getting an element.
+pub(super) fn got() {
+    let now = clock::now();
+    TYPING.with_borrow_mut(|typing| typing.got = Some(now));
+}
+
+/// The layer is carrying an ask out.
+pub(crate) fn carried() {
+    let now = clock::now();
+    TYPING.with_borrow_mut(|typing| typing.carried = Some(now));
 }
 
 /// A field's text has begun to change.

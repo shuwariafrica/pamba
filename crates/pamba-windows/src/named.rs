@@ -58,6 +58,8 @@ struct Named {
 /// How an ask ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Came {
+    /// It is being carried out now: Windows is asked.
+    Carried,
     /// The keyboard came where it sent it.
     Arrived,
     /// It will not be carried out: it was given up, it came to nothing in the drawing that
@@ -170,6 +172,9 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
         Some((control, named.taken, asked, Rc::clone(&named.ended)))
     });
     tell(nothing, Came::GivenUp);
+    if let Some((_, _, asked, ended)) = &asked {
+        ended(asked, Came::Carried);
+    }
     let Some((control, taken, asked, ended)) = asked else {
         then();
         return;
@@ -397,6 +402,13 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// where it is of the program's [`Place`](pamba::Pressed::Place) type. The window's
 /// [`on_told`](crate::Window::on_told) is told of every key that did not arrive, as
 /// [`Told::Lost`](crate::Told::Lost).
+///
+/// Where the keyboard comes to a field of one line by this ask, the field's text is selected
+/// before anything she typed ahead is given there, and an ask of the field that already holds the
+/// keyboard changes nothing. The keyboard's state the layer beneath tells a drawing for such an
+/// ask is the program's, whatever state Windows gave the element, so a drawing that draws a mark
+/// of its own from that state shows none where Windows shows its own: Windows' mark, which every
+/// window of Pamba's shows, is the one to rely on.
 ///
 /// The keyboard stays where it is where no window of the program stands on this thread, where the
 /// drawing gives the name to nothing, where a place holds nothing that takes the keyboard, and
