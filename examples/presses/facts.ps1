@@ -34,7 +34,7 @@
       value NAME         writes what the element whose name begins with NAME holds, by UI Automation's value
       selection NAME     writes what UI Automation's text pattern says is selected in that element: each range's text,
                          empty where the range is a caret alone
-      shot NAME          a picture of the front window, as NAME.png beside the answers file
+      shot NAME          a picture of the front window, beside the answers file, named as it is with -NAME.png
       down-and-back      the front window minimised and restored, as a person puts it down and takes it up again
       focus-on NAME      UI Automation stands the keyboard on NAME, pressing nothing
       key-twice KEY MS   KEY pressed and let go twice, MS milliseconds from the first's going down to the second's
@@ -430,7 +430,8 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 $canvas = [System.Drawing.Graphics]::FromImage($picture)
                 try {
                     $canvas.CopyFromScreen([int] $bounds.Left, [int] $bounds.Top, 0, 0, $picture.Size)
-                    $path = Join-Path (Split-Path -Parent $Out) "$rest.png"
+                    $taken = [System.IO.Path]::GetFileNameWithoutExtension($Out)
+                    $path = Join-Path (Split-Path -Parent $Out) "$taken-$rest.png"
                     $picture.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
                 } finally {
                     $canvas.Dispose()
