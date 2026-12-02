@@ -106,10 +106,10 @@ fn mark(element: &IInspectable) {
 /// The margin Windows' own button styles give their mark. Drawn inside the edge instead, the mark
 /// falls on the element's own fill, which under a contrast theme can be the mark's colour.
 const OUTSIDE_THE_EDGE: Thickness = Thickness {
-    Left: -3.0,
-    Top: -3.0,
-    Right: -3.0,
-    Bottom: -3.0,
+    Left: -super::MARK_OUTSET,
+    Top: -super::MARK_OUTSET,
+    Right: -super::MARK_OUTSET,
+    Bottom: -super::MARK_OUTSET,
 };
 
 /// What the selection rule takes `element` to be. Windows' own number box and its editable

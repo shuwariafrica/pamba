@@ -38,6 +38,7 @@ mod keep;
 mod keys;
 mod named;
 mod press;
+mod scroll;
 mod tell;
 mod threads;
 mod told;

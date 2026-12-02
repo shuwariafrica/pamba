@@ -56,6 +56,11 @@ pub(crate) mod fields;
 pub(crate) mod seen;
 pub(crate) mod typing;
 
+/// How far outside a stop's edge Windows' own button styles draw the keyboard's mark, in view
+/// pixels: the mark the layer gives what is no control, and the room a scrolling area keeps around
+/// its content so that the mark is not cut at its edge.
+pub(crate) const MARK_OUTSET: f64 = 3.0;
+
 /// The activity every word said is raised under, so that a screen reader or a listener can tell
 /// them from what other programs say.
 const ACTIVITY: &str = "pamba.announce";
