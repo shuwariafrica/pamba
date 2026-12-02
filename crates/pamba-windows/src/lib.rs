@@ -23,6 +23,7 @@
 #![cfg(windows)]
 #![deny(unsafe_code)]
 
+mod ahead;
 mod appearance;
 mod arrive;
 mod beside;
@@ -54,7 +55,7 @@ pub use hold::Held;
 pub use host::{Fault, Messages, run, slips};
 pub use named::{focus, named};
 pub use tell::tell;
-pub use told::Told;
+pub use told::{Told, Unarrived};
 pub use unfilled::Unfilled;
 pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};

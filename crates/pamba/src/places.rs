@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::panic::Location;
+use std::rc::Rc;
 
 /// A name of any type, compared and hashed with its type.
 trait Name: Any {
@@ -24,6 +25,68 @@ impl<K: Hash + Eq + 'static> Name for K {
 
     fn as_any(&self) -> &dyn Any {
         self
+    }
+}
+
+/// A name an ask is made with: one that can also be written out for a developer.
+trait Written: Name {
+    fn write(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result;
+}
+
+impl<K: Hash + Eq + fmt::Debug + 'static> Written for K {
+    fn write(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self, formatter)
+    }
+}
+
+/// The name a program asked a place by, kept for whoever is told how the ask ended.
+///
+/// It is the program's own value, read back in its own type with [`name`](Self::name), and its
+/// `Debug` writes what the name's own `Debug` writes, for a log. A clone is the same ask's name:
+/// [`is`](Self::is) tells it from another ask made with an equal name.
+///
+/// ```
+/// use pamba::Places;
+///
+/// #[derive(Debug, PartialEq, Eq, Hash)]
+/// enum Place {
+///     HandedOver,
+/// }
+///
+/// let mut places = Places::<()>::new();
+/// places.ask(Place::HandedOver);
+/// let Some(asked) = places.asked().cloned() else {
+///     unreachable!("an ask waits for its drawing");
+/// };
+/// assert_eq!(asked.name::<Place>(), Some(&Place::HandedOver));
+/// assert_eq!(asked.name::<&str>(), None);
+/// assert_eq!(format!("{asked:?}"), "HandedOver");
+/// ```
+#[derive(Clone)]
+pub struct Asked(Rc<dyn Written>);
+
+impl Asked {
+    /// The name, where it is of type `K`; none where the ask was made with a name of another type.
+    #[must_use]
+    pub fn name<K: 'static>(&self) -> Option<&K> {
+        let name: &dyn Name = &*self.0;
+        name.as_any().downcast_ref::<K>()
+    }
+
+    /// Whether `other` is this same ask's name, and not another ask's.
+    #[must_use]
+    pub fn is(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
+    fn found(&self) -> &dyn Name {
+        &*self.0
+    }
+}
+
+impl fmt::Debug for Asked {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.write(formatter)
     }
 }
 
@@ -359,7 +422,7 @@ pub struct Places<R> {
     held: HashMap<Kept, Held<R>>,
     /// The drawing being made, or the last one made.
     drawing: u64,
-    asked: Option<Kept>,
+    asked: Option<Asked>,
     asks: u64,
     /// How many times an ask the platform cannot carry out yet is retried.
     retries: u8,
@@ -371,7 +434,7 @@ pub struct Places<R> {
 
 /// An ask that was taken and may still be retried.
 struct Taken {
-    name: Kept,
+    name: Asked,
     /// How many more times it may be retried.
     left: u8,
     /// Whether a retry waits to be taken.
@@ -534,10 +597,23 @@ impl<R> Places<R> {
 
     /// The program asks for the place called `name`. It replaces an ask not yet taken, and ends
     /// the retrying of the ask before it.
-    pub fn ask<K: Hash + Eq + 'static>(&mut self, name: K) {
-        self.asked = Some(Kept(Box::new(name)));
+    pub fn ask<K: Hash + Eq + fmt::Debug + 'static>(&mut self, name: K) {
+        self.asked = Some(Asked(Rc::new(name)));
         self.asks += 1;
         self.taken = None;
+    }
+
+    /// The name of the ask that waits for the drawing that follows it.
+    #[must_use]
+    pub fn asked(&self) -> Option<&Asked> {
+        self.asked.as_ref()
+    }
+
+    /// The name of the ask last taken, while it is not done with: the platform may still retry
+    /// it, or has carried it out and been asked nothing since.
+    #[must_use]
+    pub fn taken(&self) -> Option<&Asked> {
+        self.taken.as_ref().map(|taken| &taken.name)
     }
 
     /// How many asks have been made: it changes exactly when there is a new ask to carry out, so
@@ -562,7 +638,7 @@ impl<R> Places<R> {
         R: Clone,
     {
         let asked = self.asked.take()?;
-        let reference = self.held.get(&*asked.0).and_then(Held::asked);
+        let reference = self.held.get(asked.found()).and_then(Held::asked);
         self.taken = reference.is_some().then_some(Taken {
             name: asked,
             left: self.retries,
@@ -601,18 +677,20 @@ impl<R> Places<R> {
     {
         let taken = self.taken.as_mut().filter(|taken| taken.waits)?;
         taken.waits = false;
-        let reference = self.held.get(&*taken.name.0).and_then(Held::asked);
+        let reference = self.held.get(taken.name.found()).and_then(Held::asked);
         if reference.is_none() {
             self.taken = None;
         }
         reference
     }
 
-    /// The drawer gives up the ask last taken: it is not retried, and a retry that waits is
-    /// dropped. A drawer does so where the person has gone elsewhere by her own hand, since she
-    /// is no longer where the step left her.
-    pub fn give_up(&mut self) {
-        self.taken = None;
+    /// The drawer gives up the ask that waits for its drawing and the ask last taken: neither is
+    /// carried out or retried, and a retry that waits is dropped. A drawer does so where the person
+    /// has gone elsewhere by her own hand, since she is no longer where the step left her. Gives
+    /// the name of the newest ask given up.
+    pub fn give_up(&mut self) -> Option<Asked> {
+        let taken = self.taken.take().map(|taken| taken.name);
+        self.asked.take().or(taken)
     }
 }
 

@@ -1,11 +1,32 @@
 use crate::program::Program;
 
+/// Keys of the person's that did not arrive at the place the keyboard was asked to: typed after
+/// her press and before the keyboard came there, and given into no field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lost {
+    /// How many keys of hers did not arrive.
+    pub keys: usize,
+    /// Whether the key that takes, Enter, was among them.
+    pub taking: bool,
+}
+
 /// A program a person presses in a window: what it says of her presses beside its logic.
 ///
 /// A press she makes before the window has shown her what it should have shown her is early. It
 /// never reaches [`update`](Program::update) itself: [`again`](Self::again) or
 /// [`early`](Self::early) says what is taken in its place.
+///
+/// Her hand also runs ahead of the keyboard: she presses something whose step asks the keyboard to
+/// a place, and types before it has come there. The window keeps what she types and gives it to
+/// the place when the keyboard arrives, all of it or none. Her Enter made in that time reaches
+/// [`ahead`](Self::ahead), and keys that did not arrive reach [`lost`](Self::lost), each with the
+/// place in the program's own [`Place`](Self::Place).
 pub trait Pressed: Program {
+    /// The type the program names the keyboard's places by, as its effects ask the keyboard to
+    /// them. A program that asks the keyboard nowhere, or that answers neither door, writes
+    /// `type Place = Never;`. An ask made with a name of another type reaches neither door.
+    type Place: 'static;
+
     /// Whether the state holds what the person's last press came to.
     ///
     /// The window counts her next press only from the first frame it draws of a state that
@@ -55,6 +76,8 @@ pub trait Pressed: Program {
     /// }
     ///
     /// impl Pressed for Till {
+    ///     type Place = Never;
+    ///
     ///     fn answered(&self) -> bool {
     ///         !self.paying
     ///     }
@@ -109,6 +132,8 @@ pub trait Pressed: Program {
     /// }
     ///
     /// impl Pressed for Till {
+    ///     type Place = Never;
+    ///
     ///     fn answered(&self) -> bool {
     ///         true
     ///     }
@@ -172,6 +197,8 @@ pub trait Pressed: Program {
     /// }
     ///
     /// impl Pressed for Till {
+    ///     type Place = Never;
+    ///
     ///     fn answered(&self) -> bool {
     ///         true
     ///     }
@@ -197,6 +224,83 @@ pub trait Pressed: Program {
     /// ```
     fn again(&self, press: Self::Message) -> Option<Self::Message> {
         let _ = press;
+        None
+    }
+
+    /// What is taken where the person made the key that takes, Enter, before the keyboard had come
+    /// to `place`, where her last press's step asked it, and the `typed` characters she typed
+    /// before that key now stand there; nothing is taken where it returns `None`.
+    ///
+    /// What it returns is judged as her press on the place would be, after she was shown what her
+    /// last press came to: it waits for what she entered, and an early one goes to
+    /// [`early`](Self::early). The default takes nothing, and the window tells its log that the
+    /// key was not carried out. A program says here what Enter means at a place, which its drawing
+    /// says for the keyboard standing there too, and both call one function of its own. The count
+    /// tells an entry ended by Enter from Enter struck alone before what she opened stood:
+    ///
+    /// ```
+    /// use pamba::{Lost, Never, Pressed, Program};
+    ///
+    /// #[derive(Debug, PartialEq, Eq)]
+    /// enum Place {
+    ///     HandedOver,
+    ///     TakePayment,
+    /// }
+    ///
+    /// #[derive(Debug, PartialEq)]
+    /// enum Message {
+    ///     Take,
+    ///     Unarrived(Place),
+    /// }
+    ///
+    /// struct Till;
+    ///
+    /// impl Program for Till {
+    ///     type Message = Message;
+    ///     type Effect = Never;
+    ///     type Subscription = Never;
+    ///     type Moment = ();
+    ///
+    ///     fn update(&mut self, _message: Message, _now: &()) -> Vec<Never> {
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// impl Pressed for Till {
+    ///     type Place = Place;
+    ///
+    ///     fn answered(&self) -> bool {
+    ///         true
+    ///     }
+    ///
+    ///     // A figure and Enter take the payment; Enter alone, before the form was seen, does not.
+    ///     fn ahead(&self, place: &Place, typed: usize) -> Option<Message> {
+    ///         (*place == Place::HandedOver && typed > 0).then_some(Message::Take)
+    ///     }
+    ///
+    ///     // What she typed and lost is said at the box it was for, and nowhere else.
+    ///     fn lost(&self, place: &Place, _lost: Lost) -> Option<Message> {
+    ///         (*place == Place::HandedOver).then_some(Message::Unarrived(Place::HandedOver))
+    ///     }
+    /// }
+    ///
+    /// assert_eq!(Till.ahead(&Place::HandedOver, 4), Some(Message::Take));
+    /// assert_eq!(Till.ahead(&Place::HandedOver, 0), None);
+    /// let lost = Lost { keys: 5, taking: true };
+    /// assert_eq!(Till.lost(&Place::TakePayment, lost), None);
+    /// ```
+    fn ahead(&self, place: &Self::Place, typed: usize) -> Option<Self::Message> {
+        let _ = (place, typed);
+        None
+    }
+
+    /// What is stepped where keys of the person's did not arrive at `place`, where her last press's
+    /// step asked the keyboard: she typed them before it came, and the window gave none of them
+    /// there. It is stepped as news is. The default steps nothing, and the window tells its log of
+    /// every such loss. Where [`ahead`](Self::ahead) took nothing for her Enter, this is not asked
+    /// about that key: the program has answered it.
+    fn lost(&self, place: &Self::Place, lost: Lost) -> Option<Self::Message> {
+        let _ = (place, lost);
         None
     }
 }

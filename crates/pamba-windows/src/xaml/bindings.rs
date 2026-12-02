@@ -100,6 +100,16 @@ impl AutoSuggestBox {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -392,6 +402,53 @@ unsafe impl Send for BringIntoViewOptions {}
 unsafe impl Sync for BringIntoViewOptions {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CharacterReceivedRoutedEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CharacterReceivedRoutedEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(CharacterReceivedRoutedEventArgs, RoutedEventArgs);
+impl CharacterReceivedRoutedEventArgs {
+    pub fn Character(&self) -> windows_core::Result<u16> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Character)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn OriginalSource(&self) -> windows_core::Result<windows_core::IInspectable> {
+        let this = &windows_core::Interface::cast::<IRoutedEventArgs>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).OriginalSource)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeType for CharacterReceivedRoutedEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICharacterReceivedRoutedEventArgs>();
+}
+unsafe impl windows_core::Interface for CharacterReceivedRoutedEventArgs {
+    type Vtable = <ICharacterReceivedRoutedEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <ICharacterReceivedRoutedEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CharacterReceivedRoutedEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs";
+}
+unsafe impl Send for CharacterReceivedRoutedEventArgs {}
+unsafe impl Sync for CharacterReceivedRoutedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ComboBox(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     ComboBox,
@@ -439,6 +496,16 @@ impl ComboBox {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn AddHandler<P0, P1>(
@@ -653,6 +720,16 @@ impl ContentControl {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -767,6 +844,16 @@ impl Control {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn AddHandler<P0, P1>(
@@ -1130,6 +1217,27 @@ impl<
     }
 }
 #[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FocusInputDeviceKind(pub i32);
+impl FocusInputDeviceKind {
+    pub const None: Self = Self(0);
+    pub const Mouse: Self = Self(1);
+    pub const Touch: Self = Self(2);
+    pub const Pen: Self = Self(3);
+    pub const Keyboard: Self = Self(4);
+    pub const GameController: Self = Self(5);
+}
+impl windows_core::imp::TypeKind for FocusInputDeviceKind {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for FocusInputDeviceKind {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Input.FocusInputDeviceKind;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Xaml.Input.FocusInputDeviceKind");
+}
+#[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FocusManager(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
@@ -1354,6 +1462,16 @@ impl FrameworkElement {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -1520,6 +1638,26 @@ impl GettingFocusEventArgs {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn FocusState(&self) -> windows_core::Result<FocusState> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).FocusState)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn InputDevice(&self) -> windows_core::Result<FocusInputDeviceKind> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).InputDevice)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn OriginalSource(&self) -> windows_core::Result<windows_core::IInspectable> {
@@ -1720,6 +1858,18 @@ pub struct IBringIntoViewOptions_Vtbl {
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICharacterReceivedRoutedEventArgs,
+    ICharacterReceivedRoutedEventArgs_Vtbl,
+    0xe26ca5bb_34c3_5c1e_9a16_00b80b07a899,
+    b"Microsoft.UI.Xaml.Input.ICharacterReceivedRoutedEventArgs"
+);
+#[repr(C)]
+pub struct ICharacterReceivedRoutedEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Character:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut u16) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IComboBox,
@@ -1962,6 +2112,16 @@ pub struct IGettingFocusEventArgs_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+    SetNewFocusedElement: usize,
+    pub FocusState:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut FocusState) -> windows_core::HRESULT,
+    Direction: usize,
+    Handled: usize,
+    SetHandled: usize,
+    pub InputDevice: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut FocusInputDeviceKind,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IItemsControl,
@@ -1988,6 +2148,9 @@ pub struct IKeyRoutedEventArgs_Vtbl {
         *mut core::ffi::c_void,
         *mut CorePhysicalKeyStatus,
     ) -> windows_core::HRESULT,
+    Handled: usize,
+    pub SetHandled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ILosingFocusEventArgs,
@@ -2075,6 +2238,7 @@ pub struct IPasswordBox_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemovePasswordChanging:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    pub SelectAll: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IPasswordBoxPasswordChangingEventArgs,
@@ -2274,17 +2438,26 @@ pub struct ITextBox_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     SetText: usize,
-    SelectedText: usize,
-    SetSelectedText: usize,
-    SelectionLength: usize,
+    pub SelectedText: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SetSelectedText: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SelectionLength:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
     SetSelectionLength: usize,
-    SelectionStart: usize,
+    pub SelectionStart:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
     SetSelectionStart: usize,
     MaxLength: usize,
     SetMaxLength: usize,
     IsReadOnly: usize,
     SetIsReadOnly: usize,
-    AcceptsReturn: usize,
+    pub AcceptsReturn:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     SetAcceptsReturn: usize,
     TextAlignment: usize,
     SetTextAlignment: usize,
@@ -2351,8 +2524,9 @@ pub struct ITextBox_Vtbl {
     RemoveBeforeTextChanging: usize,
     SelectionChanging: usize,
     RemoveSelectionChanging: usize,
-    Select: usize,
-    SelectAll: usize,
+    pub Select:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i32, i32) -> windows_core::HRESULT,
+    pub SelectAll: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
     GetRectFromCharacterIndex: usize,
     GetLinguisticAlternativesAsync: usize,
     Undo: usize,
@@ -2518,7 +2692,8 @@ pub struct IUIElement_Vtbl {
     SetRasterizationScale: usize,
     FocusState: usize,
     UseSystemFocusVisuals: usize,
-    SetUseSystemFocusVisuals: usize,
+    pub SetUseSystemFocusVisuals:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
     XYFocusLeft: usize,
     SetXYFocusLeft: usize,
     XYFocusRight: usize,
@@ -2690,6 +2865,14 @@ pub struct IUIElementStatics_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+    pub CharacterReceivedEvent: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub PreviewKeyUpEvent: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IVisualTreeHelper,
@@ -2792,6 +2975,16 @@ impl ItemsControl {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn AddHandler<P0, P1>(
@@ -2991,6 +3184,15 @@ impl KeyRoutedEventArgs {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetHandled(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetHandled)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
         }
     }
     pub fn OriginalSource(&self) -> windows_core::Result<windows_core::IInspectable> {
@@ -3204,6 +3406,12 @@ impl PasswordBox {
             ))
         }
     }
+    pub fn SelectAll(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SelectAll)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
     pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
         let this = &windows_core::Interface::cast::<IUIElement>(self)?;
         unsafe {
@@ -3213,6 +3421,16 @@ impl PasswordBox {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn AddHandler<P0, P1>(
@@ -3796,6 +4014,16 @@ impl ScrollView {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -3954,6 +4182,16 @@ impl ScrollViewer {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4077,6 +4315,16 @@ impl Selector {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4198,6 +4446,55 @@ impl TextBox {
             .map(|| core::mem::transmute(result__))
         }
     }
+    pub fn SelectedText(&self) -> windows_core::Result<windows_core::HSTRING> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectedText)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
+    pub fn SetSelectedText(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetSelectedText)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(value),
+            )
+            .ok()
+        }
+    }
+    pub fn SelectionLength(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectionLength)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SelectionStart(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectionStart)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn AcceptsReturn(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).AcceptsReturn)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn TextChanged<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
     where
         F: Fn(
@@ -4224,6 +4521,22 @@ impl TextBox {
                 token__,
                 windows_core::Interface::vtable(self).RemoveTextChanged,
             ))
+        }
+    }
+    pub fn Select(&self, start: i32, length: i32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Select)(
+                windows_core::Interface::as_raw(self),
+                start,
+                length,
+            )
+            .ok()
+        }
+    }
+    pub fn SelectAll(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SelectAll)(windows_core::Interface::as_raw(self))
+                .ok()
         }
     }
     pub fn TextChanging<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
@@ -4262,6 +4575,16 @@ impl TextBox {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
         }
     }
     pub fn AddHandler<P0, P1>(
@@ -4626,6 +4949,15 @@ impl UIElement {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4724,6 +5056,26 @@ impl UIElement {
         Self::IUIElementStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).PreviewKeyDownEvent)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn CharacterReceivedEvent() -> windows_core::Result<RoutedEvent> {
+        Self::IUIElementStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CharacterReceivedEvent)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn PreviewKeyUpEvent() -> windows_core::Result<RoutedEvent> {
+        Self::IUIElementStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).PreviewKeyUpEvent)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )

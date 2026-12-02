@@ -1,0 +1,10 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Open the till form, busy
+mark a code and Enter typed 5 ms apart from the release of the till form's press, its step keeping the thread busy
+ahead Open the till form, busy|4006381333931<Enter>|5
+wait 3500
+focus
+taken

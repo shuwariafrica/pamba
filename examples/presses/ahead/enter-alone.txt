@@ -1,0 +1,11 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Open the till form, busy
+mark Enter alone, 5 ms after the release of the till form's press
+ahead Open the till form|<Enter>|5
+wait 1500
+focus
+value Till figure
+taken

@@ -209,6 +209,8 @@ impl<P: Pressed, W: Performer<P>> Loop<P, W> {
     /// }
     ///
     /// impl Pressed for Till {
+    ///     type Place = Never;
+    ///
     ///     fn answered(&self) -> bool {
     ///         true
     ///     }

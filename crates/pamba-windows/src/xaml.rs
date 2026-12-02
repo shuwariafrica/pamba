@@ -23,16 +23,16 @@ use windows_reference::IReference;
 
 use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
-    AutomationProperties, BringIntoViewOptions, CompositionTarget, Control as XamlControl,
-    DependencyObject, DispatcherQueue, DispatcherQueueHandler, DispatcherQueuePriority,
-    FocusManager, FocusManagerGotFocusEventArgs, FocusState, FrameworkElement,
-    FrameworkElementAutomationPeer, KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs,
-    PointerEventHandler, PointerRoutedEventArgs, Rect, RoutedEvent, ScrollView, ScrollViewer,
-    UIElement, VisualTreeHelper, XamlRoot,
+    AutomationProperties, BringIntoViewOptions, CharacterReceivedRoutedEventArgs,
+    CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
+    DispatcherQueueHandler, DispatcherQueuePriority, FocusManager, FocusManagerGotFocusEventArgs,
+    FocusState, FrameworkElement, FrameworkElementAutomationPeer, KeyEventHandler,
+    KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs, Rect,
+    RoutedEvent, ScrollView, ScrollViewer, TypedEventHandler, UIElement, VisualTreeHelper,
+    XamlRoot,
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
-use crate::named;
 use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 
 #[allow(
@@ -52,6 +52,7 @@ use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 #[rustfmt::skip]
 mod bindings;
 pub(crate) mod fields;
+pub(crate) mod typing;
 
 /// The activity every word said is raised under, so that a screen reader or a listener can tell
 /// them from what other programs say.
@@ -102,6 +103,9 @@ pub(crate) fn stands(reached: fn()) {
                 .and_then(|getting| getting.NewFocusedElement().ok())
                 .map(IInspectable::from),
         );
+        if let Some(getting) = getting.as_ref() {
+            typing::getting(getting);
+        }
     })
     .ok();
     HELD.with_borrow_mut(|held| {
@@ -123,6 +127,7 @@ pub(crate) fn gone() {
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(held);
     fields::gone();
+    typing::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
     for wait in [Wait::Press, Wait::News] {
         wait.set(Shown::Unwatched);
@@ -465,16 +470,20 @@ struct Hearing {
 impl Hearing {
     fn new(content: UIElement) -> windows_core::Result<Self> {
         let pressed = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
-            named::by_hand();
+            let point = args
+                .as_ref()
+                .and_then(|args| args.GetCurrentPoint(None::<&UIElement>).ok());
+            let made = point
+                .as_ref()
+                .and_then(|point| point.Timestamp().ok())
+                .map_or_else(clock::now, At);
+            typing::moved(made);
             if let Some(args) = args.as_ref()
-                && let (Ok(pointer), Ok(point)) = (
-                    args.Pointer().and_then(|pointer| pointer.PointerId()),
-                    args.GetCurrentPoint(None::<&UIElement>),
-                )
-                && let Ok(made) = point.Timestamp()
+                && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+                && point.is_some()
                 && let Some(control) = control_of(args.OriginalSource().ok())
             {
-                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, At(made), control));
+                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control));
             }
             Ok(())
         });
@@ -494,31 +503,58 @@ impl Hearing {
         // The preview travels from the root down, so the root hears a key before the control
         // acts on it.
         let key = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
-            if let Some(args) = args.as_ref()
-                && args.KeyStatus().is_ok_and(|status| !status.WasKeyDown)
+            let Some(args) = args.as_ref() else {
+                return Ok(());
+            };
+            let first = args.KeyStatus().is_ok_and(|status| !status.WasKeyDown);
+            let taken = if first {
+                typing::down(args)
+            } else {
+                typing::held(args)
+            };
+            if taken {
+                // Where XAML refuses, the key reaches what holds the keyboard, as it would have.
+                let _ = args.SetHandled(true);
+            }
+            if first
+                && let Ok(key) = args.Key()
+                && let Some(control) = control_of(args.OriginalSource().ok())
             {
-                named::by_hand();
-                if let Ok(key) = args.Key()
-                    && let Some(control) = control_of(args.OriginalSource().ok())
-                {
-                    let made = clock::key_made();
-                    PAIRING.with_borrow_mut(|pairing| {
-                        pairing.keyed(Key {
-                            made,
-                            control,
-                            code: Code(key.0),
-                        });
+                let made = clock::key_made();
+                PAIRING.with_borrow_mut(|pairing| {
+                    pairing.keyed(Key {
+                        made,
+                        control,
+                        code: Code(key.0),
                     });
-                }
+                });
             }
             Ok(())
         });
+        let up = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
+            if let Some(args) = args.as_ref()
+                && typing::up(args)
+            {
+                let _ = args.SetHandled(true);
+            }
+            Ok(())
+        });
+        let character = TypedEventHandler::<UIElement, CharacterReceivedRoutedEventArgs>::new(
+            |_, args: Ref<'_, CharacterReceivedRoutedEventArgs>| {
+                if let Some(args) = args.as_ref() {
+                    typing::character(args);
+                }
+                Ok(())
+            },
+        );
         let handlers = vec![
             (UIElement::PointerPressedEvent()?, boxed(pressed)?),
             (UIElement::PointerReleasedEvent()?, boxed(ended())?),
             (UIElement::PointerCanceledEvent()?, boxed(ended())?),
             (UIElement::PointerCaptureLostEvent()?, boxed(ended())?),
             (UIElement::PreviewKeyDownEvent()?, boxed(key)?),
+            (UIElement::PreviewKeyUpEvent()?, boxed(up)?),
+            (UIElement::CharacterReceivedEvent()?, boxed(character)?),
         ];
         for (event, handler) in &handlers {
             content.AddHandler(event, handler, true)?;

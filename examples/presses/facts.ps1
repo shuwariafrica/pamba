@@ -19,10 +19,23 @@
       edge NAME          the left button pressed and released three pixels inside NAME's left edge
       drag NAME          the left button pressed at NAME's middle, moved forty pixels past its right edge and
                          released there
-      key KEY            a key pressed and let go: Enter, Space, Tab, Shift, Control or V
+      key KEY            a key pressed and let go: Enter, Space, Tab, Shift, Control, V, Escape, Left, Right, Home,
+                         F10 or Seven
       type DIGITS MS     each digit's key pressed and let go, MS milliseconds from one digit to the next by a
                          stopwatch, as a scanner types; one act is written once all are sent, with each
                          digit's tick count
+      ahead NAME|KEYS|MS the left button pressed and released at NAME's middle, and from the instant of the release
+                         KEYS sent MS milliseconds apart by a stopwatch, each key pressed and let go: digits, letters
+                         and spaces, with <Enter> and <Tab> for those keys; one act is written once all are sent, with
+                         each key's tick count
+      held-in NAME|KEYS|MS
+                         the left button pressed at NAME's middle, KEYS sent as ahead sends them while it is held, and
+                         the button released
+      value NAME         writes what the element whose name begins with NAME holds, by UI Automation's value
+      selection NAME     writes what UI Automation's text pattern says is selected in that element: each range's text,
+                         empty where the range is a caret alone
+      shot NAME          a picture of the front window, as NAME.png beside the answers file
+      down-and-back      the front window minimised and restored, as a person puts it down and takes it up again
       chord KEY1 KEY2    KEY2 pressed and let go while KEY1 is held
       hold KEY MS        a key held MS milliseconds; Windows repeats no injected key, so the hand sends the repeats
                          at Windows' keyboard delay and speed
@@ -77,7 +90,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type -Namespace Pamba -Name Facts -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr context);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
@@ -87,6 +100,7 @@ Add-Type -Namespace Pamba -Name Facts -MemberDefinition @'
 [DllImport("user32.dll")] public static extern uint GetDoubleClickTime();
 [DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint action, uint value, System.IntPtr data, uint flags);
 [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr window, int how);
 
 [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
 [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left; public int Top; public int Right; public int Bottom; }
@@ -142,7 +156,7 @@ public static bool Pen(System.IntPtr device, int x, int y, uint flags) {
 # size and the pointer's moves are in one set of pixels.
 [void][Pamba.Facts]::SetProcessDpiAwarenessContext([IntPtr] -4)
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-$keyNames = @{ Enter = 0x0D; Space = 0x20; Tab = 0x09; Shift = 0x10; Control = 0x11; V = 0x56 }
+$keyNames = @{ Enter = 0x0D; Space = 0x20; Tab = 0x09; Shift = 0x10; Control = 0x11; V = 0x56; Escape = 0x1B; Left = 0x25; Right = 0x27; Home = 0x24; F10 = 0x79; Seven = 0x37 }
 $script:log = $Log
 $answers = [System.Collections.Generic.List[string]]::new()
 $places = @{}
@@ -280,6 +294,34 @@ function Send-Key {
     }
 }
 
+function Send-Keys {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][string] $Keys, [Parameter(Mandatory)][int] $Gap)
+    process {
+        $codes = [regex]::Matches($Keys, '<(Enter|Tab)>|[0-9A-Za-z ]') | ForEach-Object {
+            switch ($_.Value) {
+                '<Enter>' { 0x0D }
+                '<Tab>' { 0x09 }
+                default { [int][char] $_.Value.ToUpperInvariant() }
+            }
+        }
+        # Spaced by a stopwatch from one start: Start-Sleep keeps to Windows' timer.
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $ticks = [System.Collections.Generic.List[string]]::new()
+        $at = 0
+        foreach ($code in $codes) {
+            while ($clock.Elapsed.TotalMilliseconds -lt $at) { }
+            $scan = [byte] [Pamba.Facts]::MapVirtualKey([uint32] $code, 0)
+            [Pamba.Facts]::keybd_event([byte] $code, $scan, 0, [UIntPtr]::Zero)
+            [Pamba.Facts]::keybd_event([byte] $code, $scan, 2, [UIntPtr]::Zero)
+            $ticks.Add("0x$('{0:X2}' -f $code)@$([Pamba.Facts]::GetTickCount64())")
+            $at += $Gap
+        }
+        $ticks -join ' '
+    }
+}
+
 function Get-Focus {
     [CmdletBinding()]
     [OutputType([string])]
@@ -339,6 +381,68 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                     $at += [int] $gap
                 }
                 Write-Act -Text "typed $digits $gap ms apart: $($ticks -join ' ')"
+            }
+            'ahead' {
+                $name, $keys, $gap = $rest -split '\|'
+                $at = Get-Place -Name $name
+                Move-Pointer -X $at.X -Y $at.Y
+                Write-Act -Text "left button down on $name"
+                [Pamba.Facts]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 40
+                [Pamba.Facts]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                $released = [Pamba.Facts]::GetTickCount64()
+                $sent = Send-Keys -Keys $keys -Gap ([int] $gap)
+                Write-Act -Text "left button up on $name at $released, then sent $keys $gap ms apart: $sent"
+            }
+            'held-in' {
+                $name, $keys, $gap = $rest -split '\|'
+                $at = Get-Place -Name $name
+                Move-Pointer -X $at.X -Y $at.Y
+                [Pamba.Facts]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                $pressed = [Pamba.Facts]::GetTickCount64()
+                $sent = Send-Keys -Keys $keys -Gap ([int] $gap)
+                [Pamba.Facts]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Write-Act -Text "left button down on $name at $pressed, $keys sent $gap ms apart while it was held: $sent; released"
+            }
+            'value' {
+                Find-Place -Name $rest
+                $element = $places[$rest].Element
+                $value = $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+                $answer = "value: `"$rest`" holds `"$value`""
+                Write-Act -Text $answer
+                $answers.Add($answer)
+            }
+            'selection' {
+                Find-Place -Name $rest
+                $element = $places[$rest].Element
+                $ranges = $element.GetCurrentPattern([Windows.Automation.TextPattern]::Pattern).GetSelection()
+                $texts = foreach ($range in $ranges) { "`"$($range.GetText(-1))`"" }
+                $answer = "selection: `"$rest`" has $($ranges.Count) range(s): $($texts -join ', ')"
+                Write-Act -Text $answer
+                $answers.Add($answer)
+            }
+            'shot' {
+                $bounds = $script:front.Current.BoundingRectangle
+                $picture = [System.Drawing.Bitmap]::new([int] $bounds.Width, [int] $bounds.Height)
+                $canvas = [System.Drawing.Graphics]::FromImage($picture)
+                try {
+                    $canvas.CopyFromScreen([int] $bounds.Left, [int] $bounds.Top, 0, 0, $picture.Size)
+                    $path = Join-Path (Split-Path -Parent $Out) "$rest.png"
+                    $picture.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+                } finally {
+                    $canvas.Dispose()
+                    $picture.Dispose()
+                }
+                Write-Act -Text "shot $rest"
+            }
+            'down-and-back' {
+                $window = [IntPtr] $script:front.Current.NativeWindowHandle
+                [void][Pamba.Facts]::ShowWindow($window, 6)
+                Write-Act -Text 'window put down'
+                Start-Sleep -Milliseconds 600
+                [void][Pamba.Facts]::ShowWindow($window, 9)
+                [void][Pamba.Facts]::SetForegroundWindow($window)
+                Write-Act -Text 'window taken up again'
             }
             'chord' {
                 $held, $pressed = $rest -split '\s+'

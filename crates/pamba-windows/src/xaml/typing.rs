@@ -1,0 +1,385 @@
+//! What the person types ahead of the keyboard, heard at the window's root, and given at the place
+//! a press's step asked the keyboard to, by the rule of [`ahead`](crate::ahead).
+//!
+//! Each key going down is heard in its preview, before any control acts on it, and the character
+//! it types is heard after the control that holds the keyboard has had it. A field takes a
+//! character inside its own handling of it, where the change of its text begins, so a character
+//! heard with no change begun since its key went down was taken by no field. A key that types no
+//! character edits.
+//!
+//! While a press's window is open, no key of hers presses what holds the keyboard: her Enter, and
+//! a Space struck where no field holds the keyboard, are taken from it at their going down and at
+//! their release, and the window keeps them. Windows raises a button's click from a key at the
+//! key's release, and a field's own key at its going down, so both edges are taken.
+
+use std::cell::RefCell;
+
+use pamba::Asked;
+use windows_core::HSTRING;
+
+use super::bindings::{
+    CharacterReceivedRoutedEventArgs, FocusInputDeviceKind, FocusManager, FocusState,
+    GettingFocusEventArgs, KeyRoutedEventArgs, TextBox,
+};
+use super::fields::{self, Control as Field};
+use super::{Control, control_of, root};
+use crate::ahead::{Arrival, Ended, Heard, Struck, Window};
+use crate::clock;
+use crate::named;
+use crate::press::At;
+
+/// How a press's ask ended for what she typed ahead of it, for the window's host: the ask, what
+/// comes of her keys, and the control the keyboard came to, where it came.
+pub(crate) struct Outcome {
+    pub(crate) asked: Asked,
+    pub(crate) ended: Ended,
+    pub(crate) control: Option<Control>,
+}
+
+/// What the window's host is handed.
+pub(crate) enum Typed {
+    /// A press's ask has ended with her Enter to hand on, or keys of hers to tell of.
+    Ended(Outcome),
+    /// A character reached a field holding the keyboard, outside any press's window, and the field
+    /// did not take it, as while a pointer's button is down in the field.
+    Untaken,
+}
+
+/// Wakes the window's host to take what waits.
+type Wake = Box<dyn Fn()>;
+
+/// Windows' numbers of the keys that are nothing by themselves: Shift, Control, Alt and the Windows
+/// key on either side, and the lock keys.
+const NOTHING: [i32; 14] = [
+    16, 17, 18, 20, 91, 92, 144, 145, 160, 161, 162, 163, 164, 165,
+];
+const ENTER: i32 = 13;
+const SPACE: i32 = 32;
+/// Tab moves the keyboard: her move is heard as it moves, and the key itself is nothing here.
+const TAB: i32 = 9;
+
+#[derive(Default)]
+struct Typing {
+    window: Option<Window>,
+    /// The ask the window's press's step made, once the step has run.
+    ask: Option<Asked>,
+    heard: Heard,
+    /// A key gone down whose character has not been heard, with when it was made.
+    key: Option<At>,
+    /// A field's text began to change since that key went down.
+    changed: bool,
+    /// The keys whose going down was taken, whose release is taken too.
+    swallowed: Vec<i32>,
+    /// When she last moved on by her own hand.
+    moved: Option<At>,
+    /// What waits for the host, in order.
+    waiting: Vec<Typed>,
+    wake: Option<Wake>,
+}
+
+thread_local! {
+    static TYPING: RefCell<Typing> = RefCell::new(Typing::default());
+}
+
+/// The window stands on this thread: how an ask ended, and a character a field did not take, wait
+/// for the window's host, which `wake` wakes to [`take`] them.
+pub(crate) fn stands(wake: impl Fn() + 'static) {
+    TYPING.with_borrow_mut(|typing| {
+        *typing = Typing {
+            wake: Some(Box::new(wake)),
+            ..Typing::default()
+        };
+    });
+}
+
+/// What waits for the window's host, in order.
+pub(crate) fn take() -> Vec<Typed> {
+    TYPING.with_borrow_mut(|typing| std::mem::take(&mut typing.waiting))
+}
+
+/// The window has gone, and what it kept with it.
+pub(crate) fn gone() {
+    let typing = TYPING.with_borrow_mut(std::mem::take);
+    drop(typing);
+}
+
+fn hand(typed: Typed) {
+    let wake = TYPING.with_borrow_mut(|typing| {
+        typing.waiting.push(typed);
+        typing.wake.take()
+    });
+    // Called outside the borrow, and put back after.
+    if let Some(wake) = &wake {
+        wake();
+    }
+    TYPING.with_borrow_mut(|typing| {
+        if typing.wake.is_none() {
+            typing.wake = wake;
+        }
+    });
+}
+
+/// A press her hand made at `made` is about to be stepped: its window opens, with the keys heard
+/// since the last window that were made after it. A window still open is for an ask she has moved
+/// on from, and ends.
+pub(crate) fn pressed(made: At) {
+    let ended = TYPING.with_borrow_mut(|typing| {
+        let before = typing.window.take().zip(typing.ask.take());
+        let heard = typing.heard.take();
+        typing.window = Some(Window::opened(made, heard));
+        before
+    });
+    if let Some((window, asked)) = ended {
+        end(asked, window.given_up(), None);
+    }
+}
+
+/// The press's step has run, and made `asked`, or made no ask: a window whose step asks nowhere
+/// closes and tells nothing, as what she typed was typed at nothing.
+///
+/// Where she moved on by her own hand after the press was made and before its step ran, the ask
+/// is given up at once and her keys are told.
+pub(crate) fn stepped(asked: Option<Asked>) {
+    let ended = TYPING.with_borrow_mut(|typing| {
+        let window = typing.window.take()?;
+        let asked = asked?;
+        // Her press's own pointer going down was made at the press's instant, and is no move on.
+        if typing.moved.is_some_and(|moved| moved > window.made()) {
+            return Some((asked, window));
+        }
+        typing.ask = Some(asked);
+        typing.window = Some(window);
+        None
+    });
+    if let Some((asked, window)) = ended {
+        let _ = named::by_hand();
+        end(asked, window.given_up(), None);
+    }
+}
+
+/// The ask `asked` has been given up, by her move or because it can no longer be carried out.
+pub(crate) fn given_up(asked: Option<&Asked>) {
+    let ended = TYPING.with_borrow_mut(|typing| {
+        let open = typing
+            .ask
+            .as_ref()
+            .is_some_and(|ask| asked.is_some_and(|asked| asked.is(ask)));
+        if open {
+            typing.key = None;
+            typing.ask.take().zip(typing.window.take())
+        } else {
+            None
+        }
+    });
+    if let Some((asked, window)) = ended {
+        end(asked, window.given_up(), None);
+    }
+}
+
+/// The keyboard has come where `asked` sent it, `element` holding it: what she typed is given
+/// there, in this answer, before the window's thread comes to her next key.
+pub(crate) fn arrived(asked: &Asked) {
+    let window = TYPING.with_borrow_mut(|typing| {
+        let open = typing.ask.as_ref().is_some_and(|ask| asked.is(ask));
+        if !open {
+            return None;
+        }
+        // A key whose character was never heard typed none: it edits.
+        if let (Some(made), Some(window)) = (typing.key.take(), typing.window.as_mut()) {
+            let _ = made;
+            window.struck(Struck::Edits);
+        }
+        typing.ask.take();
+        typing.window.take()
+    });
+    let Some(window) = window else {
+        return;
+    };
+    let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
+    let control = control_of(element.clone());
+    let field = element.as_ref().and_then(fields::field_of);
+    // A secret's box is given nothing: her later typing would land before what was given.
+    let into = match &field {
+        Some(Field::Text(field) | Field::Suggest { inner: field, .. }) => Some(field.clone()),
+        Some(Field::Password(_)) | None => None,
+    };
+    let ended = match window.arrived(into.is_some()) {
+        Arrival::Ended(ended) => ended,
+        Arrival::Give(giving) => {
+            let read_back = into.is_some_and(|field| give(&field, giving.text()));
+            giving.given(read_back)
+        }
+    };
+    end(asked.clone(), ended, control);
+}
+
+/// Sets `text` at the field's selection, as typing would, puts the caret after it, and says
+/// whether the field then holds it there.
+fn give(field: &TextBox, text: &str) -> bool {
+    let Ok(start) = field.SelectionStart() else {
+        return false;
+    };
+    let given: Vec<u16> = text.encode_utf16().collect();
+    let Ok(length) = i32::try_from(given.len()) else {
+        return false;
+    };
+    if field.SetSelectedText(&HSTRING::from(text)).is_err() {
+        return false;
+    }
+    let holds = field.Text().is_ok_and(|now| {
+        usize::try_from(start)
+            .ok()
+            .and_then(|start| now.get(start..start.checked_add(given.len())?))
+            .is_some_and(|stands| stands == given.as_slice())
+    });
+    // Where the caret cannot be put after it, what was given still stands.
+    let _ = field.Select(start.saturating_add(length), 0);
+    holds
+}
+
+fn end(asked: Asked, ended: Ended, control: Option<Control>) {
+    if ended.taking.is_some() || ended.lost.is_some() {
+        hand(Typed::Ended(Outcome {
+            asked,
+            ended,
+            control,
+        }));
+    }
+}
+
+/// Her own move, made at `at`: the keyboard moved by a key of hers, or her pointer went down. The
+/// ask she moved on from is given up, and so is the one a press made before it has yet to make.
+pub(crate) fn moved(at: At) {
+    let _ = named::by_hand();
+    let ended = TYPING.with_borrow_mut(|typing| {
+        typing.key = None;
+        typing.moved = typing.moved.max(Some(at));
+        typing.ask.take().zip(typing.window.take())
+    });
+    if let Some((asked, window)) = ended {
+        end(asked, window.given_up(), None);
+    }
+}
+
+/// The keyboard is getting a control: where a key of hers moved it, that is her own move.
+pub(super) fn getting(getting: &GettingFocusEventArgs) {
+    let hers = getting
+        .FocusState()
+        .is_ok_and(|state| state != FocusState::Programmatic && state != FocusState::Unfocused)
+        && getting
+            .InputDevice()
+            .is_ok_and(|device| device == FocusInputDeviceKind::Keyboard);
+    if hers {
+        moved(clock::key_made());
+    }
+}
+
+/// A field's text has begun to change.
+pub(super) fn changed() {
+    TYPING.with_borrow_mut(|typing| typing.changed = true);
+}
+
+/// A key's going down, in its preview at the root: whether it is taken from what holds the
+/// keyboard.
+pub(super) fn down(args: &KeyRoutedEventArgs) -> bool {
+    let Ok(code) = args.Key().map(|key| key.0) else {
+        return false;
+    };
+    if NOTHING.contains(&code) || code == TAB {
+        return false;
+    }
+    let made = clock::key_made();
+    let in_field = args
+        .OriginalSource()
+        .ok()
+        .as_ref()
+        .and_then(fields::field_of)
+        .is_some();
+    TYPING.with_borrow_mut(|typing| {
+        // A key gone down before this one whose character never came typed none: it edits.
+        if let Some(before) = typing.key.take() {
+            typing.struck(Struck::Edits, before);
+        }
+        typing.changed = false;
+        let open = typing.ask.is_some();
+        let taken = open && (code == ENTER || (code == SPACE && !in_field));
+        if taken {
+            typing.swallowed.push(code);
+            let struck = if code == ENTER {
+                Struck::Takes
+            } else {
+                Struck::Typed(' ')
+            };
+            typing.struck(struck, made);
+        } else {
+            typing.key = Some(made);
+        }
+        taken
+    })
+}
+
+/// A held key's repeat, in its preview at the root: taken where its first going down was.
+pub(super) fn held(args: &KeyRoutedEventArgs) -> bool {
+    let Ok(code) = args.Key().map(|key| key.0) else {
+        return false;
+    };
+    TYPING.with_borrow(|typing| typing.swallowed.contains(&code))
+}
+
+/// A key's release, in its preview at the root: taken where its going down was.
+pub(super) fn up(args: &KeyRoutedEventArgs) -> bool {
+    let Ok(code) = args.Key().map(|key| key.0) else {
+        return false;
+    };
+    TYPING.with_borrow_mut(|typing| {
+        let at = typing
+            .swallowed
+            .iter()
+            .position(|swallowed| *swallowed == code);
+        at.map(|at| typing.swallowed.remove(at)).is_some()
+    })
+}
+
+/// A character, heard at the root once the control holding the keyboard has had it.
+pub(super) fn character(args: &CharacterReceivedRoutedEventArgs) {
+    let Some(character) = args
+        .Character()
+        .ok()
+        .and_then(|unit| char::decode_utf16([unit]).next())
+        .and_then(Result::ok)
+    else {
+        return;
+    };
+    let in_field = args
+        .OriginalSource()
+        .ok()
+        .as_ref()
+        .and_then(fields::field_of)
+        .is_some();
+    let untaken = TYPING.with_borrow_mut(|typing| {
+        let made = typing.key.take()?;
+        let struck = if character.is_control() {
+            Struck::Edits
+        } else if typing.changed {
+            Struck::TakenElsewhere
+        } else {
+            Struck::Typed(character)
+        };
+        typing.struck(struck, made);
+        // Outside a window, a character a field holding the keyboard did not take is told.
+        (typing.window.is_none() && in_field && matches!(struck, Struck::Typed(_))).then_some(())
+    });
+    if untaken.is_some() {
+        hand(Typed::Untaken);
+    }
+}
+
+impl Typing {
+    /// A key she struck: the open window's, or kept for a press not yet heard.
+    fn struck(&mut self, struck: Struck, made: At) {
+        match &mut self.window {
+            Some(window) if self.ask.is_some() => window.struck(struck),
+            Some(_) | None => self.heard.heard(made, struck),
+        }
+    }
+}

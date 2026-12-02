@@ -1,0 +1,10 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Open the till form, busy
+mark a code with a space in it and Enter, 5 ms apart from the release
+ahead Open the till form|4006 3813<Enter>|5
+wait 1500
+focus
+taken

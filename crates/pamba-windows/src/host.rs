@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use pamba::{Dispatcher, Loop, Performer, Pressed, Program, Slip};
+use pamba::{Dispatcher, Loop, Lost, Performer, Pressed, Program, Slip};
 use windows_reactor::{
     App, Border, Callback, Component, ComponentContext, ComponentTimer, CompositionHostEvent,
     ElementObservation, ElementRef, FocusEventInfo, Grid, KeyEventInfo, LocalSender,
@@ -18,18 +18,24 @@ use crate::beside::{self, WindowHandle};
 use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
-use crate::named;
-use crate::press::{At, Before, Beside, Judged, Paired, judge, judged, same_gesture};
+use crate::named::{self, Came};
+use crate::press::{
+    At, Before, Beside, By, Code, Judged, Key, Paired, judge, judged, same_gesture,
+};
 use crate::threads::Threads;
-use crate::told::Told;
+use crate::told::{Told, Unarrived};
 use crate::watch;
 use crate::window::Window;
 use crate::window_thread;
+use crate::xaml::typing::{self, Outcome, Typed};
 use crate::xaml::{self, Control};
 
 /// How many queued messages one turn takes, and how many pieces of work asked of the window's
 /// thread one hand-over runs, before the window is drawn and its own events are seen to: a burst
 /// beyond it is taken over several.
+/// Windows' number of the key that takes.
+const ENTER: i32 = 13;
+
 const TURN: NonZeroUsize = match NonZeroUsize::new(64) {
     Some(turn) => turn,
     None => unreachable!(),
@@ -338,6 +344,8 @@ pub(crate) enum Event<M> {
     Holding,
     /// A held press may have waited two seconds.
     Long,
+    /// What the person typed ahead of the keyboard came to waits to be taken.
+    Typed,
 }
 
 struct Parts<P: Program, W, V> {
@@ -420,17 +428,95 @@ where
         };
         let judging = judge(xaml::counts(), self.pressed.as_ref(), beside, &press);
         self.before = judged(self.before.take(), &press);
+        if judging == Judged::SameGesture {
+            return;
+        }
+        // What her hand types from the instant she made the press is kept until the keyboard has
+        // come where the press's step asks it.
+        let hand = press.by == By::Hand;
+        let asks = named::asks();
+        if hand {
+            typing::pressed(press.made);
+        }
         match judging {
             Judged::Taken => {
                 self.running.step(message);
                 self.pressed = press.control;
                 xaml::taken();
             }
-            Judged::SameGesture => return,
+            Judged::SameGesture => {}
             Judged::Again => self.running.again(message),
             Judged::Early => self.running.early(message),
         }
+        if hand {
+            typing::stepped(if named::asks() == asks {
+                None
+            } else {
+                named::asked()
+            });
+        }
         self.answer();
+    }
+
+    /// A press's ask has ended with her Enter to hand on or keys of hers to tell of: the program's
+    /// doors are asked, where the ask named a place of the program's own type, and the window's
+    /// log is told of what did not arrive.
+    fn typed(&mut self, outcome: Outcome, context: &ComponentContext<'_, Self>) {
+        let Outcome {
+            asked,
+            ended,
+            control,
+        } = outcome;
+        let place = asked.name::<P::Place>();
+        let written = || format!("{asked:?}");
+        if let Some(taking) = ended.taking {
+            let pressed = place.and_then(|place| self.running.program().ahead(place, taking.typed));
+            match pressed {
+                // Judged as her press on the place at the instant it is handed on: the key itself
+                // was made before what her last press opened was shown, which is why it waited.
+                Some(message) => {
+                    let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
+                        key: Key {
+                            made: clock::now(),
+                            control,
+                            code: Code(ENTER),
+                        },
+                        between: false,
+                    });
+                    let _ = pressing(
+                        &context.sender(),
+                        Event::Pressed(message, paired, clock::now(), self.news),
+                    );
+                }
+                None => self.tell(Told::Lost(Unarrived {
+                    place: written(),
+                    lost: Lost {
+                        keys: 1,
+                        taking: true,
+                    },
+                })),
+            }
+        }
+        if let Some(lost) = ended.lost {
+            self.tell(Told::Lost(Unarrived {
+                place: written(),
+                lost,
+            }));
+            if let Some(message) = place.and_then(|place| self.running.program().lost(place, lost))
+            {
+                self.running.step(message);
+                self.news = self.news.saturating_add(1);
+                xaml::news();
+                self.answer();
+            }
+        }
+    }
+
+    /// Tells the program's window what the layer found, where its latest drawing asks to be told.
+    fn tell(&self, told: Told) {
+        if let Some(callback) = self.told.borrow().as_ref() {
+            callback.call(told);
+        }
     }
 
     /// A step has ended: where the program is answered, a press taken that waits on that has its
@@ -501,9 +587,19 @@ where
         // Before the loop starts: an effect of the program's construction may ask where the
         // keyboard stands at the start.
         let sender = context.sender();
-        named::stands(move || {
-            // Refused only once the window has gone, and its names with it.
-            let _ = sender.send(Event::Pause);
+        named::stands(
+            move || {
+                // Refused only once the window has gone, and its names with it.
+                let _ = sender.send(Event::Pause);
+            },
+            |asked, came| match came {
+                Came::Arrived => typing::arrived(asked),
+                Came::GivenUp => typing::given_up(Some(asked)),
+            },
+        );
+        let sender = context.sender();
+        typing::stands(move || {
+            let _ = sender.send(Event::Typed);
         });
         arrive::stands();
         let running = Loop::start(parts.program, parts.effects, parts.performer, dispatcher);
@@ -605,6 +701,20 @@ where
             Event::Holding => {
                 if self.long.is_none() {
                     self.long = Self::long(context);
+                }
+            }
+            Event::Typed => {
+                for typed in typing::take() {
+                    match typed {
+                        Typed::Ended(outcome) => self.typed(outcome, context),
+                        Typed::Untaken => self.tell(Told::Lost(Unarrived {
+                            place: "a field".to_owned(),
+                            lost: Lost {
+                                keys: 1,
+                                taking: false,
+                            },
+                        })),
+                    }
                 }
             }
             Event::Long => {
@@ -888,7 +998,7 @@ mod tests {
 
     #[test]
     fn a_drawing_with_no_window_leaves_the_standing_window_s_names_and_asks() {
-        named::stands(|| ());
+        named::stands(|| (), |_, _| ());
         let (kept, asks, _) = named::drawing(|| named("pay"));
         named::focus("pay");
         let slipped = slips(&(), |(), _: &Messages<()>| {

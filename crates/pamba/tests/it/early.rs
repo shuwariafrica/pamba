@@ -28,6 +28,8 @@ impl Program for Till {
 }
 
 impl Pressed for Till {
+    type Place = Never;
+
     fn answered(&self) -> bool {
         true
     }

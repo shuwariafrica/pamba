@@ -36,7 +36,7 @@ type At = usize;
 /// The control that is the field. An `AutoSuggestBox` keeps the text box inside it that the
 /// keyboard last got, whose changes are its own.
 #[derive(Clone)]
-enum Control {
+pub(super) enum Control {
     Text(TextBox),
     Password(PasswordBox),
     Suggest {
@@ -109,7 +109,7 @@ fn address<T: Interface>(control: &T) -> At {
 
 /// The field that `element`, which the keyboard is getting or has reached, is: none where it is
 /// no field, or a text box that is part of a control the reactor tells no text of.
-fn field_of(element: &IInspectable) -> Option<Control> {
+pub(super) fn field_of(element: &IInspectable) -> Option<Control> {
     if let Ok(field) = element.cast::<PasswordBox>() {
         return Some(Control::Password(field));
     }
@@ -216,6 +216,7 @@ fn moved(at: At, control: Control) {
 /// A change of the field at `at` has begun.
 fn began(at: At) {
     FIELDS.with_borrow_mut(|fields| fields.hold.changed(&at));
+    super::typing::changed();
 }
 
 /// The field at `at` tells its change: the mark behind it covers every change begun now.

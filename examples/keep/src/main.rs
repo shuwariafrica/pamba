@@ -70,6 +70,8 @@ mod shown {
 
     // No control here is wired as a press, so no press waits on what it asked for.
     impl Pressed for Keep {
+        type Place = Never;
+
         fn answered(&self) -> bool {
             true
         }

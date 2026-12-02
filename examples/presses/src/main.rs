@@ -51,6 +51,13 @@
 //! "Quick scan", a text box whose Enter is a press whose step writes it, empties it and keeps
 //! nothing busy, for codes entered one after another at a counter's pace.
 //!
+//! Last, "Open the till form" opens a form whose step asks the keyboard to its one field, "Till
+//! figure", and "Open the till form, busy" does the same and keeps the window's thread busy for two
+//! seconds once its step ends. What the person types before the keyboard arrives is given there by
+//! the layer. Her Enter made then takes the figure where she typed one before it, `step: till
+//! taken`, and nothing where she did not; keys that did not arrive are a step of their own, `step:
+//! unarrived`. Enter in the field takes the figure as well.
+//!
 //! On a signed-in Windows desktop, start it with the path of a log, then run `facts.ps1` beside
 //! this crate's manifest with a steps file, which writes its own acts into the same log.
 
@@ -94,14 +101,14 @@ mod shown {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
+    use pamba::{Lost, Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        AutoSuggestBox, Border, Button, ComboBox, ElementObservation, ElementRef, Key,
+        AutoSuggestBox, Border, Button, Callback, ComboBox, ElementObservation, ElementRef, Key,
         KeyEventInfo, Menu, MenuExt as _, MenuItem, Orientation, PasswordBox, PointerEventInfo,
         StackPanel, SwapChainPanel, SwapChainPanelEvent, TextBlock, TextBox, Thickness, View,
         VirtualKey, WindowPlacement, WindowVisuals, keyed,
     };
-    use pamba_windows::{Fault, Messages, Window};
+    use pamba_windows::{Fault, Messages, Told, Window};
 
     use crate::bindings::{DispatcherQueue, DispatcherQueueHandler, DispatcherQueuePriority};
 
@@ -262,6 +269,8 @@ mod shown {
         scanned: String,
         /// "Quick scan", as its last change told, and emptied by the step of Enter.
         quick: String,
+        /// The till form is open, its figure as its last change told.
+        till: Option<String>,
         scanned_suggest: String,
     }
 
@@ -355,6 +364,26 @@ mod shown {
         QuickScanned {
             drawing: u64,
         },
+        /// The till form is opened, with the thread kept busy after its step or not.
+        OpenTill {
+            busy: bool,
+        },
+        TypedTill(String),
+        /// The till's figure is taken: by Enter in its field, or by her Enter made ahead.
+        Tilled {
+            by: &'static str,
+        },
+        /// Keys of hers did not arrive at the till's figure.
+        Unarrived {
+            keys: usize,
+            taking: bool,
+        },
+    }
+
+    /// Where the program asks the keyboard to stand.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    enum Place {
+        TillFigure,
     }
 
     #[derive(Debug)]
@@ -365,6 +394,7 @@ mod shown {
         BusySoon,
         Send { number: u32, after: Duration },
         Work { after: Duration },
+        Focus(Place),
     }
 
     impl Program for Presses {
@@ -453,12 +483,52 @@ mod shown {
                     write("step: busy soon");
                     vec![Effect::BusySoon]
                 }
+                till @ (Message::OpenTill { .. }
+                | Message::TypedTill(_)
+                | Message::Tilled { .. }
+                | Message::Unarrived { .. }) => self.till(till),
                 later => self.later(later, now),
             }
         }
     }
 
     impl Presses {
+        /// The steps of the till form and of what the person typed ahead of it.
+        fn till(&mut self, message: Message) -> Vec<Effect> {
+            match message {
+                Message::OpenTill { busy } => {
+                    write(&format!("step: till form opens, busy {busy}"));
+                    self.till = Some(String::new());
+                    let mut effects = vec![Effect::Focus(Place::TillFigure)];
+                    if busy {
+                        effects.push(Effect::Busy);
+                    }
+                    effects
+                }
+                Message::TypedTill(text) => {
+                    write(&format!("state: till {text:?}"));
+                    if self.till.is_some() {
+                        self.till = Some(text);
+                    }
+                    Vec::new()
+                }
+                Message::Tilled { by } => {
+                    write(&format!("step: till taken {:?} by {by}", self.till.take()));
+                    Vec::new()
+                }
+                Message::Unarrived { keys, taking } => {
+                    write(&format!(
+                        "step: unarrived {keys} keys at the till's figure, enter among them {taking}"
+                    ));
+                    Vec::new()
+                }
+                other => {
+                    write(&format!("till: not the till's message {other:?}"));
+                    Vec::new()
+                }
+            }
+        }
+
         /// The steps of the fields beside the entry and of the presses that take them.
         fn fields(&mut self, message: Message, now: u64) -> Vec<Effect> {
             match message {
@@ -658,7 +728,11 @@ mod shown {
                 | Message::TypedQuick(_)
                 | Message::QuickScanned { .. }) => self.fields(field, now),
                 // Stepped by `update` itself.
-                Message::Pressed { .. }
+                Message::OpenTill { .. }
+                | Message::TypedTill(_)
+                | Message::Tilled { .. }
+                | Message::Unarrived { .. }
+                | Message::Pressed { .. }
                 | Message::Doubled { .. }
                 | Message::Armed(_)
                 | Message::Restored
@@ -675,6 +749,20 @@ mod shown {
     }
 
     impl Pressed for Presses {
+        type Place = Place;
+
+        // As a counter takes a figure: Enter ends an entry, and alone takes nothing.
+        fn ahead(&self, place: &Place, typed: usize) -> Option<Message> {
+            (*place == Place::TillFigure && typed > 0).then_some(Message::Tilled { by: "ahead" })
+        }
+
+        fn lost(&self, place: &Place, lost: Lost) -> Option<Message> {
+            (*place == Place::TillFigure).then_some(Message::Unarrived {
+                keys: lost.keys,
+                taking: lost.taking,
+            })
+        }
+
         fn answered(&self) -> bool {
             self.sending.is_none()
         }
@@ -773,6 +861,7 @@ mod shown {
                     thread::sleep(after);
                     Message::Done
                 }),
+                Effect::Focus(place) => pamba_windows::focus(place),
                 Effect::Chain(step) => {
                     write(&format!("chain {step}: step ended"));
                     AWAITED.with_borrow_mut(|awaited| *awaited = Some((step, messages.clone())));
@@ -1199,6 +1288,42 @@ mod shown {
             .into()
     }
 
+    /// The till form's opening presses, and the form while it is open.
+    fn till(presses: &Presses, messages: &Messages<Message>) -> View {
+        let open = |name: &'static str, busy: bool| -> View {
+            Button::new()
+                .automation_name(name)
+                .on_click(messages.press(Message::OpenTill { busy }))
+                .content(name)
+                .into()
+        };
+        let mut children = vec![
+            open("Open the till form", false),
+            open("Open the till form, busy", true),
+        ];
+        if let Some(figure) = &presses.till {
+            children.push(
+                Border::new()
+                    .on_preview_key_down(messages.routed_press(|key: KeyEventInfo| {
+                        (key.key == VirtualKey::ENTER).then_some(Message::Tilled { by: "enter" })
+                    }))
+                    .content(
+                        TextBox::new()
+                            .width(200.0)
+                            .automation_name("Till figure")
+                            .text(figure)
+                            .element_ref(&pamba_windows::named(Place::TillFigure))
+                            .on_text_changed(
+                                messages
+                                    .callback(|text: Rc<str>| Message::TypedTill(text.to_string())),
+                            ),
+                    )
+                    .into(),
+            );
+        }
+        StackPanel::new().spacing(12.0).children(children).into()
+    }
+
     fn view(presses: &Presses, messages: &Messages<Message>) -> Window {
         let drawing = DRAWING.get() + 1;
         DRAWING.set(drawing);
@@ -1263,8 +1388,10 @@ mod shown {
                     .into(),
                 later(presses, messages, drawing),
                 fields(presses, messages, drawing),
+                till(presses, messages),
             ]);
         Window::new(content)
+            .on_told(Callback::new(|told: Told| write(&format!("told: {told}"))))
             .title("Presses")
             .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
                 x: 300,
@@ -1304,6 +1431,7 @@ mod shown {
                 scanned: String::new(),
                 scanned_suggest: String::new(),
                 quick: String::new(),
+                till: None,
             },
             Vec::new(),
             Hand,

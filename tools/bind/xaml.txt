@@ -80,3 +80,18 @@ Microsoft.UI.Xaml.Media.RenderedEventArgs
 Microsoft.UI.Dispatching.DispatcherQueue::{GetForCurrentThread, TryEnqueueWithPriority}
 Microsoft.UI.Dispatching.DispatcherQueuePriority
 Microsoft.UI.Dispatching.DispatcherQueueHandler
+
+// What she types ahead of the keyboard, heard at the window's root for handled events too: each character and each
+// key's release, a key taken from what holds the keyboard, how the keyboard came to a control, and what she typed
+// given at a field's selection and read back.
+Microsoft.UI.Xaml.UIElement::{get_CharacterReceivedEvent, get_PreviewKeyUpEvent}
+Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs::get_Character
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::put_Handled
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::{get_FocusState, get_InputDevice}
+Microsoft.UI.Xaml.Input.FocusInputDeviceKind
+Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_SelectionStart, get_SelectionLength, Select}
+
+// Windows' own mark on what takes the keyboard and is no control, and a field's text selected as the keyboard comes.
+Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
+Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn}
+Microsoft.UI.Xaml.Controls.PasswordBox::SelectAll

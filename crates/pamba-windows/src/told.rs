@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use pamba::Slip;
+use pamba::{Lost, Slip};
 
 use crate::hold::Held;
 use crate::unfilled::Unfilled;
@@ -52,6 +52,37 @@ pub enum Told {
     Slip(Slip),
     /// A press held two seconds for what the person entered before it, and held still.
     Held(Held),
+    /// Keys the person typed that did not arrive where she typed them.
+    Lost(Unarrived),
+}
+
+/// Keys the person typed that did not arrive: typed after her press and before the keyboard came
+/// to the place its step asked it to, and given there with none of them; her Enter made then and
+/// taken by no door; or a character that reached a field holding the keyboard, which the field did
+/// not take, as while a pointer's button is down in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unarrived {
+    /// Where they were typed for: the place, as its name's `Debug` writes it, or `a field` for a
+    /// field that held the keyboard.
+    pub place: String,
+    /// How many, and whether her Enter was among them.
+    pub lost: Lost,
+}
+
+impl fmt::Display for Unarrived {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Lost { keys, taking } = self.lost;
+        let noun = if keys == 1 { "key" } else { "keys" };
+        write!(
+            formatter,
+            "{keys} {noun} the person typed did not arrive at {}",
+            self.place
+        )?;
+        if taking {
+            write!(formatter, ", her Enter among them")?;
+        }
+        Ok(())
+    }
 }
 
 impl fmt::Display for Told {
@@ -60,6 +91,7 @@ impl fmt::Display for Told {
             Self::Unfilled(unfilled) => unfilled.fmt(formatter),
             Self::Slip(slip) => slip.fmt(formatter),
             Self::Held(held) => held.fmt(formatter),
+            Self::Lost(lost) => lost.fmt(formatter),
         }
     }
 }

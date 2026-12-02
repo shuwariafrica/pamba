@@ -76,6 +76,8 @@ impl Program for Probe {
 }
 
 impl Pressed for Probe {
+    type Place = pamba::Never;
+
     fn answered(&self) -> bool {
         true
     }
