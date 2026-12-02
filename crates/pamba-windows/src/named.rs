@@ -414,6 +414,10 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// of its own from that state shows none where Windows shows its own: Windows' mark, which every
 /// window of Pamba's shows, is the one to rely on.
 ///
+/// A program moves the keyboard by this function. A move it makes by asking the layer beneath
+/// directly, by `ElementRef::request_focus_result`, is one the layer cannot tell from the person's
+/// own, so Enter after it within her double-press time presses what it brought under her hand.
+///
 /// The keyboard stays where it is where no window of the program stands on this thread, where the
 /// drawing gives the name to nothing, where a place holds nothing that takes the keyboard, and
 /// where nothing asked can take it within that time.

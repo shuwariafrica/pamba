@@ -5,8 +5,7 @@
 //! disabled; a place round a field, asked again once the field holds the keyboard; a name given to
 //! a field and to a place round another field; a place inside an expander that starts closed,
 //! opened in the step that asks it; and a place the asking step draws for the first time. Each
-//! step and each ask is appended, a line each, to the file its first argument names, with Windows'
-//! own answer when the field already holding the keyboard is asked it again.
+//! step and each ask is appended, a line each, to the file its first argument names.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run the reach example's
 //! `hand.ps1` with `steps.txt` beside this crate's manifest. What the hand read of the keyboard's
@@ -48,9 +47,9 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, CalendarDatePicker, ElementRef, Expander, FocusEventInfo, Key, Menu,
-        MenuExt as _, MenuItem, StackPanel, TextBlock, TextBox, Thickness, View, WindowPlacement,
-        WindowVisuals, keyed,
+        Border, Button, CalendarDatePicker, Expander, FocusEventInfo, Key, Menu, MenuExt as _,
+        MenuItem, StackPanel, TextBlock, TextBox, Thickness, View, WindowPlacement, WindowVisuals,
+        keyed,
     };
     use pamba_windows::{Fault, Messages, Told, Window};
 
@@ -69,9 +68,6 @@ mod shown {
 
     struct Inside {
         log: PathBuf,
-        /// A reference of the example's own, round the asked-twice field inside its place, by
-        /// which Windows' own answer is read.
-        round_field: ElementRef,
         open: bool,
         new: bool,
         twice: bool,
@@ -104,9 +100,6 @@ mod shown {
     #[derive(Debug)]
     enum Effect {
         Ask(Name),
-        /// Windows is asked directly to stand the keyboard in the asked-twice field's place, and
-        /// its answer is written.
-        AnswerField,
     }
 
     impl Program for Inside {
@@ -125,7 +118,7 @@ mod shown {
                 }
                 Message::FieldTook if self.twice => {
                     self.twice = false;
-                    vec![Effect::AnswerField, Effect::Ask(Name::Field)]
+                    vec![Effect::Ask(Name::Field)]
                 }
                 Message::FieldTook => Vec::new(),
                 Message::Open => {
@@ -159,7 +152,6 @@ mod shown {
 
     struct Hand {
         log: PathBuf,
-        round_field: ElementRef,
     }
 
     impl Performer<Inside> for Hand {
@@ -170,13 +162,6 @@ mod shown {
                 Effect::Ask(name) => {
                     write(&self.log, &format!("ask: {name:?}"));
                     pamba_windows::focus(name);
-                }
-                Effect::AnswerField => {
-                    let log = self.log.clone();
-                    let queued = self.round_field.request_focus_result(move |answer| {
-                        write(&log, &format!("answer: the field {answer:?}"));
-                    });
-                    write(&self.log, &format!("answer asked: {queued}"));
                 }
             }
         }
@@ -236,14 +221,9 @@ mod shown {
             )
             .into(),
             // The field's taking the keyboard rises to the place's border, which hears it.
-            pamba_windows::place(
-                Name::Field,
-                Border::new()
-                    .element_ref(&inside.round_field)
-                    .content(field("The field")),
-            )
-            .on_got_focus(messages.callback(|_: FocusEventInfo| Message::FieldTook))
-            .into(),
+            pamba_windows::place(Name::Field, Border::new().content(field("The field")))
+                .on_got_focus(messages.callback(|_: FocusEventInfo| Message::FieldTook))
+                .into(),
             StackPanel::new()
                 .children(vec![
                     field("The named field")
@@ -339,18 +319,16 @@ mod shown {
             _ => Names::Once,
         };
         write(&log, "started");
-        let round_field = ElementRef::new();
         pamba_windows::run(
             Inside {
                 log: log.clone(),
-                round_field: round_field.clone(),
                 open: false,
                 new: false,
                 twice: false,
                 names,
             },
             Vec::new(),
-            Hand { log, round_field },
+            Hand { log },
             view,
         )
     }
@@ -361,14 +339,12 @@ mod shown {
 
         use pamba::{GivenTo, Slip};
         use pamba_windows::slips;
-        use pamba_windows::ui::ElementRef;
 
         use super::{Inside, Names, view};
 
         fn inside(names: Names) -> Inside {
             Inside {
                 log: PathBuf::new(),
-                round_field: ElementRef::new(),
                 open: false,
                 new: false,
                 twice: false,

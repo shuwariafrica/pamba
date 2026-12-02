@@ -152,8 +152,10 @@ impl<M: 'static> Messages<M> {
     /// A press lands only on what she can have seen. A control put under her hand by no input of
     /// hers takes no press of hers until her double-press time has passed since it came there.
     /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
-    /// control the program's ask or Windows brought the keyboard to that recently, and nothing of
-    /// them reaches it. Where her own press's step brought it there, a key of hers that typed into
+    /// control the layer brought the keyboard to that recently, by the program's ask through
+    /// [`focus`](crate::focus) or as a drawing took out, collapsed or disabled what held it, and
+    /// nothing of them reaches it. Every other move of the keyboard is hers: a screen reader's,
+    /// and any program's through UI Automation. Where her own press's step brought it there, a key of hers that typed into
     /// it makes it hers sooner, so a figure typed and entered into a form she opened is taken at
     /// every pace; where news brought it there, only her own move of the keyboard does. Her own
     /// move, Tab or an arrow, is never held back. Under a mouse resting where a step of hers brought
