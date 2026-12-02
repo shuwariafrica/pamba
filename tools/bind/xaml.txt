@@ -118,3 +118,5 @@ Windows.Foundation.Point
 Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
 Microsoft.UI.Xaml.UIElement::TransformToVisual
 Microsoft.UI.Xaml.Media.GeneralTransform::TransformBounds
+Microsoft.UI.Xaml.UIElement::{add_BringIntoViewRequested, remove_BringIntoViewRequested}
+Microsoft.UI.Xaml.BringIntoViewRequestedEventArgs::{get_TargetElement, get_TargetRect, put_TargetRect}

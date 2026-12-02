@@ -139,6 +139,7 @@ pub(crate) fn gone() {
     fields::gone();
     typing::gone();
     seen::gone();
+    arrival::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
     for wait in [Wait::Press, Wait::News] {
         wait.set(Shown::Unwatched);
@@ -339,7 +340,7 @@ pub(crate) fn bring_into_view(tag: &str) {
         // Where Windows refuses, nothing moves, and there is nothing the program could do.
         let _ = options
             .SetTargetRect(Some(shown))
-            .and_then(|()| place.StartBringIntoViewWithOptions(&options));
+            .and_then(|()| arrival::bringing(|| place.StartBringIntoViewWithOptions(&options)));
     }
 }
 

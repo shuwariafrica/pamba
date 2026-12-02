@@ -9,15 +9,21 @@
 //! and every other is Windows' own: the window coming forward, a menu, a list or a flyout closing.
 //! Her pointer places her caret, and Windows' own moves leave her text and her caret as they were,
 //! so neither selects.
+//!
+//! A scroller brings what the keyboard comes to into view by the element's own edge, and the mark
+//! drawn outside that edge would stand cut at the scroller's. So the stop the keyboard is getting,
+//! where it is one this module marks, widens its own request by the mark's outset. One stop widens
+//! at a time, held weakly, so that nothing of the reactor's is kept alive by it. A place the
+//! program brings into view is brought by its own rule, and is not widened.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
-use windows_core::{IInspectable, Interface as _};
+use windows_core::{EventRevoker, IInspectable, Interface, Weak};
 
 use super::bindings::{
-    AutoSuggestBox, ComboBox, Control as XamlControl, DependencyObject, FocusInputDeviceKind,
-    FocusState, FrameworkElement, GettingFocusEventArgs, PasswordBox, TextBox, Thickness,
-    UIElement, VisualTreeHelper,
+    AutoSuggestBox, BringIntoViewRequestedEventArgs, ComboBox, Control as XamlControl,
+    DependencyObject, FocusInputDeviceKind, FocusState, FrameworkElement, GettingFocusEventArgs,
+    PasswordBox, Rect, TextBox, Thickness, UIElement, VisualTreeHelper,
 };
 
 /// How the keyboard came to what it came to.
@@ -53,6 +59,127 @@ pub(crate) fn selects(came: Came, kind: Kind, held_already: bool) -> bool {
 thread_local! {
     /// How the keyboard is coming to the element it is getting, from its getting to its arrival.
     static COMING: Cell<Came> = const { Cell::new(Came::Windows) };
+    /// The stop that widens its requests to be brought into view, with its handler's registration.
+    static WIDENING: RefCell<Widening<Widens>> = const { RefCell::new(Widening { stop: None }) };
+    /// Whether the layer is bringing a place into view for the program.
+    static BRINGING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `bring`, the layer's bringing of a place into view for the program, which no stop widens.
+pub(super) fn bringing<R>(bring: impl FnOnce() -> R) -> R {
+    let before = BRINGING.replace(true);
+    let brought = bring();
+    BRINGING.set(before);
+    brought
+}
+
+/// Whether a request passing a stop that widens is widened: the stop's own, `own`, unless the
+/// layer is bringing a place into view for the program, `for_program`.
+fn widens(own: bool, for_program: bool) -> bool {
+    own && !for_program
+}
+
+/// Which stop widens its requests to be brought into view: the last one the keyboard got that
+/// `mark` marks, and never two at once.
+#[derive(Debug)]
+struct Widening<S> {
+    stop: Option<S>,
+}
+
+impl<S> Widening<S> {
+    /// The keyboard is getting another element, which `mark` marks or not: the stop that widened
+    /// is handed back to be let go, and whether the element got is to widen is said.
+    fn getting(&mut self, marked: bool) -> (Option<S>, bool) {
+        (self.stop.take(), marked)
+    }
+
+    /// `stop` widens from now on.
+    fn widens(&mut self, stop: S) {
+        self.stop = Some(stop);
+    }
+}
+
+/// A stop whose handler widens what it asks, held weakly, with the handler's registration.
+struct Widens {
+    stop: Weak<UIElement>,
+    token: i64,
+}
+
+impl Widens {
+    /// The handler is removed, where the stop still stands.
+    fn let_go(self) {
+        if let Some(stop) = self.stop.upgrade() {
+            let remove = Interface::vtable(&stop).RemoveBringIntoViewRequested;
+            drop(EventRevoker::new(stop, self.token, remove));
+        }
+    }
+}
+
+/// What a request to bring `target` into view by `rect` becomes on its way through `sender`, a
+/// stop that widens: the stop's own request takes in its mark; a request of anything inside the
+/// stop is left as it was asked.
+fn widened(rect: Rect, own: bool) -> Option<Rect> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the mark's outset is a few view pixels, far inside an `f32`'s range"
+    )]
+    let outset = super::MARK_OUTSET as f32;
+    own.then_some(Rect {
+        X: rect.X - outset,
+        Y: rect.Y - outset,
+        Width: rect.Width + 2.0 * outset,
+        Height: rect.Height + 2.0 * outset,
+    })
+}
+
+/// The keyboard is getting `element`, final after every handler that might send it elsewhere: the
+/// stop it leaves stops widening, and an element `mark` marks starts.
+fn widen(element: Option<&IInspectable>) {
+    let stop = element.and_then(|element| element.cast::<UIElement>().ok());
+    let marked = element.is_some_and(marks) && stop.is_some();
+    let (left, widens) = WIDENING.with_borrow_mut(|widening| widening.getting(marked));
+    // Let go outside the borrow: removing the handler calls into XAML.
+    if let Some(left) = left {
+        left.let_go();
+    }
+    let Some(stop) = stop.filter(|_| widens) else {
+        return;
+    };
+    // A stop that cannot be held weakly is not widened: its handler could not be let go.
+    let Ok(weak) = stop.downgrade() else {
+        return;
+    };
+    let registered = stop.BringIntoViewRequested(|sender, args| {
+        if let (Some(sender), Some(args)) = (sender.as_ref(), args.as_ref()) {
+            brought(sender, args);
+        }
+    });
+    if let Ok(registered) = registered {
+        let token = registered.into_token();
+        WIDENING.with_borrow_mut(|widening| widening.widens(Widens { stop: weak, token }));
+    }
+}
+
+/// A request to be brought into view passes the stop that widens. Where Windows refuses a read or
+/// the change, the request goes on as it was asked.
+fn brought(sender: &UIElement, args: &BringIntoViewRequestedEventArgs) {
+    let own = args.TargetElement().is_ok_and(|target| &target == sender);
+    let widens = widens(own, BRINGING.get());
+    if let Some(rect) = args
+        .TargetRect()
+        .ok()
+        .and_then(|rect| widened(rect, widens))
+    {
+        let _ = args.SetTargetRect(rect);
+    }
+}
+
+/// The window has gone: the stop that widened is let go.
+pub(super) fn gone() {
+    let left = WIDENING.with_borrow_mut(|widening| widening.stop.take());
+    if let Some(left) = left {
+        left.let_go();
+    }
 }
 
 /// The keyboard is getting an element: how it comes is kept for its arrival.
@@ -67,6 +194,13 @@ pub(super) fn getting(getting: &GettingFocusEventArgs) {
         _ => Came::Windows,
     };
     COMING.set(came);
+    widen(
+        getting
+            .NewFocusedElement()
+            .ok()
+            .and_then(|element| element.cast::<IInspectable>().ok())
+            .as_ref(),
+    );
 }
 
 /// The keyboard has come to `element` by a move that was not the program's ask: an element that
@@ -90,7 +224,7 @@ pub(super) fn asked(element: &IInspectable, held_already: bool) {
 /// Windows marks an element that takes the keyboard and is no control of its own as it marks a
 /// button, outside the element's edge. A control's own style decides its mark, and is left alone.
 fn mark(element: &IInspectable) {
-    if element.cast::<XamlControl>().is_ok() {
+    if !marks(element) {
         return;
     }
     // Where Windows refuses either, the element keeps the mark it had: none, or one drawn inside
@@ -101,6 +235,11 @@ fn mark(element: &IInspectable) {
     if let Ok(element) = element.cast::<UIElement>() {
         let _ = element.SetUseSystemFocusVisuals(true);
     }
+}
+
+/// Whether `mark` marks `element`: what is no control of Windows' own.
+fn marks(element: &IInspectable) -> bool {
+    element.cast::<XamlControl>().is_err()
 }
 
 /// The margin Windows' own button styles give their mark. Drawn inside the edge instead, the mark
@@ -158,7 +297,7 @@ fn select(element: &IInspectable) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Came, Kind, selects};
+    use super::{Came, Kind, Rect, Widening, selects, widened, widens};
 
     const EVERY_WAY: [Came; 4] = [Came::HerKey, Came::Asked, Came::HerPointer, Came::Windows];
 
@@ -201,5 +340,51 @@ mod tests {
     #[test]
     fn an_ask_of_the_field_that_holds_the_keyboard_changes_nothing() {
         assert!(!selects(Came::Asked, Kind::OneLine, true));
+    }
+
+    const STOP: Rect = Rect {
+        X: 10.0,
+        Y: 400.0,
+        Width: 160.0,
+        Height: 48.0,
+    };
+
+    #[test]
+    fn a_marked_stops_own_request_takes_in_its_mark_on_every_side() {
+        let widened = widened(STOP, true).expect("the stop's own request is widened");
+        assert_eq!(
+            (widened.X, widened.Y, widened.Width, widened.Height),
+            (7.0, 397.0, 166.0, 54.0)
+        );
+    }
+
+    #[test]
+    fn a_request_of_something_inside_the_stop_is_left_as_asked() {
+        assert!(widened(STOP, false).is_none());
+    }
+
+    #[test]
+    fn the_stop_the_keyboard_leaves_is_let_go_before_another_widens() {
+        let mut widening = Widening { stop: None };
+        assert_eq!(widening.getting(true).0, None);
+        widening.widens("first");
+        assert_eq!(widening.getting(true).0, Some("first"));
+        widening.widens("second");
+        assert_eq!(widening.getting(false).0, Some("second"));
+        assert_eq!(widening.getting(false).0, None);
+    }
+
+    #[test]
+    fn only_an_element_the_layer_marks_widens() {
+        let mut widening = Widening::<&str> { stop: None };
+        assert!(widening.getting(true).1);
+        assert!(!widening.getting(false).1);
+    }
+
+    #[test]
+    fn a_place_the_layer_brings_for_the_program_is_not_widened_by_the_stop() {
+        assert!(widens(true, false));
+        assert!(!widens(true, true));
+        assert!(!widens(false, false));
     }
 }
