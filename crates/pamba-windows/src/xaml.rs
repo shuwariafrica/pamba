@@ -368,7 +368,7 @@ pub(crate) fn announce(words: &str) {
 
 /// A control, by the address of its object: an identity to compare and nothing to call, so that
 /// nothing of the reactor's is kept alive from one drawing to the next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Control(usize);
 
 /// The control `element` stands in, itself included.

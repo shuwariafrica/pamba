@@ -17,6 +17,7 @@
 //! moved since the control came was aimed at it, and its press is hers.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use windows_core::Interface as _;
 
@@ -47,21 +48,19 @@ struct Seen {
     asked: Option<windows_core::EventRevoker>,
     /// Each control that takes a press, as the last drawing shown placed it: where it stands on the
     /// window, and when a drawing made it or moved it there.
-    placed: Vec<(Control, Rect, At)>,
+    placed: HashMap<Control, (Rect, At)>,
 }
 
 thread_local! {
-    static SEEN: RefCell<Seen> = const {
-        RefCell::new(Seen {
-            making: Put::Step,
-            keyboard: None,
-            typed: false,
-            rest: None,
-            resting: None,
-            asked: None,
-            placed: Vec::new(),
-        })
-    };
+    static SEEN: RefCell<Seen> = RefCell::new(Seen {
+        making: Put::Step,
+        keyboard: None,
+        typed: false,
+        rest: None,
+        resting: None,
+        asked: None,
+        placed: HashMap::new(),
+    });
 }
 
 /// The window's host is about to step what `put` names: the drawings that follow are its.
@@ -157,11 +156,12 @@ fn place_presses() {
         let placed = found
             .into_iter()
             .map(|(control, bounds)| {
-                let stood = seen
+                let since = seen
                     .placed
-                    .iter()
-                    .find(|(was, at, _)| *was == control && same(at, &bounds));
-                (control, bounds, stood.map_or(now, |(_, _, since)| *since))
+                    .get(&control)
+                    .filter(|(at, _)| same(at, &bounds))
+                    .map_or(now, |(_, since)| *since);
+                (control, (bounds, since))
             })
             .collect();
         seen.placed = placed;
@@ -200,12 +200,7 @@ fn same(one: &Rect, other: &Rect) -> bool {
 /// When a drawing made `control`, or moved it where it stands, where the last drawing shown placed
 /// it; none where no walk has found it.
 pub(crate) fn placed(control: Control) -> Option<At> {
-    SEEN.with_borrow(|seen| {
-        seen.placed
-            .iter()
-            .find(|(placed, _, _)| *placed == control)
-            .map(|(_, _, at)| *at)
-    })
+    SEEN.with_borrow(|seen| seen.placed.get(&control).map(|(_, at)| *at))
 }
 
 /// A pointer moved: where a mouse or a pen moved, it rests there now, and what stands there is
