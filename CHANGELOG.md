@@ -49,8 +49,9 @@ carries over.
   program is answered, and from the drawing that followed the last news the program took: one made
   earlier goes to the program's `again` where it fell on the control pressed last before what that
   press came to was shown, and to its `early` otherwise, as does a screen reader's or voice
-  control's press that runs within the person's double-press time after either was shown. `run`
-  takes a `Pressed` program. `Messages::callback_press` takes a press that reports a value, such as
+  control's press that runs within the person's double-press time after either was shown. Enter
+  after a figure she typed into a field her own press brought the keyboard to is taken however soon
+  after the field was shown. `run` takes a `Pressed` program. `Messages::callback_press` takes a press that reports a value, such as
   a menu's item, the same way, and `Messages::routed_press` a key the program takes for itself. Each
   such press waits until every text field holding what the person typed before it has told the
   program, so a press behind a busy window steps her whole entry; one held two seconds is told as
@@ -67,8 +68,8 @@ carries over.
   Space where no field holds the keyboard, do not press a control that `focus` brought under the
   keyboard, that the keyboard came to as a drawing took out, collapsed or disabled what held it, or
   that a drawing gave another name where the keyboard rests, as when another press is drawn in the
-  place of the one she pressed, until her double-press time has passed since it came; where her own press made the drawing, her
-  typing into the control makes it hers sooner. Every other move of the keyboard is hers: a screen
+  place of the one she pressed, until her double-press time has passed since it came; where her
+  own press made the drawing, her typing into the control makes it hers sooner. Every other move of the keyboard is hers: a screen
   reader's, any program's through UI Automation, and the program's own where it asks
   `windows-reactor` directly rather than through `focus`. A mouse resting where a drawing puts a
   control does not press it. A field of one line holds its text selected when the keyboard comes to

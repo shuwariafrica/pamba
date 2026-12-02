@@ -484,6 +484,16 @@ pub(super) fn typed() {
     SEEN.with_borrow_mut(|seen| seen.typed = true);
 }
 
+/// Whether a key's press on `control` follows her typing into it: the step of an input of hers
+/// brought the keyboard to it, and a key of hers typed into it since.
+pub(crate) fn typed_into(control: Control) -> bool {
+    SEEN.with_borrow(|seen| {
+        seen.typed
+            && seen.holding == Some(control)
+            && seen.keyboard.is_some_and(|came| came.by == Put::Step)
+    })
+}
+
 /// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether it
 /// is taken from what holds the keyboard as a press on what she cannot have seen.
 pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
@@ -510,7 +520,7 @@ mod tests {
 
     use super::{
         Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Put, SEEN, asking, behind,
-        drawing, key, making, moved_unheard, put, renamed, shown,
+        drawing, key, making, moved_unheard, put, renamed, shown, typed_into,
     };
     use crate::ahead::{Arrival, Struck, Window};
     use crate::clock;
@@ -548,6 +558,32 @@ mod tests {
     fn typing_that_did_not_stand_in_the_field_leaves_the_door_shut_to_an_enter() {
         typed_ahead_given(false);
         assert!(key(ENTER, true, At(CAME.0 + 1)));
+    }
+
+    /// The keyboard came to `HELD` at `CAME`, put there as `by` says, with a key of hers typed into
+    /// it since or not.
+    fn came_to_held(by: Put, typed: bool) {
+        SEEN.with_borrow_mut(|seen| {
+            seen.keyboard = Some(Came { at: CAME, by });
+            seen.holding = Some(HELD);
+            seen.typed = typed;
+        });
+    }
+
+    #[test]
+    fn a_key_follows_her_typing_only_in_the_field_her_own_step_brought_the_keyboard_to() {
+        came_to_held(Put::Step, true);
+        assert!(typed_into(HELD));
+        assert!(
+            !typed_into(Control(8)),
+            "another control than the one typed into"
+        );
+        came_to_held(Put::Step, false);
+        assert!(!typed_into(HELD), "nothing typed");
+        came_to_held(Put::News, true);
+        assert!(!typed_into(HELD), "news brought the keyboard");
+        came_to_held(Put::Her, true);
+        assert!(!typed_into(HELD), "her own move brought the keyboard");
     }
 
     fn now(left: Left) -> Behind {

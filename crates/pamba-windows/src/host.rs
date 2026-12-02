@@ -168,12 +168,14 @@ impl<M: 'static> Messages<M> {
     /// pause of her double-press time ends all of it.
     ///
     /// What a press came to is shown at the first frame drawn once the program is
-    /// [`answered`](pamba::Pressed::answered). A press she made on the same control before then is
-    /// handed to the program's [`again`](pamba::Pressed::again). Every other early press is handed
-    /// to its [`early`](pamba::Pressed::early): one on another control before then; one made before
-    /// the drawing that followed news was shown, or on a drawing older than the news, whichever
-    /// control it fell on; and one made while the program says it is not answered for another
-    /// reason. Each says what is taken in its place.
+    /// [`answered`](pamba::Pressed::answered). A key's press on a field her own press's step
+    /// brought the keyboard to is not held to that frame once a key of hers has typed into the
+    /// field: her keys reached it in their order. A press she made on the same control before then
+    /// is handed to the program's [`again`](pamba::Pressed::again). Every other early press is
+    /// handed to its [`early`](pamba::Pressed::early): one on another control before then; one
+    /// made before the drawing that followed news was shown, or on a drawing older than the news,
+    /// whichever control it fell on; and one made while the program says it is not answered for
+    /// another reason. Each says what is taken in its place.
     ///
     /// A press asked through UI Automation, as a screen reader's command or voice control asks
     /// it, carries no instant of its own, so it is judged as made the person's double-press time
@@ -445,6 +447,7 @@ where
             news: xaml::news_counts(),
             drawn_before_news: news < self.news,
             answered: self.running.program().answered(),
+            typed_into: !pointer && press.control.is_some_and(xaml::seen::typed_into),
         };
         let judging = judge(xaml::counts(), self.pressed.as_ref(), beside, &press);
         self.before = judged(self.before.take(), &press);

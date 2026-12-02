@@ -4,20 +4,22 @@
 //! and one by the last news the program took; by whether the program says its state holds what her
 //! last press came to; by whether its callback was drawn before that news; and by the instant her
 //! hand made it, whether it is one gesture with the hand's press before it, whether it fell on the
-//! control she pressed last, and whether a hand made it at all. A hand's press is one gesture with
-//! the hand's press judged just before it where both fell on one control within her double-press
-//! time, by the inputs' own instants, whatever came of that one; so of a quick run on one control
-//! the first alone is judged as a press. A press asked through UI Automation has no instant of its
-//! own and runs when the window's thread comes to it, in no order the window keeps against its
-//! other work, so it is judged as made her double-press time before it ran: the earliest asking one
-//! intention allows. Its instants are on one clock, the computer's performance counter, by the time
-//! the rule sees them; the input's own clock may be coarser, and its grain comes with it. A click
-//! carries no input of its own, so each click is paired with the input heard at the window's root
-//! that raised it. A pointer's press is kept from its press until the last mark put on the window's
-//! queue when it ended has run, and a click takes the oldest released press not yet taken: clicks
-//! run in the order raised and releases are heard in the order made. Where no such press is kept,
-//! the click takes the last key heard since the click before where it fell on the control that
-//! holds the keyboard, else nothing, which makes it an invoke whose control is not known.
+//! control she pressed last, whether a key of hers typed into the control it fell on since the step
+//! of an input of hers brought the keyboard there, and whether a hand made it at all. A hand's
+//! press is one gesture with the hand's press judged just before it where both fell on one control
+//! within her double-press time, by the inputs' own instants, whatever came of that one; so of a
+//! quick run on one control the first alone is judged as a press. A press asked through UI
+//! Automation has no instant of its own and runs when the window's thread comes to it, in no order
+//! the window keeps against its other work, so it is judged as made her double-press time before it
+//! ran: the earliest asking one intention allows. Its instants are on one clock, the computer's
+//! performance counter, by the time the rule sees them; the input's own clock may be coarser, and
+//! its grain comes with it. A click carries no input of its own, so each click is paired with the
+//! input heard at the window's root that raised it. A pointer's press is kept from its press until
+//! the last mark put on the window's queue when it ended has run, and a click takes the oldest
+//! released press not yet taken: clicks run in the order raised and releases are heard in the order
+//! made. Where no such press is kept, the click takes the last key heard since the click before
+//! where it fell on the control that holds the keyboard, else nothing, which makes it an invoke
+//! whose control is not known.
 //!
 //! Beside that, whether a press lands on what she can have seen is judged from when the control
 //! under her hand came there and what put it there: her own move, the step of an input of hers, or
@@ -160,6 +162,10 @@ pub(crate) struct Beside {
     pub(crate) drawn_before_news: bool,
     /// The program says its state holds what her last press came to.
     pub(crate) answered: bool,
+    /// The press is a key's on the control that the step of an input of hers brought the keyboard
+    /// to, and a key of hers has typed into that control since: the keys before it went, in their
+    /// order, to what that step drew, so it is not early by her last press, whatever its instant.
+    pub(crate) typed_into: bool,
 }
 
 /// What comes of `press`, given from when a press counts by her last press, the control of that
@@ -173,7 +179,7 @@ pub(crate) fn judge<C: PartialEq>(
     if press.gesture {
         return Judged::SameGesture;
     }
-    let by_last = early_by(counts, press);
+    let by_last = !beside.typed_into && early_by(counts, press);
     if !by_last && !early_by(beside.news, press) && !beside.drawn_before_news && beside.answered {
         return Judged::Taken;
     }
@@ -522,6 +528,7 @@ mod tests {
         news: Counts::Always,
         drawn_before_news: false,
         answered: true,
+        typed_into: false,
     };
 
     /// What comes of `press` by her last press alone, with nothing beside it.
@@ -1264,6 +1271,61 @@ mod tests {
                     &press(made, control)
                 ),
                 Judged::Early
+            );
+        }
+    }
+
+    /// What stands beside a key's press on the field her own step brought the keyboard to, once
+    /// she has typed into it.
+    const TYPED_INTO: Beside = Beside {
+        typed_into: true,
+        ..QUIET
+    };
+
+    #[test]
+    fn a_key_after_her_typing_into_the_field_her_step_brought_her_to_is_taken_inside_the_grain() {
+        for made in [SHOWN.0 - 1, SHOWN.0, SHOWN.0 + GRAIN] {
+            for control in ['a', 'b'] {
+                assert_eq!(
+                    super::judge(
+                        Counts::From(SHOWN),
+                        Some(&'a'),
+                        TYPED_INTO,
+                        &press(made, control)
+                    ),
+                    Judged::Taken,
+                    "made at {made} on {control}"
+                );
+            }
+        }
+        assert_eq!(
+            super::judge(Counts::NotYet, Some(&'a'), TYPED_INTO, &press(SHOWN.0, 'b')),
+            Judged::Taken
+        );
+    }
+
+    #[test]
+    fn her_typing_never_excuses_the_news_the_programs_word_or_a_callback_older_than_the_news() {
+        let made = NEWS.0 + GRAIN;
+        let counts = Counts::From(SHOWN);
+        for beside in [
+            Beside {
+                typed_into: true,
+                ..NEWS_SHOWN
+            },
+            Beside {
+                answered: false,
+                ..TYPED_INTO
+            },
+            Beside {
+                drawn_before_news: true,
+                ..TYPED_INTO
+            },
+        ] {
+            assert_eq!(
+                super::judge(counts, Some(&'a'), beside, &press(made, 'b')),
+                Judged::Early,
+                "{beside:?}"
             );
         }
     }
