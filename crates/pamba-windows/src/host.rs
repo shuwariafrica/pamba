@@ -767,7 +767,7 @@ where
 
     fn view(&self, _input: &Self::Input, context: &mut ViewContext<'_, Self>) -> View {
         // The reactor applies the drawing after this returns, and the effect below runs once it
-        // stands: XAML's moves of the keyboard in between are the drawing's.
+        // stands: in between, XAML moves the keyboard on from what the drawing disabled or collapsed.
         xaml::seen::drawing();
         let messages = Messages {
             sender: Some(context.sender()),

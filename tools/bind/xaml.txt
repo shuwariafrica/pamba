@@ -91,6 +91,13 @@ Microsoft.UI.Xaml.Input.GettingFocusEventArgs::{get_FocusState, get_InputDevice}
 Microsoft.UI.Xaml.Input.FocusInputDeviceKind
 Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_SelectionStart, get_SelectionLength, Select}
 
+// Whether the keyboard leaves an element a drawing took out, collapsed or disabled: XAML moves it on from such an
+// element with the state of the input before.
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_OldFocusedElement
+Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
+Microsoft.UI.Xaml.UIElement::get_Visibility
+Microsoft.UI.Xaml.Visibility
+
 // Windows' own mark on what takes the keyboard and is no control, standing outside its edge as a button's does, and a
 // field's text selected as the keyboard comes.
 Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
