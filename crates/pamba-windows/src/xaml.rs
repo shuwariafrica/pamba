@@ -397,8 +397,8 @@ thread_local! {
     static SHOWN: Cell<Shown> = const { Cell::new(Shown::Unwatched) };
     /// How far the drawing that followed the last news has been shown.
     static NEWS: Cell<Shown> = const { Cell::new(Shown::Unwatched) };
-    /// The next frame asked for, after a press or after news. It is never given twice on a thread, so that a mark left on the
-    /// queue by a window gone ends no wait of the next.
+    /// The next frame asked for, after a press or after news. It is never given twice on a thread,
+    /// so that a mark left on the queue by a window gone ends no wait of the next.
     static ASKINGS: Cell<u64> = const { Cell::new(0) };
     /// The handler of the frame asked for after a press, until it comes.
     static ASKED: RefCell<Option<EventRevoker>> = const { RefCell::new(None) };

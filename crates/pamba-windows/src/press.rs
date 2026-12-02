@@ -1,24 +1,23 @@
 //! Whether a press the person made is taken, judged from values alone.
 //!
 //! A press is judged by the instants from which a press counts, one by what her last press came to
-//! and one by the last news the program took; by whether the program says its state holds what
-//! her last press came to; by whether its callback was drawn before that news; and by the instant
-//! her hand made it, whether it is one gesture with the hand's press before it, whether it fell on
-//! the control she pressed last, and whether a hand made it at all. A hand's press is one gesture with
+//! and one by the last news the program took; by whether the program says its state holds what her
+//! last press came to; by whether its callback was drawn before that news; and by the instant her
+//! hand made it, whether it is one gesture with the hand's press before it, whether it fell on the
+//! control she pressed last, and whether a hand made it at all. A hand's press is one gesture with
 //! the hand's press judged just before it where both fell on one control within her double-press
 //! time, by the inputs' own instants, whatever came of that one; so of a quick run on one control
-//! the first alone is judged as a press. A press asked through UI
-//! Automation has no instant of its own and runs when the window's thread comes to it, in no order
-//! the window keeps against its other work, so it is judged as made her double-press time before
-//! it ran: the earliest asking one intention allows. Its instants are on one clock, the
-//! computer's performance counter, by the time the rule sees them; the input's own clock may be coarser, and its grain comes with it.
-//! A click carries no input of its own, so each click is paired with the input heard at the
-//! window's root that raised it. A pointer's press is kept from its press until the last mark put
-//! on the window's queue when it ended has run, and a click takes the oldest released press not
-//! yet taken: clicks run in the order raised and releases are heard in the order made. Where no
-//! such press is kept, the click takes the last key heard since the click before where it fell on
-//! the control that holds the keyboard, else nothing, which makes it an invoke whose control is
-//! not known.
+//! the first alone is judged as a press. A press asked through UI Automation has no instant of its
+//! own and runs when the window's thread comes to it, in no order the window keeps against its
+//! other work, so it is judged as made her double-press time before it ran: the earliest asking one
+//! intention allows. Its instants are on one clock, the computer's performance counter, by the time
+//! the rule sees them; the input's own clock may be coarser, and its grain comes with it. A click
+//! carries no input of its own, so each click is paired with the input heard at the window's root
+//! that raised it. A pointer's press is kept from its press until the last mark put on the window's
+//! queue when it ended has run, and a click takes the oldest released press not yet taken: clicks
+//! run in the order raised and releases are heard in the order made. Where no such press is kept,
+//! the click takes the last key heard since the click before where it fell on the control that
+//! holds the keyboard, else nothing, which makes it an invoke whose control is not known.
 //!
 //! Beside that, whether a press lands on what she can have seen is judged from when the control
 //! under her hand came there and what put it there: her own move, the step of an input of hers, or
@@ -1416,7 +1415,8 @@ mod tests {
             !drawn_under(drawn, At(1_500_001), DOUBLE),
             "a press after her double-press time was refused"
         );
-        // Made before the drawing and heard after it, behind a stall: aimed at what stood there before.
+        // Made before the drawing and heard after it, behind a stall: aimed at what stood there
+        // before.
         assert!(
             drawn_under(drawn, At(900_000), DOUBLE),
             "a press made before the drawing took what it drew"

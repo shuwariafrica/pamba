@@ -5,11 +5,11 @@
 //! the step turns out to ask the keyboard nowhere. A key heard before the press was and made after
 //! it is in the window. What she types in it that no field took is kept, in order, and given to the
 //! place when the keyboard comes there, all of it or none. None is given where a field other than
-//! the place took a character of hers, where a key that edits stands among what she typed, where the
-//! place takes no typing, or where what was given does not read back; the program is then told how
-//! many keys of hers did not arrive. Her Enter is held to the ask's end and handed on only where
-//! everything she typed before it stands in the place. What she types after it cannot be given in
-//! its order, and is told.
+//! the place took a character of hers, where a key that edits stands among what she typed, where
+//! the place takes no typing, or where what was given does not read back; the program is then told
+//! how many keys of hers did not arrive. Her Enter is held to the ask's end and handed on only
+//! where everything she typed before it stands in the place. What she types after it cannot be
+//! given in its order, and is told.
 
 use pamba::Lost;
 

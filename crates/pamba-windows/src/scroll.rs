@@ -108,7 +108,8 @@ mod sealed {
 ///
 /// `ScrollView` keeps the reactor's own name, so that an `ElementRef<ScrollView>` still observes
 /// its scrolling, and its own `content` sets the content flush with its edge, where the keyboard's
-/// mark of a stop at that edge is cut away. Content goes in by [`inset_content`](Self::inset_content).
+/// mark of a stop at that edge is cut away. Content goes in by
+/// [`inset_content`](Self::inset_content).
 pub trait InsetContent: sealed::Sealed + Sized {
     /// Sets what the area scrolls, held clear of its every edge by the room the keyboard's mark
     /// takes, so that a stop at the content's edge shows its mark whole.

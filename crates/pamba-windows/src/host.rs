@@ -154,16 +154,16 @@ impl<M: 'static> Messages<M> {
     /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
     /// control the layer brought the keyboard to that recently, by the program's ask through
     /// [`focus`](crate::focus) or as a drawing took out, collapsed or disabled what held it, and
-    /// nothing of them reaches it. Every other move of the keyboard is hers: a screen reader's,
-    /// and any program's through UI Automation. Where her own press's step brought it there, a key of hers that typed into
-    /// it makes it hers sooner, so a figure typed and entered into a form she opened is taken at
-    /// every pace; where news brought it there, only her own move of the keyboard does. Her own
-    /// move, Tab or an arrow, is never held back. Under a mouse resting where a step of hers brought
-    /// the control under it, the press is taken from the control at the press, and a mouse moved
-    /// since was aimed and is hers. Any pointer's press, a finger's and a pen's included, on a
-    /// control a drawing made, or moved under the press, within that time is handed to the
-    /// program's [`unseen`](pamba::Pressed::unseen) in place of the press. A pause of her
-    /// double-press time ends all of it.
+    /// nothing of them reaches it. Every other move of the keyboard is hers: a screen reader's, and
+    /// any program's through UI Automation. Where her own press's step brought it there, a key of
+    /// hers that typed into it makes it hers sooner, so a figure typed and entered into a form she
+    /// opened is taken at every pace; where news brought it there, only her own move of the
+    /// keyboard does. Her own move, Tab or an arrow, is never held back. Under a mouse resting
+    /// where a step of hers brought the control under it, the press is taken from the control at
+    /// the press, and a mouse moved since was aimed and is hers. Any pointer's press, a finger's
+    /// and a pen's included, on a control a drawing made, or moved under the press, within that
+    /// time is handed to the program's [`unseen`](pamba::Pressed::unseen) in place of the press. A
+    /// pause of her double-press time ends all of it.
     ///
     /// What a press came to is shown at the first frame drawn once the program is
     /// [`answered`](pamba::Pressed::answered). A press she made on the same control before then is
@@ -503,9 +503,9 @@ where
         if let Some(taking) = ended.taking {
             let pressed = place.and_then(|place| self.running.program().ahead(place, taking.typed));
             match pressed {
-                // Judged as her press on the place once the first frame after the keyboard came there
-                // is drawn: the key itself was made before what her last press opened was shown,
-                // which is why it waited, and a press counts from the frame that shows it.
+                // Judged as her press on the place once the first frame after the keyboard came
+                // there is drawn: the key itself was made before what her last press opened was
+                // shown, which is why it waited, and a press counts from the frame that shows it.
                 Some(message) => {
                     let (sender, news) = (context.sender(), self.news);
                     xaml::after_frame(move || {
@@ -767,7 +767,8 @@ where
 
     fn view(&self, _input: &Self::Input, context: &mut ViewContext<'_, Self>) -> View {
         // The reactor applies the drawing after this returns, and the effect below runs once it
-        // stands: in between, XAML moves the keyboard on from what the drawing disabled or collapsed.
+        // stands: in between, XAML moves the keyboard on from what the drawing disabled or
+        // collapsed.
         xaml::seen::drawing();
         let messages = Messages {
             sender: Some(context.sender()),

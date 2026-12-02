@@ -9,17 +9,17 @@
 //! working through UI Automation, moves the keyboard on her behalf. A drawing that disables or
 //! collapses what holds the keyboard has XAML move it on while the drawing is applied, with the
 //! state of her input before, and one that takes it out has XAML move it with no getting at all,
-//! found once the drawing is shown: either move is put by whatever made the drawing. Enter, and Space
-//! where no field holds the keyboard, are taken from a control that came under the keyboard by
-//! what made a drawing less than her double-press time before, at their going down and their
+//! found once the drawing is shown: either move is put by whatever made the drawing. Enter, and
+//! Space where no field holds the keyboard, are taken from a control that came under the keyboard
+//! by what made a drawing less than her double-press time before, at their going down and their
 //! release, unless she has typed into it since and her own input made the drawing.
 //!
-//! A mouse and a pen rest somewhere: where the root last heard one move. Once each drawing is shown,
-//! the control that stands at the resting place is read; one that is not the control read there
-//! before came there then, put by whatever made the drawing. A press of the mouse at the resting
-//! place, on that control, less than her double-press time after it came, lets go the control's
-//! capture of the pointer at the press, so that the control never takes the press. A pointer that
-//! moved since the control came was aimed at it, and its press is hers.
+//! A mouse and a pen rest somewhere: where the root last heard one move. Once each drawing is
+//! shown, the control that stands at the resting place is read; one that is not the control read
+//! there before came there then, put by whatever made the drawing. A press of the mouse at the
+//! resting place, on that control, less than her double-press time after it came, lets go the
+//! control's capture of the pointer at the press, so that the control never takes the press. A
+//! pointer that moved since the control came was aimed at it, and its press is hers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -453,8 +453,8 @@ pub(super) fn typed() {
     SEEN.with_borrow_mut(|seen| seen.typed = true);
 }
 
-/// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether it is
-/// taken from what holds the keyboard as a press on what she cannot have seen.
+/// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether it
+/// is taken from what holds the keyboard as a press on what she cannot have seen.
 pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
     if !super::typing::presses(code, in_field) {
         return false;
