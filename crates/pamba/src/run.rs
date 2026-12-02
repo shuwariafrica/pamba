@@ -241,6 +241,16 @@ impl<P: Pressed, W: Performer<P>> Loop<P, W> {
             self.step(message);
         }
     }
+
+    /// Hands `press`, a pointer's press the layer judged to fall on a control a drawing made or
+    /// moved under it less than her double-press time before, to the program's
+    /// [`unseen`](Pressed::unseen), and steps what it gives in its place, where it gives anything.
+    /// The press itself is never stepped unless the program gives it back.
+    pub fn unseen(&mut self, press: P::Message) {
+        if let Some(message) = self.program.unseen(press) {
+            self.step(message);
+        }
+    }
 }
 
 impl<P: Program, W: Performer<P>> Drop for Loop<P, W> {

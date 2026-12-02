@@ -110,6 +110,15 @@ impl AutoSuggestBox {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -144,6 +153,21 @@ impl AutoSuggestBox {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -402,6 +426,163 @@ unsafe impl Send for BringIntoViewOptions {}
 unsafe impl Sync for BringIntoViewOptions {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ButtonBase(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ButtonBase,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    ButtonBase,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl ButtonBase {
+    pub fn ActualWidth(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).ActualWidth)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn ActualHeight(&self) -> windows_core::Result<f64> {
+        let this = &windows_core::Interface::cast::<IFrameworkElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).ActualHeight)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).XamlRoot)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetUseSystemFocusVisuals)(
+                windows_core::Interface::as_raw(this),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
+    pub fn AddHandler<P0, P1>(
+        &self,
+        routedevent: P0,
+        handler: P1,
+        handledeventstoo: bool,
+    ) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<RoutedEvent>,
+        P1: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).AddHandler)(
+                windows_core::Interface::as_raw(this),
+                routedevent.param().abi(),
+                handler.param().abi(),
+                handledeventstoo,
+            )
+            .ok()
+        }
+    }
+    pub fn RemoveHandler<P0, P1>(&self, routedevent: P0, handler: P1) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<RoutedEvent>,
+        P1: windows_core::Param<windows_core::IInspectable>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).RemoveHandler)(
+                windows_core::Interface::as_raw(this),
+                routedevent.param().abi(),
+                handler.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn UpdateLayout(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).UpdateLayout)(windows_core::Interface::as_raw(
+                this,
+            ))
+            .ok()
+        }
+    }
+    pub fn StartBringIntoViewWithOptions<P0>(&self, options: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<BringIntoViewOptions>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).StartBringIntoViewWithOptions)(
+                windows_core::Interface::as_raw(this),
+                options.param().abi(),
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for ButtonBase {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IButtonBase>();
+}
+unsafe impl windows_core::Interface for ButtonBase {
+    type Vtable = <IButtonBase as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IButtonBase as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for ButtonBase {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Primitives.ButtonBase";
+}
+unsafe impl Send for ButtonBase {}
+unsafe impl Sync for ButtonBase {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CharacterReceivedRoutedEventArgs(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     CharacterReceivedRoutedEventArgs,
@@ -508,6 +689,15 @@ impl ComboBox {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -542,6 +732,21 @@ impl ComboBox {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -730,6 +935,15 @@ impl ContentControl {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -764,6 +978,21 @@ impl ContentControl {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -856,6 +1085,15 @@ impl Control {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -890,6 +1128,21 @@ impl Control {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -1472,6 +1725,15 @@ impl FrameworkElement {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -1506,6 +1768,21 @@ impl FrameworkElement {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -1620,6 +1897,42 @@ impl windows_core::RuntimeName for FrameworkElementAutomationPeer {
 }
 unsafe impl Send for FrameworkElementAutomationPeer {}
 unsafe impl Sync for FrameworkElementAutomationPeer {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GeneralTransform(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    GeneralTransform,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(GeneralTransform, DependencyObject);
+impl GeneralTransform {
+    pub fn TransformBounds(&self, rect: Rect) -> windows_core::Result<Rect> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).TransformBounds)(
+                windows_core::Interface::as_raw(self),
+                rect,
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+impl windows_core::RuntimeType for GeneralTransform {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IGeneralTransform>();
+}
+unsafe impl windows_core::Interface for GeneralTransform {
+    type Vtable = <IGeneralTransform as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IGeneralTransform as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for GeneralTransform {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.GeneralTransform";
+}
+unsafe impl Send for GeneralTransform {}
+unsafe impl Sync for GeneralTransform {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GettingFocusEventArgs(windows_core::IUnknown);
@@ -1858,6 +2171,16 @@ pub struct IBringIntoViewOptions_Vtbl {
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IButtonBase,
+    IButtonBase_Vtbl,
+    0x65714269_2473_5327_a652_0ea6bce7f403,
+    b"Microsoft.UI.Xaml.Controls.Primitives.IButtonBase"
+);
+#[repr(C)]
+pub struct IButtonBase_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
     ICharacterReceivedRoutedEventArgs,
@@ -2099,6 +2422,21 @@ pub struct IFrameworkElementAutomationPeerStatics_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IGeneralTransform,
+    IGeneralTransform_Vtbl,
+    0x04eedeeb_31e5_54c0_ae3f_8bd06645d339,
+    b"Microsoft.UI.Xaml.Media.IGeneralTransform"
+);
+#[repr(C)]
+pub struct IGeneralTransform_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Inverse: usize,
+    TransformPoint: usize,
+    TryTransform: usize,
+    pub TransformBounds:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Rect, *mut Rect) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IGettingFocusEventArgs,
     IGettingFocusEventArgs_Vtbl,
     0x37fd3af0_bd3c_5bf5_a9cd_71a1e87af950,
@@ -2273,9 +2611,13 @@ pub struct IPointerPoint_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     FrameId: usize,
     IsInContact: usize,
-    PointerDeviceType: usize,
+    pub PointerDeviceType: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut PointerDeviceType,
+    ) -> windows_core::HRESULT,
     PointerId: usize,
-    Position: usize,
+    pub Position:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut Point) -> windows_core::HRESULT,
     Properties: usize,
     pub Timestamp:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut u64) -> windows_core::HRESULT,
@@ -2790,7 +3132,8 @@ pub struct IUIElement_Vtbl {
     Arrange: usize,
     CapturePointer: usize,
     ReleasePointerCapture: usize,
-    ReleasePointerCaptures: usize,
+    pub ReleasePointerCaptures:
+        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
     pub AddHandler: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -2802,7 +3145,11 @@ pub struct IUIElement_Vtbl {
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    TransformToVisual: usize,
+    pub TransformToVisual: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     InvalidateMeasure: usize,
     InvalidateArrange: usize,
     pub UpdateLayout: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
@@ -2830,7 +3177,10 @@ pub struct IUIElementStatics_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    PointerMovedEvent: usize,
+    pub PointerMovedEvent: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub PointerReleasedEvent: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -2895,7 +3245,14 @@ pub struct IVisualTreeHelperStatics_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     FindElementsInHostCoordinatesPoint: usize,
     FindElementsInHostCoordinatesRect: usize,
-    FindAllElementsInHostCoordinatesPoint: usize,
+    pub FindAllElementsInHostCoordinatesPoint: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        Point,
+        *mut core::ffi::c_void,
+        bool,
+        *mut *mut core::ffi::c_void,
+    )
+        -> windows_core::HRESULT,
     FindAllElementsInHostCoordinatesRect: usize,
     pub GetChild: unsafe extern "system" fn(
         *mut core::ffi::c_void,
@@ -2987,6 +3344,15 @@ impl ItemsControl {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -3021,6 +3387,21 @@ impl ItemsControl {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -3433,6 +3814,15 @@ impl PasswordBox {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -3467,6 +3857,21 @@ impl PasswordBox {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -3529,6 +3934,21 @@ impl windows_core::RuntimeName for PasswordBoxPasswordChangingEventArgs {
 }
 unsafe impl Send for PasswordBoxPasswordChangingEventArgs {}
 unsafe impl Sync for PasswordBoxPasswordChangingEventArgs {}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Point {
+    pub X: f32,
+    pub Y: f32,
+}
+impl windows_core::imp::TypeKind for Point {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for Point {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"struct(Windows.Foundation.Point;f4;f4)");
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Windows.Foundation.Point");
+}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Pointer(windows_core::IUnknown);
@@ -3563,6 +3983,25 @@ impl windows_core::RuntimeName for Pointer {
 }
 unsafe impl Send for Pointer {}
 unsafe impl Sync for Pointer {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PointerDeviceType(pub i32);
+impl PointerDeviceType {
+    pub const Touch: Self = Self(0);
+    pub const Pen: Self = Self(1);
+    pub const Mouse: Self = Self(2);
+    pub const Touchpad: Self = Self(3);
+}
+impl windows_core::imp::TypeKind for PointerDeviceType {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for PointerDeviceType {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Input.PointerDeviceType;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Input.PointerDeviceType");
+}
 windows_core::imp::define_interface!(
     PointerEventHandler,
     PointerEventHandler_Vtbl,
@@ -3669,6 +4108,26 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl PointerPoint {
+    pub fn PointerDeviceType(&self) -> windows_core::Result<PointerDeviceType> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).PointerDeviceType)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Position(&self) -> windows_core::Result<Point> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Position)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn Timestamp(&self) -> windows_core::Result<u64> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -4024,6 +4483,15 @@ impl ScrollView {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4058,6 +4526,21 @@ impl ScrollView {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -4192,6 +4675,15 @@ impl ScrollViewer {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4226,6 +4718,21 @@ impl ScrollViewer {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -4325,6 +4832,15 @@ impl Selector {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4359,6 +4875,21 @@ impl Selector {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -4587,6 +5118,15 @@ impl TextBox {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(this),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4621,6 +5161,21 @@ impl TextBox {
                 handler.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).TransformToVisual)(
+                windows_core::Interface::as_raw(this),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
@@ -4958,6 +5513,14 @@ impl UIElement {
             .ok()
         }
     }
+    pub fn ReleasePointerCaptures(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).ReleasePointerCaptures)(
+                windows_core::Interface::as_raw(self),
+            )
+            .ok()
+        }
+    }
     pub fn AddHandler<P0, P1>(
         &self,
         routedevent: P0,
@@ -4992,6 +5555,20 @@ impl UIElement {
             .ok()
         }
     }
+    pub fn TransformToVisual<P0>(&self, visual: P0) -> windows_core::Result<GeneralTransform>
+    where
+        P0: windows_core::Param<Self>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).TransformToVisual)(
+                windows_core::Interface::as_raw(self),
+                visual.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn UpdateLayout(&self) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).UpdateLayout)(windows_core::Interface::as_raw(
@@ -5016,6 +5593,16 @@ impl UIElement {
         Self::IUIElementStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).PointerPressedEvent)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn PointerMovedEvent() -> windows_core::Result<RoutedEvent> {
+        Self::IUIElementStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).PointerMovedEvent)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -5299,6 +5886,26 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl VisualTreeHelper {
+    pub fn FindAllElementsInHostCoordinatesPoint<P1>(
+        intersectingpoint: Point,
+        subtree: P1,
+        includeallelements: bool,
+    ) -> windows_core::Result<windows_collections::IIterable<UIElement>>
+    where
+        P1: windows_core::Param<UIElement>,
+    {
+        Self::IVisualTreeHelperStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).FindAllElementsInHostCoordinatesPoint)(
+                windows_core::Interface::as_raw(this),
+                intersectingpoint,
+                subtree.param().abi(),
+                includeallelements,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
     pub fn GetChild<P0>(reference: P0, childindex: i32) -> windows_core::Result<DependencyObject>
     where
         P0: windows_core::Param<DependencyObject>,

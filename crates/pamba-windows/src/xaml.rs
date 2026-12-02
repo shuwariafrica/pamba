@@ -52,6 +52,7 @@ use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 #[rustfmt::skip]
 mod bindings;
 pub(crate) mod fields;
+pub(crate) mod seen;
 pub(crate) mod typing;
 
 /// The activity every word said is raised under, so that a screen reader or a listener can tell
@@ -104,6 +105,7 @@ pub(crate) fn stands(reached: fn()) {
                 .map(IInspectable::from),
         );
         if let Some(getting) = getting.as_ref() {
+            seen::getting(getting);
             typing::getting(getting);
         }
     })
@@ -128,6 +130,7 @@ pub(crate) fn gone() {
     drop(held);
     fields::gone();
     typing::gone();
+    seen::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
     for wait in [Wait::Press, Wait::News] {
         wait.set(Shown::Unwatched);
@@ -478,6 +481,9 @@ impl Hearing {
                 .and_then(|point| point.Timestamp().ok())
                 .map_or_else(clock::now, At);
             typing::moved(made);
+            if let Some(args) = args.as_ref() {
+                seen::pressed(args, made);
+            }
             if let Some(args) = args.as_ref()
                 && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                 && point.is_some()
@@ -531,31 +537,14 @@ impl Hearing {
             }
             Ok(())
         });
-        let up = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
-            if let Some(args) = args.as_ref()
-                && typing::up(args)
-            {
-                let _ = args.SetHandled(true);
-            }
-            Ok(())
-        });
-        let character = TypedEventHandler::<UIElement, CharacterReceivedRoutedEventArgs>::new(
-            |_, args: Ref<'_, CharacterReceivedRoutedEventArgs>| {
-                if let Some(args) = args.as_ref() {
-                    typing::character(args);
-                }
-                Ok(())
-            },
-        );
-        let handlers = vec![
+        let mut handlers = vec![
             (UIElement::PointerPressedEvent()?, boxed(pressed)?),
             (UIElement::PointerReleasedEvent()?, boxed(ended())?),
             (UIElement::PointerCanceledEvent()?, boxed(ended())?),
             (UIElement::PointerCaptureLostEvent()?, boxed(ended())?),
             (UIElement::PreviewKeyDownEvent()?, boxed(key)?),
-            (UIElement::PreviewKeyUpEvent()?, boxed(up)?),
-            (UIElement::CharacterReceivedEvent()?, boxed(character)?),
         ];
+        handlers.extend(Self::typing_and_resting()?);
         for (event, handler) in &handlers {
             content.AddHandler(event, handler, true)?;
         }
@@ -572,6 +561,40 @@ impl Hearing {
             handlers,
             _rendered: rendered,
         })
+    }
+}
+
+impl Hearing {
+    /// The handlers of what she types and of where her pointer rests: each key's release, each
+    /// character, and each move of a pointer.
+    fn typing_and_resting() -> windows_core::Result<Vec<(RoutedEvent, IInspectable)>> {
+        let up = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
+            if let Some(args) = args.as_ref()
+                && typing::up(args)
+            {
+                let _ = args.SetHandled(true);
+            }
+            Ok(())
+        });
+        let character = TypedEventHandler::<UIElement, CharacterReceivedRoutedEventArgs>::new(
+            |_, args: Ref<'_, CharacterReceivedRoutedEventArgs>| {
+                if let Some(args) = args.as_ref() {
+                    typing::character(args);
+                }
+                Ok(())
+            },
+        );
+        let resting = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+            if let Some(args) = args.as_ref() {
+                seen::moved(args);
+            }
+            Ok(())
+        });
+        Ok(vec![
+            (UIElement::PreviewKeyUpEvent()?, boxed(up)?),
+            (UIElement::CharacterReceivedEvent()?, boxed(character)?),
+            (UIElement::PointerMovedEvent()?, boxed(resting)?),
+        ])
     }
 }
 

@@ -95,3 +95,17 @@ Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_Sel
 Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
 Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn}
 Microsoft.UI.Xaml.Controls.PasswordBox::SelectAll
+
+// Where the pointer rests and what stands there once a drawing is shown: its moves at the root, with their place and
+// kind of pointer, the elements at a place, and a control's capture let go at a press on what she cannot have seen.
+Microsoft.UI.Xaml.UIElement::{get_PointerMovedEvent, ReleasePointerCaptures}
+Microsoft.UI.Input.PointerPoint::{get_Position, get_PointerDeviceType}
+Microsoft.UI.Input.PointerDeviceType
+Microsoft.UI.Xaml.Media.VisualTreeHelper::FindAllElementsInHostCoordinatesPoint
+Windows.Foundation.Point
+
+// The controls that take a press, walked once each drawing is shown, with where each stands on the window: what a
+// drawing made or moved under a pointer's press less than her double-press time before it is no press she saw.
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase
+Microsoft.UI.Xaml.UIElement::TransformToVisual
+Microsoft.UI.Xaml.Media.GeneralTransform::TransformBounds

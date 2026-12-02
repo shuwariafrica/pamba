@@ -19,6 +19,11 @@
 //! such press is kept, the click takes the last key heard since the click before where it fell on
 //! the control that holds the keyboard, else nothing, which makes it an invoke whose control is
 //! not known.
+//!
+//! Beside that, whether a press lands on what she can have seen is judged from when the control
+//! under her hand came there and what put it there: her own move, the step of an input of hers, or
+//! news; whether she typed into it since; for a resting pointer, whether it rested there when the
+//! control came; and for any pointer, when a drawing made or moved the control it fell on.
 
 /// An instant on the computer's performance counter, in microseconds since the computer started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -250,6 +255,60 @@ pub(crate) fn judged<C: Clone>(before: Option<Before<C>>, press: &Press<C>) -> O
     }
 }
 
+/// What put a control under her hand: under the keyboard, or at the place where her pointer
+/// presses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Put {
+    /// Her own move: a key of hers that moved the keyboard, or her pointer's press.
+    Her,
+    /// The step of an input of hers, a press of hers among them.
+    Step,
+    /// A turn of news: an outcome, an answer from elsewhere, a question a job asks.
+    News,
+}
+
+/// When a control came under her hand, and what put it there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Came {
+    pub(crate) at: At,
+    pub(crate) by: Put,
+}
+
+/// What a press on a control that came under her hand by the step of a press of hers says of her
+/// having seen it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Since {
+    /// A key's press on the control that holds the keyboard: whether a key of hers typed into it
+    /// since it came there.
+    Keys { typed: bool },
+    /// A pointer's press: whether the pointer rested where it presses when the control came there,
+    /// and has not moved since.
+    Pointer { rested: bool },
+}
+
+/// Whether a press she made at `made`, within `grain`, falls on a control she cannot have seen: one
+/// that `came` under her hand by no input of hers less than `double` microseconds, her
+/// double-press time, before. Where her own press's step put it there, a key of hers that typed
+/// into it, and her pointer's moving to it, make it hers sooner; where news put it there, nothing
+/// but her own move of the keyboard does. Where the grain leaves it in doubt, the press is too
+/// soon: the rule errs to not taking.
+pub(crate) fn unseen(came: Came, made: At, grain: u64, double: u64, since: Since) -> bool {
+    let soon = made.0 <= came.at.0.saturating_add(double).saturating_add(grain);
+    soon && match (came.by, since) {
+        (Put::Her, _) => false,
+        (Put::Step, Since::Keys { typed }) => !typed,
+        (Put::Step, Since::Pointer { rested }) => rested,
+        (Put::News, _) => true,
+    }
+}
+
+/// Whether a pointer's press she made at `made` falls on a control that a drawing made, or moved
+/// under the press's point, at `drawn`, less than `double` microseconds, her double-press time,
+/// before: a press she cannot have aimed at it, by mouse, finger or pen alike.
+pub(crate) fn drawn_under(drawn: At, made: At, double: u64) -> bool {
+    made.0 <= drawn.0.saturating_add(double)
+}
+
 /// A key pressed on the control that held the keyboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Key<C> {
@@ -455,8 +514,8 @@ impl<C: PartialEq + Clone> Pairing<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Asking, At, Before, Beside, By, Code, Counts, Judged, Key, Mark, Paired, Pairing, Press,
-        Shown, invoked, judged, same_gesture,
+        Asking, At, Before, Beside, By, Came, Code, Counts, Judged, Key, Mark, Paired, Pairing,
+        Press, Put, Shown, Since, drawn_under, invoked, judged, same_gesture, unseen,
     };
 
     /// Nothing beside her last press: no news, and a program answered throughout.
@@ -1249,5 +1308,131 @@ mod tests {
                 Judged::Early
             );
         }
+    }
+
+    fn came(at: u64, by: Put) -> Came {
+        Came { at: At(at), by }
+    }
+
+    const KEYS: Since = Since::Keys { typed: false };
+    const TYPED: Since = Since::Keys { typed: true };
+    const RESTED: Since = Since::Pointer { rested: true };
+    const AIMED: Since = Since::Pointer { rested: false };
+
+    #[test]
+    fn a_second_enter_on_what_her_press_opened_is_no_press_until_her_time_has_passed() {
+        // The form's press came under the keyboard 60 ms after her first Enter.
+        let form = came(1_060_000, Put::Step);
+        for gap in [180_000, 320_000] {
+            assert!(
+                unseen(form, At(1_000_000 + gap), GRAIN, DOUBLE, KEYS),
+                "Enter {gap} us after the first took the form's act unseen"
+            );
+        }
+        assert!(
+            !unseen(form, At(1_600_000 + GRAIN + 1), GRAIN, DOUBLE, KEYS),
+            "a press after her double-press time since the form came was refused"
+        );
+    }
+
+    #[test]
+    fn a_slow_opening_is_measured_from_when_the_form_came_and_not_from_her_press() {
+        // The keyboard came 650 ms after her press; her Enter 50 ms after it came.
+        let form = came(1_650_000, Put::Step);
+        assert!(
+            unseen(form, At(1_700_000), GRAIN, DOUBLE, KEYS),
+            "Enter as the slow form came took its act"
+        );
+    }
+
+    #[test]
+    fn typing_into_what_her_press_opened_makes_it_hers_at_every_pace() {
+        let field = came(1_000_000, Put::Step);
+        for made in [1_005_000, 1_100_000, 1_400_000] {
+            assert!(
+                !unseen(field, At(made), GRAIN, DOUBLE, TYPED),
+                "a figure typed and entered {made} us in was refused"
+            );
+        }
+    }
+
+    #[test]
+    fn typing_does_not_make_what_news_brought_hers() {
+        let question = came(1_000_000, Put::News);
+        assert!(
+            unseen(question, At(1_200_000), GRAIN, DOUBLE, TYPED),
+            "the Enter that ended her line answered a question that news brought under her hands"
+        );
+        assert!(
+            unseen(question, At(1_200_000), GRAIN, DOUBLE, AIMED),
+            "a pointer's press on what news brought, half a second after it came, was taken"
+        );
+    }
+
+    #[test]
+    fn her_own_move_to_a_control_makes_a_press_on_it_hers_however_soon() {
+        let moved_to = came(1_000_000, Put::Her);
+        for since in [KEYS, RESTED] {
+            assert!(!unseen(moved_to, At(1_000_001), GRAIN, DOUBLE, since));
+        }
+    }
+
+    #[test]
+    fn a_pointer_resting_where_her_press_opened_something_presses_nothing_and_one_aimed_does() {
+        let under = came(1_000_000, Put::Step);
+        assert!(
+            unseen(under, At(1_180_000), 0, DOUBLE, RESTED),
+            "the second press of a double click took what came to stand under it"
+        );
+        assert!(
+            !unseen(under, At(1_180_000), 0, DOUBLE, AIMED),
+            "a press she aimed at what she opened was refused"
+        );
+    }
+
+    #[test]
+    fn a_pause_of_her_double_press_time_ends_it_for_news_as_well() {
+        let question = came(1_000_000, Put::News);
+        assert!(!unseen(
+            question,
+            At(1_500_001 + GRAIN),
+            GRAIN,
+            DOUBLE,
+            KEYS
+        ));
+        assert!(!unseen(question, At(1_500_001), 0, DOUBLE, RESTED));
+    }
+
+    #[test]
+    fn a_pointer_s_press_on_what_a_drawing_made_or_moved_under_it_is_unseen_until_her_time_passed()
+    {
+        let drawn = At(1_000_000);
+        assert!(
+            drawn_under(drawn, At(1_180_000), DOUBLE),
+            "a double click's second press took what was drawn under it"
+        );
+        assert!(drawn_under(drawn, At(1_500_000), DOUBLE));
+        assert!(
+            !drawn_under(drawn, At(1_500_001), DOUBLE),
+            "a press after her double-press time was refused"
+        );
+        // Made before the drawing and heard after it, behind a stall: aimed at what stood there before.
+        assert!(
+            drawn_under(drawn, At(900_000), DOUBLE),
+            "a press made before the drawing took what it drew"
+        );
+    }
+
+    #[test]
+    fn where_the_grain_leaves_it_in_doubt_the_press_is_too_soon() {
+        let form = came(1_000_000, Put::Step);
+        assert!(unseen(form, At(1_500_000 + GRAIN), GRAIN, DOUBLE, KEYS));
+        assert!(!unseen(
+            form,
+            At(1_500_000 + GRAIN + 1),
+            GRAIN,
+            DOUBLE,
+            KEYS
+        ));
     }
 }

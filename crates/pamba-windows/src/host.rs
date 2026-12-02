@@ -20,7 +20,8 @@ use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
 use crate::named::{self, Came};
 use crate::press::{
-    At, Before, Beside, By, Code, Judged, Key, Paired, judge, judged, same_gesture,
+    At, Before, Beside, By, Code, Judged, Key, Paired, Put, drawn_under, judge, judged,
+    same_gesture,
 };
 use crate::threads::Threads;
 use crate::told::{Told, Unarrived};
@@ -147,6 +148,20 @@ impl<M: 'static> Messages<M> {
     /// the Enter of a second entry typed or scanned into one field is. A control whose every
     /// activation counts, as a `RepeatButton` held down, is wired with
     /// [`message`](Self::message).
+    ///
+    /// A press lands only on what she can have seen. A control put under her hand by no input of
+    /// hers takes no press of hers until her double-press time has passed since it came there.
+    /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
+    /// control the program's ask or Windows brought the keyboard to that recently, and nothing of
+    /// them reaches it. Where her own press's step brought it there, a key of hers that typed into
+    /// it makes it hers sooner, so a figure typed and entered into a form she opened is taken at
+    /// every pace; where news brought it there, only her own move of the keyboard does. Her own
+    /// move, Tab or an arrow, is never held back. Under a mouse resting where a step of hers brought
+    /// the control under it, the press is taken from the control at the press, and a mouse moved
+    /// since was aimed and is hers. Any pointer's press, a finger's and a pen's included, on a
+    /// control a drawing made, or moved under the press, within that time is handed to the
+    /// program's [`unseen`](pamba::Pressed::unseen) in place of the press. A pause of her
+    /// double-press time ends all of it.
     ///
     /// What a press came to is shown at the first frame drawn once the program is
     /// [`answered`](pamba::Pressed::answered). A press she made on the same control before then is
@@ -419,6 +434,7 @@ where
     /// Judges a press and takes what comes of it.
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
         let double = clock::double_press();
+        let pointer = matches!(paired, Paired::Pointer { .. });
         let mut press = paired.press(ran, double, clock::KEY_GRAIN);
         press.gesture = same_gesture(self.before.as_ref(), &press, double);
         let beside = Beside {
@@ -431,6 +447,18 @@ where
         if judging == Judged::SameGesture {
             return;
         }
+        // A pointer's press on what a drawing made or moved under it too lately for her to have
+        // seen it is the program's to answer, and no press.
+        let drawn = press.control.and_then(xaml::seen::placed);
+        if judging == Judged::Taken
+            && pointer
+            && drawn.is_some_and(|drawn| drawn_under(drawn, press.made, double))
+        {
+            xaml::seen::making(Put::Step);
+            self.running.unseen(message);
+            self.answer();
+            return;
+        }
         // What her hand types from the instant she made the press is kept until the keyboard has
         // come where the press's step asks it.
         let hand = press.by == By::Hand;
@@ -438,6 +466,7 @@ where
         if hand {
             typing::pressed(press.made);
         }
+        xaml::seen::making(Put::Step);
         match judging {
             Judged::Taken => {
                 self.running.step(message);
@@ -506,6 +535,7 @@ where
             }));
             if let Some(message) = place.and_then(|place| self.running.program().lost(place, lost))
             {
+                xaml::seen::making(Put::News);
                 self.running.step(message);
                 self.news = self.news.saturating_add(1);
                 xaml::news();
@@ -661,12 +691,14 @@ where
     fn update(&mut self, message: Self::Message, context: &ComponentContext<'_, Self>) {
         match message {
             Event::Did(message) => {
+                xaml::seen::making(Put::Step);
                 self.running.step(message);
                 self.answer();
             }
             Event::Pressed(message, paired, ran, news) => self.press(message, paired, ran, news),
             Event::Woken => {
                 Self::hand(context);
+                xaml::seen::making(Put::News);
                 if self.running.turn(TURN).stepped > 0 {
                     self.news = self.news.saturating_add(1);
                     xaml::news();
@@ -747,6 +779,7 @@ where
             self.drawings.get(),
             || {
                 xaml::fields::drawn();
+                xaml::seen::drawn();
                 None
             },
         );

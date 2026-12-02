@@ -303,6 +303,11 @@ pub(super) fn down(args: &KeyRoutedEventArgs) -> bool {
         typing.changed = false;
         let open = typing.ask.is_some();
         let taken = open && (code == ENTER || (code == SPACE && !in_field));
+        if !taken && super::seen::key(code, in_field, made) {
+            // A press on what she cannot have seen: taken at both edges, and kept by no window.
+            typing.swallowed.push(code);
+            return true;
+        }
         if taken {
             typing.swallowed.push(code);
             let struck = if code == ENTER {
@@ -358,6 +363,9 @@ pub(super) fn character(args: &CharacterReceivedRoutedEventArgs) {
         .is_some();
     let untaken = TYPING.with_borrow_mut(|typing| {
         let made = typing.key.take()?;
+        if typing.changed && !character.is_control() {
+            super::seen::typed();
+        }
         let struck = if character.is_control() {
             Struck::Edits
         } else if typing.changed {

@@ -12,6 +12,7 @@ readme = "../../README.md"
 
 [target.'cfg(windows)'.dependencies]
 pamba.workspace = true
+windows-collections.workspace = true
 windows-core.workspace = true
 windows-reactor.workspace = true
 windows-reference.workspace = true

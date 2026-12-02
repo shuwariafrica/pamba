@@ -27,6 +27,7 @@ windows-reactor = { git = "https://github.com/microsoft/windows-rs", branch = "m
 # names the runtime crates of that same commit, which the reactor takes already.
 windows-bindgen = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
 windows-core = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
+windows-collections = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
 windows-reference = { git = "https://github.com/microsoft/windows-rs", branch = "master", version = "0.101.0" }
 windows-threading = "0.100.0"
 

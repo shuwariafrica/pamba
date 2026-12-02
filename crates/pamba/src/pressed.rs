@@ -303,4 +303,20 @@ pub trait Pressed: Program {
         let _ = (place, lost);
         None
     }
+
+    /// What is taken in place of `press`, a pointer's press on a control that a drawing made, or
+    /// moved under the press's point, less than the person's double-press time before she pressed
+    /// it; nothing is taken where it returns `None`.
+    ///
+    /// Such a press may be the second half of a double click she struck by habit on what was there
+    /// before, or a press made as the drawing changed under her pointer, so she cannot have seen
+    /// what it lands on. The press never reaches [`update`](Program::update) itself: what this
+    /// returns does, as a step of its own. The default takes nothing, which costs a person who
+    /// double-pressed by habit one more press. A program returns `None` where a press it did not
+    /// mean would affirm something or move money, and the press itself where taking it does no
+    /// harm, which spares her that press.
+    fn unseen(&self, press: Self::Message) -> Option<Self::Message> {
+        let _ = press;
+        None
+    }
 }
