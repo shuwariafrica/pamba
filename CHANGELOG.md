@@ -22,6 +22,14 @@ carries over.
   came to, which every such program states; `again`, what is taken in place of a press made again on
   the control pressed last before the window had shown that; and `early`, what is taken in place of
   every other press made too early. `Loop::again` and `Loop::early` hand such presses to them.
+  `Pressed::Place` is the type a program names the keyboard's places by (`Never` where it asks the
+  keyboard nowhere). What a person types after a press whose step asks the keyboard to a place, and
+  before the keyboard has come there, is typed into the place when it comes, all of it or none: her
+  Enter made in that time reaches `ahead`, with how many characters she typed before it, and the
+  keys that did not arrive reach `lost` as a `Lost`. A pointer's press on a control a drawing made,
+  or moved under it, less than her double-press time before reaches `unseen`. Each of the three
+  takes nothing where the program does not answer it. `Places::give_up` also gives up the ask that
+  waits for its drawing, and gives the name it gave up.
 - `pamba-host`, what a program asks of the computer it runs on, with no window and no drawing, on
   every platform. `session::switch_user` says once whether the computer offers to leave the screen
   to another person: the act, `SwitchUser`, whose `now` leaves the screen and answers `Stayed`
@@ -54,24 +62,38 @@ carries over.
   so that a form a menu's item opens takes the keyboard after the menu closes. Where the drawing
   gives the name to no control and to a `place`, `focus` stands the keyboard at the first control
   inside the place that takes it: a date picker, or whichever control a part of the window holds
-  first. `place` gives part of the drawing a
-  name of the program's as the place where an answer arrives: `bring_into_view` moves every
-  scrolling area it stands in as little as shows it, once the drawing after the step stands, and
-  `announce` says words to a screen reader without moving the keyboard. `copy` puts text on the
-  clipboard. `WindowThread` lets any thread ask work of the window's thread, which runs it there
-  with the window's `WindowHandle` once the window stands, and refuses with `Unrun` once the window
-  has gone. `WindowHandle::bring_forward` restores the window where it was minimised and asks
-  Windows for the foreground, and answers `Behind` where Windows keeps it behind. `tell` says a word
-  through Windows itself where WinUI could not start. `Window::on_appearance` tells a program how
-  Windows draws now, the person's colour mode and her contrast theme, and `ui::FillColor` names
-  thirteen colours of Windows' theme that `windows-reactor` does not, each resolved for that
-  appearance by `Appearance::brush`. `Appearance::accent` gives the accent as the ground of a filled
-  mark together with the words that stand on it, which under a contrast theme are the theme's own
-  pair for what is selected. `ui::CalendarDay` is a day of the calendar as a program holds one, and
-  `ui::DayPicker` has Windows' date picker hold that day and tell the day a person picks, the same
-  day in whichever time zone the computer is in. `CalendarDay::new` says why three figures are no
-  day (`NoDay`), and `ui::Days` holds the days a picker offers with the day it holds among them,
-  refusing a day that is not offered (`NotOffered`): Windows would show another day in its place.
+  first. No key of hers presses what holds the keyboard while what she types waits for the place it
+  was asked to, and `Told::Lost` tells the window's log of every key that did not arrive. Enter, and
+  Space where no field holds the keyboard, do not press a control that `focus` brought under the
+  keyboard, or that the keyboard came to as a drawing took out, collapsed or disabled what held it,
+  until her double-press time has passed since it came; where her own press made the drawing, her
+  typing into the control makes it hers sooner. Every other move of the keyboard is hers: a screen
+  reader's, any program's through UI Automation, and the program's own where it asks
+  `windows-reactor` directly rather than through `focus`. A mouse resting where a drawing puts a
+  control does not press it. A field of one line holds its text selected when the keyboard comes to
+  it by Tab or by `focus`, so what she types replaces the value; her pointer places the caret, and
+  Windows' own moves leave her text as it was. Every element that takes the keyboard is marked as
+  Windows marks a button, outside its edge, a border made a stop included. `ui::ScrollViewer` holds
+  its content clear of its every edge by the room that mark takes, so a stop at a scroller's edge is
+  marked whole, and `ui::InsetContent::inset_content` puts content into a `ScrollView` the same way.
+  `place` gives part of the drawing a name of the program's as the place where an answer arrives:
+  `bring_into_view` moves every scrolling area it stands in as little as shows it, once the drawing
+  after the step stands, and `announce` says words to a screen reader without moving the keyboard.
+  `copy` puts text on the clipboard. `WindowThread` lets any thread ask work of the window's thread,
+  which runs it there with the window's `WindowHandle` once the window stands, and refuses with
+  `Unrun` once the window has gone. `WindowHandle::bring_forward` restores the window where it was
+  minimised and asks Windows for the foreground, and answers `Behind` where Windows keeps it behind.
+  `tell` says a word through Windows itself where WinUI could not start. `Window::on_appearance`
+  tells a program how Windows draws now, the person's colour mode and her contrast theme, and
+  `ui::FillColor` names thirteen colours of Windows' theme that `windows-reactor` does not, each
+  resolved for that appearance by `Appearance::brush`. `Appearance::accent` gives the accent as the
+  ground of a filled mark together with the words that stand on it, which under a contrast theme are
+  the theme's own pair for what is selected. `ui::CalendarDay` is a day of the calendar as a program
+  holds one, and `ui::DayPicker` has Windows' date picker hold that day and tell the day a person
+  picks, the same day in whichever time zone the computer is in. `CalendarDay::new` says why three
+  figures are no day (`NoDay`), and `ui::Days` holds the days a picker offers with the day it holds
+  among them, refusing a day that is not offered (`NotOffered`): Windows would show another day in
+  its place.
 - A name a drawing gives to two controls, or to two places, does not end the program: the first
   in the drawing's order keeps the name, and the end of the drawing tells of it as a `Slip`, with
   the name and the two lines of the program's code that gave it. `named` and `place` take any name
