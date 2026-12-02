@@ -636,6 +636,43 @@ pub(crate) fn answered() {
     Wait::Press.ask(asking);
 }
 
+/// What waits for the next frame drawn, in the order asked.
+type Due = Vec<Box<dyn FnOnce()>>;
+
+thread_local! {
+    /// What waits for the next frame drawn, and the handler that hears it while anything waits.
+    static AFTER_FRAME: RefCell<(Due, Option<EventRevoker>)> = RefCell::new((Vec::new(), None));
+}
+
+/// Runs what waits for the next frame, in the order asked.
+fn run_due() {
+    let (due, heard) =
+        AFTER_FRAME.with_borrow_mut(|(due, heard)| (std::mem::take(due), heard.take()));
+    // Dropped before what was due runs: removing the handler calls into XAML.
+    drop(heard);
+    for then in due {
+        then();
+    }
+}
+
+/// Runs `then` once the next frame XAML draws has been drawn, from a mark put on the window's
+/// queue then: what a drawing shows is on the screen by the time it runs. Where XAML refuses the
+/// frame's handler, `then` runs now.
+pub(crate) fn after_frame(then: impl FnOnce() + 'static) {
+    let asking = AFTER_FRAME.with_borrow_mut(|(due, heard)| {
+        due.push(Box::new(then));
+        heard.is_none()
+    });
+    if !asking {
+        return;
+    }
+    if let Ok(heard) = CompositionTarget::Rendered(|_, _| put(run_due)) {
+        AFTER_FRAME.with_borrow_mut(|(_, held)| *held = Some(heard));
+    } else {
+        run_due();
+    }
+}
+
 /// A turn has taken news from the loop's mailbox and stepped it: XAML is asked for its next frame,
 /// once, which shows the drawing that followed it, and a frame asked for earlier news is let go.
 pub(crate) fn news() {

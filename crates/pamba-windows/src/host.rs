@@ -472,21 +472,23 @@ where
         if let Some(taking) = ended.taking {
             let pressed = place.and_then(|place| self.running.program().ahead(place, taking.typed));
             match pressed {
-                // Judged as her press on the place at the instant it is handed on: the key itself
-                // was made before what her last press opened was shown, which is why it waited.
+                // Judged as her press on the place once the first frame after the keyboard came there
+                // is drawn: the key itself was made before what her last press opened was shown,
+                // which is why it waited, and a press counts from the frame that shows it.
                 Some(message) => {
-                    let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
-                        key: Key {
-                            made: clock::now(),
-                            control,
-                            code: Code(ENTER),
-                        },
-                        between: false,
+                    let (sender, news) = (context.sender(), self.news);
+                    xaml::after_frame(move || {
+                        let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
+                            key: Key {
+                                made: clock::now(),
+                                control,
+                                code: Code(ENTER),
+                            },
+                            between: false,
+                        });
+                        let _ =
+                            pressing(&sender, Event::Pressed(message, paired, clock::now(), news));
                     });
-                    let _ = pressing(
-                        &context.sender(),
-                        Event::Pressed(message, paired, clock::now(), self.news),
-                    );
                 }
                 None => self.tell(Told::Lost(Unarrived {
                     place: written(),
