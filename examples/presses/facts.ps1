@@ -306,7 +306,7 @@ function Send-Keys {
             switch ($_.Value) {
                 '<Enter>' { 0x0D }
                 '<Tab>' { 0x09 }
-                default { [int][char] $_.Value.ToUpperInvariant() }
+                default { [int][char] $_.ToUpperInvariant() }
             }
         }
         # Spaced by a stopwatch from one start: Start-Sleep keeps to Windows' timer.
