@@ -7,12 +7,12 @@ updates:
     schedule:
       interval: daily
     labels: [dependencies]
-  # Seven days, as cargo's own min-publish-age in .cargo/config.toml, which Dependabot's update
+  # Three days, as cargo's own min-publish-age in .cargo/config.toml, which Dependabot's update
   # does not read.
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 3
     labels: [dependencies]
