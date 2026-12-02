@@ -474,10 +474,47 @@ pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::typing::{ENTER, given};
     use super::{
-        Behind, Control, FocusInputDeviceKind, FocusState, Left, Put, SEEN, asking, behind,
-        drawing, making, moved_unheard, put,
+        Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Put, SEEN, asking, behind,
+        drawing, key, making, moved_unheard, put,
     };
+    use crate::ahead::{Arrival, Struck, Window};
+    use crate::press::At;
+
+    const CAME: At = At(1_000_000);
+
+    /// The keyboard came to a field at `CAME` by the layer's ask in a step, and what she typed
+    /// ahead, "1234", is set there, reading back as `read_back` says.
+    fn typed_ahead_given(read_back: bool) {
+        SEEN.with_borrow_mut(|seen| {
+            seen.keyboard = Some(Came {
+                at: CAME,
+                by: Put::Step,
+            });
+            seen.typed = false;
+        });
+        let mut window = Window::opened(CAME, []);
+        "1234"
+            .chars()
+            .for_each(|typed| window.struck(Struck::Typed(typed)));
+        let Arrival::Give(giving) = window.arrived(true) else {
+            panic!("a window holding only typing is given");
+        };
+        given(giving, read_back);
+    }
+
+    #[test]
+    fn an_enter_after_her_typing_given_in_a_field_presses_what_she_has_seen() {
+        typed_ahead_given(true);
+        assert!(!key(ENTER, true, At(CAME.0 + 1)));
+    }
+
+    #[test]
+    fn typing_that_did_not_stand_in_the_field_leaves_the_door_shut_to_an_enter() {
+        typed_ahead_given(false);
+        assert!(key(ENTER, true, At(CAME.0 + 1)));
+    }
 
     fn now(left: Left) -> Behind {
         SEEN.with_borrow(|seen| behind(seen, left))

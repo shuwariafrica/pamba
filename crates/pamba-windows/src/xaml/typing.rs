@@ -25,7 +25,7 @@ use super::bindings::{
 };
 use super::fields::{self, Control as Field};
 use super::{Control, control_of, root};
-use crate::ahead::{Arrival, Ended, Heard, Struck, Window};
+use crate::ahead::{Arrival, Ended, Giving, Heard, Struck, Window};
 use crate::clock;
 use crate::named;
 use crate::press::At;
@@ -55,7 +55,7 @@ type Wake = Box<dyn Fn()>;
 const NOTHING: [i32; 14] = [
     16, 17, 18, 20, 91, 92, 144, 145, 160, 161, 162, 163, 164, 165,
 ];
-const ENTER: i32 = 13;
+pub(super) const ENTER: i32 = 13;
 const SPACE: i32 = 32;
 /// Tab moves the keyboard: her move is heard as it moves, and the key itself is nothing here.
 const TAB: i32 = 9;
@@ -223,10 +223,20 @@ pub(crate) fn arrived(asked: &Asked) {
         Arrival::Ended(ended) => ended,
         Arrival::Give(giving) => {
             let read_back = into.is_some_and(|field| give(&field, giving.text()));
-            giving.given(read_back)
+            given(giving, read_back)
         }
     };
     end(asked.clone(), ended, control);
+}
+
+/// What she typed ahead was set in the field holding the keyboard, standing there as `read_back`
+/// says. Where it stands it is her typing into that field, and an Enter she strikes after it
+/// presses what she has seen.
+pub(super) fn given(giving: Giving, read_back: bool) -> Ended {
+    if read_back {
+        super::seen::typed();
+    }
+    giving.given(read_back)
 }
 
 /// Sets `text` at the field's selection, as typing would, puts the caret after it, and says
