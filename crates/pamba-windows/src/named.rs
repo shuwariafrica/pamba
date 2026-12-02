@@ -184,7 +184,9 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
     let after = Rc::clone(&then);
     let again = control.clone();
     let answering = asked.clone();
+    let asking = crate::xaml::seen::asking();
     let queued = control.request_focus_result(move |answer| {
+        asking.answered();
         answered(&again, &answering, taken, matches!(answer, Ok(true)));
         let then = after.borrow_mut().take();
         if let Some(then) = then {
@@ -286,7 +288,9 @@ pub(crate) fn took() {
 fn ask_again(control: &ElementRef, asked: Asked) {
     let again = control.clone();
     let answering = asked.clone();
+    let asking = crate::xaml::seen::asking();
     let queued = control.request_focus_result(move |answer| {
+        asking.answered();
         answered(&again, &answering, true, matches!(answer, Ok(true)));
     });
     // Not queued, it is never answered: it will not be carried out.

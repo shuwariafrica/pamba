@@ -2,12 +2,15 @@
 //! cannot have seen, by the rule of [`press::unseen`](crate::press::unseen).
 //!
 //! The keyboard's coming is heard as Windows moves it, with its state and the kind of input behind
-//! it: a key of hers that moved it, or her pointer, is her own move. A move from code, the layer's
-//! own ask or Windows' own, was put there by whatever made the drawing it stands in: a step of an
-//! input of hers or a turn of news, which the window's host says before each. Enter, and Space where
-//! no field holds the keyboard, are taken from a control that came under the keyboard that way less
-//! than her double-press time before, at their going down and their release, unless she has typed
-//! into it since and her own input made the drawing.
+//! it: a key of hers that moved it, or her pointer, is her own move. A move from code is put there
+//! by whatever made the drawing it stands in, a step of an input of hers or a turn of news, which
+//! the window's host says before each, only where the layer stands behind it: the layer's own ask,
+//! until Windows answers it, or a drawing being applied, until it stands, which can take out,
+//! collapse or disable what held the keyboard. Every other move from code is hers: a screen reader,
+//! or any program working through UI Automation, moves the keyboard on her behalf. Enter, and Space
+//! where no field holds the keyboard, are taken from a control that came under the keyboard by
+//! what made a drawing less than her double-press time before, at their going down and their
+//! release, unless she has typed into it since and her own input made the drawing.
 //!
 //! A mouse and a pen rest somewhere: where the root last heard one move. Once each drawing is shown,
 //! the control that stands at the resting place is read; one that is not the control read there
@@ -16,7 +19,7 @@
 //! capture of the pointer at the press, so that the control never takes the press. A pointer that
 //! moved since the control came was aimed at it, and its press is hers.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use windows_core::Interface as _;
@@ -36,6 +39,10 @@ const SPACE: i32 = 32;
 struct Seen {
     /// What made the newest drawing.
     making: Put,
+    /// The layer's asks of the keyboard that Windows has not answered yet.
+    asking: u32,
+    /// A drawing is being applied: from its making until it stands.
+    applying: bool,
     /// When the keyboard came to the control that holds it, and what put it there.
     keyboard: Option<Came>,
     /// A key of hers typed into that control since.
@@ -54,6 +61,8 @@ struct Seen {
 thread_local! {
     static SEEN: RefCell<Seen> = RefCell::new(Seen {
         making: Put::Step,
+        asking: 0,
+        applying: false,
         keyboard: None,
         typed: false,
         rest: None,
@@ -61,6 +70,46 @@ thread_local! {
         asked: None,
         placed: HashMap::new(),
     });
+}
+
+/// An ask of the layer's that the keyboard come to a control, outstanding until answered: the
+/// reactor carries the ask out on a later turn of the window's queue, and answers it, or gives it
+/// up, once Windows has made the move. Dropped unanswered, it is answered then.
+pub(crate) struct Asking {
+    open: Cell<bool>,
+}
+
+impl Asking {
+    /// Windows has answered the ask, or it was given up.
+    pub(crate) fn answered(&self) {
+        if self.open.replace(false) {
+            // The answer can be dropped as the thread ends, after its state has gone.
+            let _ = SEEN.try_with(|seen| {
+                let mut seen = seen.borrow_mut();
+                seen.asking = seen.asking.saturating_sub(1);
+            });
+        }
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.answered();
+    }
+}
+
+/// The layer is about to ask that the keyboard come to a control: until the ask is answered, a
+/// move from code is the drawing's maker's.
+pub(crate) fn asking() -> Asking {
+    SEEN.with_borrow_mut(|seen| seen.asking = seen.asking.saturating_add(1));
+    Asking {
+        open: Cell::new(true),
+    }
+}
+
+/// A drawing is being made: until it stands, a move from code is the drawing's maker's.
+pub(crate) fn drawing() {
+    SEEN.with_borrow_mut(|seen| seen.applying = true);
 }
 
 /// The window's host is about to step what `put` names: the drawings that follow are its.
@@ -72,6 +121,8 @@ pub(crate) fn making(put: Put) {
 pub(crate) fn gone() {
     let asked = SEEN.with_borrow_mut(|seen| {
         seen.making = Put::Step;
+        seen.asking = 0;
+        seen.applying = false;
         seen.keyboard = None;
         seen.typed = false;
         seen.rest = None;
@@ -87,6 +138,7 @@ pub(crate) fn gone() {
 /// is read. Where XAML refuses the frame, nothing is read, and the control there is taken as one
 /// that stood: the rule errs to taking a press there.
 pub(crate) fn drawn() {
+    SEEN.with_borrow_mut(|seen| seen.applying = false);
     let asked = CompositionTarget::Rendering(|_, _| {
         read_rest();
         place_presses();
@@ -273,19 +325,35 @@ pub(super) fn getting(getting: &GettingFocusEventArgs) {
     let Ok(state) = getting.FocusState() else {
         return;
     };
-    if state == FocusState::Unfocused {
-        return;
-    }
-    let by_key = getting
-        .InputDevice()
-        .is_ok_and(|device| device == FocusInputDeviceKind::Keyboard);
-    let hers = state == FocusState::Pointer || (state == FocusState::Keyboard && by_key);
+    let device = getting.InputDevice().unwrap_or(FocusInputDeviceKind::None);
     let at = clock::now();
     SEEN.with_borrow_mut(|seen| {
-        let by = if hers { Put::Her } else { seen.making };
+        let Some(by) = put(state, device, behind(seen)) else {
+            return;
+        };
         seen.keyboard = Some(Came { at, by });
         seen.typed = false;
     });
+}
+
+/// What made the drawing, where the layer stands behind a move of the keyboard made now.
+fn behind(seen: &Seen) -> Option<Put> {
+    (seen.asking > 0 || seen.applying).then_some(seen.making)
+}
+
+/// What put the keyboard where a move of `state`, from `device`, brought it, given what made the
+/// drawing where the layer stands behind the move: none where the move leaves the keyboard nowhere.
+fn put(state: FocusState, device: FocusInputDeviceKind, behind: Option<Put>) -> Option<Put> {
+    if state == FocusState::Unfocused {
+        return None;
+    }
+    let her_hand = state == FocusState::Pointer
+        || (state == FocusState::Keyboard && device == FocusInputDeviceKind::Keyboard);
+    Some(if her_hand {
+        Put::Her
+    } else {
+        behind.unwrap_or(Put::Her)
+    })
 }
 
 /// A field holding the keyboard took a character of hers.
@@ -310,4 +378,91 @@ pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
             )
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        FocusInputDeviceKind, FocusState, Put, SEEN, asking, behind, drawing, making, put,
+    };
+
+    fn now() -> Option<Put> {
+        SEEN.with_borrow(behind)
+    }
+
+    #[test]
+    fn a_move_by_her_pointer_or_a_key_of_hers_is_hers_whatever_the_layer_stands_behind() {
+        for behind in [None, Some(Put::Step), Some(Put::News)] {
+            let pointer = put(FocusState::Pointer, FocusInputDeviceKind::Mouse, behind);
+            assert_eq!(pointer, Some(Put::Her));
+            let key = put(FocusState::Keyboard, FocusInputDeviceKind::Keyboard, behind);
+            assert_eq!(key, Some(Put::Her));
+        }
+    }
+
+    #[test]
+    fn a_move_from_code_the_layer_stands_behind_is_the_drawings_maker() {
+        for maker in [Put::Step, Put::News] {
+            let asked = put(
+                FocusState::Programmatic,
+                FocusInputDeviceKind::None,
+                Some(maker),
+            );
+            assert_eq!(asked, Some(maker));
+            let keyless = put(
+                FocusState::Keyboard,
+                FocusInputDeviceKind::None,
+                Some(maker),
+            );
+            assert_eq!(keyless, Some(maker));
+        }
+    }
+
+    #[test]
+    fn a_move_from_code_the_layer_does_not_stand_behind_is_hers() {
+        let reader = put(FocusState::Programmatic, FocusInputDeviceKind::None, None);
+        assert_eq!(reader, Some(Put::Her));
+        let keyless = put(FocusState::Keyboard, FocusInputDeviceKind::None, None);
+        assert_eq!(keyless, Some(Put::Her));
+    }
+
+    #[test]
+    fn a_move_that_leaves_the_keyboard_nowhere_puts_nothing() {
+        let gone = put(
+            FocusState::Unfocused,
+            FocusInputDeviceKind::None,
+            Some(Put::Step),
+        );
+        assert_eq!(gone, None);
+    }
+
+    #[test]
+    fn the_layer_stands_behind_moves_while_an_ask_of_its_own_waits_for_its_answer() {
+        making(Put::News);
+        assert_eq!(now(), None);
+        let first = asking();
+        let second = asking();
+        assert_eq!(now(), Some(Put::News));
+        first.answered();
+        drop(first);
+        assert_eq!(now(), Some(Put::News));
+        second.answered();
+        assert_eq!(now(), None);
+    }
+
+    #[test]
+    fn an_ask_dropped_unanswered_stands_behind_nothing_more() {
+        let dropped = asking();
+        assert_eq!(now(), Some(Put::Step));
+        drop(dropped);
+        assert_eq!(now(), None);
+    }
+
+    #[test]
+    fn the_layer_stands_behind_moves_while_a_drawing_is_applied() {
+        making(Put::Step);
+        assert_eq!(now(), None);
+        drawing();
+        assert_eq!(now(), Some(Put::Step));
+    }
 }
