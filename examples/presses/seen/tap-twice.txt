@@ -1,0 +1,11 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Pay the card
+mark a finger's two taps 180 ms apart on Pay the card
+tap Pay the card
+wait 180
+tap Pay the card
+wait 1200
+taken

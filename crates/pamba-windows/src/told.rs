@@ -1,0 +1,115 @@
+//! What the layer tells a program of its window.
+
+use std::fmt;
+
+use pamba::{Lost, Slip};
+
+use crate::hold::Held;
+use crate::unfilled::Unfilled;
+
+/// What the layer tells a program of its window, through
+/// [`Window::on_told`](crate::Window::on_told): something it found and dealt with, which asks no
+/// answer of the program.
+///
+/// `Display` gives the line for a log: the held value's own sentence.
+///
+/// More kinds are added as the layer learns to find them. The shortest program writes everything
+/// it is told into its log; one that treats a kind apart names it and takes every other kind in
+/// one arm, so that a kind a later release finds reaches its log with no change to the program.
+///
+/// ```
+/// use std::cell::RefCell;
+/// use std::rc::Rc;
+///
+/// use pamba_windows::ui::{Callback, TextBlock};
+/// use pamba_windows::{Told, Window};
+///
+/// let log = Rc::new(RefCell::new(Vec::<String>::new()));
+///
+/// // Everything the window is told goes to the log.
+/// let lines = Rc::clone(&log);
+/// let window = Window::new(TextBlock::new().text("Ready"))
+///     .on_told(Callback::new(move |told: Told| lines.borrow_mut().push(told.to_string())));
+/// # drop(window);
+///
+/// // Unfilled starts are counted apart; everything else goes to the log.
+/// let unfilled = Rc::new(RefCell::new(0_u32));
+/// let (count, lines) = (Rc::clone(&unfilled), Rc::clone(&log));
+/// let window = Window::new(TextBlock::new().text("Ready")).on_told(Callback::new(
+///     move |told: Told| match told {
+///         Told::Unfilled(_) => *count.borrow_mut() += 1,
+///         other => lines.borrow_mut().push(other.to_string()),
+///     },
+/// ));
+/// # drop(window);
+/// ```
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Told {
+    /// The window's content was not found filling the window when it first stood.
+    Unfilled(Unfilled),
+    /// A slip in the program's drawing.
+    Slip(Slip),
+    /// A press held two seconds for what the person entered before it, and held still.
+    Held(Held),
+    /// Keys the person typed that did not arrive where she typed them.
+    Lost(Unarrived),
+}
+
+/// Keys the person typed that did not arrive: typed after her press and before the keyboard came
+/// to the place its step asked it to, and given there with none of them; her Enter made then and
+/// taken by no door; or a character that reached a field holding the keyboard, which the field did
+/// not take, as while a pointer's button is down in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unarrived {
+    /// Where they were typed for: the place, as its name's `Debug` writes it, or `a field` for a
+    /// field that held the keyboard.
+    pub place: String,
+    /// How many, and whether her Enter was among them.
+    pub lost: Lost,
+}
+
+impl fmt::Display for Unarrived {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Lost { keys, taking } = self.lost;
+        let noun = if keys == 1 { "key" } else { "keys" };
+        write!(
+            formatter,
+            "{keys} {noun} the person typed did not arrive at {}",
+            self.place
+        )?;
+        if taking {
+            write!(formatter, ", her Enter among them")?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for Told {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unfilled(unfilled) => unfilled.fmt(formatter),
+            Self::Slip(slip) => slip.fmt(formatter),
+            Self::Held(held) => held.fmt(formatter),
+            Self::Lost(lost) => lost.fmt(formatter),
+        }
+    }
+}
+
+impl From<Unfilled> for Told {
+    fn from(unfilled: Unfilled) -> Self {
+        Self::Unfilled(unfilled)
+    }
+}
+
+impl From<Held> for Told {
+    fn from(held: Held) -> Self {
+        Self::Held(held)
+    }
+}
+
+impl From<Slip> for Told {
+    fn from(slip: Slip) -> Self {
+        Self::Slip(slip)
+    }
+}

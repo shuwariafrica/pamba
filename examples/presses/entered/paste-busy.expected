@@ -1,0 +1,4 @@
+mark: 4006381333931 pasted into Entry, thread busy, then Enter
+focus: "Entry" ControlType.Edit TextBox
+taken: busy
+taken: entered by Enter, carried "", state "4006381333931"

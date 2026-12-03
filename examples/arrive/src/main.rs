@@ -44,7 +44,7 @@ mod shown {
     use std::io::Write as _;
     use std::path::PathBuf;
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Border, Button, Orientation, ScrollViewer, StackPanel, TextBlock, TextBox, Thickness, View,
         WindowPlacement, WindowVisuals,
@@ -147,6 +147,15 @@ mod shown {
                     arrived(Place::Missing, ""),
                 ],
             }
+        }
+    }
+
+    // No control here is wired as a press, so no press waits on what it asked for.
+    impl Pressed for Arrive {
+        type Place = Never;
+
+        fn answered(&self) -> bool {
+            true
         }
     }
 

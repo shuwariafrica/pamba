@@ -10,6 +10,24 @@ Microsoft.UI.Xaml.Input.FocusManagerGotFocusEventArgs::NewFocusedElement
 Microsoft.UI.Xaml.UIElement::get_XamlRoot
 Microsoft.UI.Xaml.XamlRoot::Content
 
+// The text fields a press waits for: each field's change as it begins, which Windows raises inside the edit, and
+// before it, where a key of hers struck while an Enter's press waits is refused, its change as told, the keyboard's getting of a control, which Windows raises as the keyboard moves and before what
+// the person typed after it, and the two controls that hold a text box of their own.
+Microsoft.UI.Xaml.Input.FocusManager::{add_GettingFocus, remove_GettingFocus}
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_NewFocusedElement
+Microsoft.UI.Xaml.Controls.TextBox::{get_Text, add_TextChanging, remove_TextChanging, add_TextChanged, remove_TextChanged, add_BeforeTextChanging, remove_BeforeTextChanging}
+Microsoft.UI.Xaml.Controls.TextBoxBeforeTextChangingEventArgs::put_Cancel
+Microsoft.UI.Xaml.Controls.TextBoxTextChangingEventArgs::{}
+Microsoft.UI.Xaml.Controls.TextChangedEventHandler
+Microsoft.UI.Xaml.Controls.TextChangedEventArgs::{}
+Microsoft.UI.Xaml.Controls.PasswordBox::{add_PasswordChanging, remove_PasswordChanging, add_PasswordChanged, remove_PasswordChanged}
+Microsoft.UI.Xaml.Controls.PasswordBoxPasswordChangingEventArgs::{}
+Microsoft.UI.Xaml.RoutedEventHandler
+Microsoft.UI.Xaml.Controls.AutoSuggestBox::{get_Text, add_TextChanged, remove_TextChanged}
+Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs::{}
+Windows.Foundation.TypedEventHandler
+Microsoft.UI.Xaml.Controls.ComboBox::{}
+
 // The walk from the root to a place, by the tag its border holds, and from the place up through what scrolls it.
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
@@ -18,14 +36,14 @@ Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 // the ask is carried out, its size, the viewport of each scrolling area it stands in, and the ask itself.
 Microsoft.UI.Xaml.UIElement::UpdateLayout
 Microsoft.UI.Xaml.FrameworkElement::{ActualWidth, ActualHeight}
-Microsoft.UI.Xaml.Controls.ScrollViewer::{get_ViewportWidth, get_ViewportHeight}
-Microsoft.UI.Xaml.Controls.ScrollView::{ViewportWidth, ViewportHeight}
+Microsoft.UI.Xaml.Controls.ScrollViewer::{get_ViewportWidth, get_ViewportHeight, get_HorizontalOffset, get_VerticalOffset}
+Microsoft.UI.Xaml.Controls.ScrollView::{ViewportWidth, ViewportHeight, HorizontalOffset, VerticalOffset}
 Microsoft.UI.Xaml.UIElement::StartBringIntoViewWithOptions
 Microsoft.UI.Xaml.BringIntoViewOptions::{CreateInstance, put_TargetRect}
 
-// Words said to a screen reader, from an element's automation peer.
+// Words said to a screen reader, from an element's automation peer, and the name it says of what holds the keyboard.
 Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer::CreatePeerForElement
-Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::RaiseNotificationEvent
+Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::{RaiseNotificationEvent, GetName}
 Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind::Other
 Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing::All
 
@@ -37,3 +55,76 @@ Microsoft.UI.Xaml.FocusState::{Unfocused, Pointer, Keyboard, Programmatic}
 
 // Windows' own: the handler of XAML's static event.
 Windows.Foundation.EventHandler
+
+// What a press is made of, heard at the window's root for handled events too: each pointer going down, with its own
+// time, its number and the element it fell on, and its release, cancelling or loss of capture; each key's preview,
+// which reaches the root before the control acts on the key, which key went down and whether it is a held key's repeat;
+// the control an element stands in; each frame XAML renders, and the one frame asked after a press.
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent}
+Microsoft.UI.Xaml.RoutedEvent::{}
+Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer}
+Microsoft.UI.Xaml.Input.Pointer::get_PointerId
+Microsoft.UI.Input.PointerPoint::get_Timestamp
+Microsoft.UI.Xaml.Input.PointerEventHandler
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_Key, get_KeyStatus}
+Windows.System.VirtualKey
+Windows.UI.Core.CorePhysicalKeyStatus
+Microsoft.UI.Xaml.Input.KeyEventHandler
+Microsoft.UI.Xaml.Controls.Control::{}
+Microsoft.UI.Xaml.Media.CompositionTarget::{add_Rendered, remove_Rendered, add_Rendering, remove_Rendering}
+Microsoft.UI.Xaml.Media.RenderedEventArgs::{}
+
+// The layer's own mark on the window's dispatcher queue, at the priority the reactor queues a click at, put when a
+// pointer's release, cancelling or lost capture is heard and when the frame asked after a press comes: it runs once
+// every click that input raised has run.
+Microsoft.UI.Dispatching.DispatcherQueue::{GetForCurrentThread, TryEnqueueWithPriority}
+Microsoft.UI.Dispatching.DispatcherQueuePriority
+Microsoft.UI.Dispatching.DispatcherQueueHandler
+
+// What she types ahead of the keyboard, heard at the window's root for handled events too: each character and each
+// key's release, a key taken from what holds the keyboard, how the keyboard came to a control, and what she typed
+// given at a field's selection and read back.
+Microsoft.UI.Xaml.UIElement::{get_CharacterReceivedEvent, get_PreviewKeyUpEvent}
+Microsoft.UI.Xaml.Input.CharacterReceivedRoutedEventArgs::get_Character
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::put_Handled
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::{get_FocusState, get_InputDevice}
+Microsoft.UI.Xaml.Input.FocusInputDeviceKind
+Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_SelectionStart, get_SelectionLength, Select}
+
+// Whether the keyboard leaves an element a drawing took out, collapsed or disabled: XAML moves it on from such an
+// element with the state of the input before.
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_OldFocusedElement
+Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
+Microsoft.UI.Xaml.UIElement::get_Visibility
+Microsoft.UI.Xaml.Visibility
+
+// Windows' own mark on what takes the keyboard and is no control, standing outside its edge as a button's does, and a
+// field's text selected as the keyboard comes.
+Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
+Microsoft.UI.Xaml.FrameworkElement::{get_FocusVisualMargin, put_FocusVisualMargin}
+Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn}
+Microsoft.UI.Xaml.Controls.PasswordBox::SelectAll
+
+// Where the pointer rests and what stands there once a drawing is shown: its moves at the root, with their place and
+// kind of pointer, the elements at a place, and a control's capture let go at a press on what she cannot have seen.
+Microsoft.UI.Xaml.UIElement::{get_PointerMovedEvent, ReleasePointerCaptures}
+Microsoft.UI.Input.PointerPoint::{get_Position, get_PointerDeviceType}
+Microsoft.UI.Input.PointerDeviceType
+Microsoft.UI.Xaml.Media.VisualTreeHelper::FindAllElementsInHostCoordinatesPoint
+Windows.Foundation.Point
+
+// The controls that take a press, walked once each drawing is shown, with where each stands on the window: what a
+// drawing made or moved under a pointer's press less than her double-press time before it is no press she saw.
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{}
+
+// The kinds whose press fires a click a program wires with `press`, which carries an unseen press to its judgement;
+// every other control changes itself at its release, and an unseen press of it is taken away as it goes down.
+Microsoft.UI.Xaml.Controls.Button::{}
+Microsoft.UI.Xaml.Controls.HyperlinkButton::{}
+Microsoft.UI.Xaml.Controls.Primitives.RepeatButton::{}
+Microsoft.UI.Xaml.Controls.MenuFlyoutItem::{}
+Microsoft.UI.Xaml.UIElement::TransformToVisual
+Microsoft.UI.Xaml.Media.GeneralTransform::TransformBounds
+Microsoft.UI.Xaml.UIElement::{add_BringIntoViewRequested, remove_BringIntoViewRequested}
+Microsoft.UI.Xaml.BringIntoViewRequestedEventArgs::{get_TargetElement, get_TargetRect, put_TargetRect}

@@ -37,3 +37,15 @@ focus
 click 568 684
 wait 500
 focus
+on Visit
+wait 1000
+keys {ENTER}
+wait 1500
+focus
+on Close the form
+wait 500
+on Visit
+wait 1000
+on Move
+wait 1500
+focus

@@ -13,11 +13,26 @@ carries over.
 - `pamba`, the loop. A `Program` answers each message by changing its state and returning its side
   effects as data; a `Performer` carries them out on one platform; a `Loop` runs the two on the
   thread that draws. `Manual` runs a program and its performer in a test with no window and no
-  second thread. `Places` keeps, for a platform's layer, the places a program names from one
-  drawing to the next, and retries an ask the platform cannot carry out yet. `Places::place` gives
-  a name to a place round part of a drawing as `Places::named` gives it to a control, and an ask of
-  a name the drawing gives to both goes to the control. `Sender::wrapping` gives a part of a
-  program a sender for its own messages, made from the whole's by a function.
+  second thread. `Places` keeps, for a platform's layer, the places a program names from one drawing
+  to the next, and retries an ask the platform cannot carry out yet. `Places::place` gives a name to
+  a place round part of a drawing as `Places::named` gives it to a control, and an ask of a name the
+  drawing gives to both goes to the control. `Sender::wrapping` gives a part of a program a sender
+  for its own messages, made from the whole's by a function. `Pressed` is what a program a person
+  presses in a window says beside its logic: `answered`, whether its state holds what her last press
+  came to, which every such program states; `again`, what is taken in place of a press made again on
+  the control pressed last before the window had shown that; and `early`, what is taken in place of
+  every other press made too early. `Loop::again`, `Loop::early` and `Loop::unseen` hand such
+  presses to them.
+  `Pressed::Place` is the type a program names the keyboard's places by (`Never` where it asks the
+  keyboard nowhere). What a person types after a press whose step asks the keyboard to a place, and
+  before the keyboard has come there, is typed into the place when it comes, all of it or none: her
+  Enter made in that time reaches `ahead`, with how many characters she typed before it, and the
+  keys that did not arrive reach `lost` as a `Lost`. What she types after an Enter that takes is
+  typed ahead of the place that Enter's own step asks the keyboard to. A pointer's press on a
+  control a drawing put under it less than her double-press time before, where she did not move
+  the pointer there since, reaches `unseen`. Each of the three
+  takes nothing where the program does not answer it. `Places::give_up` also gives up the ask that
+  waits for its drawing, and gives the name it gave up.
 - `pamba-host`, what a program asks of the computer it runs on, with no window and no drawing, on
   every platform. `session::switch_user` says once whether the computer offers to leave the screen
   to another person: the act, `SwitchUser`, whose `now` leaves the screen and answers `Stayed`
@@ -25,38 +40,93 @@ carries over.
   administrator has not hidden switching and another person can sign in: more than one enabled
   account, or a computer joined to a domain or to Entra.
 - `pamba-windows`, the Windows layer. `run` opens a program's window, drawn with WinUI 3 through
-  Microsoft's `windows-reactor`, whose controls are all under `ui`. A moment after the window first
+  Microsoft's `windows-reactor` 0.101.0, whose controls are all under `ui`. A window's backdrop is a
+  `SystemBackdrop` given to `WindowVisuals::backdrop`, and a reactor `Component` a program writes
+  itself draws in `view(&self, input, &mut ViewContext<Self>)`. A control made pass-through with
+  `is_hit_test_visible(false)` cannot be pressed by the pointer at all; a program disables a press
+  with `is_enabled(false)`. A moment after the window first
   stands, the layer checks that its content fills it, and where it does not, has Windows tell the
-  window its size again. The check reads the size the content is laid out at as well as the size
-  of its child window, and `Window::on_unfilled` tells the program what it found and mended, as
-  an `Unfilled` that says itself in one plain sentence for the program's log.
-  `Messages` turns what a control
-  reports into a message of the program's, and `Messages::routed` lets a program take a key or a
-  pointer for itself. A pointer's press moves the keyboard only onto something that takes it:
-  a press on the window's ground, on words or on its title band leaves the keyboard where it stood.
-  `named` gives a control a name of the program's, and `focus` stands the keyboard at it once the
-  drawing after the step stands, asking again for a control Windows shows a moment later, such as a
-  field in an expander the person has just opened. Where the drawing gives the name to no control
-  and to a `place`, `focus` stands the keyboard at the first control inside the place that takes it:
-  a date picker, or whichever control a part of the window holds first. `place` gives part of the
-  drawing a name of the program's as the place where an answer arrives: `bring_into_view` moves
-  every scrolling area it stands in as little as shows it, once the drawing after the step stands,
-  and `announce` says words to a screen reader without moving the keyboard. `copy` puts text on the
-  clipboard. `WindowThread` lets any thread ask work of the window's thread, which runs it there
-  with the window's `WindowHandle` once the window stands, and refuses with `Unrun` once the window
-  has gone. `WindowHandle::bring_forward` restores the window where it was minimised and asks
-  Windows for the foreground, and answers `Behind` where Windows keeps it behind. `tell` says a word
-  through Windows itself where WinUI could not start.
-  `Window::on_appearance` tells a program how Windows draws now, the person's colour mode and her
-  contrast theme, and `ui::FillColor` names thirteen colours of Windows' theme that
-  `windows-reactor` does not, each resolved for that appearance by `Appearance::brush`.
-  `Appearance::accent` gives the accent as the ground of a filled mark together with the words that
-  stand on it, which under a contrast theme are the theme's own pair for what is selected.
-  `ui::CalendarDay` is a day of the calendar as a program holds one, and `ui::DayPicker` has
-  Windows' date picker hold that day and tell the day a person picks, the same day in whichever
-  time zone the computer is in. `CalendarDay::new` says why three figures are no day (`NoDay`), and
-  `ui::Days` holds the days a picker offers with the day it holds among them, refusing a day that is
-  not offered (`NotOffered`): Windows would show another day in its place.
+  window its size again. The check reads the size the content is laid out at as well as the size of
+  its child window, and `Window::on_told` tells the program what it found and mended, as an
+  `Unfilled` that says itself in one plain sentence for the program's log. `Messages` turns what a
+  control reports into a message of the program's, and `Messages::routed` lets a program take a key
+  or a pointer for itself. `Messages::press` wires a control's press so that it is taken once: of
+  presses of one control in quick succession, each within the person's double-press time of the one
+  before, only the first counts, by any hand. A press counts from the first frame drawn once the
+  program is answered, and from the drawing that followed the last news the program took: one made
+  earlier goes to the program's `again` where it fell on the control pressed last before what that
+  press came to was shown, and to its `early` otherwise, as does a screen reader's or voice
+  control's press that runs within the person's double-press time after either was shown. Enter
+  after a figure she typed into a field her own press brought the keyboard to is taken however soon
+  after the field was shown. `run` takes a `Pressed` program. `Messages::callback_press` takes a press that reports a value, such as
+  a menu's item, the same way, and `Messages::routed_press` a key the program takes for itself. Each
+  such press waits until every text field holding what the person typed before it has told the
+  program, so a press behind a busy window steps her whole entry; one held two seconds is told as
+  `Told::Held`. A pointer's press moves the keyboard only onto something that takes it: a press on
+  the window's ground, on words or on its title band leaves the keyboard where it stood. `named`
+  gives a control a name of the program's, and `focus` stands the keyboard at it once the drawing
+  after the step stands, asking again for a control Windows shows a moment later, such as a field in
+  an expander the person has just opened, until the person presses a pointer or a key that moves
+  the keyboard,
+  so that a form a menu's item opens takes the keyboard after the menu closes. Where the drawing
+  gives the name to no control and to a `place`, `focus` stands the keyboard at the first control
+  inside the place that takes it: a date picker, or whichever control a part of the window holds
+  first. No key of hers presses what holds the keyboard while what she types waits for the place it
+  was asked to, and `Told::Lost` tells the window's log of every key that did not arrive. Enter, and
+  Space where no field holds the keyboard, do not press a control that `focus` brought under the
+  keyboard, that the keyboard came to as a drawing took out, collapsed or disabled what held it, or
+  that a drawing gave another name where the keyboard rests, as when another press is drawn in the
+  place of the one she pressed, until her double-press time has passed since it came; where her
+  own press made the drawing, her typing into the control makes it hers sooner. Every other move of the keyboard is hers: a screen
+  reader's, any program's through UI Automation, and the program's own where it asks
+  `windows-reactor` directly rather than through `focus`. A mouse resting where a drawing puts a
+  control does not press it: a press, a hyperlink, a repeating button or a menu's item wired with
+  `press` hands the press to `unseen`, one wired with `message` takes nothing, and every other
+  control takes nothing of it. A mouse moved there after the control came was aimed, and its
+  press is hers, as is one on a control only her own scroll brought under it. A finger's or a
+  pen's tap on a check box or a radio button a drawing put where it last touched is taken as
+  Windows takes it. On a button wired with `press` or `message` a drawing put there, it is no
+  press within her double-press time on that button. A field of one line holds its text selected when the keyboard comes to
+  it by Tab or by `focus`, so what she types replaces the value; her pointer places the caret, and
+  Windows' own moves leave her text as it was. Every element that takes the keyboard is marked as
+  Windows marks a button, outside its edge, a border made a stop included. `ui::ScrollViewer` holds
+  its content clear of its every edge by the room the widest of Windows' own marks takes, a check
+  box's, 7 view pixels across and 3 down, so a stop at a scroller's edge is marked whole, and
+  `ui::InsetContent::inset_content` puts content into a `ScrollView` the same way. A stop the
+  keyboard comes to beyond a scrolling area's edge, in any scrolling area, is brought into view
+  with its mark whole, as far outside its edge as its own style draws it.
+  `place` gives part of the drawing a name of the program's as the place where an answer arrives:
+  `bring_into_view` moves every scrolling area it stands in as little as shows it, once the drawing
+  after the step stands, and `announce` says words to a screen reader without moving the keyboard.
+  `copy` puts text on the clipboard. `WindowThread` lets any thread ask work of the window's thread,
+  which runs it there with the window's `WindowHandle` once the window stands, and refuses with
+  `Unrun` once the window has gone. `WindowHandle::bring_forward` restores the window where it was
+  minimised and asks Windows for the foreground, and answers `Behind` where Windows keeps it behind.
+  `tell` says a word through Windows itself where WinUI could not start. `Window::on_appearance`
+  tells a program how Windows draws now, the person's colour mode and her contrast theme, and
+  `ui::FillColor` names thirteen colours of Windows' theme that `windows-reactor` does not, each
+  resolved for that appearance by `Appearance::brush`. `Appearance::accent` gives the accent as the
+  ground of a filled mark together with the words that stand on it, which under a contrast theme are
+  the theme's own pair for what is selected. `ui::CalendarDay` is a day of the calendar as a program
+  holds one, and `ui::DayPicker` has Windows' date picker hold that day and tell the day a person
+  picks, the same day in whichever time zone the computer is in. `CalendarDay::new` says why three
+  figures are no day (`NoDay`), and `ui::Days` holds the days a picker offers with the day it holds
+  among them, refusing a day that is not offered (`NotOffered`): Windows would show another day in
+  its place.
+- A name a drawing gives to two controls, or to two places, does not end the program: the first
+  in the drawing's order keeps the name, and the end of the drawing tells of it as a `Slip`, with
+  the name and the two lines of the program's code that gave it. `named` and `place` take any name
+  that is `Debug`, and a program's wrapper of either is `#[track_caller]`, so that the line told is
+  the drawing's. `Places::end` gives a drawing's slips. `Window::on_told` is the window's one
+  callback for what the layer tells: a `Told`, an unfilled start or a slip, each told once.
+  `slips` reads one drawing's slips with no window, for a case over every state a program can be
+  in. `Slip` and `Told` gain kinds as the layer learns to find them, and a program takes those it
+  does not name in one arm.
+- A key given to two children of one element, or to two items of one menu, does not end the
+  program where `ui::keyed` makes them. Among children the first keeps the key and each later one
+  is drawn under a key the layer makes; among a menu's items, its submenus' included, the first
+  keeps it and each later one is left out. Each key is told as a `Slip`, with the line of the
+  `keyed` call, once for each run of drawings that give it twice.
 - `pamba-windows-build`, what the build script of a program on the Windows layer calls, so that
   the program starts on a Windows computer that has no Windows App Runtime installed. It stages
   the runtime beside the executable, with the licence texts of its two packages in `licenses`,

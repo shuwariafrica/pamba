@@ -1,0 +1,29 @@
+wait 1500
+front presses
+wait 600
+find Press
+mark three mouse presses on Press inside the double-press time of each other
+click Press
+wait 150
+click Press
+wait 150
+click Press
+wait 1500
+taken
+mark three finger taps on Press inside the double-press time of each other
+tap Press
+wait 150
+tap Press
+wait 150
+tap Press
+wait 1500
+taken
+focus
+mark three Enters on Press inside the double-press time of each other
+key Enter
+wait 150
+key Enter
+wait 150
+key Enter
+wait 1500
+taken

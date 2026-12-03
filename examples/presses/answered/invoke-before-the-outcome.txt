@@ -1,0 +1,16 @@
+wait 1500
+front presses
+wait 600
+find Send
+find Another
+find Answer after three seconds
+mark an invoke of another control asked before the outcome
+double-time
+click Answer after three seconds
+wait 700
+click Send
+wait 1000
+invoke-apart Another
+wait 3500
+settle
+taken

@@ -1,0 +1,7 @@
+mark: a press on the control the outcome's drawing changes, made after the begun frame, with the window held across the outcome
+double-click time 500
+taken: answer after 1000 ms
+taken: begin
+taken: hold
+taken: done
+taken: early, Act

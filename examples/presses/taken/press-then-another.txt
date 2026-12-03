@@ -1,0 +1,11 @@
+wait 1500
+front presses
+wait 600
+find Press
+find Another
+mark Press and then Another inside the double-press time, on a window that is not frozen
+click Press
+wait 100
+click Another
+wait 1500
+taken

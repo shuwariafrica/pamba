@@ -1,8 +1,9 @@
-//! Pamba's Windows layer: a `pamba::Program` drawn with WinUI 3.
+//! Pamba's Windows layer: a program a person presses, a `pamba::Pressed`, drawn with WinUI 3.
 //!
 //! `run` opens the program's window and runs its loop on the window's thread. What is drawn is a
 //! function of the program, written with the controls of `ui`; a control's event becomes a
-//! message of the program's through `Messages`. What a program's effect asks of a control
+//! message of the program's through `Messages`, whose `press` says which of her presses, and of
+//! what she types ahead of the keyboard, reach the program, and when. What a program's effect asks of a control
 //! reaches it by a name the drawing gives it with `named`: `focus` stands the keyboard there.
 //! What arrives in answer stands in a place the drawing gives with `place`: `bring_into_view`
 //! scrolls it into sight, and `announce` says the answer to a screen reader.
@@ -11,7 +12,9 @@
 //! there with the window's `WindowHandle`: `bring_forward` brings the window in front of the
 //! others. Where WinUI itself cannot start, so that no window of the program can say so,
 //! `tell` says it through Windows. A window whose content does not fill it when it first stands is
-//! mended, and the program is told through `Window::on_unfilled`. Microsoft's
+//! mended, a name a drawing gives twice is kept by the first it is given to, and the program is
+//! told of each through `Window::on_told`; `slips` reads a drawing's slips with no window, for a
+//! case over every state a program can be in. Microsoft's
 //! `windows-reactor` draws beneath this crate, and a program names this crate alone: a fault of
 //! the layer beneath is mended here, once, for every program.
 //!
@@ -21,18 +24,25 @@
 #![cfg(windows)]
 #![deny(unsafe_code)]
 
+mod ahead;
 mod appearance;
 mod arrive;
 mod beside;
 mod clipboard;
+mod clock;
 mod contrast;
 mod days;
 mod fill;
+mod hold;
 mod host;
 mod keep;
+mod keys;
 mod named;
+mod press;
+mod scroll;
 mod tell;
 mod threads;
+mod told;
 pub mod ui;
 mod unfilled;
 mod watch;
@@ -43,9 +53,11 @@ mod xaml;
 pub use arrive::{announce, bring_into_view, place};
 pub use beside::{Behind, WindowHandle};
 pub use clipboard::{Uncopied, copy};
-pub use host::{Fault, Messages, run};
+pub use hold::Held;
+pub use host::{Fault, Messages, run, slips};
 pub use named::{focus, named};
 pub use tell::tell;
+pub use told::{Told, Unarrived};
 pub use unfilled::Unfilled;
 pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};

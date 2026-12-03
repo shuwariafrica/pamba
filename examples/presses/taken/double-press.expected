@@ -1,0 +1,7 @@
+mark: two mouse presses inside the double-press time
+taken: pressed, armed Nothing
+mark: two finger taps inside the double-press time
+taken: pressed, armed Nothing
+mark: Enter twice inside the double-press time
+focus: "Press" ControlType.Button Button
+taken: pressed, armed Nothing

@@ -5,25 +5,39 @@
 //! metadata the reactor's own bindings are written from. This module is the only one that names
 //! those bindings.
 //!
-//! It sets no property and no child of anything the reactor draws, and keeps no reference to one
-//! from one call to the next: it calls only what the person's own input or her screen reader could
-//! have caused, a scroll and words said, and, before a scroll, the layout XAML would make on its
-//! next pass. It also refuses the keyboard's leaving a control where [`keep`](crate::keep) says
-//! the keyboard stays. What it keeps of XAML, the window's root and the registrations of the
-//! handlers that learn it and refuse, is kept for the thread the window stands on, and let go with
-//! the window.
+//! It adds no child to anything the reactor draws, and keeps no reference to one from one call to
+//! the next. Of what the reactor draws it changes only what a rule of the person's input asks: the
+//! keyboard's mark on each element that takes the keyboard, outside its edge as Windows marks a
+//! button; a one-line field's selection as the keyboard comes to it; what she typed ahead of a
+//! field, typed into it when it comes; a control's capture of a press she did not see, let go; and
+//! the rectangle a stop is brought into view by, widened by the mark's room. Besides, it calls what
+//! her own input or her screen reader could have caused, a scroll and words said, with the layout
+//! XAML would make on its next pass before a scroll; refuses the keyboard's leaving a control where
+//! [`keep`](crate::keep) says the keyboard stays; and hears at the root, for handled events too,
+//! what each press is made of: a pointer going down and ending, a key's preview, and each frame
+//! drawn. What it keeps of XAML, the window's root and the registrations of its handlers, is kept for the
+//! thread the window stands on, and let go with the window; of a control it keeps only an identity
+//! to compare.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::thread::LocalKey;
 
-use windows_core::{EventRevoker, HSTRING, Interface as _};
+use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref};
 
+use self::agile::boxed;
 use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
-    AutomationProperties, BringIntoViewOptions, DependencyObject, FocusManager,
-    FocusManagerGotFocusEventArgs, FocusState, FrameworkElement, FrameworkElementAutomationPeer,
-    LosingFocusEventArgs, Rect, ScrollView, ScrollViewer, UIElement, VisualTreeHelper, XamlRoot,
+    AutomationProperties, BringIntoViewOptions, CharacterReceivedRoutedEventArgs,
+    CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
+    DispatcherQueueHandler, DispatcherQueuePriority, FocusManager, FocusManagerGotFocusEventArgs,
+    FocusState, FrameworkElement, FrameworkElementAutomationPeer, KeyEventHandler,
+    KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs, Rect,
+    RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TypedEventHandler, UIElement,
+    VisualTreeHelper, XamlRoot,
 };
+use crate::clock;
 use crate::keep::{self, Moved, Place};
+use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 
 #[allow(
     clippy::all,
@@ -42,6 +56,21 @@ use crate::keep::{self, Moved, Place};
 #[rustfmt::skip]
 mod bindings;
 
+mod agile;
+mod arrival;
+pub(crate) mod fields;
+pub(crate) mod seen;
+pub(crate) mod typing;
+
+/// How far outside a stop's edge Windows' own button styles draw the keyboard's mark, in view
+/// pixels: the mark the layer gives what is no control.
+pub(crate) const MARK_OUTSET: f64 = 3.0;
+
+/// The room the widest mark of Windows' own controls takes outside a stop's edge, across and down,
+/// in view pixels: a check box's, a radio button's and a toggle switch's, whose styles draw it at
+/// `-7,-3,-7,-3`. A scrolling area keeps it around its content, so that no mark is cut at its edge.
+pub(crate) const MARK_ROOM: (f64, f64) = (7.0, 3.0);
+
 /// The activity every word said is raised under, so that a screen reader or a listener can tell
 /// them from what other programs say.
 const ACTIVITY: &str = "pamba.announce";
@@ -50,11 +79,17 @@ const ACTIVITY: &str = "pamba.announce";
 struct Held {
     /// The window's root, once a control of it has first taken the keyboard.
     root: Option<XamlRoot>,
+    /// The root's handlers of what a press is made of, once the root is known; none where XAML
+    /// refused one, and every click is then an invoke.
+    hearing: Option<Hearing>,
     /// The handler of XAML's static event, removed when this is dropped.
     _listening: EventRevoker,
     /// The handler that refuses the keyboard's leaving, removed when this is dropped; none where
     /// XAML refused the registration, and the keyboard then moves as XAML moves it.
     _keeping: Option<EventRevoker>,
+    /// The handler of the keyboard's getting a control, removed when this is dropped; none where
+    /// XAML refused the registration, and a field is then heard from the keyboard's arrival.
+    _getting: Option<EventRevoker>,
     /// Called the first time the root is known.
     reached: fn(),
 }
@@ -77,24 +112,60 @@ pub(crate) fn stands(reached: fn()) {
     let listening = FocusManager::GotFocus(|_, focused| took(focused.as_ref()));
     // Raised on this thread before the keyboard leaves a control, and refused inside the handler.
     let keeping = FocusManager::LosingFocus(|_, losing| leaving(losing.as_ref())).ok();
+    // Raised on this thread as the keyboard moves, before the input that follows the move.
+    let getting = FocusManager::GettingFocus(|_, getting| {
+        fields::heard(
+            getting
+                .as_ref()
+                .and_then(|getting| getting.NewFocusedElement().ok())
+                .map(IInspectable::from),
+        );
+        if let Some(getting) = getting.as_ref() {
+            arrival::getting(getting);
+            typing::got();
+            seen::getting(getting);
+            typing::getting(getting);
+        }
+    })
+    .ok();
     HELD.with_borrow_mut(|held| {
         *held = listening.ok().map(|listening| Held {
             root: None,
+            hearing: None,
             _listening: listening,
             _keeping: keeping,
+            _getting: getting,
             reached,
         });
     });
 }
 
-/// The window has gone: the handler is removed and the root let go.
+/// The window has gone: the handlers are removed, the root let go, and the fields heard let go
+/// with every press held for them.
 pub(crate) fn gone() {
     let held = HELD.with_borrow_mut(Option::take);
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(held);
+    fields::gone();
+    typing::gone();
+    seen::gone();
+    arrival::gone();
+    PAIRING.with_borrow_mut(Pairing::forget);
+    for wait in [Wait::Press, Wait::News] {
+        wait.set(Shown::Unwatched);
+        wait.let_go();
+    }
 }
 
 fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
+    let element = focused
+        .and_then(|focused| focused.NewFocusedElement().ok())
+        .map(IInspectable::from);
+    if let Some(element) = &element {
+        arrival::arrived(element);
+    }
+    // The keyboard can come with no getting raised, so its arrival is heard too.
+    fields::heard(element);
     let first = HELD.with_borrow_mut(|held| {
         let held = held.as_mut().filter(|held| held.root.is_none())?;
         let root = focused?
@@ -102,6 +173,7 @@ fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
             .and_then(|element| element.cast::<UIElement>())
             .and_then(|element| element.XamlRoot())
             .ok()?;
+        held.hearing = root.Content().and_then(Hearing::new).ok();
         held.root = Some(root);
         Some(held.reached)
     });
@@ -276,9 +348,10 @@ pub(crate) fn bring_into_view(tag: &str) {
     };
     if let Ok(options) = BringIntoViewOptions::new() {
         // Where Windows refuses, nothing moves, and there is nothing the program could do.
+        seen::scrolling();
         let _ = options
             .SetTargetRect(Some(shown))
-            .and_then(|()| place.StartBringIntoViewWithOptions(&options));
+            .and_then(|()| arrival::bringing(|| place.StartBringIntoViewWithOptions(&options)));
     }
 }
 
@@ -308,4 +381,367 @@ pub(crate) fn announce(words: &str) {
             &HSTRING::from(ACTIVITY),
         );
     }
+}
+
+/// A control, by the address of its object: an identity to compare and nothing to call, so that
+/// nothing of the reactor's is kept alive from one drawing to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Control(usize);
+
+/// The control `element` stands in, itself included.
+fn control_of(element: Option<IInspectable>) -> Option<Control> {
+    let mut at = element?.cast::<DependencyObject>().ok();
+    while let Some(element) = at {
+        if element.cast::<XamlControl>().is_ok() {
+            // The object's identity is its `IUnknown`, whichever interface reached it.
+            let identity = element.cast::<IUnknown>().ok()?;
+            return Some(Control(identity.as_raw() as usize));
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    None
+}
+
+thread_local! {
+    /// What the root has heard that a click may be the press of.
+    static PAIRING: RefCell<Pairing<Control>> = RefCell::new(Pairing::default());
+    /// How far what the last press taken came to has been shown.
+    static SHOWN: Cell<Shown> = const { Cell::new(Shown::Unwatched) };
+    /// How far the drawing that followed the last news has been shown.
+    static NEWS: Cell<Shown> = const { Cell::new(Shown::Unwatched) };
+    /// The next frame asked for, after a press or after news. It is never given twice on a thread,
+    /// so that a mark left on the queue by a window gone ends no wait of the next.
+    static ASKINGS: Cell<u64> = const { Cell::new(0) };
+    /// The handler of the frame asked for after a press, until it comes.
+    static ASKED: RefCell<Option<EventRevoker>> = const { RefCell::new(None) };
+    /// The handler of the frame asked for after news, until it comes.
+    static NEWS_ASKED: RefCell<Option<EventRevoker>> = const { RefCell::new(None) };
+}
+
+/// What a frame is asked for, each with its own [`Shown`] and its own frame asked.
+#[derive(Clone, Copy)]
+enum Wait {
+    /// What the last press taken came to.
+    Press,
+    /// The drawing that followed the last news.
+    News,
+}
+
+impl Wait {
+    fn shown(self) -> &'static LocalKey<Cell<Shown>> {
+        match self {
+            Self::Press => &SHOWN,
+            Self::News => &NEWS,
+        }
+    }
+
+    fn get(self) -> Shown {
+        self.shown().get()
+    }
+
+    fn set(self, shown: Shown) {
+        self.shown().set(shown);
+    }
+
+    fn asked(self) -> &'static LocalKey<RefCell<Option<EventRevoker>>> {
+        match self {
+            Self::Press => &ASKED,
+            Self::News => &NEWS_ASKED,
+        }
+    }
+
+    /// The frame asked for is let go, where one is.
+    fn let_go(self) {
+        let asked = self.asked().with_borrow_mut(Option::take);
+        // Dropped outside the borrow: removing the handler calls into XAML.
+        drop(asked);
+    }
+
+    /// Asks XAML for its next frame, once, for this wait, which now awaits `asking`; and when it
+    /// comes a mark is put on the window's queue, which ends the wait where no frame was drawn
+    /// before it ran.
+    fn ask(self, asking: Asking) {
+        let asked = CompositionTarget::Rendering(move |_, _| {
+            self.set(self.get().frame());
+            put(move || self.set(self.get().marked(asking, clock::now())));
+            // Let go once this handler has returned: the revoker is taken out of its cell first.
+            self.let_go();
+        });
+        // Where XAML refuses, no frame is asked and the wait ends at the next frame drawn for
+        // another reason: until then a press is early, which is the side the rule errs to.
+        let asked = asked.ok();
+        let replaced = self
+            .asked()
+            .with_borrow_mut(|held| std::mem::replace(held, asked));
+        drop(replaced);
+    }
+}
+
+/// The next frame asked for on this thread.
+fn asking() -> Asking {
+    let asking = Asking(ASKINGS.get());
+    ASKINGS.set(asking.0.wrapping_add(1));
+    asking
+}
+
+/// The root's handlers, for the window's life: each routed event with the handler XAML was given,
+/// boxed as `AddHandler` takes it, and the handler of each frame drawn.
+struct Hearing {
+    content: UIElement,
+    handlers: Vec<(RoutedEvent, IInspectable)>,
+    _rendered: EventRevoker,
+}
+
+impl Hearing {
+    fn new(content: UIElement) -> windows_core::Result<Self> {
+        let pressed = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+            let point = args
+                .as_ref()
+                .and_then(|args| args.GetCurrentPoint(None::<&UIElement>).ok());
+            let made = point
+                .as_ref()
+                .and_then(|point| point.Timestamp().ok())
+                .map_or_else(clock::now, At);
+            typing::moved(made);
+            let down = args
+                .as_ref()
+                .map_or(seen::Down::Seen, |args| seen::pressed(args, made));
+            if let Some(args) = args.as_ref()
+                && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+                && point.is_some()
+                && let Some(control) = control_of(source(args))
+            {
+                let unseen = down == seen::Down::Unseen;
+                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control, unseen));
+            }
+            Ok(())
+        });
+        let ended = || {
+            PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+                if let Some(args) = args.as_ref()
+                    && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+                    && let Some(mark) = PAIRING.with_borrow_mut(|pairing| pairing.ended(pointer))
+                {
+                    // Put from inside the handler, so that it runs after the click this release
+                    // raised, which the reactor queues on the same queue.
+                    put(move || PAIRING.with_borrow_mut(|pairing| pairing.marked(mark)));
+                }
+                Ok(())
+            })
+        };
+        // The preview travels from the root down, so the root hears a key before the control
+        // acts on it.
+        let key = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
+            let Some(args) = args.as_ref() else {
+                return Ok(());
+            };
+            let first = args.KeyStatus().is_ok_and(|status| !status.WasKeyDown);
+            let taken = if first {
+                typing::down(args)
+            } else {
+                typing::held(args)
+            };
+            if taken {
+                // Where XAML refuses, the key reaches what holds the keyboard, as it would have.
+                let _ = args.SetHandled(true);
+            }
+            if first
+                && let Ok(key) = args.Key()
+                && let Some(control) = control_of(source(args))
+            {
+                let made = clock::key_made();
+                PAIRING.with_borrow_mut(|pairing| {
+                    pairing.keyed(Key {
+                        made,
+                        control,
+                        code: Code(key.0),
+                    });
+                });
+            }
+            Ok(())
+        });
+        let mut handlers = vec![
+            (UIElement::PointerPressedEvent()?, boxed(pressed)?),
+            (UIElement::PointerReleasedEvent()?, boxed(ended())?),
+            (UIElement::PointerCanceledEvent()?, boxed(ended())?),
+            (UIElement::PointerCaptureLostEvent()?, boxed(ended())?),
+            (UIElement::PreviewKeyDownEvent()?, boxed(key)?),
+        ];
+        handlers.extend(Self::typing_and_resting()?);
+        for (event, handler) in &handlers {
+            content.AddHandler(event, handler, true)?;
+        }
+        // Of the frame asked for alone: a frame the window draws for its own reasons before then
+        // drew before the press's step, or the news, was shown.
+        let rendered = CompositionTarget::Rendered(|_, _| {
+            let now = clock::now();
+            for wait in [Wait::Press, Wait::News] {
+                wait.set(wait.get().drawn(now));
+            }
+        })?;
+        Ok(Self {
+            content,
+            handlers,
+            _rendered: rendered,
+        })
+    }
+}
+
+impl Hearing {
+    /// The handlers of what she types and of where her pointer rests: each key's release, each
+    /// character, and each move of a pointer.
+    fn typing_and_resting() -> windows_core::Result<Vec<(RoutedEvent, IInspectable)>> {
+        let up = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
+            if let Some(args) = args.as_ref()
+                && typing::up(args)
+            {
+                let _ = args.SetHandled(true);
+            }
+            Ok(())
+        });
+        let character = TypedEventHandler::<UIElement, CharacterReceivedRoutedEventArgs>::new(
+            |_, args: Ref<'_, CharacterReceivedRoutedEventArgs>| {
+                if let Some(args) = args.as_ref() {
+                    typing::character(args);
+                }
+                Ok(())
+            },
+        );
+        let resting = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+            if let Some(args) = args.as_ref() {
+                seen::moved(args);
+            }
+            Ok(())
+        });
+        Ok(vec![
+            (UIElement::PreviewKeyUpEvent()?, boxed(up)?),
+            (UIElement::CharacterReceivedEvent()?, boxed(character)?),
+            (UIElement::PointerMovedEvent()?, boxed(resting)?),
+        ])
+    }
+}
+
+impl Drop for Hearing {
+    fn drop(&mut self) {
+        for (event, handler) in &self.handlers {
+            // Where XAML refuses, the window is going and its handlers with it.
+            let _ = self.content.RemoveHandler(event, handler);
+        }
+    }
+}
+
+/// A handler boxed as `AddHandler` takes it: a delegate answers no `IInspectable` of its own.
+/// The element a routed event was raised on, which the generator binds on `RoutedEventArgs` alone.
+fn source(args: &impl windows_core::Interface) -> Option<IInspectable> {
+    args.cast::<RoutedEventArgs>()
+        .and_then(|args| args.OriginalSource())
+        .ok()
+}
+
+/// Whether a click now running is of a press that went down on what she cannot have seen.
+pub(crate) fn unseen_click() -> bool {
+    PAIRING.with_borrow(Pairing::unseen_click)
+}
+
+/// What a click that runs now is the press of.
+pub(crate) fn clicked() -> Paired<Control> {
+    let holding = root()
+        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
+        .and_then(|element| control_of(Some(element)));
+    PAIRING.with_borrow_mut(|pairing| pairing.click(holding.as_ref()))
+}
+
+/// Puts `work` on the window's dispatcher queue at normal priority. It goes on that queue itself
+/// and not through the reactor's `run_window`, whose own queue's wake may already stand ahead of
+/// a click's. Where the queue refuses, the work never runs, and what waits on it stays as it is:
+/// a press stays released, and the wait for a frame ends only at a frame drawn, both of which err
+/// to early.
+fn put(work: impl Fn() + Send + Sync + 'static) {
+    let handler = DispatcherQueueHandler::new(move || {
+        work();
+        Ok(())
+    });
+    let _ = DispatcherQueue::GetForCurrentThread()
+        .and_then(|queue| queue.TryEnqueueWithPriority(DispatcherQueuePriority::Normal, &handler));
+}
+
+/// A press has been taken and its step has ended: until a step leaves the program answered, no
+/// frame is asked for and every press is early. A frame asked for the press before is let go.
+pub(crate) fn taken() {
+    Wait::Press.let_go();
+    Wait::Press.set(Shown::Unanswered);
+}
+
+/// A step has ended with the program answered. Where a press taken waits on that, XAML is asked
+/// for its next frame, once, which shows what the press came to, or comes with nothing to draw
+/// where the state shows nothing new; and when it comes a mark is put on the window's queue,
+/// which ends the wait where no frame was drawn before it ran.
+pub(crate) fn answered() {
+    let shown = Wait::Press.get();
+    if shown != Shown::Unanswered {
+        return;
+    }
+    let asking = asking();
+    Wait::Press.set(shown.answered(asking));
+    Wait::Press.ask(asking);
+}
+
+/// What waits for the next frame drawn, in the order asked.
+type Due = Vec<Box<dyn FnOnce()>>;
+
+thread_local! {
+    /// What waits for the next frame drawn, and the handler that hears it while anything waits.
+    static AFTER_FRAME: RefCell<(Due, Option<EventRevoker>)> = RefCell::new((Vec::new(), None));
+}
+
+/// Runs what waits for the next frame, in the order asked.
+fn run_due() {
+    let (due, heard) =
+        AFTER_FRAME.with_borrow_mut(|(due, heard)| (std::mem::take(due), heard.take()));
+    // Dropped before what was due runs: removing the handler calls into XAML.
+    drop(heard);
+    for then in due {
+        then();
+    }
+}
+
+/// Runs `then` once the next frame XAML draws has been drawn, from a mark put on the window's
+/// queue then: what a drawing shows is on the screen by the time it runs. Where XAML refuses the
+/// frame's handler, `then` runs now.
+pub(crate) fn after_frame(then: impl FnOnce() + 'static) {
+    let asking = AFTER_FRAME.with_borrow_mut(|(due, heard)| {
+        due.push(Box::new(then));
+        heard.is_none()
+    });
+    if !asking {
+        return;
+    }
+    if let Ok(heard) = CompositionTarget::Rendered(|_, _| put(run_due)) {
+        AFTER_FRAME.with_borrow_mut(|(_, held)| *held = Some(heard));
+    } else {
+        run_due();
+    }
+}
+
+/// A turn has taken news from the loop's mailbox and stepped it: XAML is asked for its next frame,
+/// once, which shows the drawing that followed it, and a frame asked for earlier news is let go.
+pub(crate) fn news() {
+    Wait::News.let_go();
+    let asking = asking();
+    Wait::News.set(Shown::Awaiting(asking));
+    Wait::News.ask(asking);
+}
+
+/// From when a press counts: always before the first press is taken, and after one from the first
+/// frame drawn after the frame asked for once the program was answered, or from the mark put when
+/// that frame came where it ran first.
+pub(crate) fn counts() -> Counts {
+    Wait::Press.get().counts()
+}
+
+/// From when a press counts by the news: always before news first comes, and after it from the
+/// first frame drawn after the frame asked for, or from the mark put when that frame came where it
+/// ran first.
+pub(crate) fn news_counts() -> Counts {
+    Wait::News.get().counts()
 }

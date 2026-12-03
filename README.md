@@ -79,6 +79,7 @@ the order everything happens in.
 | `pamba` | every platform | The loop. No dependency and no `unsafe`. |
 | `pamba-host` | every platform | What a program asks of its computer, with no window: leaving the screen to another person. |
 | `pamba-windows` | Windows | The Windows layer: a program drawn with WinUI 3. Empty elsewhere. |
+| `pamba-windows-build` | every platform | What a Windows program's build script calls: the Windows App runtime staged beside the executable, so the program needs no runtime installed. |
 
 ## Verifying a release
 

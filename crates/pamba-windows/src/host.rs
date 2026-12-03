@@ -4,23 +4,36 @@ use std::fmt;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use pamba::{Dispatcher, Loop, Performer, Program};
+use pamba::{Dispatcher, Loop, Lost, Performer, Pressed, Program, Slip};
 use windows_reactor::{
     App, Border, Callback, Component, ComponentContext, ComponentTimer, CompositionHostEvent,
-    ElementObservation, ElementRef, FocusEventInfo, Grid, LocalSender, RoutedCallback, View,
-    ViewContext,
+    ElementObservation, ElementRef, FocusEventInfo, Grid, KeyEventInfo, LocalSender,
+    RoutedCallback, View, ViewContext,
 };
 
+use crate::ahead::Ended;
 use crate::arrive;
 use crate::beside::{self, WindowHandle};
+use crate::clock;
 use crate::fill::{self, Checked, LaidOut, Sequence};
-use crate::named;
+use crate::keys;
+use crate::named::{self, Came};
+use crate::press::{
+    At, Before, Beside, By, Code, Judged, Key, Paired, Put, drawn_under, judge, judged,
+    same_gesture,
+};
 use crate::threads::Threads;
-use crate::unfilled::Unfilled;
+use crate::told::{Told, Unarrived};
 use crate::watch;
 use crate::window::Window;
 use crate::window_thread;
+use crate::xaml::typing::{self, Outcome, Typed};
+use crate::xaml::{self, Control};
+
+/// Windows' number of the key that takes.
+const ENTER: i32 = 13;
 
 /// How many queued messages one turn takes, and how many pieces of work asked of the window's
 /// thread one hand-over runs, before the window is drawn and its own events are seen to: a burst
@@ -49,11 +62,54 @@ impl Error for Fault {}
 
 /// Turns what a control reports into a message of the program's.
 pub struct Messages<M> {
-    sender: LocalSender<Event<M>>,
+    /// None in a drawing made with no window, whose callbacks send nowhere.
+    sender: Option<LocalSender<Event<M>>>,
+    /// How many turns had taken news from the loop's mailbox when this drawing was made.
+    news: u64,
 }
 
 impl<M: 'static> Messages<M> {
-    /// A callback that sends what `map` makes of the value a control reports.
+    /// A callback that sends what `event` makes of the value it is called with, or nothing in a
+    /// drawing made with no window.
+    fn sending<T, F>(&self, event: F) -> Callback<T>
+    where
+        F: Fn(T) -> Event<M> + 'static,
+    {
+        // A click of a press she cannot have seen is taken away here as it is from a control that
+        // changes itself: only `press` hands such a press on, to `unseen`.
+        match &self.sender {
+            Some(sender) => {
+                let sender = sender.clone();
+                Callback::new(move |value| {
+                    if !xaml::unseen_click() {
+                        let _ = sender.send(event(value));
+                    }
+                })
+            }
+            None => Callback::new(|_: T| ()),
+        }
+    }
+
+    /// A callback that hands the press `event` makes of the value it is called with to
+    /// [`pressing`], or nothing in a drawing made with no window.
+    fn pressing<T, F>(&self, event: F) -> Callback<T>
+    where
+        F: Fn(T) -> Event<M> + 'static,
+    {
+        match &self.sender {
+            Some(sender) => {
+                let sender = sender.clone();
+                Callback::new(move |value| {
+                    pressing(&sender, event(value));
+                })
+            }
+            None => Callback::new(|_: T| ()),
+        }
+    }
+
+    /// A callback that sends what `map` makes of the value a control reports, each time it is
+    /// called: a control whose every activation counts is wired with this or
+    /// [`message`](Self::message), and a press with [`callback_press`](Self::callback_press).
     ///
     /// Give `map` no captures where the value alone says what happened: such a callback is the
     /// same one at every drawing, and its control is left as it is.
@@ -61,7 +117,7 @@ impl<M: 'static> Messages<M> {
     where
         F: Fn(T) -> M + 'static,
     {
-        self.sender.callback(move |value| Event::Did(map(value)))
+        self.sending(move |value| Event::Did(map(value)))
     }
 
     /// A callback Windows asks while it still routes the event, for a key or a pointer the
@@ -73,17 +129,226 @@ impl<M: 'static> Messages<M> {
     {
         let sender = self.sender.clone();
         RoutedCallback::new(move |value| {
-            map(value).is_some_and(|message| sender.send(Event::Did(message)))
+            map(value).is_some_and(|message| {
+                sender
+                    .as_ref()
+                    .is_some_and(|sender| sender.send(Event::Did(message)))
+            })
         })
     }
 
-    /// A callback that sends `message` each time it is called.
+    /// A callback that sends `message` each time it is called: a control whose every activation
+    /// counts, such as one that adds one at each press, is wired with this, and a press with
+    /// [`press`](Self::press).
     pub fn message(&self, message: M) -> Callback<()>
     where
         M: Clone,
     {
-        self.sender.callback(move |()| Event::Did(message.clone()))
+        self.sending(move |()| Event::Did(message.clone()))
     }
+
+    /// The callback of a control's press, for its `on_click`: `message` is taken once for each
+    /// press the person made after the window had shown her what her last press came to and the
+    /// drawing that followed the last news the program took.
+    ///
+    /// Of presses of one control made in quick succession, each within the person's double-press
+    /// time of the one before and with no other key pressed between them, the first is judged and
+    /// the rest are no press, by mouse, finger, pen or key alike, so she pauses to press again. A
+    /// press made after she pressed another key is a press of its own however soon it comes, as
+    /// the Enter of a second entry typed or scanned into one field is. A control whose every
+    /// activation counts, as a `RepeatButton` held down, is wired with
+    /// [`message`](Self::message).
+    ///
+    /// A press of a key or the mouse lands only on what she can have seen. A control put under the
+    /// keyboard or the mouse by no input of hers takes no press of either until her double-press
+    /// time has passed since it came there.
+    /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
+    /// control the layer brought the keyboard to that recently, by the program's ask through
+    /// [`focus`](crate::focus) or as a drawing took out, collapsed or disabled what held it, and
+    /// from one a drawing gave another name, the name a screen reader says, where the keyboard
+    /// rests: Windows keeps the control of a press for another press drawn in its place. Nothing of
+    /// them reaches it. Every other move of the keyboard is hers: a screen reader's, and any
+    /// program's through UI Automation. Where her own press's step brought it there, a key of
+    /// hers that typed into it makes it hers sooner, so a figure typed and entered into a form she
+    /// opened is taken at every pace; where news brought it there, only her own move of the
+    /// keyboard does. Her own move, Tab or an arrow, is never held back. Under a mouse resting where
+    /// a drawing put the control, a press, a hyperlink, a repeating button or a menu's item hands
+    /// the press to the program's [`unseen`](pamba::Pressed::unseen) in place of itself, as it
+    /// does a mouse's press on a control a drawing made, or moved under the press, within that
+    /// time; every other control takes nothing of it. A mouse moved there after the control came
+    /// was aimed at it, and its press is hers, as is one on a control only her own scroll brought
+    /// under it. A pause of her double-press time ends all of it. A finger's or a pen's tap on a
+    /// check box or a radio button a drawing put where it last touched is taken as Windows takes
+    /// it; on a button wired with this or with [`message`](Self::message) that a drawing put
+    /// there, it is no press within her double-press time on that button.
+    ///
+    /// What a press came to is shown at the first frame drawn once the program is
+    /// [`answered`](pamba::Pressed::answered). A key's press on a field her own press's step
+    /// brought the keyboard to is not held to that frame once a key of hers has typed into the
+    /// field: her keys reached it in their order. A press she made on the same control before then
+    /// is handed to the program's [`again`](pamba::Pressed::again). Every other early press is
+    /// handed to its [`early`](pamba::Pressed::early): one on another control before then; one
+    /// made before the drawing that followed news was shown, or on a drawing older than the news,
+    /// whichever control it fell on; and one made while the program says it is not answered for
+    /// another reason. Each says what is taken in its place.
+    ///
+    /// A press asked through UI Automation, as a screen reader's command or voice control asks
+    /// it, carries no instant of its own, so it is judged as made the person's double-press time
+    /// before it ran: one that runs within that time after the window showed what the last press
+    /// came to, or the news, goes to `early`, and so does one asked while the window was busy. A
+    /// program that drives the window waits that long after a press.
+    ///
+    /// The message names the act; what the person entered is read from the state in `update`, as
+    /// the step that took her entry left it. That rests on the layer: a press, stepped or handed to
+    /// `early` or `again`, comes after every text she entered in a field before it. Where a field
+    /// holds text the program has not yet been told of, as when the window was busy while she
+    /// typed, the press waits until the field has told it. A message that carries text taken from
+    /// the drawing holds the text of the drawing its callback was made by, which behind a busy
+    /// window is older than what she typed.
+    ///
+    /// The wait covers a `TextBox`, a `PasswordBox` and an `AutoSuggestBox`, each from when it
+    /// first takes the keyboard. An `AutoSuggestBox` tells its text from a timer of Windows' own,
+    /// about a sixth of a second after her last key, so a press within that time waits for it with
+    /// nothing busy, and what she enters in that time is told with it. The wait does not give text
+    /// entered after the press behind the same busy window, which reaches the program with the
+    /// telling that ends the wait; text typed into an editable `ComboBox`, which reaches no
+    /// program; text in a `RichEditBox`; text put into a field that never held the keyboard, as one
+    /// dropped onto it or set by an assistive tool; or a key made before any field holds the
+    /// keyboard, which reaches no field. No time ends the wait: a press that has waited two seconds
+    /// is told once through [`Told::Held`](crate::Told::Held), and waits on.
+    ///
+    /// A control that changes its own look at each click, as a check box does, is wired with
+    /// `message`: XAML changes it before the click is raised, so a click that is not taken would
+    /// leave it showing what the program does not hold.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Messages;
+    /// use pamba_windows::ui::{Button, View};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Pay,
+    /// }
+    ///
+    /// fn pay(messages: &Messages<Message>) -> View {
+    ///     Button::new()
+    ///         .content("Pay")
+    ///         .on_click(messages.press(Message::Pay))
+    ///         .into()
+    /// }
+    /// ```
+    pub fn press(&self, message: M) -> Callback<()>
+    where
+        M: Clone,
+    {
+        // The reactor queues the click when XAML raises it, so this runs before the mark the
+        // root's release put after it: the press that raised it is still kept.
+        let news = self.news;
+        self.pressing(move |()| {
+            Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news)
+        })
+    }
+
+    /// As [`callback`](Self::callback), for a press that reports a value, such as a menu's chosen
+    /// item: what `map` makes of the value is taken once, as [`press`](Self::press) takes a
+    /// control's press, and waits as it does for what the person entered before it.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Messages;
+    /// use pamba_windows::ui::{Button, Key, Menu, MenuExt as _, MenuItem, View};
+    ///
+    /// enum Message {
+    ///     Move,
+    ///     Cancel,
+    /// }
+    ///
+    /// fn visit(messages: &Messages<Message>) -> View {
+    ///     let acts = Menu::new(
+    ///         [
+    ///             MenuItem::item("move", "Move to another day"),
+    ///             MenuItem::item("cancel", "Cancel the visit"),
+    ///         ],
+    ///         messages.callback_press(|item: Key| match item.as_str() {
+    ///             Some("move") => Message::Move,
+    ///             _ => Message::Cancel,
+    ///         }),
+    ///     );
+    ///     Button::new().content("Visit").menu(acts)
+    /// }
+    /// ```
+    pub fn callback_press<T, F>(&self, map: F) -> Callback<T>
+    where
+        F: Fn(T) -> M + 'static,
+    {
+        let news = self.news;
+        self.pressing(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
+    }
+
+    /// As [`routed`](Self::routed), for a key the program takes for itself where that key is a
+    /// press, taken once as [`press`](Self::press) takes a control's press, and waiting as it does
+    /// for what the person entered before it; a drawing wires a control's own press with `press`.
+    /// A held key's repeats are taken by this callback and are no press.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Messages;
+    /// use pamba_windows::ui::{Border, KeyEventInfo, View, VirtualKey};
+    ///
+    /// enum Message {
+    ///     Pay,
+    /// }
+    ///
+    /// fn till(messages: &Messages<Message>, basket: View) -> View {
+    ///     Border::new()
+    ///         .on_preview_key_down(messages.routed_press(|key: KeyEventInfo| {
+    ///             (key.key == VirtualKey::ENTER).then_some(Message::Pay)
+    ///         }))
+    ///         .content(basket)
+    ///         .into()
+    /// }
+    /// ```
+    pub fn routed_press<F>(&self, map: F) -> RoutedCallback<KeyEventInfo>
+    where
+        F: Fn(KeyEventInfo) -> Option<M> + 'static,
+    {
+        let sender = self.sender.clone();
+        let news = self.news;
+        RoutedCallback::new(move |key: KeyEventInfo| {
+            let repeat = key.status.was_down;
+            map(key).is_some_and(|message| {
+                repeat
+                    || sender.as_ref().is_some_and(|sender| {
+                        pressing(
+                            sender,
+                            Event::Pressed(message, xaml::clicked(), clock::now(), news),
+                        )
+                    })
+            })
+        })
+    }
+}
+
+/// Sends a press's event now, or holds it until every field that holds text its program has not
+/// been told of has told or left the window, and tells the host that a press is held, so that it
+/// counts how long. Says whether the press was held or sent.
+fn pressing<M: 'static>(sender: &LocalSender<Event<M>>, event: Event<M>) -> bool {
+    let sent = Rc::new(Cell::new(false));
+    let sending = (sender.clone(), Rc::clone(&sent));
+    let held = xaml::fields::pressed(
+        Box::new(move || {
+            let (sender, sent) = sending;
+            sent.set(sender.send(event));
+        }),
+        on_the_clock(clock::now()),
+    );
+    if held {
+        let _ = sender.send(Event::Holding);
+    }
+    held || sent.get()
+}
+
+/// An instant of the layer's clock as the rule of the hold reads it.
+fn on_the_clock(at: At) -> Duration {
+    Duration::from_micros(at.0)
 }
 
 impl<M> fmt::Debug for Messages<M> {
@@ -95,6 +360,9 @@ impl<M> fmt::Debug for Messages<M> {
 pub(crate) enum Event<M> {
     /// What a person did in the window.
     Did(M),
+    /// A press, with the input that raised it, the instant its callback ran, and how many turns had
+    /// taken news when the drawing that made its callback was made.
+    Pressed(M, Paired<Control>, At, u64),
     /// The loop's mailbox holds messages.
     Woken,
     /// The window stands.
@@ -108,6 +376,12 @@ pub(crate) enum Event<M> {
     Check,
     /// A hand-over of work asked of the window's thread has run.
     Ran,
+    /// A press is held for what the person entered before it.
+    Holding,
+    /// A held press may have waited two seconds.
+    Long,
+    /// What the person typed ahead of the keyboard came to waits to be taken.
+    Typed,
 }
 
 struct Parts<P: Program, W, V> {
@@ -145,6 +419,10 @@ struct Host<P: Program, W: Performer<P>, V> {
     pause: Option<ComponentTimer>,
     /// The pause before the window's content is next checked, while it runs.
     fill: Option<ComponentTimer>,
+    /// The pause until the next held press will have waited two seconds, while one is held.
+    long: Option<ComponentTimer>,
+    /// How many drawings have been made: the fields a drawing took out are read once it stands.
+    drawings: Cell<u64>,
     /// How far the checking of the window's content has come since the window first stood.
     checked: Sequence,
     /// The layer's own element around the program's content, whose laid-out size is observed.
@@ -153,17 +431,182 @@ struct Host<P: Program, W: Performer<P>, V> {
     _laying: ElementObservation,
     /// The last laid-out size the observation gave; none until the first.
     laid_out: Rc<Cell<Option<LaidOut>>>,
-    /// Told what the checking found, as the latest drawing asks.
-    unfilled: RefCell<Option<Callback<Unfilled>>>,
+    /// Told what the checking found and what a drawing slipped on, as the latest drawing asks.
+    told: RefCell<Option<Callback<Told>>>,
+    /// How many drawings have slipped: the slips of the drawing that raised it are told once it
+    /// stands.
+    slipped: Cell<u64>,
+    /// The control of the last press taken, where it is known.
+    pressed: Option<Control>,
+    /// The hand's press judged last whose control is known, which the next is judged against as
+    /// one gesture.
+    before: Option<Before<Control>>,
+    /// How many turns have taken news from the loop's mailbox: each turn that stepped anything.
+    news: u64,
 }
 
 impl<P, W, V> Host<P, W, V>
 where
-    P: Program + 'static,
+    P: Pressed + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
+    /// Judges a press and takes what comes of it.
+    fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
+        let double = clock::double_press();
+        let pointer = matches!(paired, Paired::Pointer { .. });
+        let unseen_down = matches!(paired, Paired::Pointer { unseen: true, .. });
+        let mut press = paired.press(ran, double, clock::KEY_GRAIN);
+        press.gesture = same_gesture(self.before.as_ref(), &press, double);
+        let beside = Beside {
+            news: xaml::news_counts(),
+            drawn_before_news: news < self.news,
+            answered: self.running.program().answered(),
+            typed_into: !pointer && press.control.is_some_and(xaml::seen::typed_into),
+        };
+        let judging = judge(xaml::counts(), self.pressed.as_ref(), beside, &press);
+        self.before = judged(self.before.take(), &press);
+        if judging == Judged::SameGesture {
+            typing::same_gesture();
+            return;
+        }
+        // A pointer's press on what a drawing made or moved under it too lately for her to have
+        // seen it is the program's to answer, and no press.
+        let drawn = press.control.and_then(xaml::seen::placed);
+        if judging == Judged::Taken
+            && pointer
+            && (unseen_down
+                || drawn.is_some_and(|drawn| {
+                    drawn_under(drawn, press.made, double, xaml::seen::rested())
+                }))
+        {
+            xaml::seen::making(Put::Step);
+            self.running.unseen(message);
+            self.answer();
+            return;
+        }
+        // What her hand types from the instant she made the press is kept until the keyboard has
+        // come where the press's step asks it.
+        let hand = press.by == By::Hand;
+        let asks = named::asks();
+        if hand {
+            typing::pressed(press.made);
+        }
+        xaml::seen::making(Put::Step);
+        match judging {
+            Judged::Taken => {
+                self.running.step(message);
+                self.pressed = press.control;
+                xaml::taken();
+            }
+            Judged::SameGesture => {}
+            Judged::Again => self.running.again(message),
+            Judged::Early => self.running.early(message),
+        }
+        if hand {
+            typing::stepped(if named::asks() == asks {
+                None
+            } else {
+                named::asked()
+            });
+        }
+        self.answer();
+    }
+
+    /// A press's ask has ended with her Enter to hand on or keys of hers to tell of: the program's
+    /// doors are asked, where the ask named a place of the program's own type, and the window's
+    /// log is told of what did not arrive.
+    fn typed(&mut self, outcome: Outcome, context: &ComponentContext<'_, Self>) {
+        let Outcome {
+            asked,
+            ended,
+            control,
+        } = outcome;
+        let place = asked.name::<P::Place>();
+        let written = || format!("{asked:?}");
+        // Her Enter is asked of the program first, as she struck it before the keys that did not
+        // arrive; it is judged once a frame is drawn, against the news the program's answer to
+        // those keys made, which is no news to her.
+        let Ended {
+            taking,
+            after,
+            lost,
+        } = ended;
+        let pressed = taking.map(|taking| {
+            let message = place.and_then(|place| self.running.program().ahead(place, taking.typed));
+            (taking, message)
+        });
+        if let Some(lost) = lost {
+            self.tell(Told::Lost(Unarrived {
+                place: written(),
+                lost,
+            }));
+            if let Some(message) = place.and_then(|place| self.running.program().lost(place, lost))
+            {
+                xaml::seen::making(Put::News);
+                self.running.step(message);
+                self.news = self.news.saturating_add(1);
+                xaml::news();
+                self.answer();
+            }
+        }
+        if let Some((taking, pressed)) = pressed {
+            match pressed {
+                // Judged as her press on the place once the first frame after the keyboard came
+                // there is drawn: the key itself was made before what her last press opened was
+                // shown, which is why it waited, and a press counts from the frame that shows it.
+                Some(message) => {
+                    typing::carry(taking.made, after);
+                    let (sender, news) = (context.sender(), self.news);
+                    xaml::after_frame(move || {
+                        let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
+                            key: Key {
+                                made: clock::now(),
+                                control,
+                                code: Code(ENTER),
+                            },
+                            between: false,
+                        });
+                        let _ =
+                            pressing(&sender, Event::Pressed(message, paired, clock::now(), news));
+                    });
+                }
+                None => self.tell(Told::Lost(Unarrived {
+                    place: written(),
+                    lost: Lost {
+                        keys: after.len().saturating_add(1),
+                        taking: true,
+                    },
+                })),
+            }
+        }
+    }
+
+    /// Tells the program's window what the layer found, where its latest drawing asks to be told.
+    fn tell(&self, told: Told) {
+        if let Some(callback) = self.told.borrow().as_ref() {
+            callback.call(told);
+        }
+    }
+
+    /// A step has ended: where the program is answered, a press taken that waits on that has its
+    /// frame asked for. Read after every step, so that the outcome of work stepped at any door
+    /// ends the wait.
+    fn answer(&self) {
+        if self.running.program().answered() {
+            xaml::answered();
+        }
+    }
+
+    /// The pause until the next held press not yet told of will have waited two seconds, where one
+    /// is held.
+    fn long(context: &ComponentContext<'_, Self>) -> Option<ComponentTimer> {
+        let at = xaml::fields::long_at()?;
+        let now = on_the_clock(clock::now());
+        Some(context.set_timeout(at.saturating_sub(now), Event::Long))
+    }
+
     /// Starts the one task that waits for the loop's next wake.
     fn wait(threads: &Arc<Threads>, context: &ComponentContext<'_, Self>) {
         let threads = Arc::clone(threads);
@@ -198,7 +641,7 @@ where
 
 impl<P, W, V> Component for Host<P, W, V>
 where
-    P: Program + 'static,
+    P: Pressed + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
@@ -215,9 +658,23 @@ where
         // Before the loop starts: an effect of the program's construction may ask where the
         // keyboard stands at the start.
         let sender = context.sender();
-        named::stands(move || {
-            // Refused only once the window has gone, and its names with it.
-            let _ = sender.send(Event::Pause);
+        named::stands(
+            move || {
+                // Refused only once the window has gone, and its names with it.
+                let _ = sender.send(Event::Pause);
+            },
+            |asked, came| match came {
+                Came::Carried => {
+                    typing::carried();
+                    xaml::seen::scrolling();
+                }
+                Came::Arrived => typing::arrived(asked),
+                Came::GivenUp => typing::given_up(Some(asked)),
+            },
+        );
+        let sender = context.sender();
+        typing::stands(move || {
+            let _ = sender.send(Event::Typed);
         });
         arrive::stands();
         let running = Loop::start(parts.program, parts.effects, parts.performer, dispatcher);
@@ -260,20 +717,36 @@ where
             took: Callback::new(|_: FocusEventInfo| named::took()),
             pause: None,
             fill: None,
+            long: None,
+            drawings: Cell::new(0),
             checked: Sequence::default(),
             laid,
             _laying: laying,
             laid_out,
-            unfilled: RefCell::new(None),
+            told: RefCell::new(None),
+            slipped: Cell::new(0),
+            pressed: None,
+            before: None,
+            news: 0,
         }
     }
 
     fn update(&mut self, message: Self::Message, context: &ComponentContext<'_, Self>) {
         match message {
-            Event::Did(message) => self.running.step(message),
+            Event::Did(message) => {
+                xaml::seen::making(Put::Step);
+                self.running.step(message);
+                self.answer();
+            }
+            Event::Pressed(message, paired, ran, news) => self.press(message, paired, ran, news),
             Event::Woken => {
                 Self::hand(context);
-                self.running.turn(TURN);
+                xaml::seen::making(Put::News);
+                if self.running.turn(TURN).stepped > 0 {
+                    self.news = self.news.saturating_add(1);
+                    xaml::news();
+                }
+                self.answer();
                 Self::wait(&self.threads, context);
             }
             Event::Opened => {
@@ -283,10 +756,8 @@ where
                 self.fill = match fill::check(&mut self.checked, self.laid_out.get()) {
                     Checked::Again => Some(context.set_timeout(fill::BETWEEN, Event::Check)),
                     Checked::Ended(told) => {
-                        if let (Some(told), Some(unfilled)) =
-                            (told, self.unfilled.borrow().as_ref())
-                        {
-                            unfilled.call(told);
+                        if let (Some(unfilled), Some(told)) = (told, self.told.borrow().as_ref()) {
+                            told.call(Told::Unfilled(unfilled));
                         }
                         None
                     }
@@ -302,15 +773,63 @@ where
                 self.pause = None;
                 named::retry();
             }
+            // Counted by a timer on the window's queue from when the press was first held, so
+            // that a stall before the layer took the press does not count toward it.
+            Event::Holding => {
+                if self.long.is_none() {
+                    self.long = Self::long(context);
+                }
+            }
+            Event::Typed => {
+                for typed in typing::take() {
+                    match typed {
+                        Typed::Ended(outcome) => self.typed(outcome, context),
+                        Typed::Untaken => self.tell(Told::Lost(Unarrived {
+                            place: "a field".to_owned(),
+                            lost: Lost {
+                                keys: 1,
+                                taking: false,
+                            },
+                        })),
+                    }
+                }
+            }
+            Event::Long => {
+                for held in xaml::fields::waited(on_the_clock(clock::now())) {
+                    if let Some(told) = self.told.borrow().as_ref() {
+                        told.call(Told::Held(held));
+                    }
+                }
+                self.long = Self::long(context);
+            }
         }
     }
 
-    fn view(&self, _input: &Self::Input, context: &mut ViewContext<'_, Self>) -> View {
+    fn view(&self, _input: &Self::Input, context: &mut ViewContext<Self>) -> View {
+        // The reactor applies the drawing after this returns, and the effect below runs once it
+        // stands: in between, XAML moves the keyboard on from what the drawing disabled or
+        // collapsed.
+        xaml::seen::drawing();
         let messages = Messages {
-            sender: context.sender(),
+            sender: Some(context.sender()),
+            news: self.news,
         };
-        let ((window, asks), arrivals) =
-            arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)));
+        let (((window, asks, mut slips), arrivals), keyed) = keys::drawing(|| {
+            arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)))
+        });
+        slips.extend(keyed.into_iter().map(Slip::from));
+        self.drawings.set(self.drawings.get().wrapping_add(1));
+        // A field the drawing took out leaves once the drawing stands, which ends the wait of a
+        // press held for it.
+        context.use_effect(
+            "pamba-windows: the fields a drawing took out",
+            self.drawings.get(),
+            || {
+                xaml::fields::drawn();
+                xaml::seen::drawn();
+                None
+            },
+        );
         // The reactor runs this once this drawing stands, with every control and place it names
         // in place, and only where an ask of either was made since the drawing before.
         context.use_effect(
@@ -332,7 +851,25 @@ where
         }
         // The reactor reports the colour mode alone, so the mode goes to the watch, which reads
         // what else decides how Windows draws and tells the program of the two as one fact.
-        self.unfilled.replace(window.unfilled);
+        self.told.replace(window.told);
+        // A program's callback sends a message, and the reactor is inside this drawing's call
+        // while the view runs: a slip is told once the drawing stands.
+        if !slips.is_empty() {
+            self.slipped.set(self.slipped.get().wrapping_add(1));
+        }
+        let told = self.told.borrow().clone();
+        context.use_effect(
+            "pamba-windows: what the drawing slipped on",
+            self.slipped.get(),
+            move || {
+                if let Some(told) = told {
+                    for slip in slips {
+                        told.call(Told::Slip(slip));
+                    }
+                }
+                None
+            },
+        );
         let asks = window.appeared.is_some();
         watch::asks(window.appeared);
         if asks {
@@ -362,6 +899,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         watch::gone();
         named::gone();
         arrive::gone();
+        keys::gone();
         window_thread::gone();
         self.threads.end();
     }
@@ -370,7 +908,8 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// Opens `program`'s window and runs it until the window is closed.
 ///
 /// `effects` are the ones the program's construction asked for. `view` is called after every
-/// step, and what it returns is brought onto the screen by changing only what differs.
+/// step, and what it returns is brought onto the screen by changing only what differs. What
+/// in a drawing ends the program is in [`ui`](crate::ui)'s own documentation.
 ///
 /// # Errors
 ///
@@ -378,7 +917,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// executable nor installed - or ended the window itself.
 pub fn run<P, W, V>(program: P, effects: Vec<P::Effect>, performer: W, view: V) -> Result<(), Fault>
 where
-    P: Program + 'static,
+    P: Pressed + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
@@ -397,4 +936,261 @@ where
             message: error.message(),
         }
     })
+}
+
+/// The slips of one drawing of `view` over `program`, made on the calling thread with no window
+/// and no WinUI: what a case calls over every state a program can be in, to show that none draws
+/// so. Where a window of the program stands on the thread, its names, its asks and the keys its
+/// drawings gave twice are left as they were. The drawing's callbacks send nowhere, and the
+/// callback its window gives
+/// [`on_told`](Window::on_told) is not called.
+///
+/// ```
+/// use pamba_windows::ui::{Button, StackPanel};
+/// use pamba_windows::{Messages, Window, named, slips};
+///
+/// #[derive(Clone, Copy)]
+/// enum Basket {
+///     Empty,
+///     Full,
+/// }
+///
+/// fn view(basket: &Basket, _: &Messages<()>) -> Window {
+///     let pay = Button::new().content("Pay").element_ref(&named("pay"));
+///     match basket {
+///         Basket::Empty => Window::new(pay),
+///         Basket::Full => {
+///             let clear = Button::new().content("Clear").element_ref(&named("clear"));
+///             Window::new(StackPanel::new().children([pay.into(), clear.into()]))
+///         }
+///     }
+/// }
+///
+/// for basket in [Basket::Empty, Basket::Full] {
+///     assert_eq!(slips(&basket, view), []);
+/// }
+/// ```
+pub fn slips<P, M: 'static>(
+    program: &P,
+    view: impl FnOnce(&P, &Messages<M>) -> Window,
+) -> Vec<Slip> {
+    let messages = Messages {
+        sender: None,
+        news: 0,
+    };
+    named::apart(|| {
+        arrive::apart(|| {
+            keys::apart(|| {
+                let (((_window, _asks, mut slips), _arrivals), keyed) = keys::drawing(|| {
+                    arrive::drawing(|| named::drawing(|| view(program, &messages)))
+                });
+                slips.extend(keyed.into_iter().map(Slip::from));
+                slips
+            })
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use pamba::{GivenTo, Slip};
+    use windows_reactor::{
+        Button, Callback, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel, TextBlock, View,
+    };
+
+    use super::{Messages, slips};
+    use crate::keys::{self, keyed};
+    use crate::named::{self, named};
+    use crate::told::Told;
+    use crate::window::Window;
+
+    fn buttons(references: &[windows_reactor::ElementRef]) -> Window {
+        let buttons: Vec<View> = references
+            .iter()
+            .map(|reference| Button::new().content("Pay").element_ref(reference).into())
+            .collect();
+        Window::new(StackPanel::new().children(buttons))
+    }
+
+    #[test]
+    fn a_name_given_to_two_buttons_is_told_at_the_lines_that_gave_it() {
+        let lines = Cell::new((0, 0));
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let (first, at_first) = (named("pay"), line!());
+            let (again, at_again) = (named("pay"), line!());
+            lines.set((at_first, at_again));
+            buttons(&[first, again])
+        });
+        let [Slip::GivenTwice(twice)] = slipped.as_slice() else {
+            panic!("one name was given twice, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(
+            (twice.name.as_str(), twice.to, twice.times),
+            ("\"pay\"", GivenTo::Control, 2)
+        );
+        let (at_first, at_again) = lines.get();
+        assert_eq!(
+            (twice.first.file(), twice.first.line()),
+            (file!(), at_first),
+            "the first place told is not the drawing's"
+        );
+        assert_eq!(
+            (twice.again.file(), twice.again.line()),
+            (file!(), at_again),
+            "the second place told is not the drawing's"
+        );
+    }
+
+    #[test]
+    fn a_drawing_that_gives_each_name_once_slips_on_nothing() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            buttons(&[named("pay"), named("clear")])
+        });
+        assert_eq!(slipped, []);
+    }
+
+    #[test]
+    fn a_press_wired_in_a_drawing_with_no_window_is_made() {
+        let slipped = slips(&(), |(), messages: &Messages<()>| {
+            Window::new(
+                Button::new()
+                    .content("Pay")
+                    .element_ref(&named("pay"))
+                    .on_click(messages.press(())),
+            )
+        });
+        assert_eq!(slipped, []);
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_gives_its_slips_and_calls_no_callback() {
+        let called = Rc::new(Cell::new(0_u32));
+        let calls = Rc::clone(&called);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            buttons(&[named("pay"), named("pay")]).on_told(Callback::new(move |_: Told| {
+                calls.set(calls.get() + 1);
+            }))
+        });
+        assert_eq!(slipped.len(), 1, "the drawing's slips: {slipped:?}");
+        assert_eq!(called.get(), 0, "the window's callback was called");
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_leaves_the_standing_window_s_names_and_asks() {
+        named::stands(|| (), |_, _| ());
+        let (kept, asks, _) = named::drawing(|| named("pay"));
+        named::focus("pay");
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            named::focus("clear");
+            buttons(&[named("pay"), named("pay"), named("clear")])
+        });
+        assert_eq!(slipped.len(), 1, "the drawing's slips: {slipped:?}");
+        let (again, asks_after, slipped) = named::drawing(|| named("pay"));
+        named::gone();
+        assert!(
+            again == kept,
+            "the standing window's name lost its reference"
+        );
+        assert_eq!(
+            asks_after,
+            asks + 1,
+            "the asks of the standing window changed"
+        );
+        assert_eq!(
+            slipped,
+            [],
+            "the standing window was told of another drawing's slips"
+        );
+    }
+
+    /// The one place what a slip tells was given at, where it gives one place twice.
+    fn one_place(slipped: &[Slip]) -> (&str, GivenTo, u32, u32) {
+        let [Slip::GivenTwice(twice)] = slipped else {
+            panic!("one key was given twice, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(twice.first, twice.again, "a key is told at one place");
+        assert_eq!(
+            twice.first.file(),
+            file!(),
+            "the place told is not the drawing's"
+        );
+        (
+            twice.name.as_str(),
+            twice.to,
+            twice.times,
+            twice.first.line(),
+        )
+    }
+
+    #[test]
+    fn a_key_given_to_two_children_is_told_at_the_line_of_the_keyed_call() {
+        let line = Cell::new(0);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let ann = || ("ann", TextBlock::new());
+            let (rows, at) = (keyed([ann(), ann()]), line!());
+            line.set(at);
+            Window::new(StackPanel::new().keyed_children(rows))
+        });
+        assert_eq!(
+            one_place(&slipped),
+            ("\"ann\"", GivenTo::Child, 2, line.get())
+        );
+    }
+
+    #[test]
+    fn a_key_given_to_two_items_of_one_menu_is_told_at_the_line_of_the_keyed_call() {
+        let line = Cell::new(0);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let copy = || MenuItem::item("copy", "Copy");
+            let (acts, at) = (keyed([copy(), copy()]), line!());
+            line.set(at);
+            Window::new(
+                Button::new()
+                    .content("Edit")
+                    .menu(Menu::new(acts, Callback::new(|_: Key| ()))),
+            )
+        });
+        assert_eq!(
+            one_place(&slipped),
+            ("\"copy\"", GivenTo::MenuItem, 2, line.get())
+        );
+    }
+
+    /// Keys two children alike, at one place.
+    fn rows() -> Vec<KeyedView> {
+        keyed([(7_u64, TextBlock::new()), (7_u64, TextBlock::new())])
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_begins_no_run_of_the_standing_window_s() {
+        let ((), told) = keys::drawing(|| drop(rows()));
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(StackPanel::new().keyed_children(rows()))
+        });
+        keys::gone();
+        assert_eq!(told.len(), 1, "the standing window's drawing: {told:?}");
+        assert_eq!(
+            slipped.len(),
+            1,
+            "a drawing with no window was told as part of the standing window's run: {slipped:?}"
+        );
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_leaves_the_standing_window_s_runs() {
+        let ((), told) = keys::drawing(|| drop(rows()));
+        assert_eq!(
+            told.len(),
+            1,
+            "the standing window's first drawing: {told:?}"
+        );
+        let slipped = slips(&(), |(), _: &Messages<()>| Window::new(TextBlock::new()));
+        assert_eq!(slipped, []);
+        let ((), told) = keys::drawing(|| drop(rows()));
+        keys::gone();
+        assert_eq!(told, [], "another drawing broke the standing window's run");
+    }
 }

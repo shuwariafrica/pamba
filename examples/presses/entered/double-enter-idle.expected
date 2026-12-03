@@ -1,0 +1,3 @@
+mark: Enter twice at once in an empty Quick scan, nothing typed and nothing busy
+focus: "Quick scan" ControlType.Edit TextBox
+taken: quick scan, state quick ""; emptied, nothing kept busy

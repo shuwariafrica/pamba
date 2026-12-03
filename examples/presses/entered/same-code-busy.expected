@@ -1,0 +1,4 @@
+mark: 4006381333931 typed 5 ms apart into Scanned entry, then Enter, whose step empties it and keeps the thread busy; behind that stall the same code and Enter
+focus: "Scanned entry" ControlType.Edit TextBox
+taken: scanned, state scanned "4006381333931", scanned suggest ""; both emptied, the thread kept busy
+taken: scanned, state scanned "4006381333931", scanned suggest ""; both emptied, the thread kept busy

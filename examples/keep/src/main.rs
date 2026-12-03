@@ -30,7 +30,7 @@ mod shown {
     use std::io::Write as _;
     use std::path::PathBuf;
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Border, Button, StackPanel, TextBlock, TextBox, ThemeBrush, Thickness, WindowPlacement,
         WindowVisuals,
@@ -65,6 +65,15 @@ mod shown {
                     Vec::new()
                 }
             }
+        }
+    }
+
+    // No control here is wired as a press, so no press waits on what it asked for.
+    impl Pressed for Keep {
+        type Place = Never;
+
+        fn answered(&self) -> bool {
+            true
         }
     }
 

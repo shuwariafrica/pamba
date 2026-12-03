@@ -1,0 +1,990 @@
+//! What came under the person's hand, and when, so that no key of hers presses a control she
+//! cannot have seen, by the rule of [`press::unseen`](crate::press::unseen).
+//!
+//! The keyboard's coming is heard as Windows moves it, with its state and the kind of input behind
+//! it: a key of hers that moved it, or her pointer, is her own move. A move from code is put there
+//! by whatever made the drawing it stands in, a step of an input of hers or a turn of news, which
+//! the window's host says before each, only where the layer stands behind it: the layer's own ask,
+//! until Windows answers it. Every other move from code is hers: a screen reader, or any program
+//! working through UI Automation, moves the keyboard on her behalf. A drawing that disables or
+//! collapses what holds the keyboard has XAML move it on while the drawing is applied, with the
+//! state of her input before, and one that takes it out has XAML move it with no getting at all,
+//! found once the drawing is shown: either move is put by whatever made the drawing. A drawing can
+//! also leave the keyboard where it was and make what holds it another thing: the reactor lays out
+//! a list of views by place, so a control that held one press is given the next one's. Once each
+//! drawing is shown, the name a screen reader says of what holds the keyboard is read, and one
+//! other than it said before came there then, put by whatever made the drawing. Enter, and
+//! Space where no field holds the keyboard, are taken from a control that came under the keyboard
+//! by what made a drawing less than her double-press time before, at their going down and their
+//! release, unless she has typed into it since and her own input made the drawing.
+//!
+//! Every pointer rests somewhere: a mouse and a hovering pen where the root last heard one move, a
+//! finger and a pen that does not hover where they last touched. Once each drawing is shown, the
+//! control that stands at the resting place is read; one that is not the control read there before
+//! came there then, put by whatever made the drawing. A press of any pointer at the resting place,
+//! on that control, less than her double-press time after it came, is one she cannot have seen. A
+//! control whose press fires a click keeps it for that click, which hands it to the program's
+//! `unseen` where the control is wired with `press` and drops it otherwise; any other control has
+//! its capture of the pointer let go at the press, so that it takes nothing of it. A pointer that
+//! moved since the control came was aimed at it, and its press is hers.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+use windows_core::{HSTRING, Interface as _};
+
+use super::bindings::{
+    Button, ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject,
+    FocusInputDeviceKind, FocusManager, FocusState, FrameworkElement, GettingFocusEventArgs,
+    HyperlinkButton, MenuFlyoutItem, Point, PointerDeviceType, PointerRoutedEventArgs, Rect,
+    RepeatButton, ScrollView, ScrollViewer, UIElement, Visibility, VisualTreeHelper,
+};
+use super::{Control, control_of, peer, root};
+use crate::clock;
+use crate::press::{At, Came, Put, Since, unseen};
+
+struct Seen {
+    /// What made the newest drawing.
+    making: Put,
+    /// The layer's asks of the keyboard that Windows has not answered yet.
+    asking: u32,
+    /// A drawing is being applied: from its making until it stands.
+    applying: bool,
+    /// The control the last getting of the keyboard named.
+    holding: Option<Control>,
+    /// When the keyboard came to the control that holds it, and what put it there.
+    keyboard: Option<Came>,
+    /// The name a screen reader says of that control, as the keyboard's coming or the last drawing
+    /// shown left it; none where it could not be read.
+    named: Option<HSTRING>,
+    /// A key of hers typed into that control since.
+    typed: bool,
+    /// Where a mouse or a pen last rested, and the control read there once the last drawing was
+    /// shown, with when it came there and what put it; none where the pointer has moved since.
+    rest: Option<Point>,
+    resting: Option<(Control, Came)>,
+    /// When the pointer last came to rest somewhere new.
+    rested: Option<At>,
+    /// When a drawing stood that the resting place has not been read since: a pointer's going
+    /// down before the frame that reads it reads it itself.
+    unread: Option<At>,
+    /// The layer brought something into view or moved the keyboard since the last drawing shown:
+    /// a scroll seen at it is the layer's, not hers.
+    scrolled: bool,
+    /// The handler of the frame asked for after a drawing, until it comes.
+    asked: Option<windows_core::EventRevoker>,
+    /// Each control that takes a press, as the last drawing shown placed it.
+    placed: HashMap<Control, Placed>,
+}
+
+/// Where a control that takes a press stands, and since when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Placed {
+    /// Where it stands on the window.
+    window: Rect,
+    /// Where it stands in the content of the nearest area that scrolls it, where one does.
+    scrolled: Option<Rect>,
+    /// When a drawing made it, or moved it where it stands by anything but a scroll of hers.
+    since: At,
+}
+
+thread_local! {
+    static SEEN: RefCell<Seen> = RefCell::new(Seen {
+        making: Put::Step,
+        asking: 0,
+        applying: false,
+        holding: None,
+        keyboard: None,
+        named: None,
+        typed: false,
+        rest: None,
+        resting: None,
+        rested: None,
+        unread: None,
+        scrolled: false,
+        asked: None,
+        placed: HashMap::new(),
+    });
+}
+
+/// An ask of the layer's that the keyboard come to a control, outstanding until answered: the
+/// reactor carries the ask out on a later turn of the window's queue, and answers it, or gives it
+/// up, once Windows has made the move. Dropped unanswered, it is answered then.
+pub(crate) struct Asking {
+    open: Cell<bool>,
+}
+
+impl Asking {
+    /// Windows has answered the ask, or it was given up.
+    pub(crate) fn answered(&self) {
+        if self.open.replace(false) {
+            // The answer can be dropped as the thread ends, after its state has gone.
+            let _ = SEEN.try_with(|seen| {
+                let mut seen = seen.borrow_mut();
+                seen.asking = seen.asking.saturating_sub(1);
+            });
+        }
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.answered();
+    }
+}
+
+/// The layer is about to ask that the keyboard come to a control: until the ask is answered, a
+/// move from code is the drawing's maker's.
+pub(crate) fn asking() -> Asking {
+    SEEN.with_borrow_mut(|seen| seen.asking = seen.asking.saturating_add(1));
+    Asking {
+        open: Cell::new(true),
+    }
+}
+
+/// A drawing is being made: until it stands, a move away from what it disabled or collapsed is
+/// the drawing's maker's.
+pub(crate) fn drawing() {
+    SEEN.with_borrow_mut(|seen| seen.applying = true);
+}
+
+/// The window's host is about to step what `put` names: the drawings that follow are its.
+pub(crate) fn making(put: Put) {
+    SEEN.with_borrow_mut(|seen| seen.making = put);
+}
+
+/// The window has gone.
+pub(crate) fn gone() {
+    let asked = SEEN.with_borrow_mut(|seen| {
+        seen.making = Put::Step;
+        seen.asking = 0;
+        seen.applying = false;
+        seen.holding = None;
+        seen.keyboard = None;
+        seen.named = None;
+        seen.typed = false;
+        seen.rest = None;
+        seen.resting = None;
+        seen.rested = None;
+        seen.unread = None;
+        seen.scrolled = false;
+        seen.placed.clear();
+        seen.asked.take()
+    });
+    // Dropped outside the borrow: removing the handler calls into XAML.
+    drop(asked);
+}
+
+/// A drawing stands: at the next frame XAML renders, what stands at the pointer's resting place
+/// is read. Where XAML refuses the frame, nothing is read, and the control there is taken as one
+/// that stood: the rule errs to taking a press there.
+pub(crate) fn drawn() {
+    SEEN.with_borrow_mut(|seen| {
+        seen.applying = false;
+        seen.unread = Some(clock::now());
+    });
+    let asked = CompositionTarget::Rendering(|_, _| {
+        read_keyboard();
+        read_rest(false);
+        place_presses();
+        let asked = SEEN.with_borrow_mut(|seen| seen.asked.take());
+        drop(asked);
+    })
+    .ok();
+    let replaced = SEEN.with_borrow_mut(|seen| std::mem::replace(&mut seen.asked, asked));
+    drop(replaced);
+}
+
+/// What stands at the resting place now: a control other than the one read there before came
+/// there now. Read ahead of the frame, `layout` lays the drawing out first, since what a drawing
+/// applied has no place to be found at until it is laid out.
+fn read_rest(layout: bool) {
+    let Some(at) = SEEN.with_borrow_mut(|seen| {
+        seen.unread = None;
+        seen.rest
+    }) else {
+        return;
+    };
+    let content = root().and_then(|root| root.Content().ok());
+    let Some(content) = content else {
+        return;
+    };
+    if layout {
+        // Where XAML refuses, the read finds what the last layout placed.
+        let _ = content.UpdateLayout();
+    }
+    let found = VisualTreeHelper::FindAllElementsInHostCoordinatesPoint(at, &content, false)
+        .ok()
+        .and_then(|found| {
+            found.into_iter().find_map(|element| {
+                element
+                    .cast::<XamlControl>()
+                    .ok()
+                    .and_then(|control| control_of(control.cast().ok()))
+            })
+        });
+    let now = clock::now();
+    SEEN.with_borrow_mut(|seen| {
+        let making = seen.making;
+        seen.resting = match (found, seen.resting) {
+            (Some(control), Some((was, came))) if was == control => Some((control, came)),
+            (Some(control), _) => Some((
+                control,
+                Came {
+                    at: now,
+                    by: making,
+                },
+            )),
+            (None, _) => None,
+        };
+    });
+}
+
+/// Walks the window's content for every control that takes a press, and keeps where each stands:
+/// one that is new, or stands elsewhere than the last drawing placed it, was made or moved now,
+/// unless a scroll of hers alone moved it.
+fn place_presses() {
+    let Some(content) = root().and_then(|root| root.Content().ok()) else {
+        return;
+    };
+    let mut found = Vec::new();
+    super::walk(|element| {
+        if element.cast::<ButtonBase>().is_ok()
+            && let Some(control) = control_of(element.cast().ok())
+            && let Some(window) = bounds(element, &content)
+        {
+            found.push((control, element.clone(), window));
+        }
+        None::<()>
+    });
+    let now = clock::now();
+    let (before, hers) = SEEN.with_borrow_mut(|seen| {
+        let hers = !seen.scrolled && seen.making != Put::News;
+        seen.scrolled = false;
+        (std::mem::take(&mut seen.placed), hers)
+    });
+    // Where a control stands in what scrolls it is read only where it moved on the window.
+    let placed = found
+        .into_iter()
+        .map(|(control, element, window)| {
+            let was = before.get(&control).copied();
+            let scrolled = match was {
+                Some(was) if same(&was.window, &window) => was.scrolled,
+                _ => in_scroll(&element),
+            };
+            (control, since(was, window, scrolled, hers, now))
+        })
+        .collect();
+    SEEN.with_borrow_mut(|seen| seen.placed = placed);
+}
+
+/// Where a control now at `window`, and at `scrolled` in what scrolls it, stands since: as it was
+/// where it has not moved, or where a scroll of hers alone moved it, `hers`; else `now`.
+fn since(was: Option<Placed>, window: Rect, scrolled: Option<Rect>, hers: bool, now: At) -> Placed {
+    let stood = was.is_some_and(|was| {
+        same(&was.window, &window)
+            || (hers
+                && was
+                    .scrolled
+                    .zip(scrolled)
+                    .is_some_and(|(was, now)| same(&was, &now)))
+    });
+    Placed {
+        window,
+        scrolled,
+        since: match was {
+            Some(was) if stood => was.since,
+            _ => now,
+        },
+    }
+}
+
+/// Where `element` stands in the content of the nearest area that scrolls it: where it stands in
+/// the area, moved by how far the area is scrolled.
+fn in_scroll(element: &DependencyObject) -> Option<Rect> {
+    let mut at = VisualTreeHelper::GetParent(element).ok();
+    while let Some(area) = at {
+        let offset = area
+            .cast::<ScrollViewer>()
+            .and_then(|area| Ok((area.HorizontalOffset()?, area.VerticalOffset()?)))
+            .or_else(|_| {
+                area.cast::<ScrollView>()
+                    .and_then(|area| Ok((area.HorizontalOffset()?, area.VerticalOffset()?)))
+            });
+        if let Ok((across, down)) = offset {
+            let shown = bounds(element, &area.cast::<UIElement>().ok()?)?;
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "an offset on the screen is far inside an `f32`'s range"
+            )]
+            return Some(Rect {
+                X: shown.X + across as f32,
+                Y: shown.Y + down as f32,
+                ..shown
+            });
+        }
+        at = VisualTreeHelper::GetParent(&area).ok();
+    }
+    None
+}
+
+/// The layer brings something into view or moves the keyboard: a scroll seen at the next drawing
+/// is the layer's.
+pub(crate) fn scrolling() {
+    SEEN.with_borrow_mut(|seen| seen.scrolled = true);
+}
+
+/// When the pointer last came to rest somewhere new.
+pub(crate) fn rested() -> Option<At> {
+    SEEN.with_borrow(|seen| seen.rested)
+}
+
+/// Where `element` stands on the window's content.
+fn bounds(element: &DependencyObject, content: &UIElement) -> Option<Rect> {
+    let sized = element.cast::<FrameworkElement>().ok()?;
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a size on the screen is far inside an `f32`'s range"
+    )]
+    let own = Rect {
+        X: 0.0,
+        Y: 0.0,
+        Width: sized.ActualWidth().ok()? as f32,
+        Height: sized.ActualHeight().ok()? as f32,
+    };
+    element
+        .cast::<UIElement>()
+        .ok()?
+        .TransformToVisual(content)
+        .and_then(|transform| transform.TransformBounds(own))
+        .ok()
+}
+
+/// Whether two places are one, to the pixel: a layout pass may move a control by less.
+fn same(one: &Rect, other: &Rect) -> bool {
+    (one.X - other.X).abs() < 1.0
+        && (one.Y - other.Y).abs() < 1.0
+        && (one.Width - other.Width).abs() < 1.0
+        && (one.Height - other.Height).abs() < 1.0
+}
+
+/// When a drawing made `control`, or moved it where it stands, where the last drawing shown placed
+/// it; none where no walk has found it.
+pub(crate) fn placed(control: Control) -> Option<At> {
+    SEEN.with_borrow(|seen| seen.placed.get(&control).map(|placed| placed.since))
+}
+
+/// A pointer moved: where a mouse or a pen moved, it rests there now, and what stands there is
+/// read at the next drawing shown.
+pub(super) fn moved(args: &PointerRoutedEventArgs) {
+    let point = args.GetCurrentPoint(None::<&UIElement>).ok();
+    let resting = point.as_ref().is_some_and(|point| {
+        point
+            .PointerDeviceType()
+            .is_ok_and(|kind| kind == PointerDeviceType::Mouse || kind == PointerDeviceType::Pen)
+    });
+    let at = point.and_then(|point| point.Position().ok());
+    SEEN.with_borrow_mut(|seen| {
+        if resting && seen.rest != at {
+            seen.rest = at;
+            seen.resting = None;
+            seen.rested = Some(clock::now());
+        }
+    });
+}
+
+/// What a pointer's going down comes to, where it fell on what she cannot have seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Down {
+    /// She can have seen what it fell on.
+    Seen,
+    /// It fell on a control whose press fires a click, which carries it to its judgement.
+    Unseen,
+    /// It fell on a control that changes itself at its release, which takes nothing of it.
+    TakenAway,
+}
+
+/// A pointer of any kind went down at `made`: where it rests where the control it fell on came
+/// under it, by no input of hers, less than her double-press time before, she cannot have seen
+/// that control. A mouse and a hovering pen rest where they last moved; a finger, and a pen that
+/// does not hover, where they last touched, so that this contact is where it rests from now. A
+/// control whose press fires a click keeps the press for its click to judge; any other has its
+/// capture of the pointer let go, so that it takes nothing of the press.
+pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> Down {
+    // A drawing that stood after she made this press and before the frame that reads the resting
+    // place came under her pointer too late for her to have seen it.
+    if SEEN.with_borrow(|seen| seen.unread.is_some()) {
+        read_rest(true);
+    }
+    let at = args
+        .GetCurrentPoint(None::<&UIElement>)
+        .and_then(|point| point.Position())
+        .ok();
+    let source = super::source(args);
+    let unseen_here = control_of(source.clone()).is_some_and(|control| {
+        SEEN.with_borrow(|seen| {
+            seen.resting.is_some_and(|(rested, came)| {
+                rested == control
+                    && unseen(
+                        came,
+                        made,
+                        0,
+                        clock::double_press(),
+                        Since::Pointer { rested: true },
+                    )
+            })
+        })
+    });
+    SEEN.with_borrow_mut(|seen| {
+        if at.is_some() && seen.rest != at {
+            seen.rest = at;
+            seen.resting = None;
+            seen.rested = Some(made);
+        }
+    });
+    if !unseen_here {
+        return Down::Seen;
+    }
+    let Some(element) = control_element(source) else {
+        return Down::Seen;
+    };
+    if fires_click(&element) {
+        return Down::Unseen;
+    }
+    // Where XAML refuses, the control takes the press, as it would have.
+    let _ = element.ReleasePointerCaptures();
+    Down::TakenAway
+}
+
+/// Whether `control` is of a kind whose press fires a click: a button, a hyperlink, a repeating
+/// button or a menu's item. Every other kind, a kind added later among them, changes itself at its
+/// release.
+fn fires_click(control: &UIElement) -> bool {
+    control.cast::<Button>().is_ok()
+        || control.cast::<HyperlinkButton>().is_ok()
+        || control.cast::<RepeatButton>().is_ok()
+        || control.cast::<MenuFlyoutItem>().is_ok()
+}
+
+/// The control `element` stands in, itself included, as an element.
+fn control_element(element: Option<windows_core::IInspectable>) -> Option<UIElement> {
+    let mut at = element?.cast::<DependencyObject>().ok();
+    while let Some(element) = at {
+        if element.cast::<XamlControl>().is_ok() {
+            return element.cast::<UIElement>().ok();
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    None
+}
+
+/// The keyboard is getting a control.
+pub(super) fn getting(getting: &GettingFocusEventArgs) {
+    let Ok(state) = getting.FocusState() else {
+        return;
+    };
+    let device = getting.InputDevice().unwrap_or(FocusInputDeviceKind::None);
+    let left = leaving(getting.OldFocusedElement().ok());
+    let element = getting
+        .NewFocusedElement()
+        .ok()
+        .and_then(|element| element.cast().ok());
+    let (to, named) = (control_of(element.clone()), name_of(element));
+    let at = clock::now();
+    SEEN.with_borrow_mut(|seen| {
+        let Some(by) = put(state, device, behind(seen, left)) else {
+            return;
+        };
+        seen.keyboard = Some(Came { at, by });
+        seen.holding = to;
+        seen.named = named;
+        seen.typed = false;
+    });
+}
+
+/// What became of the element the keyboard leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    /// It can hold the keyboard still.
+    Standing,
+    /// It is disabled, or stands in a collapsed element: XAML moves the keyboard on from it, with
+    /// the state of the input before.
+    Unable,
+}
+
+/// What the layer stands behind a move of the keyboard with, and what made the drawing it stands
+/// in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Behind {
+    Nothing,
+    /// The layer's own ask, not yet answered.
+    Ask(Put),
+    /// A drawing being applied that left the keyboard where it can no longer stand.
+    Drawing(Put),
+}
+
+fn behind(seen: &Seen, left: Left) -> Behind {
+    if seen.applying && left == Left::Unable {
+        Behind::Drawing(seen.making)
+    } else if seen.asking > 0 {
+        Behind::Ask(seen.making)
+    } else {
+        Behind::Nothing
+    }
+}
+
+/// What put the keyboard where a move of `state`, from `device`, brought it: none where the move
+/// leaves the keyboard nowhere.
+fn put(state: FocusState, device: FocusInputDeviceKind, behind: Behind) -> Option<Put> {
+    if state == FocusState::Unfocused {
+        return None;
+    }
+    let her_hand = state == FocusState::Pointer
+        || (state == FocusState::Keyboard && device == FocusInputDeviceKind::Keyboard);
+    Some(match behind {
+        Behind::Drawing(maker) => maker,
+        _ if her_hand => Put::Her,
+        Behind::Ask(maker) => maker,
+        Behind::Nothing => Put::Her,
+    })
+}
+
+/// Whether `element`, which the keyboard leaves, can still hold it.
+fn leaving(element: Option<DependencyObject>) -> Left {
+    let Some(element) = element else {
+        return Left::Standing;
+    };
+    // A control is disabled by a disabled control above it as well.
+    if element
+        .cast::<XamlControl>()
+        .and_then(|control| control.IsEnabled())
+        .is_ok_and(|enabled| !enabled)
+    {
+        return Left::Unable;
+    }
+    let mut at = Some(element);
+    while let Some(element) = at {
+        if element
+            .cast::<UIElement>()
+            .and_then(|element| element.Visibility())
+            .is_ok_and(|shown| shown == Visibility::Collapsed)
+        {
+            return Left::Unable;
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    Left::Standing
+}
+
+/// What holds the keyboard as a drawing is shown. XAML moves the keyboard from a control a drawing
+/// took out without telling of a getting, so a control other than the one the last getting named
+/// came there now, put by whatever made the drawing; and so did the same control named otherwise.
+fn read_keyboard() {
+    let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
+    let (now, named) = (control_of(element.clone()), name_of(element));
+    let at = clock::now();
+    SEEN.with_borrow_mut(|seen| shown(seen, now, named, at));
+}
+
+/// The keyboard stands at `now`, named `named`, as a drawing is shown at `at`.
+fn shown(seen: &mut Seen, now: Option<Control>, named: Option<HSTRING>, at: At) {
+    let moved = moved_unheard(seen.holding, now);
+    if moved || renamed(seen.holding, now, seen.named.as_ref(), named.as_ref()) {
+        seen.keyboard = Some(Came {
+            at,
+            by: seen.making,
+        });
+        seen.holding = now;
+        seen.typed = false;
+    }
+    if moved || (now.is_some() && now == seen.holding) {
+        seen.named = named;
+    }
+}
+
+/// Whether the keyboard stands at a control other than the one its last getting named.
+fn moved_unheard(holding: Option<Control>, now: Option<Control>) -> bool {
+    holding.is_some() && now.is_some() && holding != now
+}
+
+/// Whether the control the last getting named still holds the keyboard under another name. A name
+/// that could not be read either time changes nothing: the rule errs to taking a press there.
+fn renamed(
+    holding: Option<Control>,
+    now: Option<Control>,
+    was: Option<&HSTRING>,
+    named: Option<&HSTRING>,
+) -> bool {
+    holding.is_some() && holding == now && was.zip(named).is_some_and(|(was, named)| was != named)
+}
+
+/// The name a screen reader says of the control `element` stands in.
+fn name_of(element: Option<windows_core::IInspectable>) -> Option<HSTRING> {
+    peer(&control_element(element)?)?.GetName().ok()
+}
+
+/// A field holding the keyboard took a character of hers.
+pub(super) fn typed() {
+    SEEN.with_borrow_mut(|seen| seen.typed = true);
+}
+
+/// Whether a key's press on `control` follows her typing into it: the step of an input of hers
+/// brought the keyboard to it, and a key of hers typed into it since.
+pub(crate) fn typed_into(control: Control) -> bool {
+    SEEN.with_borrow(|seen| {
+        seen.typed
+            && seen.holding == Some(control)
+            && seen.keyboard.is_some_and(|came| came.by == Put::Step)
+    })
+}
+
+/// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether it
+/// is taken from what holds the keyboard as a press on what she cannot have seen.
+pub(super) fn key(code: i32, in_field: bool, made: crate::press::At) -> bool {
+    if !super::typing::presses(code, in_field) {
+        return false;
+    }
+    SEEN.with_borrow(|seen| {
+        seen.keyboard.is_some_and(|came| {
+            unseen(
+                came,
+                made,
+                clock::KEY_GRAIN,
+                clock::double_press(),
+                Since::Keys { typed: seen.typed },
+            )
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::typing::{ENTER, given};
+    use windows_core::HSTRING;
+
+    use super::{
+        Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Placed, Put, Rect, SEEN,
+        asking, behind, drawing, key, making, moved_unheard, put, renamed, shown, since,
+        typed_into,
+    };
+    use crate::ahead::{Arrival, Struck, Window};
+    use crate::clock;
+    use crate::press::At;
+
+    const CAME: At = At(1_000_000);
+
+    /// The keyboard came to a field at `CAME` by the layer's ask in a step, and what she typed
+    /// ahead, "1234", is set there, reading back as `read_back` says.
+    fn typed_ahead_given(read_back: bool) {
+        SEEN.with_borrow_mut(|seen| {
+            seen.keyboard = Some(Came {
+                at: CAME,
+                by: Put::Step,
+            });
+            seen.typed = false;
+        });
+        let mut window = Window::opened(CAME, []);
+        "1234"
+            .chars()
+            .for_each(|typed| window.struck(CAME, Struck::Typed(typed)));
+        let Arrival::Give(giving) = window.arrived(true) else {
+            panic!("a window holding only typing is given");
+        };
+        given(giving, read_back);
+    }
+
+    #[test]
+    fn an_enter_after_her_typing_given_in_a_field_presses_what_she_has_seen() {
+        typed_ahead_given(true);
+        assert!(!key(ENTER, true, At(CAME.0 + 1)));
+    }
+
+    #[test]
+    fn typing_that_did_not_stand_in_the_field_leaves_the_door_shut_to_an_enter() {
+        typed_ahead_given(false);
+        assert!(key(ENTER, true, At(CAME.0 + 1)));
+    }
+
+    /// The keyboard came to `HELD` at `CAME`, put there as `by` says, with a key of hers typed into
+    /// it since or not.
+    fn came_to_held(by: Put, typed: bool) {
+        SEEN.with_borrow_mut(|seen| {
+            seen.keyboard = Some(Came { at: CAME, by });
+            seen.holding = Some(HELD);
+            seen.typed = typed;
+        });
+    }
+
+    #[test]
+    fn a_key_follows_her_typing_only_in_the_field_her_own_step_brought_the_keyboard_to() {
+        came_to_held(Put::Step, true);
+        assert!(typed_into(HELD));
+        assert!(
+            !typed_into(Control(8)),
+            "another control than the one typed into"
+        );
+        came_to_held(Put::Step, false);
+        assert!(!typed_into(HELD), "nothing typed");
+        came_to_held(Put::News, true);
+        assert!(!typed_into(HELD), "news brought the keyboard");
+        came_to_held(Put::Her, true);
+        assert!(!typed_into(HELD), "her own move brought the keyboard");
+    }
+
+    fn now(left: Left) -> Behind {
+        SEEN.with_borrow(|seen| behind(seen, left))
+    }
+
+    #[test]
+    fn a_move_by_her_pointer_or_a_key_of_hers_is_hers_unless_a_drawing_left_it_nowhere() {
+        for behind in [
+            Behind::Nothing,
+            Behind::Ask(Put::Step),
+            Behind::Ask(Put::News),
+        ] {
+            let pointer = put(FocusState::Pointer, FocusInputDeviceKind::Mouse, behind);
+            assert_eq!(pointer, Some(Put::Her));
+            let key = put(FocusState::Keyboard, FocusInputDeviceKind::Keyboard, behind);
+            assert_eq!(key, Some(Put::Her));
+        }
+    }
+
+    #[test]
+    fn a_move_from_what_a_drawing_disabled_is_the_drawings_whatever_its_state() {
+        for maker in [Put::Step, Put::News] {
+            let key = put(
+                FocusState::Keyboard,
+                FocusInputDeviceKind::Keyboard,
+                Behind::Drawing(maker),
+            );
+            assert_eq!(key, Some(maker));
+            let code = put(
+                FocusState::Programmatic,
+                FocusInputDeviceKind::None,
+                Behind::Drawing(maker),
+            );
+            assert_eq!(code, Some(maker));
+        }
+    }
+
+    #[test]
+    fn a_move_from_code_the_layer_asked_for_is_the_drawings_maker() {
+        for maker in [Put::Step, Put::News] {
+            let asked = put(
+                FocusState::Programmatic,
+                FocusInputDeviceKind::None,
+                Behind::Ask(maker),
+            );
+            assert_eq!(asked, Some(maker));
+            let keyless = put(
+                FocusState::Keyboard,
+                FocusInputDeviceKind::None,
+                Behind::Ask(maker),
+            );
+            assert_eq!(keyless, Some(maker));
+        }
+    }
+
+    #[test]
+    fn a_move_from_code_the_layer_does_not_stand_behind_is_hers() {
+        let reader = put(
+            FocusState::Programmatic,
+            FocusInputDeviceKind::None,
+            Behind::Nothing,
+        );
+        assert_eq!(reader, Some(Put::Her));
+        let keyless = put(
+            FocusState::Keyboard,
+            FocusInputDeviceKind::None,
+            Behind::Nothing,
+        );
+        assert_eq!(keyless, Some(Put::Her));
+    }
+
+    #[test]
+    fn a_move_that_leaves_the_keyboard_nowhere_puts_nothing() {
+        let gone = put(
+            FocusState::Unfocused,
+            FocusInputDeviceKind::None,
+            Behind::Drawing(Put::Step),
+        );
+        assert_eq!(gone, None);
+    }
+
+    #[test]
+    fn the_layer_stands_behind_moves_while_an_ask_of_its_own_waits_for_its_answer() {
+        making(Put::News);
+        assert_eq!(now(Left::Standing), Behind::Nothing);
+        let first = asking();
+        let second = asking();
+        assert_eq!(now(Left::Standing), Behind::Ask(Put::News));
+        first.answered();
+        drop(first);
+        assert_eq!(now(Left::Standing), Behind::Ask(Put::News));
+        second.answered();
+        assert_eq!(now(Left::Standing), Behind::Nothing);
+    }
+
+    #[test]
+    fn an_ask_dropped_unanswered_stands_behind_nothing_more() {
+        let dropped = asking();
+        assert_eq!(now(Left::Standing), Behind::Ask(Put::Step));
+        drop(dropped);
+        assert_eq!(now(Left::Standing), Behind::Nothing);
+    }
+
+    #[test]
+    fn a_drawing_stands_behind_a_move_only_from_what_it_left_unable() {
+        making(Put::Step);
+        assert_eq!(now(Left::Unable), Behind::Nothing);
+        drawing();
+        assert_eq!(now(Left::Standing), Behind::Nothing);
+        assert_eq!(now(Left::Unable), Behind::Drawing(Put::Step));
+        let _asked = asking();
+        assert_eq!(now(Left::Unable), Behind::Drawing(Put::Step));
+    }
+
+    const HELD: Control = Control(7);
+
+    /// Her own move brought the keyboard at `CAME` to `HELD`, named `name`; then a drawing that
+    /// `maker` made is shown at `CAME` plus `after`, the keyboard still at `HELD`, named `then`.
+    /// Says whether an Enter half her double-press time after that drawing is taken from `HELD`.
+    fn shown_then_entered(maker: Put, name: &str, then: &str, after: u64) -> bool {
+        SEEN.with_borrow_mut(|seen| {
+            seen.keyboard = Some(Came {
+                at: CAME,
+                by: Put::Her,
+            });
+            seen.holding = Some(HELD);
+            seen.named = Some(HSTRING::from(name));
+            seen.typed = false;
+        });
+        making(maker);
+        let drawn = At(CAME.0 + after);
+        SEEN.with_borrow_mut(|seen| shown(seen, Some(HELD), Some(HSTRING::from(then)), drawn));
+        key(ENTER, false, At(drawn.0 + clock::double_press() / 2))
+    }
+
+    #[test]
+    fn a_press_her_step_gives_the_control_she_pressed_is_another_she_has_not_seen() {
+        assert!(shown_then_entered(
+            Put::Step,
+            "Gone on press",
+            "Unable on press",
+            1
+        ));
+    }
+
+    #[test]
+    fn news_that_lays_another_press_under_her_keyboard_is_unseen_however_she_came() {
+        assert!(shown_then_entered(
+            Put::News,
+            "Remove, Consultation",
+            "Remove, Massage",
+            1
+        ));
+    }
+
+    #[test]
+    fn a_drawing_that_leaves_her_press_as_it_was_takes_nothing_from_her_enter() {
+        assert!(!shown_then_entered(Put::Step, "Pay", "Pay", 1));
+        assert!(!shown_then_entered(Put::News, "Pay", "Pay", 1));
+    }
+
+    #[test]
+    fn the_press_under_her_keyboard_is_known_by_its_new_name_once_shown() {
+        let double = clock::double_press();
+        assert!(shown_then_entered(
+            Put::News,
+            "Gone on press",
+            "Unable on press",
+            1
+        ));
+        // Past her double-press time the press is hers to have seen; a later drawing that leaves
+        // it as shown holds nothing.
+        let later = At(CAME.0 + 2 * double);
+        SEEN.with_borrow_mut(|seen| {
+            shown(
+                seen,
+                Some(HELD),
+                Some(HSTRING::from("Unable on press")),
+                later,
+            );
+        });
+        assert!(!key(ENTER, false, At(later.0 + double / 2)));
+    }
+
+    #[test]
+    fn a_name_that_could_not_be_read_moves_nothing() {
+        let (name, other) = (HSTRING::from("Pay"), HSTRING::from("Cancel"));
+        assert!(renamed(Some(HELD), Some(HELD), Some(&name), Some(&other)));
+        assert!(!renamed(Some(HELD), Some(HELD), None, Some(&other)));
+        assert!(!renamed(Some(HELD), Some(HELD), Some(&name), None));
+        assert!(!renamed(
+            Some(HELD),
+            Some(Control(8)),
+            Some(&name),
+            Some(&other)
+        ));
+        assert!(!renamed(None, None, Some(&name), Some(&other)));
+    }
+
+    #[test]
+    fn the_keyboard_found_elsewhere_than_its_last_getting_moved_unheard() {
+        let (one, other) = (Some(Control(1)), Some(Control(2)));
+        assert!(moved_unheard(one, other));
+        assert!(!moved_unheard(one, one));
+        assert!(!moved_unheard(None, other));
+        assert!(!moved_unheard(one, None));
+    }
+
+    fn at(x: f32, y: f32) -> Rect {
+        Rect {
+            X: x,
+            Y: y,
+            Width: 80.0,
+            Height: 32.0,
+        }
+    }
+
+    #[test]
+    fn a_control_her_own_scroll_alone_moved_stands_since_it_came() {
+        let was = Placed {
+            window: at(10.0, 200.0),
+            scrolled: Some(at(10.0, 600.0)),
+            since: At(5),
+        };
+        let scrolled = Some(at(10.0, 600.0));
+        assert_eq!(
+            since(Some(was), at(10.0, 120.0), scrolled, true, At(90)).since,
+            At(5),
+            "her scroll was taken as a drawing that moved the control under her"
+        );
+        assert_eq!(
+            since(Some(was), at(10.0, 120.0), scrolled, false, At(90)).since,
+            At(90),
+            "the layer's scroll, or news in the same frame, left the control as it stood"
+        );
+        assert_eq!(
+            since(
+                Some(was),
+                at(10.0, 120.0),
+                Some(at(10.0, 520.0)),
+                true,
+                At(90)
+            )
+            .since,
+            At(90),
+            "a control the drawing moved inside what scrolls it was kept as it stood"
+        );
+        assert_eq!(
+            since(None, at(10.0, 120.0), scrolled, true, At(90)).since,
+            At(90)
+        );
+        assert_eq!(
+            since(Some(was), at(10.0, 200.0), None, false, At(90)).since,
+            At(5),
+            "a control that did not move was taken as moved"
+        );
+    }
+}

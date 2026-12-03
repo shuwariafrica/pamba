@@ -1,0 +1,9 @@
+wait 1500
+front presses
+wait 600
+mark a press made after the drawing is shown
+click Press
+wait 1000
+click Press
+wait 1000
+taken

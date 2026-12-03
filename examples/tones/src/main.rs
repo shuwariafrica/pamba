@@ -29,7 +29,7 @@ mod shown {
     use std::io::Write as _;
     use std::path::PathBuf;
 
-    use pamba::{Never, Performer, Program, Running, Sender};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
         Appearance, Border, FillColor, HorizontalAlignment, Orientation, StackPanel, TextBlock,
         ThemeBrush, Thickness, VerticalAlignment, View, WindowPlacement, WindowVisuals,
@@ -72,6 +72,15 @@ mod shown {
                     vec![Effect::Note(format!("told {}: {appearance:?}", self.told))]
                 }
             }
+        }
+    }
+
+    // No control here is wired as a press, so no press waits on what it asked for.
+    impl Pressed for Tones {
+        type Place = Never;
+
+        fn answered(&self) -> bool {
+            true
         }
     }
 

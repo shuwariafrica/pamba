@@ -1,0 +1,27 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+find Quick scan
+mark 4006381333931 and Enter typed 5 ms apart into Quick scan, whose step empties it and keeps nothing busy; 100 ms later 1234567890128 and Enter
+click Quick scan
+wait 300
+type 4006381333931 5
+key Enter
+wait 100
+type 1234567890128 5
+key Enter
+wait 2000
+focus
+taken

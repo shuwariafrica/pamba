@@ -1,0 +1,15 @@
+wait 1500
+front presses
+wait 600
+mark an item of the menu chosen by the mouse
+click Visit
+wait 1000
+click Move
+wait 1500
+taken
+mark an item of the menu chosen by Enter
+click Visit
+wait 1000
+key Enter
+wait 1500
+taken

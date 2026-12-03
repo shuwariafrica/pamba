@@ -8,7 +8,9 @@
 //! the answer.
 
 use std::cell::RefCell;
+use std::fmt::Debug;
 use std::hash::Hash;
+use std::panic::Location;
 use std::rc::Rc;
 
 use pamba::{Asks, Places};
@@ -53,11 +55,15 @@ impl Arrivals {
         }
     }
 
-    /// The tag of the place this drawing calls `name`: one the layer makes, unlike anything a
-    /// program would write.
-    fn tag<K: Hash + Eq + 'static>(&mut self, name: K) -> Rc<str> {
+    /// The tag of the place this drawing calls `name` at `at`: one the layer makes, unlike
+    /// anything a program would write.
+    fn tag<K: Hash + Eq + Debug + 'static>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+    ) -> Rc<str> {
         let last = &mut self.last;
-        self.tags.named(name, || {
+        self.tags.named(name, at, || {
             *last += 1;
             Rc::from(format!("pamba.place.{last}"))
         })
@@ -121,6 +127,21 @@ pub(crate) fn gone() {
     ARRIVALS.with_borrow_mut(|arrivals| *arrivals = None);
 }
 
+/// Runs `make` with places of its own, which no window stands for and no ask of which is carried
+/// out; what a window standing on this thread asked is as it was once it returns, or once it
+/// unwinds.
+pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Arrivals>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let standing = self.0.take();
+            ARRIVALS.with_borrow_mut(|arrivals| *arrivals = standing);
+        }
+    }
+    let _restore = Restore(ARRIVALS.with_borrow_mut(|arrivals| arrivals.replace(Arrivals::new())));
+    make()
+}
+
 /// Makes one drawing: the places `draw` gives are kept, and those the drawing before gave and this
 /// one did not are dropped. Gives what `draw` made and the count of asks made so far.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64) {
@@ -133,7 +154,8 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64) {
     let drawn = draw();
     let made = ARRIVALS.with_borrow_mut(|arrivals| {
         arrivals.as_mut().map_or(0, |arrivals| {
-            arrivals.tags.end();
+            // A place given twice is told of by the names' own places, which see every giving.
+            let _ = arrivals.tags.end();
             arrivals.made()
         })
     });
@@ -188,7 +210,7 @@ fn perform(due: &[Act]) {
 /// ```no_run
 /// use pamba_windows::ui::TextBlock;
 ///
-/// #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// enum Place {
 ///     Refusal,
 /// }
@@ -196,10 +218,12 @@ fn perform(due: &[Act]) {
 /// // In the drawing: what the program answered, where it is brought into view.
 /// let notice = pamba_windows::place(Place::Refusal, TextBlock::new().text("That day is full"));
 /// ```
-pub fn place<K: Hash + Eq + Clone + 'static>(name: K, content: impl Into<View>) -> Border {
+#[track_caller]
+pub fn place<K: Hash + Eq + Debug + Clone + 'static>(name: K, content: impl Into<View>) -> Border {
     let reference = named::place(name.clone());
-    let tag =
-        ARRIVALS.with_borrow_mut(|arrivals| arrivals.as_mut().map(|arrivals| arrivals.tag(name)));
+    let at = Location::caller();
+    let tag = ARRIVALS
+        .with_borrow_mut(|arrivals| arrivals.as_mut().map(|arrivals| arrivals.tag(name, at)));
     let border = Border::new().content(content).element_ref(&reference);
     match tag {
         Some(tag) => border.automation_id(&*tag),
@@ -224,7 +248,7 @@ pub fn place<K: Hash + Eq + Clone + 'static>(name: K, content: impl Into<View>) 
 /// out.
 ///
 /// ```no_run
-/// # #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+/// # #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 /// # enum Place { Refusal }
 /// # enum Effect { Arrived { place: Place, said: String } }
 /// # fn perform(effect: Effect) {
@@ -267,9 +291,15 @@ pub fn announce(words: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Act, Arrivals};
+    use std::panic::Location;
 
-    #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+    use windows_reactor::TextBlock;
+
+    use super::{ARRIVALS, Act, Arrivals, bring_into_view, drawing, place};
+    use crate::host::{Messages, slips};
+    use crate::window::Window;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     enum Place {
         Refusal,
         Result,
@@ -279,9 +309,9 @@ mod tests {
     fn drawn(arrivals: &mut Arrivals, places: &[Place]) {
         arrivals.tags.begin();
         for place in places {
-            arrivals.tag(*place);
+            arrivals.tag(*place, Location::caller());
         }
-        arrivals.tags.end();
+        assert_eq!(arrivals.tags.end(), [], "a place was told as given twice");
     }
 
     fn reached() -> Arrivals {
@@ -398,15 +428,35 @@ mod tests {
     fn a_place_keeps_its_tag_from_drawing_to_drawing_and_another_place_has_another() {
         let mut arrivals = Arrivals::new();
         arrivals.tags.begin();
-        let refusal = arrivals.tag(Place::Refusal);
-        let result = arrivals.tag(Place::Result);
-        arrivals.tags.end();
+        let refusal = arrivals.tag(Place::Refusal, Location::caller());
+        let result = arrivals.tag(Place::Result, Location::caller());
+        assert_eq!(arrivals.tags.end(), [], "a place was told as given twice");
         arrivals.tags.begin();
-        let again = arrivals.tag(Place::Refusal);
-        arrivals.tags.end();
+        let again = arrivals.tag(Place::Refusal, Location::caller());
+        assert_eq!(arrivals.tags.end(), [], "a place was told as given twice");
 
         assert_eq!(&*refusal, "pamba.place.1");
         assert_eq!(&*result, "pamba.place.2");
         assert_eq!(again, refusal, "a place's tag changed between drawings");
+    }
+
+    #[test]
+    fn a_drawing_with_no_window_leaves_what_the_standing_window_asked() {
+        ARRIVALS.with_borrow_mut(|arrivals| *arrivals = Some(reached()));
+        bring_into_view(Place::Result);
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            bring_into_view(Place::Gone);
+            Window::new(place(Place::Gone, TextBlock::new().text("Gone")))
+        });
+        assert_eq!(slipped, []);
+        let (_, made) = drawing(|| place(Place::Result, TextBlock::new().text("Result")));
+        let due = ARRIVALS
+            .with_borrow_mut(|arrivals| arrivals.take().map(|mut arrivals| arrivals.take()));
+        assert_eq!(made, 1, "the asks of the standing window changed");
+        assert_eq!(
+            due,
+            Some(vec![Act::Bring("pamba.place.1".into())]),
+            "what the standing window asked changed"
+        );
     }
 }

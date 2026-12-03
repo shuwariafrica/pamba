@@ -1,0 +1,12 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Open the till form, busy
+mark the till form opened, then 1234 typed 5 ms apart while the button is held in its figure
+click Open the till form
+wait 600
+held-in Till figure|1234|5
+wait 600
+value Till figure
+taken

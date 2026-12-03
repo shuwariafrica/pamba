@@ -1,0 +1,5 @@
+mark: a press dragged off the press behind a freeze, then Enter on it once shown
+focus: "Press" ControlType.Button Button
+taken: armed Freeze
+taken: pressed, armed Freeze
+taken: pressed, armed Nothing

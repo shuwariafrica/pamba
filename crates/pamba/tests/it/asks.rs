@@ -1,3 +1,5 @@
+use std::panic::Location;
+
 use pamba::{Asks, Places};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -10,9 +12,9 @@ enum Paper {
 fn draw(places: &mut Places<u32>, names: &[(Paper, u32)]) {
     places.begin();
     for (name, reference) in names {
-        places.named(*name, || *reference);
+        places.named(*name, Location::caller(), || *reference);
     }
-    places.end();
+    assert_eq!(places.end(), [], "a name was told as given twice");
 }
 
 #[test]
@@ -94,9 +96,9 @@ fn an_ask_of_a_name_given_to_a_control_and_a_place_is_taken_with_the_controls_re
 
     asks.ask(Paper::Receipt, "print");
     places.begin();
-    places.place(Paper::Receipt, || 3);
-    places.named(Paper::Receipt, || 7);
-    places.end();
+    places.place(Paper::Receipt, Location::caller(), || 3);
+    places.named(Paper::Receipt, Location::caller(), || 7);
+    assert_eq!(places.end(), [], "a name was told as given twice");
 
     assert_eq!(
         asks.take(&places),

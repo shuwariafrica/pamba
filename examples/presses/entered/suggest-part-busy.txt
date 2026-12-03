@@ -1,0 +1,29 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+find Busy soon
+mark 400638 typed 5 ms apart into Suggest with nothing busy, the thread busy within the box's 150 ms, then 1333931 and Enter behind the stall
+invoke-apart Busy soon
+wait 50
+click Suggest
+wait 330
+type 400638 5
+wait 150
+type 1333931 5
+key Enter
+wait 3000
+settle
+focus
+taken

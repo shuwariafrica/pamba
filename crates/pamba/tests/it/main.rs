@@ -6,10 +6,14 @@
     reason = "a case fails by panicking, in its helpers and its performer as in its body"
 )]
 
+mod again;
 mod asks;
 mod bound;
+mod early;
 mod order;
 mod part;
 mod places;
 mod probe;
 mod subscriptions;
+mod twice;
+mod unseen;

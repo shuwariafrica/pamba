@@ -1,0 +1,7 @@
+wait 1500
+front inside
+wait 600
+focus
+on Ask the name given twice
+wait 1200
+focus

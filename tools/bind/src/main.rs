@@ -9,6 +9,7 @@
 //! ```text
 //! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
+//! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
 //!
 //! The sets:
@@ -21,13 +22,27 @@
 //! - `document`: the web view's core, for a document shown inert and printed. Its metadata is
 //!   `lib/Microsoft.Web.WebView2.Core.winmd` in the NuGet package `Microsoft.Web.WebView2` at the
 //!   version `pamba-windows-build` stages, and the set moves with that package.
+//! - `presses`: the window's dispatcher queue, for the `presses` example to keep the window's
+//!   thread busy. Its metadata is the `xaml` set's, and it moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
 //!
-//! Exits 0 once the set is written; 1 where a file cannot be read or is not the one held, or where
-//! the module the set is written into is not on this line of the tree; and 2 on a refused
-//! invocation. The generator panics on a filter or metadata it cannot take, which fails the run.
+//! The generator writes the signature of a delegate that takes no type parameter as its
+//! interface's own (`crates/libs/bindgen/src/types/delegate.rs:66` in Microsoft's repository at
+//! `63a5e3d9`), where the Windows Runtime, and the generator's own `runtime_signature` at
+//! `:188-191`, give `delegate(` before it and `)` after. XAML then refuses such a delegate boxed
+//! for `UIElement::AddHandler`. So after the generator has written a set, this tool gives each
+//! such delegate a delegate's signature, built from the same builders, and says which it
+//! corrected. It refuses a set where a delegate's signature is neither form, and where the
+//! generator writes a delegate's form itself, which is the sign that Microsoft has mended the
+//! generator and this correction is to be removed. The committed set is replaced only once it is
+//! corrected.
+//!
+//! Exits 0 once the set is written; 1 where a file cannot be read or is not the one held, where
+//! the module the set is written into is not on this line of the tree, or where the written set is
+//! refused; and 2 on a refused invocation. The generator panics on a filter or metadata it cannot
+//! take, which fails the run.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -35,6 +50,8 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 use sha2::{Digest as _, Sha256};
+
+mod correct;
 
 const REFUSED_INVOCATION: u8 = 2;
 
@@ -81,6 +98,26 @@ const SETS: &[Set] = &[
         )],
         filter: "document.txt",
         output: "crates/pamba-windows/src/document/bindings.rs",
+    },
+    Set {
+        name: "presses",
+        // The `xaml` set's metadata.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "presses.txt",
+        output: "examples/presses/src/bindings.rs",
     },
 ];
 
@@ -133,15 +170,39 @@ fn main() -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
+    // Written beside the set, so that a set refused leaves the committed one as it was.
+    let written = output.with_extension("rs.written");
     windows_bindgen::builder()
         .inputs(&inputs)
         .input_default()
-        .output(&output)
-        .flat()
+        .output(&written)
+        .full()
         .filter_file(here.join(set.filter))
         .write();
-    println!("wrote {}", output.display());
-    ExitCode::SUCCESS
+    let outcome = fs::read_to_string(&written)
+        .map_err(|error| format!("`{}` could not be read: {error}", written.display()))
+        .and_then(|text| correct::corrected(&text).map_err(|refused| refused.to_string()))
+        .and_then(|(text, names)| {
+            fs::write(&written, text)
+                .and_then(|()| fs::rename(&written, &output))
+                .map(|()| names)
+                .map_err(|error| format!("`{}` could not be written: {error}", output.display()))
+        });
+    match outcome {
+        Ok(delegates) => {
+            println!("wrote {}", output.display());
+            for name in delegates {
+                println!("  gave the delegate `{name}` a delegate's signature");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(refused) => {
+            // Where it is not there, nothing was written to take away.
+            let _ = fs::remove_file(&written);
+            eprintln!("the set `{}` is not written: {refused}", set.name);
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Refuses `path` where it cannot be read or its SHA-256 is not `held`.
@@ -169,4 +230,34 @@ fn hex(bytes: &[u8]) -> String {
             let _ = write!(text, "{byte:02x}");
             text
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::{SETS, correct};
+
+    #[test]
+    fn no_committed_set_holds_a_delegate_with_its_interfaces_signature() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut read = 0;
+        for set in SETS {
+            let output = root.join(set.output);
+            // A set whose module is not on this line of the tree is not committed here.
+            if !output.parent().is_some_and(Path::is_dir) {
+                continue;
+            }
+            let text = fs::read_to_string(&output).unwrap();
+            assert_eq!(
+                correct::faulty(&text),
+                Vec::<String>::new(),
+                "the set `{}` holds delegates with their interface's signature",
+                set.name
+            );
+            read += 1;
+        }
+        assert!(read > 0, "no committed set was read");
+    }
 }

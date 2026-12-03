@@ -1,0 +1,15 @@
+wait 1500
+front presses
+wait 600
+find Arm a freeze
+find Press
+mark two presses a second apart behind a freeze
+click Arm a freeze
+wait 500
+click Press
+wait 300
+click Press
+wait 1000
+click Press
+wait 3000
+taken

@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::panic::Location;
 
 use pamba::Places;
 
@@ -24,9 +25,9 @@ fn draw(places: &mut Places<u32>, made: &Made, names: &[Place]) -> Vec<u32> {
     places.begin();
     let references = names
         .iter()
-        .map(|name| places.named(*name, || made.next()))
+        .map(|name| places.named(*name, Location::caller(), || made.next()))
         .collect();
-    places.end();
+    assert_eq!(places.end(), [], "a name was told as given twice");
     references
 }
 
@@ -256,19 +257,31 @@ fn give(
 ) -> (Option<u32>, Option<u32>) {
     places.begin();
     let got = match gives {
-        Gives::Control => (Some(places.named(name, || made.next())), None),
-        Gives::Place => (None, Some(places.place(name, || made.next()))),
+        Gives::Control => (
+            Some(places.named(name, Location::caller(), || made.next())),
+            None,
+        ),
+        Gives::Place => (
+            None,
+            Some(places.place(name, Location::caller(), || made.next())),
+        ),
         Gives::Both => {
-            let control = places.named(name, || made.next());
-            (Some(control), Some(places.place(name, || made.next())))
+            let control = places.named(name, Location::caller(), || made.next());
+            (
+                Some(control),
+                Some(places.place(name, Location::caller(), || made.next())),
+            )
         }
         Gives::PlaceThenControl => {
-            let place = places.place(name, || made.next());
-            (Some(places.named(name, || made.next())), Some(place))
+            let place = places.place(name, Location::caller(), || made.next());
+            (
+                Some(places.named(name, Location::caller(), || made.next())),
+                Some(place),
+            )
         }
         Gives::Nothing => (None, None),
     };
-    places.end();
+    assert_eq!(places.end(), [], "a name was told as given twice");
     got
 }
 
@@ -404,4 +417,80 @@ fn each_kind_keeps_its_reference_while_each_drawing_gives_it_and_takes_a_new_one
         "a control a drawing left out came back with its old reference"
     );
     assert_eq!(again, first.1);
+}
+
+#[test]
+fn an_ask_given_up_before_its_drawing_stands_is_not_carried_out() {
+    let (mut places, made) = (Places::with_retries(2), Made::default());
+    places.ask(Place::Pay);
+
+    let given_up = places.give_up();
+    draw(&mut places, &made, &[Place::Pay]);
+
+    assert_eq!(
+        given_up.and_then(|asked| asked.name::<Place>().copied()),
+        Some(Place::Pay)
+    );
+    assert_eq!(
+        places.take_asked(),
+        None,
+        "an ask she moved on from was carried out"
+    );
+}
+
+#[test]
+fn giving_up_gives_the_newest_asks_name_and_ends_its_retries() {
+    let (mut places, made) = (Places::with_retries(2), Made::default());
+    places.ask(Place::Pay);
+    draw(&mut places, &made, &[Place::Pay, Place::Find]);
+    assert_eq!(places.take_asked(), Some(1));
+    places.ask(Place::Find);
+
+    let given_up = places.give_up();
+
+    assert_eq!(
+        given_up.and_then(|asked| asked.name::<Place>().copied()),
+        Some(Place::Find)
+    );
+    assert!(!places.retry_later(), "an ask given up was retried");
+    assert!(places.taken().is_none() && places.asked().is_none());
+}
+
+#[test]
+fn the_ask_last_taken_keeps_its_name_until_it_is_done_with() {
+    let (mut places, made) = (Places::with_retries(1), Made::default());
+    places.ask(Place::Pay);
+    let asked = places.asked().cloned();
+    draw(&mut places, &made, &[Place::Pay]);
+    assert_eq!(places.take_asked(), Some(1));
+
+    let taken = places.taken().cloned();
+    assert!(
+        matches!((&asked, &taken), (Some(asked), Some(taken)) if asked.is(taken)),
+        "the ask taken is not the ask made"
+    );
+    assert!(places.retry_later());
+    assert!(places.taken().is_some(), "an ask to retry lost its name");
+    assert_eq!(places.take_retry(), Some(1));
+    assert!(!places.retry_later());
+    assert!(places.taken().is_none(), "an ask done with kept its name");
+}
+
+#[test]
+fn two_asks_made_with_equal_names_are_told_apart() {
+    let mut places = Places::<u32>::new();
+    places.ask(Place::Pay);
+    let first = places.asked().cloned();
+    places.ask(Place::Pay);
+    let second = places.asked().cloned();
+
+    let (Some(first), Some(second)) = (first, second) else {
+        unreachable!("each ask waits for its drawing");
+    };
+    assert!(
+        !first.is(&second),
+        "a later ask was taken for the earlier one"
+    );
+    assert!(first.is(&first.clone()));
+    assert_eq!(format!("{second:?}"), "Pay");
 }

@@ -1,0 +1,18 @@
+wait 1500
+front inside
+wait 600
+on Ann's row again
+wait 600
+focus
+on Ann's row
+wait 600
+focus
+on Edit
+wait 1000
+focus
+keys {DOWN}
+wait 400
+focus
+keys {ENTER}
+wait 1200
+focus

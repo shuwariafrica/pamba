@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::mailbox::{Dispatcher, Mailbox, Sender};
 use crate::performer::{Performer, Running};
+use crate::pressed::Pressed;
 use crate::program::Program;
 
 /// How many messages a mailbox holds unless [`Loop::start_with_room`] says otherwise. A burst a
@@ -177,6 +178,77 @@ impl<P: Program, W: Performer<P>> Loop<P, W> {
             subscription,
             stopped,
             _running: running,
+        }
+    }
+}
+
+impl<P: Pressed, W: Performer<P>> Loop<P, W> {
+    /// Hands `press`, a press the layer judged early, other than one made again on the control
+    /// pressed last, to the program's [`early`](Pressed::early), and steps what it gives in its
+    /// place, where it gives anything.
+    ///
+    /// The press itself is never stepped unless the program gives it back:
+    ///
+    /// ```
+    /// use pamba::{Loop, Manual, Never, Pressed, Program};
+    ///
+    /// struct Till {
+    ///     stepped: Vec<&'static str>,
+    /// }
+    ///
+    /// impl Program for Till {
+    ///     type Message = &'static str;
+    ///     type Effect = Never;
+    ///     type Subscription = Never;
+    ///     type Moment = ();
+    ///
+    ///     fn update(&mut self, message: &'static str, _now: &()) -> Vec<Never> {
+    ///         self.stepped.push(message);
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// impl Pressed for Till {
+    ///     type Place = Never;
+    ///
+    ///     fn answered(&self) -> bool {
+    ///         true
+    ///     }
+    ///
+    ///     fn early(&self, _press: &'static str) -> Option<&'static str> {
+    ///         Some("not added")
+    ///     }
+    /// }
+    ///
+    /// let till = Till { stepped: Vec::new() };
+    /// let mut running = Loop::start(till, Vec::new(), (), Manual::new());
+    /// // The layer judged this press made before the basket's last drawing was shown.
+    /// running.early("add");
+    /// assert_eq!(running.program().stepped, ["not added"]);
+    /// ```
+    pub fn early(&mut self, press: P::Message) {
+        if let Some(message) = self.program.early(press) {
+            self.step(message);
+        }
+    }
+
+    /// Hands `press`, a press made again on the control pressed last before the window had shown
+    /// what that press came to, to the program's [`again`](Pressed::again), and steps what it
+    /// gives in its place, where it gives anything. The press itself is never stepped unless the
+    /// program gives it back.
+    pub fn again(&mut self, press: P::Message) {
+        if let Some(message) = self.program.again(press) {
+            self.step(message);
+        }
+    }
+
+    /// Hands `press`, a pointer's press the layer judged to fall on a control a drawing made or
+    /// moved under it less than her double-press time before, to the program's
+    /// [`unseen`](Pressed::unseen), and steps what it gives in its place, where it gives anything.
+    /// The press itself is never stepped unless the program gives it back.
+    pub fn unseen(&mut self, press: P::Message) {
+        if let Some(message) = self.program.unseen(press) {
+            self.step(message);
         }
     }
 }

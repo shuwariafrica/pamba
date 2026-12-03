@@ -1,0 +1,18 @@
+wait 1500
+front presses
+wait 600
+find Begin
+find Act
+find Hold the window
+find Answer after one second
+mark a press on the control the outcome's drawing changes, made after the begun frame, with the window held across the outcome
+double-time
+click Answer after one second
+wait 700
+click Begin
+wait 300
+click Hold the window
+wait 300
+click Act
+wait 4000
+taken

@@ -1,0 +1,27 @@
+wait 1500
+count presses
+front presses
+wait 600
+find Entry
+find Second entry
+find Secret
+find Suggest
+find Choice
+find Set by the program
+find Keep busy
+find Take the entry
+find Take the fields
+find Set the text
+find Remove the second entry
+mark 4006381333931 typed 5 ms apart into Suggest, thread busy, then Enter
+click Suggest
+wait 300
+invoke-apart Keep busy
+wait 50
+click Suggest
+type 4006381333931 5
+key Enter
+wait 3000
+settle
+focus
+taken

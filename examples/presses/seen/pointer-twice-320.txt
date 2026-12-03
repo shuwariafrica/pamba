@@ -1,0 +1,9 @@
+wait 1500
+front presses
+wait 600
+find Open the till form
+find Pay the card
+mark the mouse pressed twice 320 ms apart on Pay the card, which draws Confirm the card where it stood
+twice Pay the card 320
+wait 1200
+taken

@@ -1,0 +1,9 @@
+mark: the press last made, made again before the outcome with the number changed and then unchanged
+double-click time 500
+taken: answer after 3000 ms
+taken: send 1
+taken: number 2
+taken: not sent, 2 differs from 1 on its way
+taken: sent 1
+taken: send 2
+taken: sent 2

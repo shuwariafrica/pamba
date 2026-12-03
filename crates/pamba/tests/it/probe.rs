@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use pamba::{Performer, Program, Running, Sender};
+use pamba::{Performer, Pressed, Program, Running, Sender};
 
 /// A program that keeps what it was told, holds the subscriptions it was last told to hold and
 /// asks for the effects a message carries.
@@ -72,6 +72,14 @@ impl Program for Probe {
 
     fn subscriptions(&self) -> Vec<Watch> {
         self.held.clone()
+    }
+}
+
+impl Pressed for Probe {
+    type Place = pamba::Never;
+
+    fn answered(&self) -> bool {
+        true
     }
 }
 

@@ -1,0 +1,9 @@
+wait 1500
+front presses
+wait 600
+mark the press wired with message, pressed twice inside the double-press time
+click Wire with message
+wait 800
+twice Press 100
+wait 1500
+taken

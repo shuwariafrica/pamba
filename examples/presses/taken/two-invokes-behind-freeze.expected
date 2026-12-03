@@ -1,0 +1,5 @@
+mark: two invokes of another control behind a freeze, neither waiting
+taken: armed Freeze
+taken: pressed, armed Freeze
+taken: early, Another
+taken: early, Another
