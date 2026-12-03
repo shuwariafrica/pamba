@@ -7,7 +7,7 @@
 //! name and the path of each of its metadata files:
 //!
 //! ```text
-//! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.UI.Text.winmd
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
@@ -83,6 +83,10 @@ const SETS: &[Set] = &[
             (
                 "Microsoft.Foundation.winmd",
                 "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+            (
+                "Microsoft.UI.Text.winmd",
+                "2e9d476901d20502eea82c84dc68c34a370aa7c962bb8b79651343009742b47b",
             ),
         ],
         filter: "xaml.txt",

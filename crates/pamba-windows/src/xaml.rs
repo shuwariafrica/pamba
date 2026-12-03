@@ -27,13 +27,14 @@ use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _
 use self::agile::boxed;
 use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
-    AutomationProperties, BringIntoViewOptions, CharacterReceivedRoutedEventArgs,
+    AutomationProperties, BringIntoViewOptions, Button, CharacterReceivedRoutedEventArgs,
     CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
-    DispatcherQueueHandler, DispatcherQueuePriority, FocusManager, FocusManagerGotFocusEventArgs,
-    FocusState, FrameworkElement, FrameworkElementAutomationPeer, KeyEventHandler,
-    KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs,
-    RadioButtons, Rect, RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TypedEventHandler,
-    UIElement, VisualTreeHelper, XamlRoot,
+    DispatcherQueueHandler, DispatcherQueuePriority, FlyoutBase, FocusManager,
+    FocusManagerGotFocusEventArgs, FocusState, FrameworkElement, FrameworkElementAutomationPeer,
+    KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs, PasswordBox, PointerEventHandler,
+    PointerRoutedEventArgs, Popup, RadioButtons, Rect, RichEditBox, RichTextBlock, RoutedEvent,
+    RoutedEventArgs, ScrollView, ScrollViewer, TextBlock, TextBox, TypedEventHandler, UIElement,
+    VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
@@ -291,18 +292,125 @@ fn tagged(tag: &str) -> Option<UIElement> {
 }
 
 /// Whether the keyboard stands on the element that holds the automation identifier `tag`, or on
-/// anything inside it. Walks up from what holds the keyboard, so it costs the tree's depth there.
+/// anything inside it. Walks up from what holds the keyboard, so it costs the tree's depth there;
+/// where the keyboard stands in a flyout, it walks the place as well.
 pub(crate) fn keyboard_within(tag: &str) -> bool {
-    let mut at = root()
-        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
-        .and_then(|focused| focused.cast::<DependencyObject>().ok());
+    let Some(root) = root() else {
+        return false;
+    };
+    let Some(focused) = FocusManager::GetFocusedElementWithRoot(&root)
+        .ok()
+        .and_then(|focused| focused.cast::<DependencyObject>().ok())
+    else {
+        return false;
+    };
+    let popups = open_popups(&root);
+    match reach(focused, tag, &popups) {
+        Reached::Place => true,
+        Reached::Outside => false,
+        Reached::Flyout => holds_open_flyout(tag, &popups),
+    }
+}
+
+/// Where the walk up from an element ends, against a place.
+enum Reached {
+    /// The place, which the element stands on or inside.
+    Place,
+    /// The top of the window, outside the place.
+    Outside,
+    /// What an open popup that stands under no element shows: a flyout's.
+    Flyout,
+}
+
+/// The window's open popups, each with what it shows.
+fn open_popups(root: &XamlRoot) -> Vec<(DependencyObject, Popup)> {
+    let Ok(popups) = VisualTreeHelper::GetOpenPopupsForXamlRoot(root) else {
+        return Vec::new();
+    };
+    (0..popups.Size().unwrap_or(0))
+        .filter_map(|index| popups.GetAt(index).ok())
+        .filter_map(|popup| {
+            let shown = popup.Child().ok()?.cast::<DependencyObject>().ok()?;
+            Some((shown, popup))
+        })
+        .collect()
+}
+
+/// Walks up from `element` towards the element that holds the automation identifier `tag`. What an
+/// open popup shows stands under the window's popup root, not under the popup, so where the walk
+/// reaches it, it goes on from the popup, which stands where the control that holds it put it.
+fn reach(element: DependencyObject, tag: &str, popups: &[(DependencyObject, Popup)]) -> Reached {
+    let mut at = Some(element);
     while let Some(element) = at {
         if AutomationProperties::GetAutomationId(&element).is_ok_and(|id| id == tag) {
-            return true;
+            return Reached::Place;
         }
-        at = VisualTreeHelper::GetParent(&element).ok();
+        at = match popups.iter().find(|(shown, _)| *shown == element) {
+            Some((_, popup)) => {
+                let Some(above) = popup
+                    .cast::<DependencyObject>()
+                    .and_then(|popup| VisualTreeHelper::GetParent(&popup))
+                    .ok()
+                else {
+                    return Reached::Flyout;
+                };
+                Some(above)
+            }
+            None => VisualTreeHelper::GetParent(&element).ok(),
+        };
     }
-    false
+    Reached::Outside
+}
+
+/// Whether a flyout attached to an element of the place that holds `tag` is open and shown at an
+/// element of the place. A flyout's popup names neither its flyout nor where it is shown, and
+/// Windows keeps one flyout of a window open at a time, beside those opened from inside it, so the
+/// open flyout attached in the place is the one whose content holds the keyboard.
+fn holds_open_flyout(tag: &str, popups: &[(DependencyObject, Popup)]) -> bool {
+    let Some(place) = tagged(tag).and_then(|place| place.cast::<DependencyObject>().ok()) else {
+        return false;
+    };
+    walk_from(place, |element| {
+        attached(element)
+            .into_iter()
+            .flatten()
+            .any(|flyout| {
+                flyout.IsOpen().unwrap_or(false)
+                    && flyout
+                        .Target()
+                        .and_then(|target| target.cast::<DependencyObject>())
+                        .is_ok_and(|target| matches!(reach(target, tag, popups), Reached::Place))
+            })
+            .then_some(())
+    })
+    .is_some()
+}
+
+/// The flyouts `element` holds: attached to it, as a button's, as its context flyout, and as a
+/// text control's flyout for what is selected.
+fn attached(element: &DependencyObject) -> [Option<FlyoutBase>; 4] {
+    let selection = element
+        .cast::<TextBox>()
+        .and_then(|text| text.SelectionFlyout())
+        .or_else(|_| element.cast::<PasswordBox>()?.SelectionFlyout())
+        .or_else(|_| element.cast::<RichEditBox>()?.SelectionFlyout())
+        .or_else(|_| element.cast::<TextBlock>()?.SelectionFlyout())
+        .or_else(|_| element.cast::<RichTextBlock>()?.SelectionFlyout());
+    [
+        element
+            .cast::<FrameworkElement>()
+            .and_then(|element| FlyoutBase::GetAttachedFlyout(&element))
+            .ok(),
+        element
+            .cast::<Button>()
+            .and_then(|button| button.Flyout())
+            .ok(),
+        element
+            .cast::<UIElement>()
+            .and_then(|element| element.ContextFlyout())
+            .ok(),
+        selection.ok(),
+    ]
 }
 
 /// Gives the keyboard to the choice group whose border holds `tag`. Where the keyboard already

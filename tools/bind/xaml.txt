@@ -32,6 +32,23 @@ Microsoft.UI.Xaml.Controls.ComboBox::{}
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 
+// What an open popup shows stands under the window's popup root, not under what holds the popup: the window's open
+// popups and what each shows, for the walk up from what holds the keyboard to go on from the popup itself.
+Microsoft.UI.Xaml.Media.VisualTreeHelper::GetOpenPopupsForXamlRoot
+Microsoft.UI.Xaml.Controls.Primitives.Popup::get_Child
+Windows.Foundation.Collections.IVectorView
+
+// A flyout's popup stands under no element and names no flyout, so a place holds a flyout's keyboard through a flyout
+// attached inside it: each way an element holds one, whether it is open, and the element it is shown at.
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase::{get_IsOpen, get_Target, GetAttachedFlyout}
+Microsoft.UI.Xaml.Controls.Button::get_Flyout
+Microsoft.UI.Xaml.UIElement::get_ContextFlyout
+Microsoft.UI.Xaml.Controls.TextBox::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.PasswordBox::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.RichEditBox::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.TextBlock::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.RichTextBlock::get_SelectionFlyout
+
 // A choice group's place asked the keyboard: the item the group holds chosen, else its first, given the keyboard by the
 // layer itself, since a pass into the group from outside lands on its first item whatever is chosen.
 Microsoft.UI.Xaml.Controls.RadioButtons::{get_SelectedIndex, ContainerFromIndex}

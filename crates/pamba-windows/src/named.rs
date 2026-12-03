@@ -402,7 +402,11 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// shows for the first time. An ask made as the program starts, by an effect of its
 /// construction, is carried out when the window's content first takes the keyboard. Of several
 /// asks in one step the last is carried out. An ask of a place where the keyboard already stands,
-/// on whatever inside the place holds it, leaves it there.
+/// on whatever inside the place holds it, leaves it there. What a control of the place opens over
+/// the window is inside it: a combo box's list, a date picker's calendar, and a flyout attached to
+/// a control of the place, as a button's flyout or a context flyout is, while it is open at a
+/// control of the place. A flyout shown with no attachment (`ShowAt` alone) holds the keyboard
+/// outside every place.
 ///
 /// The control may also be one Windows shows a moment after the step, as it shows what an
 /// expander holds once the expander's opening begins. Windows refuses the keyboard to a control
