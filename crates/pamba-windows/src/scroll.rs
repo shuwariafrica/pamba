@@ -12,12 +12,12 @@ use windows_reactor::{
     ScrollBarVisibility, ScrollView, ThemeTransition, Thickness, VerticalAlignment, View,
 };
 
-use crate::xaml::MARK_OUTSET;
+use crate::xaml::MARK_ROOM;
 
 /// `content` held clear of a scrolling area's every edge.
 fn inset(content: impl Into<View>) -> Border {
     Border::new()
-        .padding(Thickness::uniform(MARK_OUTSET))
+        .padding(Thickness::xy(MARK_ROOM.0, MARK_ROOM.1))
         .content(content)
 }
 
@@ -131,7 +131,7 @@ mod tests {
 
     fn held_clear(content: Button) -> Border {
         Border::new()
-            .padding(Thickness::uniform(3.0))
+            .padding(Thickness::xy(7.0, 3.0))
             .content(content)
     }
 

@@ -102,7 +102,7 @@ Microsoft.UI.Xaml.Visibility
 // Windows' own mark on what takes the keyboard and is no control, standing outside its edge as a button's does, and a
 // field's text selected as the keyboard comes.
 Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
-Microsoft.UI.Xaml.FrameworkElement::put_FocusVisualMargin
+Microsoft.UI.Xaml.FrameworkElement::{get_FocusVisualMargin, put_FocusVisualMargin}
 Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn}
 Microsoft.UI.Xaml.Controls.PasswordBox::SelectAll
 

@@ -116,27 +116,50 @@ impl Widens {
 }
 
 /// What a request to bring `target` into view by `rect` becomes on its way through `sender`, a
-/// stop that widens: the stop's own request takes in its mark; a request of anything inside the
-/// stop is left as it was asked.
-fn widened(rect: Rect, own: bool) -> Option<Rect> {
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "the mark's outset is a few view pixels, far inside an `f32`'s range"
-    )]
-    let outset = super::MARK_OUTSET as f32;
+/// stop that widens: the stop's own request takes in its mark, `outset` beyond each edge; a
+/// request of anything inside the stop is left as it was asked.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a mark's outset is a few view pixels, far inside an `f32`'s range"
+)]
+fn widened(rect: Rect, own: bool, outset: Thickness) -> Option<Rect> {
     own.then_some(Rect {
-        X: rect.X - outset,
-        Y: rect.Y - outset,
-        Width: rect.Width + 2.0 * outset,
-        Height: rect.Height + 2.0 * outset,
+        X: rect.X - outset.Left as f32,
+        Y: rect.Y - outset.Top as f32,
+        Width: rect.Width + (outset.Left + outset.Right) as f32,
+        Height: rect.Height + (outset.Top + outset.Bottom) as f32,
     })
+}
+
+/// How far the keyboard's mark on `element` stands outside its edge on each side: the layer's own
+/// mark on what is no control, else as far as the control's style draws its mark outside.
+fn outset(element: &IInspectable) -> Thickness {
+    if marks(element) {
+        return Thickness {
+            Left: super::MARK_OUTSET,
+            Top: super::MARK_OUTSET,
+            Right: super::MARK_OUTSET,
+            Bottom: super::MARK_OUTSET,
+        };
+    }
+    let margin = element
+        .cast::<FrameworkElement>()
+        .and_then(|element| element.FocusVisualMargin())
+        .unwrap_or_default();
+    Thickness {
+        Left: (-margin.Left).max(0.0),
+        Top: (-margin.Top).max(0.0),
+        Right: (-margin.Right).max(0.0),
+        Bottom: (-margin.Bottom).max(0.0),
+    }
 }
 
 /// The keyboard is getting `element`, final after every handler that might send it elsewhere: the
 /// stop it leaves stops widening, and an element `mark` marks starts.
 fn widen(element: Option<&IInspectable>) {
     let stop = element.and_then(|element| element.cast::<UIElement>().ok());
-    let marked = element.is_some_and(marks) && stop.is_some();
+    let outset = element.map_or_else(Thickness::default, outset);
+    let marked = stop.is_some() && outset != Thickness::default();
     let (left, widens) = WIDENING.with_borrow_mut(|widening| widening.getting(marked));
     // Let go outside the borrow: removing the handler calls into XAML.
     if let Some(left) = left {
@@ -149,9 +172,9 @@ fn widen(element: Option<&IInspectable>) {
     let Ok(weak) = stop.downgrade() else {
         return;
     };
-    let registered = stop.BringIntoViewRequested(|sender, args| {
+    let registered = stop.BringIntoViewRequested(move |sender, args| {
         if let (Some(sender), Some(args)) = (sender.as_ref(), args.as_ref()) {
-            brought(sender, args);
+            brought(sender, args, outset);
         }
     });
     if let Ok(registered) = registered {
@@ -162,13 +185,13 @@ fn widen(element: Option<&IInspectable>) {
 
 /// A request to be brought into view passes the stop that widens. Where Windows refuses a read or
 /// the change, the request goes on as it was asked.
-fn brought(sender: &UIElement, args: &BringIntoViewRequestedEventArgs) {
+fn brought(sender: &UIElement, args: &BringIntoViewRequestedEventArgs, outset: Thickness) {
     let own = args.TargetElement().is_ok_and(|target| &target == sender);
     let widens = widens(own, BRINGING.get());
     if let Some(rect) = args
         .TargetRect()
         .ok()
-        .and_then(|rect| widened(rect, widens))
+        .and_then(|rect| widened(rect, widens, outset))
     {
         let _ = args.SetTargetRect(rect);
     }
@@ -297,7 +320,7 @@ fn select(element: &IInspectable) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Came, Kind, Rect, Widening, selects, widened, widens};
+    use super::{Came, Kind, Rect, Thickness, Widening, selects, widened, widens};
 
     const EVERY_WAY: [Came; 4] = [Came::HerKey, Came::Asked, Came::HerPointer, Came::Windows];
 
@@ -349,18 +372,26 @@ mod tests {
         Height: 48.0,
     };
 
+    /// A check box's mark, as its style draws it outside its edge.
+    const CHECK_BOX: Thickness = Thickness {
+        Left: 7.0,
+        Top: 3.0,
+        Right: 7.0,
+        Bottom: 3.0,
+    };
+
     #[test]
-    fn a_marked_stops_own_request_takes_in_its_mark_on_every_side() {
-        let widened = widened(STOP, true).expect("the stop's own request is widened");
+    fn a_stops_own_request_takes_in_its_mark_on_every_side_as_far_as_it_stands_out() {
+        let widened = widened(STOP, true, CHECK_BOX).expect("the stop's own request is widened");
         assert_eq!(
             (widened.X, widened.Y, widened.Width, widened.Height),
-            (7.0, 397.0, 166.0, 54.0)
+            (3.0, 397.0, 174.0, 54.0)
         );
     }
 
     #[test]
     fn a_request_of_something_inside_the_stop_is_left_as_asked() {
-        assert!(widened(STOP, false).is_none());
+        assert!(widened(STOP, false, CHECK_BOX).is_none());
     }
 
     #[test]

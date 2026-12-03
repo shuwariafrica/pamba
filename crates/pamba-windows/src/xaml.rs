@@ -63,9 +63,13 @@ pub(crate) mod seen;
 pub(crate) mod typing;
 
 /// How far outside a stop's edge Windows' own button styles draw the keyboard's mark, in view
-/// pixels: the mark the layer gives what is no control, and the room a scrolling area keeps around
-/// its content so that the mark is not cut at its edge.
+/// pixels: the mark the layer gives what is no control.
 pub(crate) const MARK_OUTSET: f64 = 3.0;
+
+/// The room the widest mark of Windows' own controls takes outside a stop's edge, across and down,
+/// in view pixels: a check box's, a radio button's and a toggle switch's, whose styles draw it at
+/// `-7,-3,-7,-3`. A scrolling area keeps it around its content, so that no mark is cut at its edge.
+pub(crate) const MARK_ROOM: (f64, f64) = (7.0, 3.0);
 
 /// The activity every word said is raised under, so that a screen reader or a listener can tell
 /// them from what other programs say.
