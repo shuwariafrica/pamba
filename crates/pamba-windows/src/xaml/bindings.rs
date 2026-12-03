@@ -334,6 +334,33 @@ unsafe impl Send for BringIntoViewRequestedEventArgs {}
 unsafe impl Sync for BringIntoViewRequestedEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Button(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(Button, windows_core::IUnknown, windows_core::IInspectable);
+windows_core::imp::required_hierarchy!(
+    Button,
+    ButtonBase,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl windows_core::RuntimeType for Button {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IButton>();
+}
+unsafe impl windows_core::Interface for Button {
+    type Vtable = <IButton as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IButton as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for Button {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Button";
+}
+unsafe impl Send for Button {}
+unsafe impl Sync for Button {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ButtonBase(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     ButtonBase,
@@ -1296,6 +1323,37 @@ impl windows_core::RuntimeName for GettingFocusEventArgs {
 }
 unsafe impl Send for GettingFocusEventArgs {}
 unsafe impl Sync for GettingFocusEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HyperlinkButton(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    HyperlinkButton,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    HyperlinkButton,
+    ButtonBase,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl windows_core::RuntimeType for HyperlinkButton {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IHyperlinkButton>();
+}
+unsafe impl windows_core::Interface for HyperlinkButton {
+    type Vtable = <IHyperlinkButton as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IHyperlinkButton as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for HyperlinkButton {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.HyperlinkButton";
+}
+unsafe impl Send for HyperlinkButton {}
+unsafe impl Sync for HyperlinkButton {}
 windows_core::imp::define_winrt_interface!(
     IAutoSuggestBox,
     IAutoSuggestBox_Vtbl,
@@ -1492,6 +1550,16 @@ pub struct IBringIntoViewRequestedEventArgs_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut Rect) -> windows_core::HRESULT,
     pub SetTargetRect:
         unsafe extern "system" fn(*mut core::ffi::c_void, Rect) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IButton,
+    IButton_Vtbl,
+    0x216c183d_d07a_5aa5_b8a4_0300a2683e87,
+    b"Microsoft.UI.Xaml.Controls.IButton"
+);
+#[repr(C)]
+pub struct IButton_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
     IButtonBase,
@@ -1839,6 +1907,16 @@ pub struct IGettingFocusEventArgs_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IHyperlinkButton,
+    IHyperlinkButton_Vtbl,
+    0x6dbee605_8df0_50cc_9a42_250eb138f0c6,
+    b"Microsoft.UI.Xaml.Controls.IHyperlinkButton"
+);
+#[repr(C)]
+pub struct IHyperlinkButton_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
     IItemsControl,
     IItemsControl_Vtbl,
     0xbf1ccb54_83e2_5b98_acbc_736f876c3d35,
@@ -1896,6 +1974,26 @@ pub struct ILosingFocusEventArgs_Vtbl {
     CorrelationId: usize,
     pub TryCancel:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IMenuFlyoutItem,
+    IMenuFlyoutItem_Vtbl,
+    0x4252df5a_44f9_5ee8_b1cc_53de9aaa4095,
+    b"Microsoft.UI.Xaml.Controls.IMenuFlyoutItem"
+);
+#[repr(C)]
+pub struct IMenuFlyoutItem_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IMenuFlyoutItemBase,
+    IMenuFlyoutItemBase_Vtbl,
+    0x4bee2715_44a1_5f94_86e8_02ddbe3dc6b9,
+    b"Microsoft.UI.Xaml.Controls.IMenuFlyoutItemBase"
+);
+#[repr(C)]
+pub struct IMenuFlyoutItemBase_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
     IPasswordBox,
@@ -2030,6 +2128,16 @@ windows_core::imp::define_winrt_interface!(
 );
 #[repr(C)]
 pub struct IRenderedEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IRepeatButton,
+    IRepeatButton_Vtbl,
+    0x97f4c728_4a94_56b5_91e4_e7c6f6a1251a,
+    b"Microsoft.UI.Xaml.Controls.Primitives.IRepeatButton"
+);
+#[repr(C)]
+pub struct IRepeatButton_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
@@ -2936,6 +3044,65 @@ unsafe impl Send for LosingFocusEventArgs {}
 unsafe impl Sync for LosingFocusEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MenuFlyoutItem(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    MenuFlyoutItem,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    MenuFlyoutItem,
+    MenuFlyoutItemBase,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl windows_core::RuntimeType for MenuFlyoutItem {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IMenuFlyoutItem>();
+}
+unsafe impl windows_core::Interface for MenuFlyoutItem {
+    type Vtable = <IMenuFlyoutItem as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IMenuFlyoutItem as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for MenuFlyoutItem {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.MenuFlyoutItem";
+}
+unsafe impl Send for MenuFlyoutItem {}
+unsafe impl Sync for MenuFlyoutItem {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MenuFlyoutItemBase(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    MenuFlyoutItemBase,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    MenuFlyoutItemBase,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl windows_core::RuntimeType for MenuFlyoutItemBase {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IMenuFlyoutItemBase>();
+}
+unsafe impl windows_core::Interface for MenuFlyoutItemBase {
+    type Vtable = <IMenuFlyoutItemBase as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IMenuFlyoutItemBase as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for MenuFlyoutItemBase {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.MenuFlyoutItemBase";
+}
+unsafe impl Send for MenuFlyoutItemBase {}
+unsafe impl Sync for MenuFlyoutItemBase {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PasswordBox(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     PasswordBox,
@@ -3357,6 +3524,37 @@ impl windows_core::RuntimeName for RenderedEventArgs {
 }
 unsafe impl Send for RenderedEventArgs {}
 unsafe impl Sync for RenderedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RepeatButton(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    RepeatButton,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    RepeatButton,
+    ButtonBase,
+    ContentControl,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl windows_core::RuntimeType for RepeatButton {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IRepeatButton>();
+}
+unsafe impl windows_core::Interface for RepeatButton {
+    type Vtable = <IRepeatButton as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IRepeatButton as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for RepeatButton {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Primitives.RepeatButton";
+}
+unsafe impl Send for RepeatButton {}
+unsafe impl Sync for RepeatButton {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RoutedEvent(windows_core::IUnknown);

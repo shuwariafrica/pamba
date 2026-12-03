@@ -18,12 +18,15 @@
 //! by what made a drawing less than her double-press time before, at their going down and their
 //! release, unless she has typed into it since and her own input made the drawing.
 //!
-//! A mouse and a pen rest somewhere: where the root last heard one move. Once each drawing is
-//! shown, the control that stands at the resting place is read; one that is not the control read
-//! there before came there then, put by whatever made the drawing. A press of the mouse at the
-//! resting place, on that control, less than her double-press time after it came, lets go the
-//! control's capture of the pointer at the press, so that the control never takes the press. A
-//! pointer that moved since the control came was aimed at it, and its press is hers.
+//! Every pointer rests somewhere: a mouse and a hovering pen where the root last heard one move, a
+//! finger and a pen that does not hover where they last touched. Once each drawing is shown, the
+//! control that stands at the resting place is read; one that is not the control read there before
+//! came there then, put by whatever made the drawing. A press of any pointer at the resting place,
+//! on that control, less than her double-press time after it came, is one she cannot have seen. A
+//! control whose press fires a click keeps it for that click, which hands it to the program's
+//! `unseen` where the control is wired with `press` and drops it otherwise; any other control has
+//! its capture of the pointer let go at the press, so that it takes nothing of it. A pointer that
+//! moved since the control came was aimed at it, and its press is hers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -31,10 +34,10 @@ use std::collections::HashMap;
 use windows_core::{HSTRING, Interface as _};
 
 use super::bindings::{
-    ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject, FocusInputDeviceKind,
-    FocusManager, FocusState, FrameworkElement, GettingFocusEventArgs, Point, PointerDeviceType,
-    PointerRoutedEventArgs, Rect, ScrollView, ScrollViewer, UIElement, Visibility,
-    VisualTreeHelper,
+    Button, ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject,
+    FocusInputDeviceKind, FocusManager, FocusState, FrameworkElement, GettingFocusEventArgs,
+    HyperlinkButton, MenuFlyoutItem, Point, PointerDeviceType, PointerRoutedEventArgs, Rect,
+    RepeatButton, ScrollView, ScrollViewer, UIElement, Visibility, VisualTreeHelper,
 };
 use super::{Control, control_of, peer, root};
 use crate::clock;
@@ -374,39 +377,72 @@ pub(super) fn moved(args: &PointerRoutedEventArgs) {
     });
 }
 
-/// A pointer went down at `made` on `element`: where it is a mouse resting where the control it
-/// fell on came under it, by no input of hers, less than her double-press time before, the
-/// control's capture is let go, so that the control takes nothing of the press. Says whether it
-/// was.
-pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> bool {
-    let mouse = args
+/// What a pointer's going down comes to, where it fell on what she cannot have seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Down {
+    /// She can have seen what it fell on.
+    Seen,
+    /// It fell on a control whose press fires a click, which carries it to its judgement.
+    Unseen,
+    /// It fell on a control that changes itself at its release, which takes nothing of it.
+    TakenAway,
+}
+
+/// A pointer of any kind went down at `made`: where it rests where the control it fell on came
+/// under it, by no input of hers, less than her double-press time before, she cannot have seen
+/// that control. A mouse and a hovering pen rest where they last moved; a finger, and a pen that
+/// does not hover, where they last touched, so that this contact is where it rests from now. A
+/// control whose press fires a click keeps the press for its click to judge; any other has its
+/// capture of the pointer let go, so that it takes nothing of the press.
+pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> Down {
+    let at = args
         .GetCurrentPoint(None::<&UIElement>)
-        .and_then(|point| point.PointerDeviceType())
-        .is_ok_and(|kind| kind == PointerDeviceType::Mouse);
-    if !mouse {
-        return false;
-    }
+        .and_then(|point| point.Position())
+        .ok();
     let source = super::source(args);
-    let Some(control) = control_of(source.clone()) else {
-        return false;
-    };
-    let taken = SEEN.with_borrow(|seen| {
-        seen.resting.is_some_and(|(rested, came)| {
-            rested == control
-                && unseen(
-                    came,
-                    made,
-                    0,
-                    clock::double_press(),
-                    Since::Pointer { rested: true },
-                )
+    let unseen_here = control_of(source.clone()).is_some_and(|control| {
+        SEEN.with_borrow(|seen| {
+            seen.resting.is_some_and(|(rested, came)| {
+                rested == control
+                    && unseen(
+                        came,
+                        made,
+                        0,
+                        clock::double_press(),
+                        Since::Pointer { rested: true },
+                    )
+            })
         })
     });
-    if taken && let Some(element) = control_element(source) {
-        // Where XAML refuses, the control takes the press, as it would have.
-        let _ = element.ReleasePointerCaptures();
+    SEEN.with_borrow_mut(|seen| {
+        if at.is_some() && seen.rest != at {
+            seen.rest = at;
+            seen.resting = None;
+            seen.rested = Some(made);
+        }
+    });
+    if !unseen_here {
+        return Down::Seen;
     }
-    taken
+    let Some(element) = control_element(source) else {
+        return Down::Seen;
+    };
+    if fires_click(&element) {
+        return Down::Unseen;
+    }
+    // Where XAML refuses, the control takes the press, as it would have.
+    let _ = element.ReleasePointerCaptures();
+    Down::TakenAway
+}
+
+/// Whether `control` is of a kind whose press fires a click: a button, a hyperlink, a repeating
+/// button or a menu's item. Every other kind, a kind added later among them, changes itself at its
+/// release.
+fn fires_click(control: &UIElement) -> bool {
+    control.cast::<Button>().is_ok()
+        || control.cast::<HyperlinkButton>().is_ok()
+        || control.cast::<RepeatButton>().is_ok()
+        || control.cast::<MenuFlyoutItem>().is_ok()
 }
 
 /// The control `element` stands in, itself included, as an element.

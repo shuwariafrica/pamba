@@ -503,15 +503,16 @@ impl Hearing {
                 .and_then(|point| point.Timestamp().ok())
                 .map_or_else(clock::now, At);
             typing::moved(made);
-            if let Some(args) = args.as_ref() {
-                seen::pressed(args, made);
-            }
+            let down = args
+                .as_ref()
+                .map_or(seen::Down::Seen, |args| seen::pressed(args, made));
             if let Some(args) = args.as_ref()
                 && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                 && point.is_some()
                 && let Some(control) = control_of(source(args))
             {
-                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control));
+                let unseen = down == seen::Down::Unseen;
+                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control, unseen));
             }
             Ok(())
         });
@@ -635,6 +636,11 @@ fn source(args: &impl windows_core::Interface) -> Option<IInspectable> {
     args.cast::<RoutedEventArgs>()
         .and_then(|args| args.OriginalSource())
         .ok()
+}
+
+/// Whether a click now running is of a press that went down on what she cannot have seen.
+pub(crate) fn unseen_click() -> bool {
+    PAIRING.with_borrow(Pairing::unseen_click)
 }
 
 /// What a click that runs now is the press of.

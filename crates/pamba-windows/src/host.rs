@@ -75,8 +75,17 @@ impl<M: 'static> Messages<M> {
     where
         F: Fn(T) -> Event<M> + 'static,
     {
+        // A click of a press she cannot have seen is taken away here as it is from a control that
+        // changes itself: only `press` hands such a press on, to `unseen`.
         match &self.sender {
-            Some(sender) => sender.callback(event),
+            Some(sender) => {
+                let sender = sender.clone();
+                Callback::new(move |value| {
+                    if !xaml::unseen_click() {
+                        let _ = sender.send(event(value));
+                    }
+                })
+            }
             None => Callback::new(|_: T| ()),
         }
     }
@@ -442,6 +451,7 @@ where
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
         let double = clock::double_press();
         let pointer = matches!(paired, Paired::Pointer { .. });
+        let unseen_down = matches!(paired, Paired::Pointer { unseen: true, .. });
         let mut press = paired.press(ran, double, clock::KEY_GRAIN);
         press.gesture = same_gesture(self.before.as_ref(), &press, double);
         let beside = Beside {
@@ -461,8 +471,10 @@ where
         let drawn = press.control.and_then(xaml::seen::placed);
         if judging == Judged::Taken
             && pointer
-            && drawn
-                .is_some_and(|drawn| drawn_under(drawn, press.made, double, xaml::seen::rested()))
+            && (unseen_down
+                || drawn.is_some_and(|drawn| {
+                    drawn_under(drawn, press.made, double, xaml::seen::rested())
+                }))
         {
             xaml::seen::making(Put::Step);
             self.running.unseen(message);
