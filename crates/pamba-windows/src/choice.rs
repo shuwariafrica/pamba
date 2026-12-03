@@ -500,7 +500,15 @@ mod tests {
         let given = choice_group(three()).choosing(Payment::Card).unwrap().given;
         let mut group = shown(&given);
         assert_eq!(group.hear(&report(&given.values, Some(1))), None);
+    }
+
+    #[test]
+    fn a_report_naming_no_choice_tells_nothing_and_leaves_the_choice_shown() {
+        let given = choice_group(three()).choosing(Payment::Card).unwrap().given;
+        let mut group = shown(&given);
         assert_eq!(group.hear(&report(&given.values, None)), None);
+        assert_eq!(group.hearing.shown, Some(Payment::Card));
+        assert_eq!(group.hear(&report(&given.values, Some(1))), None);
     }
 
     #[test]
