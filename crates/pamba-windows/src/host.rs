@@ -1012,6 +1012,7 @@ pub fn slips<P, M: 'static>(
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use pamba::{GivenTo, Slip};
     use windows_reactor::{
@@ -1019,6 +1020,7 @@ mod tests {
     };
 
     use super::{Messages, slips};
+    use crate::document::document;
     use crate::keys::{self, keyed};
     use crate::named::{self, named};
     use crate::told::Told;
@@ -1058,6 +1060,31 @@ mod tests {
             (twice.again.file(), twice.again.line()),
             (file!(), at_again),
             "the second place told is not the drawing's"
+        );
+    }
+
+    #[test]
+    fn a_name_given_to_two_documents_is_told_at_the_lines_that_gave_it() {
+        let html: Arc<[u8]> = Arc::from(&b"<p>Receipt 0042</p>"[..]);
+        let lines = Cell::new((0, 0));
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let (first, at_first) = (document("receipt", Arc::clone(&html)), line!());
+            let (again, at_again) = (document("receipt", Arc::clone(&html)), line!());
+            lines.set((at_first, at_again));
+            Window::new(StackPanel::new().children([View::from(first), View::from(again)]))
+        });
+        let [Slip::GivenTwice(twice)] = slipped.as_slice() else {
+            panic!("one document's name was given twice, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(
+            (twice.name.as_str(), twice.to, twice.times),
+            ("\"receipt\"", GivenTo::Control, 2)
+        );
+        let (at_first, at_again) = lines.get();
+        assert_eq!(
+            (twice.first.line(), twice.again.line()),
+            (at_first, at_again),
+            "the places told are not the drawing's"
         );
     }
 
