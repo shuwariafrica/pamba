@@ -159,8 +159,9 @@ impl<M: 'static> Messages<M> {
     /// activation counts, as a `RepeatButton` held down, is wired with
     /// [`message`](Self::message).
     ///
-    /// A press lands only on what she can have seen. A control put under her hand by no input of
-    /// hers takes no press of hers until her double-press time has passed since it came there.
+    /// A press of a key or the mouse lands only on what she can have seen. A control put under the
+    /// keyboard or the mouse by no input of hers takes no press of either until her double-press
+    /// time has passed since it came there.
     /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
     /// control the layer brought the keyboard to that recently, by the program's ask through
     /// [`focus`](crate::focus) or as a drawing took out, collapsed or disabled what held it, and
@@ -170,14 +171,16 @@ impl<M: 'static> Messages<M> {
     /// program's through UI Automation. Where her own press's step brought it there, a key of
     /// hers that typed into it makes it hers sooner, so a figure typed and entered into a form she
     /// opened is taken at every pace; where news brought it there, only her own move of the
-    /// keyboard does. Her own move, Tab or an arrow, is never held back. Under a pointer of any kind
-    /// resting where a drawing put the control, a finger and a pen that does not hover resting
-    /// where they last touched, a press, a hyperlink, a repeating button or a menu's item hands
+    /// keyboard does. Her own move, Tab or an arrow, is never held back. Under a mouse resting where
+    /// a drawing put the control, a press, a hyperlink, a repeating button or a menu's item hands
     /// the press to the program's [`unseen`](pamba::Pressed::unseen) in place of itself, as it
-    /// does any pointer's press on a control a drawing made, or moved under the press, within that
-    /// time; every other control takes nothing of it. A pointer moved there after the control came
+    /// does a mouse's press on a control a drawing made, or moved under the press, within that
+    /// time; every other control takes nothing of it. A mouse moved there after the control came
     /// was aimed at it, and its press is hers, as is one on a control only her own scroll brought
-    /// under it. A pause of her double-press time ends all of it.
+    /// under it. A pause of her double-press time ends all of it. A finger's or a pen's tap on a
+    /// check box or a radio button a drawing put where it last touched is taken as Windows takes
+    /// it; on a button wired with this or with [`message`](Self::message) that a drawing put
+    /// there, it is no press within her double-press time on that button.
     ///
     /// What a press came to is shown at the first frame drawn once the program is
     /// [`answered`](pamba::Pressed::answered). A key's press on a field her own press's step

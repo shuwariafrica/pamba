@@ -79,12 +79,14 @@ carries over.
   place of the one she pressed, until her double-press time has passed since it came; where her
   own press made the drawing, her typing into the control makes it hers sooner. Every other move of the keyboard is hers: a screen
   reader's, any program's through UI Automation, and the program's own where it asks
-  `windows-reactor` directly rather than through `focus`. A pointer of any kind resting where a
-  drawing puts a control, a finger and a pen that does not hover resting where they last touched,
-  does not press it: a press, a hyperlink, a repeating button or a menu's item wired with
+  `windows-reactor` directly rather than through `focus`. A mouse resting where a drawing puts a
+  control does not press it: a press, a hyperlink, a repeating button or a menu's item wired with
   `press` hands the press to `unseen`, one wired with `message` takes nothing, and every other
-  control takes nothing of it. A pointer moved there after the control came was aimed, and its
-  press is hers, as is one on a control only her own scroll brought under it. A field of one line holds its text selected when the keyboard comes to
+  control takes nothing of it. A mouse moved there after the control came was aimed, and its
+  press is hers, as is one on a control only her own scroll brought under it. A finger's or a
+  pen's tap on a check box or a radio button a drawing put where it last touched is taken as
+  Windows takes it. On a button wired with `press` or `message` a drawing put there, it is no
+  press within her double-press time on that button. A field of one line holds its text selected when the keyboard comes to
   it by Tab or by `focus`, so what she types replaces the value; her pointer places the caret, and
   Windows' own moves leave her text as it was. Every element that takes the keyboard is marked as
   Windows marks a button, outside its edge, a border made a stop included. `ui::ScrollViewer` holds
