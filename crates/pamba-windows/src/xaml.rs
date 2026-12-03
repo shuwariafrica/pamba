@@ -1025,7 +1025,6 @@ impl Drop for Hearing {
     }
 }
 
-/// A handler boxed as `AddHandler` takes it: a delegate answers no `IInspectable` of its own.
 /// The element a routed event was raised on, which the generator binds on `RoutedEventArgs` alone.
 fn source(args: &impl windows_core::Interface) -> Option<IInspectable> {
     args.cast::<RoutedEventArgs>()
