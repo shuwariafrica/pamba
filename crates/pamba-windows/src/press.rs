@@ -309,9 +309,11 @@ pub(crate) fn unseen(came: Came, made: At, grain: u64, double: u64, since: Since
 
 /// Whether a pointer's press she made at `made` falls on a control that a drawing made, or moved
 /// under the press's point, at `drawn`, less than `double` microseconds, her double-press time,
-/// before: a press she cannot have aimed at it, by mouse, finger or pen alike.
-pub(crate) fn drawn_under(drawn: At, made: At, double: u64) -> bool {
-    made.0 <= drawn.0.saturating_add(double)
+/// before, with the pointer resting where it was when the control came: a press she cannot have
+/// aimed at it, by mouse, finger or pen alike. `moved` is when the pointer last came to rest
+/// somewhere new; a pointer that did so after the control came was aimed at it.
+pub(crate) fn drawn_under(drawn: At, made: At, double: u64, moved: Option<At>) -> bool {
+    made.0 <= drawn.0.saturating_add(double) && moved.is_none_or(|moved| moved <= drawn)
 }
 
 /// A key pressed on the control that held the keyboard.
@@ -1469,20 +1471,34 @@ mod tests {
     {
         let drawn = At(1_000_000);
         assert!(
-            drawn_under(drawn, At(1_180_000), DOUBLE),
+            drawn_under(drawn, At(1_180_000), DOUBLE, None),
             "a double click's second press took what was drawn under it"
         );
-        assert!(drawn_under(drawn, At(1_500_000), DOUBLE));
+        assert!(drawn_under(drawn, At(1_500_000), DOUBLE, None));
         assert!(
-            !drawn_under(drawn, At(1_500_001), DOUBLE),
+            !drawn_under(drawn, At(1_500_001), DOUBLE, None),
             "a press after her double-press time was refused"
         );
         // Made before the drawing and heard after it, behind a stall: aimed at what stood there
         // before.
         assert!(
-            drawn_under(drawn, At(900_000), DOUBLE),
+            drawn_under(drawn, At(900_000), DOUBLE, None),
             "a press made before the drawing took what it drew"
         );
+    }
+
+    #[test]
+    fn a_pointer_moved_after_a_drawing_put_a_control_under_it_was_aimed_and_its_press_is_hers() {
+        let drawn = At(1_000_000);
+        assert!(
+            !drawn_under(drawn, At(1_300_000), DOUBLE, Some(At(1_100_000))),
+            "a press she aimed after the drawing was handed to unseen"
+        );
+        assert!(
+            drawn_under(drawn, At(1_300_000), DOUBLE, Some(At(1_000_000))),
+            "a pointer resting where it rested when the drawing came was taken as aimed"
+        );
+        assert!(drawn_under(drawn, At(1_300_000), DOUBLE, Some(At(400_000))));
     }
 
     #[test]

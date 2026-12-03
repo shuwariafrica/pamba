@@ -460,7 +460,8 @@ where
         let drawn = press.control.and_then(xaml::seen::placed);
         if judging == Judged::Taken
             && pointer
-            && drawn.is_some_and(|drawn| drawn_under(drawn, press.made, double))
+            && drawn
+                .is_some_and(|drawn| drawn_under(drawn, press.made, double, xaml::seen::rested()))
         {
             xaml::seen::making(Put::Step);
             self.running.unseen(message);
@@ -645,7 +646,10 @@ where
                 let _ = sender.send(Event::Pause);
             },
             |asked, came| match came {
-                Came::Carried => typing::carried(),
+                Came::Carried => {
+                    typing::carried();
+                    xaml::seen::scrolling();
+                }
                 Came::Arrived => typing::arrived(asked),
                 Came::GivenUp => typing::given_up(Some(asked)),
             },

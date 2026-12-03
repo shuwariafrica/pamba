@@ -344,6 +344,7 @@ pub(crate) fn bring_into_view(tag: &str) {
     };
     if let Ok(options) = BringIntoViewOptions::new() {
         // Where Windows refuses, nothing moves, and there is nothing the program could do.
+        seen::scrolling();
         let _ = options
             .SetTargetRect(Some(shown))
             .and_then(|()| arrival::bringing(|| place.StartBringIntoViewWithOptions(&options)));

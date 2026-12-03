@@ -33,7 +33,8 @@ use windows_core::{HSTRING, Interface as _};
 use super::bindings::{
     ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject, FocusInputDeviceKind,
     FocusManager, FocusState, FrameworkElement, GettingFocusEventArgs, Point, PointerDeviceType,
-    PointerRoutedEventArgs, Rect, UIElement, Visibility, VisualTreeHelper,
+    PointerRoutedEventArgs, Rect, ScrollView, ScrollViewer, UIElement, Visibility,
+    VisualTreeHelper,
 };
 use super::{Control, control_of, peer, root};
 use crate::clock;
@@ -59,11 +60,26 @@ struct Seen {
     /// shown, with when it came there and what put it; none where the pointer has moved since.
     rest: Option<Point>,
     resting: Option<(Control, Came)>,
+    /// When the pointer last came to rest somewhere new.
+    rested: Option<At>,
+    /// The layer brought something into view or moved the keyboard since the last drawing shown:
+    /// a scroll seen at it is the layer's, not hers.
+    scrolled: bool,
     /// The handler of the frame asked for after a drawing, until it comes.
     asked: Option<windows_core::EventRevoker>,
-    /// Each control that takes a press, as the last drawing shown placed it: where it stands on the
-    /// window, and when a drawing made it or moved it there.
-    placed: HashMap<Control, (Rect, At)>,
+    /// Each control that takes a press, as the last drawing shown placed it.
+    placed: HashMap<Control, Placed>,
+}
+
+/// Where a control that takes a press stands, and since when.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Placed {
+    /// Where it stands on the window.
+    window: Rect,
+    /// Where it stands in the content of the nearest area that scrolls it, where one does.
+    scrolled: Option<Rect>,
+    /// When a drawing made it, or moved it where it stands by anything but a scroll of hers.
+    since: At,
 }
 
 thread_local! {
@@ -77,6 +93,8 @@ thread_local! {
         typed: false,
         rest: None,
         resting: None,
+        rested: None,
+        scrolled: false,
         asked: None,
         placed: HashMap::new(),
     });
@@ -140,6 +158,8 @@ pub(crate) fn gone() {
         seen.typed = false;
         seen.rest = None;
         seen.resting = None;
+        seen.rested = None;
+        seen.scrolled = false;
         seen.placed.clear();
         seen.asked.take()
     });
@@ -202,7 +222,8 @@ fn read_rest() {
 }
 
 /// Walks the window's content for every control that takes a press, and keeps where each stands:
-/// one that is new, or stands elsewhere than the last drawing placed it, was made or moved now.
+/// one that is new, or stands elsewhere than the last drawing placed it, was made or moved now,
+/// unless a scroll of hers alone moved it.
 fn place_presses() {
     let Some(content) = root().and_then(|root| root.Content().ok()) else {
         return;
@@ -211,27 +232,92 @@ fn place_presses() {
     super::walk(|element| {
         if element.cast::<ButtonBase>().is_ok()
             && let Some(control) = control_of(element.cast().ok())
-            && let Some(bounds) = bounds(element, &content)
+            && let Some(window) = bounds(element, &content)
         {
-            found.push((control, bounds));
+            found.push((control, element.clone(), window));
         }
         None::<()>
     });
     let now = clock::now();
-    SEEN.with_borrow_mut(|seen| {
-        let placed = found
-            .into_iter()
-            .map(|(control, bounds)| {
-                let since = seen
-                    .placed
-                    .get(&control)
-                    .filter(|(at, _)| same(at, &bounds))
-                    .map_or(now, |(_, since)| *since);
-                (control, (bounds, since))
-            })
-            .collect();
-        seen.placed = placed;
+    let (before, hers) = SEEN.with_borrow_mut(|seen| {
+        let hers = !seen.scrolled && seen.making != Put::News;
+        seen.scrolled = false;
+        (std::mem::take(&mut seen.placed), hers)
     });
+    // Where a control stands in what scrolls it is read only where it moved on the window.
+    let placed = found
+        .into_iter()
+        .map(|(control, element, window)| {
+            let was = before.get(&control).copied();
+            let scrolled = match was {
+                Some(was) if same(&was.window, &window) => was.scrolled,
+                _ => in_scroll(&element),
+            };
+            (control, since(was, window, scrolled, hers, now))
+        })
+        .collect();
+    SEEN.with_borrow_mut(|seen| seen.placed = placed);
+}
+
+/// Where a control now at `window`, and at `scrolled` in what scrolls it, stands since: as it was
+/// where it has not moved, or where a scroll of hers alone moved it, `hers`; else `now`.
+fn since(was: Option<Placed>, window: Rect, scrolled: Option<Rect>, hers: bool, now: At) -> Placed {
+    let stood = was.is_some_and(|was| {
+        same(&was.window, &window)
+            || (hers
+                && was
+                    .scrolled
+                    .zip(scrolled)
+                    .is_some_and(|(was, now)| same(&was, &now)))
+    });
+    Placed {
+        window,
+        scrolled,
+        since: match was {
+            Some(was) if stood => was.since,
+            _ => now,
+        },
+    }
+}
+
+/// Where `element` stands in the content of the nearest area that scrolls it: where it stands in
+/// the area, moved by how far the area is scrolled.
+fn in_scroll(element: &DependencyObject) -> Option<Rect> {
+    let mut at = VisualTreeHelper::GetParent(element).ok();
+    while let Some(area) = at {
+        let offset = area
+            .cast::<ScrollViewer>()
+            .and_then(|area| Ok((area.HorizontalOffset()?, area.VerticalOffset()?)))
+            .or_else(|_| {
+                area.cast::<ScrollView>()
+                    .and_then(|area| Ok((area.HorizontalOffset()?, area.VerticalOffset()?)))
+            });
+        if let Ok((across, down)) = offset {
+            let shown = bounds(element, &area.cast::<UIElement>().ok()?)?;
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "an offset on the screen is far inside an `f32`'s range"
+            )]
+            return Some(Rect {
+                X: shown.X + across as f32,
+                Y: shown.Y + down as f32,
+                ..shown
+            });
+        }
+        at = VisualTreeHelper::GetParent(&area).ok();
+    }
+    None
+}
+
+/// The layer brings something into view or moves the keyboard: a scroll seen at the next drawing
+/// is the layer's.
+pub(crate) fn scrolling() {
+    SEEN.with_borrow_mut(|seen| seen.scrolled = true);
+}
+
+/// When the pointer last came to rest somewhere new.
+pub(crate) fn rested() -> Option<At> {
+    SEEN.with_borrow(|seen| seen.rested)
 }
 
 /// Where `element` stands on the window's content.
@@ -266,7 +352,7 @@ fn same(one: &Rect, other: &Rect) -> bool {
 /// When a drawing made `control`, or moved it where it stands, where the last drawing shown placed
 /// it; none where no walk has found it.
 pub(crate) fn placed(control: Control) -> Option<At> {
-    SEEN.with_borrow(|seen| seen.placed.get(&control).map(|(_, at)| *at))
+    SEEN.with_borrow(|seen| seen.placed.get(&control).map(|placed| placed.since))
 }
 
 /// A pointer moved: where a mouse or a pen moved, it rests there now, and what stands there is
@@ -283,6 +369,7 @@ pub(super) fn moved(args: &PointerRoutedEventArgs) {
         if resting && seen.rest != at {
             seen.rest = at;
             seen.resting = None;
+            seen.rested = Some(clock::now());
         }
     });
 }
@@ -519,8 +606,9 @@ mod tests {
     use windows_core::HSTRING;
 
     use super::{
-        Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Put, SEEN, asking, behind,
-        drawing, key, making, moved_unheard, put, renamed, shown, typed_into,
+        Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Placed, Put, Rect, SEEN,
+        asking, behind, drawing, key, making, moved_unheard, put, renamed, shown, since,
+        typed_into,
     };
     use crate::ahead::{Arrival, Struck, Window};
     use crate::clock;
@@ -791,5 +879,55 @@ mod tests {
         assert!(!moved_unheard(one, one));
         assert!(!moved_unheard(None, other));
         assert!(!moved_unheard(one, None));
+    }
+
+    fn at(x: f32, y: f32) -> Rect {
+        Rect {
+            X: x,
+            Y: y,
+            Width: 80.0,
+            Height: 32.0,
+        }
+    }
+
+    #[test]
+    fn a_control_her_own_scroll_alone_moved_stands_since_it_came() {
+        let was = Placed {
+            window: at(10.0, 200.0),
+            scrolled: Some(at(10.0, 600.0)),
+            since: At(5),
+        };
+        let scrolled = Some(at(10.0, 600.0));
+        assert_eq!(
+            since(Some(was), at(10.0, 120.0), scrolled, true, At(90)).since,
+            At(5),
+            "her scroll was taken as a drawing that moved the control under her"
+        );
+        assert_eq!(
+            since(Some(was), at(10.0, 120.0), scrolled, false, At(90)).since,
+            At(90),
+            "the layer's scroll, or news in the same frame, left the control as it stood"
+        );
+        assert_eq!(
+            since(
+                Some(was),
+                at(10.0, 120.0),
+                Some(at(10.0, 520.0)),
+                true,
+                At(90)
+            )
+            .since,
+            At(90),
+            "a control the drawing moved inside what scrolls it was kept as it stood"
+        );
+        assert_eq!(
+            since(None, at(10.0, 120.0), scrolled, true, At(90)).since,
+            At(90)
+        );
+        assert_eq!(
+            since(Some(was), at(10.0, 200.0), None, false, At(90)).since,
+            At(5),
+            "a control that did not move was taken as moved"
+        );
     }
 }
