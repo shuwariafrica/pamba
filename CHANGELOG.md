@@ -5,6 +5,29 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.1
+
+- `pamba_windows::document` shows a document the program holds, by a name of the program's own,
+  inert: no script runs in it, it asks the network for nothing, it goes nowhere, and nothing of the
+  program is within its reach. A view that cannot be held so shows nothing. `pamba_windows::print`
+  sends the document a drawing shows under that name to paper: on the default printer, a printer
+  named as Windows lists it, or the one she chooses in Windows' print window. It answers once with
+  what came of it.
+- `pamba_windows::ui::choice_group` offers a group of choices, each a value of the program's and
+  the words that name it, and tells the program only a choice she made herself, by its value,
+  against the choices shown when she made it. `choosing` holds a choice and refuses a value not
+  offered (`ChoiceNotOffered`).
+- `pamba_windows::copies` gives a border copies of what it holds: Ctrl+C or Ctrl+Insert where the
+  keyboard stands inside it, outside a field she types in, copies its first copy; where she has
+  selected text, it copies her selection. A copy is `Copied::plain` or `Copied::protected`; a
+  protected copy stays out of clipboard history and off her other devices, and text inside a
+  border that holds one cannot be selected.
+- `pamba_windows::copy` takes a `Copied` in place of a `&str`: `copy(&Copied::plain(text))` copies
+  as it did.
+- Asking the keyboard to a place where it already stands, on whatever inside the place holds it,
+  leaves it there. A combo box's list, a date picker's calendar, and a flyout attached to a control
+  of the place stand inside the place while they are open.
+
 ## 0.4.0
 
 Pamba is written in Rust. The .NET runtime of 0.1.0 to 0.3.0 is gone, and nothing of its API
