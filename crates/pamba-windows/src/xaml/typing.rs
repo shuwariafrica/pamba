@@ -72,6 +72,9 @@ struct Typing {
     changed: bool,
     /// The keys whose going down was taken, whose release is taken too.
     swallowed: Vec<i32>,
+    /// When she made an Enter that took, whose press is yet to be judged: what she strikes until
+    /// then is kept for that press's window, and no field takes it.
+    holding: Option<At>,
     /// When she last moved on by her own hand.
     moved: Option<At>,
     /// When the keyboard was last got, and when the layer last carried an ask out.
@@ -131,7 +134,9 @@ pub(crate) fn pressed(made: At) {
     let ended = TYPING.with_borrow_mut(|typing| {
         let before = typing.window.take().zip(typing.ask.take());
         let heard = typing.heard.take();
-        typing.window = Some(Window::opened(made, heard));
+        // The press of an Enter that took opens its window from the Enter itself.
+        let from = typing.holding.take().map_or(made, |enter| enter.min(made));
+        typing.window = Some(Window::opened(from, heard));
         before
     });
     if let Some((window, asked)) = ended {
@@ -201,10 +206,10 @@ pub(crate) fn arrived(asked: &Asked) {
             return None;
         }
         // A key whose character was never heard typed none: it edits.
-        if typing.key.take().is_some()
+        if let Some(made) = typing.key.take()
             && let Some(window) = typing.window.as_mut()
         {
-            window.struck(Struck::Edits);
+            window.struck(made, Struck::Edits);
         }
         typing.ask.take();
         typing.window.take()
@@ -273,12 +278,28 @@ fn end(asked: Asked, ended: Ended, control: Option<Control>) {
     }
 }
 
+/// Her Enter made at `made` took, and its press waits to be judged: `after`, what she struck after
+/// it, and whatever she strikes until the press is judged, are typed ahead of that press.
+pub(crate) fn carry(made: At, after: Vec<(At, Struck)>) {
+    TYPING.with_borrow_mut(|typing| {
+        typing.holding = Some(made);
+        typing.heard.carried(after);
+    });
+}
+
+/// Whether a field's change now begun is a key of hers struck while an Enter's press waits, which
+/// no field takes.
+pub(super) fn holds_her_key() -> bool {
+    TYPING.with_borrow(|typing| typing.holding.is_some() && typing.key.is_some())
+}
+
 /// Her own move, made at `at`: the keyboard moved by a key of hers, or her pointer went down. The
 /// ask she moved on from is given up, and so is the one a press made before it has yet to make.
 pub(crate) fn moved(at: At) {
     let _ = named::by_hand();
     let ended = TYPING.with_borrow_mut(|typing| {
         typing.key = None;
+        typing.holding = None;
         typing.moved = typing.moved.max(Some(at));
         typing.ask.take().zip(typing.window.take())
     });
@@ -397,7 +418,7 @@ impl Typing {
         }
         self.changed = false;
         let pressing = presses(code, in_field);
-        let taken = self.ask.is_some() && pressing;
+        let taken = (self.ask.is_some() || self.holding.is_some()) && pressing;
         if !taken && unseen() {
             // A press on what she cannot have seen: taken at both edges, and kept by no window.
             self.swallowed.push(code);
@@ -433,14 +454,16 @@ impl Typing {
         } else {
             Struck::Typed(character)
         };
+        let held = self.holding.is_some();
         self.struck(struck, made);
-        self.window.is_none() && in_field && matches!(struck, Struck::Typed(_))
+        !held && self.window.is_none() && in_field && matches!(struck, Struck::Typed(_))
     }
 
     /// A key she struck: the open window's, or kept for a press not yet heard.
     fn struck(&mut self, struck: Struck, made: At) {
         match &mut self.window {
-            Some(window) if self.ask.is_some() => window.struck(struck),
+            Some(window) if self.ask.is_some() => window.struck(made, struck),
+            Some(_) | None if self.holding.is_some() => self.heard.carried([(made, struck)]),
             Some(_) | None => self.heard.heard(made, struck),
         }
     }
@@ -464,7 +487,7 @@ mod tests {
     fn holding(struck: &[Struck]) -> Window {
         let mut window = Window::opened(MADE, []);
         for struck in struck {
-            window.struck(*struck);
+            window.struck(MADE, *struck);
         }
         window
     }
@@ -497,6 +520,30 @@ mod tests {
         assert_eq!(
             opened(&mut typing),
             holding(&[Struck::Typed('7'), Struck::Typed(' ')])
+        );
+    }
+
+    #[test]
+    fn what_she_strikes_while_her_enters_press_waits_is_kept_for_that_press() {
+        let mut typing = Typing {
+            holding: Some(MADE),
+            ..Typing::default()
+        };
+        assert!(!typing.down(SEVEN, true, At(11), || false));
+        assert!(
+            !typing.character('7', true),
+            "a key kept for her Enter's press was told as one no field took"
+        );
+        assert!(
+            typing.down(ENTER, true, At(12), || false),
+            "her Enter pressed what holds the keyboard while her last Enter's press waited"
+        );
+        assert_eq!(
+            Window::opened(MADE, typing.heard.take()),
+            Window::opened(
+                MADE,
+                [(At(11), Struck::Typed('7')), (At(12), Struck::Takes)]
+            )
         );
     }
 

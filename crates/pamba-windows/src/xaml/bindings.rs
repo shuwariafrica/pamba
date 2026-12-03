@@ -2228,8 +2228,13 @@ pub struct ITextBox_Vtbl {
     RemoveCopyingToClipboard: usize,
     CuttingToClipboard: usize,
     RemoveCuttingToClipboard: usize,
-    BeforeTextChanging: usize,
-    RemoveBeforeTextChanging: usize,
+    pub BeforeTextChanging: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveBeforeTextChanging:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
     SelectionChanging: usize,
     RemoveSelectionChanging: usize,
     pub Select:
@@ -2256,6 +2261,19 @@ pub struct ITextBox_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemoveTextChanging:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ITextBoxBeforeTextChangingEventArgs,
+    ITextBoxBeforeTextChangingEventArgs_Vtbl,
+    0xba46105b_9a16_5237_a20f_5df750992a05,
+    b"Microsoft.UI.Xaml.Controls.ITextBoxBeforeTextChangingEventArgs"
+);
+#[repr(C)]
+pub struct ITextBoxBeforeTextChangingEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    NewText: usize,
+    Cancel: usize,
+    pub SetCancel: unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ITextBoxTextChangingEventArgs,
@@ -3712,6 +3730,36 @@ impl TextBox {
             ))
         }
     }
+    pub fn BeforeTextChanging<F>(
+        &self,
+        handler: F,
+    ) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<Self>, windows_core::Ref<TextBoxBeforeTextChangingEventArgs>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let handler =
+            <TypedEventHandler<Self, TextBoxBeforeTextChangingEventArgs>>::new(move |a0, a1| {
+                handler(a0, a1);
+                Ok(())
+            });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).BeforeTextChanging)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveBeforeTextChanging,
+            ))
+        }
+    }
     pub fn Select(&self, start: i32, length: i32) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).Select)(
@@ -3770,6 +3818,40 @@ impl windows_core::RuntimeName for TextBox {
 }
 unsafe impl Send for TextBox {}
 unsafe impl Sync for TextBox {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TextBoxBeforeTextChangingEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    TextBoxBeforeTextChangingEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl TextBoxBeforeTextChangingEventArgs {
+    pub fn SetCancel(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetCancel)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for TextBoxBeforeTextChangingEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ITextBoxBeforeTextChangingEventArgs>();
+}
+unsafe impl windows_core::Interface for TextBoxBeforeTextChangingEventArgs {
+    type Vtable = <ITextBoxBeforeTextChangingEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <ITextBoxBeforeTextChangingEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for TextBoxBeforeTextChangingEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.TextBoxBeforeTextChangingEventArgs";
+}
+unsafe impl Send for TextBoxBeforeTextChangingEventArgs {}
+unsafe impl Sync for TextBoxBeforeTextChangingEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TextBoxTextChangingEventArgs(windows_core::IUnknown);

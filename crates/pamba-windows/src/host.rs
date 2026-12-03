@@ -13,6 +13,7 @@ use windows_reactor::{
     RoutedCallback, View, ViewContext,
 };
 
+use crate::ahead::Ended;
 use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
@@ -508,10 +509,16 @@ where
         // Her Enter is asked of the program first, as she struck it before the keys that did not
         // arrive; it is judged once a frame is drawn, against the news the program's answer to
         // those keys made, which is no news to her.
-        let pressed = ended.taking.map(|taking| {
-            place.and_then(|place| self.running.program().ahead(place, taking.typed))
+        let Ended {
+            taking,
+            after,
+            lost,
+        } = ended;
+        let pressed = taking.map(|taking| {
+            let message = place.and_then(|place| self.running.program().ahead(place, taking.typed));
+            (taking, message)
         });
-        if let Some(lost) = ended.lost {
+        if let Some(lost) = lost {
             self.tell(Told::Lost(Unarrived {
                 place: written(),
                 lost,
@@ -525,12 +532,13 @@ where
                 self.answer();
             }
         }
-        if let Some(pressed) = pressed {
+        if let Some((taking, pressed)) = pressed {
             match pressed {
                 // Judged as her press on the place once the first frame after the keyboard came
                 // there is drawn: the key itself was made before what her last press opened was
                 // shown, which is why it waited, and a press counts from the frame that shows it.
                 Some(message) => {
+                    typing::carry(taking.made, after);
                     let (sender, news) = (context.sender(), self.news);
                     xaml::after_frame(move || {
                         let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
@@ -548,7 +556,7 @@ where
                 None => self.tell(Told::Lost(Unarrived {
                     place: written(),
                     lost: Lost {
-                        keys: 1,
+                        keys: after.len().saturating_add(1),
                         taking: true,
                     },
                 })),

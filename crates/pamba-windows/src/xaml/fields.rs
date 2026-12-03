@@ -61,14 +61,27 @@ impl Control {
             .is_some_and(|element| VisualTreeHelper::GetParent(&element).is_ok())
     }
 
-    /// Hears each change of the field's text begun, counted for the field at `at`.
-    fn hear_changing(&self, at: At) -> windows_core::Result<EventRevoker> {
-        // The handler also runs inside the reactor's own write of a text, so it only counts.
-        match self {
-            Self::Text(field) => field.TextChanging(move |_, _| began(at)),
-            Self::Password(field) => field.PasswordChanging(move |_, _| began(at)),
-            Self::Suggest { inner, .. } => inner.TextChanging(move |_, _| began(at)),
-        }
+    /// Hears each change of the field's text begun, counted for the field at `at`, and refuses one
+    /// a key of hers makes while an Enter's press waits.
+    fn hear_changing(&self, at: At) -> windows_core::Result<Changing> {
+        // The handlers also run inside the reactor's own write of a text, so they only count, and
+        // refuse only where a key of hers is down.
+        Ok(match self {
+            Self::Text(field) | Self::Suggest { inner: field, .. } => Changing {
+                _began: field.TextChanging(move |_, _| began(at))?,
+                _before: Some(field.BeforeTextChanging(|_, args| {
+                    if let Some(args) = args.as_ref()
+                        && super::typing::holds_her_key()
+                    {
+                        let _ = args.SetCancel(true);
+                    }
+                })?),
+            },
+            Self::Password(field) => Changing {
+                _began: field.PasswordChanging(move |_, _| began(at))?,
+                _before: None,
+            },
+        })
     }
 
     /// Hears the field's own change, as the reactor hears it, for the field at `at`.
@@ -81,12 +94,18 @@ impl Control {
     }
 }
 
+/// The handlers of a field's changes begun, removed when this is dropped.
+struct Changing {
+    _began: EventRevoker,
+    _before: Option<EventRevoker>,
+}
+
 /// A field heard, with the handlers of its changes begun and of its telling, removed when this is
 /// dropped.
 struct Field {
     at: At,
     control: Control,
-    changing: EventRevoker,
+    changing: Changing,
     _telling: EventRevoker,
 }
 

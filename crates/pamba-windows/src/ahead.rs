@@ -8,8 +8,9 @@
 //! the place took a character of hers, where a key that edits stands among what she typed, where
 //! the place takes no typing, or where what was given does not read back; the program is then told
 //! how many keys of hers did not arrive. Her Enter is held to the ask's end and handed on only
-//! where everything she typed before it stands in the place. What she types after it cannot be
-//! given in its order, and is told.
+//! where everything she typed before it stands in the place. What she types after it is typed
+//! ahead of whatever her Enter's own press asks, and goes on to that press's window, with the
+//! instant of her Enter as the instant of its press.
 
 use pamba::Lost;
 
@@ -37,10 +38,10 @@ pub(crate) struct Window {
     typed: String,
     /// Keys before her Enter that did not type a kept character: they leave nothing to give.
     spoilt: usize,
-    /// She made her Enter.
-    taking: bool,
-    /// Keys made after her Enter.
-    after: usize,
+    /// When she made her Enter.
+    taking: Option<At>,
+    /// The keys made after her Enter, each with when it was made.
+    after: Vec<(At, Struck)>,
 }
 
 /// Her Enter, to be handed to the program's door for it with what she typed before it.
@@ -48,12 +49,18 @@ pub(crate) struct Window {
 pub(crate) struct Taking {
     /// How many characters she typed before it, all of which now stand in the place.
     pub(crate) typed: usize,
+    /// When she made it: the instant of the press it is, whose window takes what she typed after
+    /// it.
+    pub(crate) made: At,
 }
 
-/// What comes of a window whose ask has ended: her Enter to hand on, and keys to tell of.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// What comes of a window whose ask has ended: her Enter to hand on with the keys she struck after
+/// it, and keys to tell of.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Ended {
     pub(crate) taking: Option<Taking>,
+    /// What she struck after her Enter, for the window of the press her Enter is.
+    pub(crate) after: Vec<(At, Struck)>,
     pub(crate) lost: Option<Lost>,
 }
 
@@ -95,12 +102,12 @@ impl Window {
             made,
             typed: String::new(),
             spoilt: 0,
-            taking: false,
-            after: 0,
+            taking: None,
+            after: Vec::new(),
         };
         for (at, struck) in heard {
             if at >= made {
-                window.struck(struck);
+                window.struck(at, struck);
             }
         }
         window
@@ -111,16 +118,16 @@ impl Window {
         self.made
     }
 
-    /// She struck a key in the window.
-    pub(crate) fn struck(&mut self, struck: Struck) {
-        if self.taking {
-            self.after = self.after.saturating_add(1);
+    /// She struck a key in the window, made at `at`.
+    pub(crate) fn struck(&mut self, at: At, struck: Struck) {
+        if self.taking.is_some() {
+            self.after.push((at, struck));
             return;
         }
         match struck {
             Struck::Typed(character) => self.typed.push(character),
             Struck::TakenElsewhere | Struck::Edits => self.spoilt = self.spoilt.saturating_add(1),
-            Struck::Takes => self.taking = true,
+            Struck::Takes => self.taking = Some(at),
         }
     }
 
@@ -135,17 +142,14 @@ impl Window {
         Arrival::Give(Giving(self))
     }
 
-    /// Everything she typed before her Enter stands in the place: the Enter is handed on, and what
-    /// came after it is told.
+    /// Everything she typed before her Enter stands in the place: the Enter is handed on with what
+    /// came after it.
     fn stood(self) -> Ended {
+        let typed = self.typed.chars().count();
         Ended {
-            taking: self.taking.then(|| Taking {
-                typed: self.typed.chars().count(),
-            }),
-            lost: (self.after > 0).then_some(Lost {
-                keys: self.after,
-                taking: false,
-            }),
+            taking: self.taking.map(|made| Taking { typed, made }),
+            after: self.after,
+            lost: None,
         }
     }
 
@@ -157,13 +161,14 @@ impl Window {
             .chars()
             .count()
             .saturating_add(self.spoilt)
-            .saturating_add(usize::from(self.taking))
-            .saturating_add(self.after);
+            .saturating_add(usize::from(self.taking.is_some()))
+            .saturating_add(self.after.len());
         Ended {
             taking: None,
+            after: Vec::new(),
             lost: (keys > 0).then_some(Lost {
                 keys,
-                taking: self.taking,
+                taking: self.taking.is_some(),
             }),
         }
     }
@@ -193,6 +198,17 @@ impl Heard {
         self.keys.push((at, struck));
     }
 
+    /// What she struck after an Enter that takes, or while its press waits to be judged, kept for
+    /// the window of that press. Her Enter among them is kept too: it was held, and has not acted.
+    pub(crate) fn carried(&mut self, keys: impl IntoIterator<Item = (At, Struck)>) {
+        for key in keys {
+            if self.keys.len() == HEARD {
+                self.keys.remove(0);
+            }
+            self.keys.push(key);
+        }
+    }
+
     /// A press is heard: every key kept is handed to its window, which takes those made after it.
     pub(crate) fn take(&mut self) -> Vec<(At, Struck)> {
         std::mem::take(&mut self.keys)
@@ -208,7 +224,7 @@ mod tests {
 
     fn typing(window: &mut Window, text: &str) {
         for character in text.chars() {
-            window.struck(Struck::Typed(character));
+            window.struck(At(20), Struck::Typed(character));
         }
     }
 
@@ -236,12 +252,16 @@ mod tests {
     fn what_reads_back_hands_her_enter_on_with_the_count_typed_before_it() {
         let mut window = Window::opened(At(10), []);
         typing(&mut window, "5000");
-        window.struck(Struck::Takes);
+        window.struck(At(20), Struck::Takes);
 
         assert_eq!(
             giving(window).given(true),
             Ended {
-                taking: Some(Taking { typed: 4 }),
+                taking: Some(Taking {
+                    typed: 4,
+                    made: At(20)
+                }),
+                after: Vec::new(),
                 lost: None
             }
         );
@@ -250,12 +270,16 @@ mod tests {
     #[test]
     fn her_enter_struck_alone_is_handed_on_with_nothing_typed_before_it() {
         let mut window = Window::opened(At(10), []);
-        window.struck(Struck::Takes);
+        window.struck(At(20), Struck::Takes);
 
         assert_eq!(
             window.arrived(true),
             Arrival::Ended(Ended {
-                taking: Some(Taking { typed: 0 }),
+                taking: Some(Taking {
+                    typed: 0,
+                    made: At(20)
+                }),
+                after: Vec::new(),
                 lost: None
             })
         );
@@ -265,13 +289,14 @@ mod tests {
     fn what_does_not_read_back_is_told_whole_and_her_enter_reaches_no_door() {
         let mut window = Window::opened(At(10), []);
         typing(&mut window, "12");
-        window.struck(Struck::Takes);
-        window.struck(Struck::Typed('9'));
+        window.struck(At(20), Struck::Takes);
+        window.struck(At(20), Struck::Typed('9'));
 
         assert_eq!(
             giving(window).given(false),
             Ended {
                 taking: None,
+                after: Vec::new(),
                 lost: Some(lost(4, true))
             },
             "a part of what she typed, or her Enter, was taken"
@@ -282,13 +307,14 @@ mod tests {
     fn a_character_another_field_took_leaves_nothing_given_and_everything_told() {
         let mut window = Window::opened(At(10), []);
         typing(&mut window, "40");
-        window.struck(Struck::TakenElsewhere);
+        window.struck(At(20), Struck::TakenElsewhere);
         typing(&mut window, "06");
 
         assert_eq!(
             window.arrived(true),
             Arrival::Ended(Ended {
                 taking: None,
+                after: Vec::new(),
                 lost: Some(lost(5, false))
             }),
             "a part of what she typed was given"
@@ -299,14 +325,15 @@ mod tests {
     fn a_key_that_edits_among_what_she_typed_leaves_nothing_given() {
         let mut window = Window::opened(At(10), []);
         typing(&mut window, "12");
-        window.struck(Struck::Edits);
+        window.struck(At(20), Struck::Edits);
         typing(&mut window, "3");
-        window.struck(Struck::Takes);
+        window.struck(At(20), Struck::Takes);
 
         assert_eq!(
             window.arrived(true),
             Arrival::Ended(Ended {
                 taking: None,
+                after: Vec::new(),
                 lost: Some(lost(5, true))
             })
         );
@@ -316,12 +343,13 @@ mod tests {
     fn a_place_that_takes_no_typing_is_given_nothing_and_what_she_typed_is_told() {
         let mut window = Window::opened(At(10), []);
         typing(&mut window, "7");
-        window.struck(Struck::Takes);
+        window.struck(At(20), Struck::Takes);
 
         assert_eq!(
             window.arrived(false),
             Arrival::Ended(Ended {
                 taking: None,
+                after: Vec::new(),
                 lost: Some(lost(2, true))
             })
         );
@@ -330,30 +358,59 @@ mod tests {
     #[test]
     fn her_enter_at_a_place_that_takes_no_typing_is_handed_on_where_she_typed_nothing() {
         let mut window = Window::opened(At(10), []);
-        window.struck(Struck::Takes);
+        window.struck(At(20), Struck::Takes);
 
         assert_eq!(
             window.arrived(false),
             Arrival::Ended(Ended {
-                taking: Some(Taking { typed: 0 }),
+                taking: Some(Taking {
+                    typed: 0,
+                    made: At(20)
+                }),
+                after: Vec::new(),
                 lost: None
             })
         );
     }
 
     #[test]
-    fn what_she_types_after_her_enter_is_told_and_her_entry_stands() {
+    fn what_she_types_after_her_enter_goes_on_with_it_and_her_entry_stands() {
         let mut window = Window::opened(At(10), []);
-        typing(&mut window, "12");
-        window.struck(Struck::Takes);
-        typing(&mut window, "34");
-        window.struck(Struck::Takes);
+        window.struck(At(11), Struck::Typed('1'));
+        window.struck(At(12), Struck::Typed('2'));
+        window.struck(At(13), Struck::Takes);
+        window.struck(At(14), Struck::Typed('3'));
+        window.struck(At(15), Struck::Takes);
 
         assert_eq!(
             giving(window).given(true),
             Ended {
-                taking: Some(Taking { typed: 2 }),
-                lost: Some(lost(3, false))
+                taking: Some(Taking {
+                    typed: 2,
+                    made: At(13)
+                }),
+                after: vec![(At(14), Struck::Typed('3')), (At(15), Struck::Takes)],
+                lost: None,
+            }
+        );
+    }
+
+    #[test]
+    fn what_she_struck_after_her_enter_is_typed_ahead_of_the_press_her_enter_is() {
+        let mut heard = Heard::default();
+        heard.carried([(At(14), Struck::Typed('3')), (At(15), Struck::Takes)]);
+
+        let window = Window::opened(At(13), heard.take());
+
+        assert_eq!(
+            giving(window).given(true),
+            Ended {
+                taking: Some(Taking {
+                    typed: 1,
+                    made: At(15)
+                }),
+                after: Vec::new(),
+                lost: None,
             }
         );
     }
@@ -362,7 +419,7 @@ mod tests {
     fn an_ask_given_up_tells_every_key_of_hers_and_one_with_no_key_tells_nothing() {
         let mut window = Window::opened(At(10), []);
         typing(&mut window, "1");
-        window.struck(Struck::Takes);
+        window.struck(At(20), Struck::Takes);
         assert_eq!(window.given_up().lost, Some(lost(2, true)));
 
         let quiet = Window::opened(At(10), []);

@@ -541,7 +541,7 @@ mod tests {
         let mut window = Window::opened(CAME, []);
         "1234"
             .chars()
-            .for_each(|typed| window.struck(Struck::Typed(typed)));
+            .for_each(|typed| window.struck(CAME, Struck::Typed(typed)));
         let Arrival::Give(giving) = window.arrived(true) else {
             panic!("a window holding only typing is given");
         };
