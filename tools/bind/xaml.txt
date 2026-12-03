@@ -49,6 +49,12 @@ Microsoft.UI.Xaml.Controls.RichEditBox::get_SelectionFlyout
 Microsoft.UI.Xaml.Controls.TextBlock::get_SelectionFlyout
 Microsoft.UI.Xaml.Controls.RichTextBlock::get_SelectionFlyout
 
+// Selectable text holds Ctrl+C whether or not anything is selected in it: the place copies where nothing is. Inside
+// a place whose copies are protected, selectable text is made unselectable as she reaches it.
+Microsoft.UI.Xaml.Controls.TextBlock::{get_SelectedText, get_IsTextSelectionEnabled, put_IsTextSelectionEnabled}
+Microsoft.UI.Xaml.Controls.RichTextBlock::{get_SelectedText, get_IsTextSelectionEnabled, put_IsTextSelectionEnabled}
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::get_Handled
+
 // A choice group's place asked the keyboard: the item the group holds chosen, else its first, given the keyboard by the
 // layer itself, since a pass into the group from outside lands on its first item whatever is chosen.
 Microsoft.UI.Xaml.Controls.RadioButtons::{get_SelectedIndex, ContainerFromIndex}
@@ -82,7 +88,7 @@ Windows.Foundation.EventHandler
 // time, its number and the element it fell on, and its release, cancelling or loss of capture; each key's preview,
 // which reaches the root before the control acts on the key, which key went down and whether it is a held key's repeat;
 // the control an element stands in; each frame XAML renders, and the one frame asked after a press.
-Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent}
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent, get_KeyDownEvent}
 Microsoft.UI.Xaml.RoutedEvent::{}
 Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
 Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer}

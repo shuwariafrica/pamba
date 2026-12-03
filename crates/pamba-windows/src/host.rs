@@ -17,6 +17,7 @@ use crate::ahead::Ended;
 use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
+use crate::copies;
 use crate::document;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
@@ -678,6 +679,7 @@ where
             let _ = sender.send(Event::Typed);
         });
         arrive::stands();
+        copies::stands();
         document::stands();
         let running = Loop::start(parts.program, parts.effects, parts.performer, dispatcher);
         Self::wait(&threads, context);
@@ -861,6 +863,7 @@ where
         }
         // The reactor reports the colour mode alone, so the mode goes to the watch, which reads
         // what else decides how Windows draws and tells the program of the two as one fact.
+        copies::told_by(window.copied);
         self.told.replace(window.told);
         // A program's callback sends a message, and the reactor is inside this drawing's call
         // while the view runs: a slip is told once the drawing stands.
@@ -909,6 +912,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         watch::gone();
         named::gone();
         arrive::gone();
+        copies::gone();
         keys::gone();
         window_thread::gone();
         document::gone();
@@ -990,18 +994,22 @@ pub fn slips<P, M: 'static>(
         news: 0,
     };
     named::apart(|| {
-        arrive::apart(|| {
-            keys::apart(|| {
-                document::apart(|| {
-                    let ((((_window, _asks, mut slips), _arrivals), keyed), (_prints, documented)) =
-                        document::drawing(|| {
+        copies::apart(|| {
+            arrive::apart(|| {
+                keys::apart(|| {
+                    document::apart(|| {
+                        let (
+                            (((_window, _asks, mut slips), _arrivals), keyed),
+                            (_prints, documented),
+                        ) = document::drawing(|| {
                             keys::drawing(|| {
                                 arrive::drawing(|| named::drawing(|| view(program, &messages)))
                             })
                         });
-                    slips.extend(keyed.into_iter().map(Slip::from));
-                    slips.extend(documented);
-                    slips
+                        slips.extend(keyed.into_iter().map(Slip::from));
+                        slips.extend(documented);
+                        slips
+                    })
                 })
             })
         })

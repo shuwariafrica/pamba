@@ -2087,7 +2087,8 @@ pub struct IKeyRoutedEventArgs_Vtbl {
         *mut core::ffi::c_void,
         *mut CorePhysicalKeyStatus,
     ) -> windows_core::HRESULT,
-    Handled: usize,
+    pub Handled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     pub SetHandled:
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
@@ -2415,10 +2416,15 @@ pub struct IRichTextBlock_Vtbl {
     SetCharacterSpacing: usize,
     OverflowContentTarget: usize,
     SetOverflowContentTarget: usize,
-    IsTextSelectionEnabled: usize,
-    SetIsTextSelectionEnabled: usize,
+    pub IsTextSelectionEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub SetIsTextSelectionEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
     HasOverflowContent: usize,
-    SelectedText: usize,
+    pub SelectedText: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     ContentStart: usize,
     ContentEnd: usize,
     SelectionStart: usize,
@@ -2602,9 +2608,14 @@ pub struct ITextBlock_Vtbl {
     SetLineHeight: usize,
     LineStackingStrategy: usize,
     SetLineStackingStrategy: usize,
-    IsTextSelectionEnabled: usize,
-    SetIsTextSelectionEnabled: usize,
-    SelectedText: usize,
+    pub IsTextSelectionEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub SetIsTextSelectionEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+    pub SelectedText: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     ContentStart: usize,
     ContentEnd: usize,
     SelectionStart: usize,
@@ -3075,7 +3086,10 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IUIElementStatics_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    KeyDownEvent: usize,
+    pub KeyDownEvent: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     KeyUpEvent: usize,
     PointerEnteredEvent: usize,
     pub PointerPressedEvent: unsafe extern "system" fn(
@@ -3605,6 +3619,16 @@ impl KeyRoutedEventArgs {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(self).KeyStatus)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Handled(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Handled)(
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )
@@ -4362,6 +4386,35 @@ windows_core::imp::required_hierarchy!(
     DependencyObject
 );
 impl RichTextBlock {
+    pub fn IsTextSelectionEnabled(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsTextSelectionEnabled)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetIsTextSelectionEnabled(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetIsTextSelectionEnabled)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SelectedText(&self) -> windows_core::Result<windows_core::HSTRING> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectedText)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
     pub fn SelectionFlyout(&self) -> windows_core::Result<FlyoutBase> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -4722,6 +4775,35 @@ windows_core::imp::interface_hierarchy!(
 );
 windows_core::imp::required_hierarchy!(TextBlock, FrameworkElement, UIElement, DependencyObject);
 impl TextBlock {
+    pub fn IsTextSelectionEnabled(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsTextSelectionEnabled)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetIsTextSelectionEnabled(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetIsTextSelectionEnabled)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SelectedText(&self) -> windows_core::Result<windows_core::HSTRING> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectedText)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
     pub fn SelectionFlyout(&self) -> windows_core::Result<FlyoutBase> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -5421,6 +5503,16 @@ impl UIElement {
             )
             .map(|| result__)
         }
+    }
+    pub fn KeyDownEvent() -> windows_core::Result<RoutedEvent> {
+        Self::IUIElementStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).KeyDownEvent)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
     }
     pub fn PointerPressedEvent() -> windows_core::Result<RoutedEvent> {
         Self::IUIElementStatics(|this| unsafe {

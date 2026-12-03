@@ -44,6 +44,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "copies"
+version = "0.4.0"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "counter"
 version = "0.4.0"
 dependencies = [

@@ -33,6 +33,7 @@ mod choice;
 mod clipboard;
 mod clock;
 mod contrast;
+mod copies;
 mod days;
 mod document;
 mod fill;
@@ -55,7 +56,8 @@ mod xaml;
 
 pub use arrive::{announce, bring_into_view, place};
 pub use beside::{Behind, WindowHandle};
-pub use clipboard::{Uncopied, copy};
+pub use clipboard::{Copied, Uncopied, copy};
+pub use copies::copies;
 pub use document::{Document, Printed, Printer, Unprinted, Unshown, document, print};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips};

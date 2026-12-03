@@ -13,15 +13,25 @@
       move X Y            the pointer to a place
       click X Y           the left button pressed and released there
       on NAME             the same at the middle of the first element of the front window whose UI Automation name
-                          begins with NAME, so that steps hold at any scale
+                          is NAME, else the first whose name begins with NAME, so that steps hold at any scale
       at PX PY            the same at a place in hundredths of the front window's width and height, from its top left
       double X Y          twice, as a double click
       drag X1 Y1 X2 Y2    the left button down at the first place, across in twenty moves, up at the second
+      across NAME         the same from just inside the left edge of the element ON finds by NAME to just inside its
+                          right edge, at its middle height
+      selected NAME       writes the text selected in the element ON finds by NAME, as UI Automation reads it, or that
+                          it offers no text
       keys TEXT           keys as System.Windows.Forms.SendKeys writes them: ^c is Ctrl+C, {TAB} is Tab; {SPACE} is the
                           space bar
       wait MS             a pause
       clear               empties the clipboard
       clipboard           writes the clipboard's text
+      formats             writes which of the formats that keep a copy out of clipboard history and off the person's
+                          other devices the clipboard holds, or none
+      hold MS TEXT        holds the clipboard open, as another program would, while the keys TEXT are sent and for MS
+                          after them
+      layout ID           gives the front window the keyboard layout ID, such as 00000415 for Polish (Programmers),
+                          where AltGr+C types a letter, or 00000409 for US
       cursor              writes which of Windows' pointer shapes is shown: arrow, text, west-east and so on
       touch X1 Y1 X2 Y2   a finger down at the first place, across in twenty moves, up at the second
       focus               writes the name, kind and class of the control that holds the keyboard
@@ -70,6 +80,27 @@ Add-Type -Namespace Pamba -Name Hand -MemberDefinition @'
     public PointerInfo Pointer; public uint TouchFlags; public uint TouchMask;
     public Rect Contact; public Rect ContactRaw; public uint Orientation; public uint Pressure;
 }
+[DllImport("user32.dll", SetLastError = true)] public static extern bool OpenClipboard(System.IntPtr owner);
+[DllImport("user32.dll")] public static extern bool CloseClipboard();
+[DllImport("user32.dll")] public static extern uint EnumClipboardFormats(uint format);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClipboardFormatName(uint format, System.Text.StringBuilder name, int size);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr LoadKeyboardLayout(string id, uint flags);
+[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr w, System.IntPtr l);
+
+public static string[] FormatNames() {
+    var names = new System.Collections.Generic.List<string>();
+    if (!OpenClipboard(System.IntPtr.Zero)) { throw new System.InvalidOperationException("the clipboard is held"); }
+    try {
+        uint format = 0;
+        while ((format = EnumClipboardFormats(format)) != 0) {
+            var name = new System.Text.StringBuilder(256);
+            if (GetClipboardFormatName(format, name, name.Capacity) > 0) { names.Add(name.ToString()); }
+        }
+    } finally { CloseClipboard(); }
+    return names.ToArray();
+}
+
 [DllImport("user32.dll", SetLastError = true)] public static extern bool InitializeTouchInjection(uint most, uint mode);
 [DllImport("user32.dll", SetLastError = true)] public static extern bool InjectTouchInput(uint count, [In] TouchInfo[] contacts);
 
@@ -152,17 +183,45 @@ function Get-FrontWindow {
     }
 }
 
-function Find-Named {
+function Find-NamedElement {
     [CmdletBinding()]
-    [OutputType([System.Windows.Rect])]
+    [OutputType([Windows.Automation.AutomationElement])]
     param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Name)
     process {
         [void](Get-FrontWindow)
         $all = $script:front.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
         foreach ($element in $all) {
-            if ($element.Current.Name.StartsWith($Name, [System.StringComparison]::Ordinal)) { return $element.Current.BoundingRectangle }
+            if ($element.Current.Name -ceq $Name) { return $element }
+        }
+        foreach ($element in $all) {
+            if ($element.Current.Name.StartsWith($Name, [System.StringComparison]::Ordinal)) { return $element }
         }
         throw "nothing in the front window has a name that begins with `"$Name`""
+    }
+}
+
+function Find-Named {
+    [CmdletBinding()]
+    [OutputType([System.Windows.Rect])]
+    param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Name)
+    process { (Find-NamedElement -Name $Name).Current.BoundingRectangle }
+}
+
+function Send-Drag {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][int] $X1,
+        [Parameter(Mandatory)][int] $Y1,
+        [Parameter(Mandatory)][int] $X2,
+        [Parameter(Mandatory)][int] $Y2
+    )
+    process {
+        Move-Pointer -X $X1 -Y $Y1
+        Send-LeftButton -Down $true
+        foreach ($part in 1..20) {
+            Move-Pointer -X ($X1 + [int](($X2 - $X1) * $part / 20)) -Y ($Y1 + [int](($Y2 - $Y1) * $part / 20))
+        }
+        Send-LeftButton -Down $false
     }
 }
 
@@ -219,15 +278,20 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 Send-LeftButton -Down $false
             }
         }
-        'drag' {
-            Move-Pointer -X $places[0] -Y $places[1]
-            Send-LeftButton -Down $true
-            foreach ($part in 1..20) {
-                $x = $places[0] + [int](($places[2] - $places[0]) * $part / 20)
-                $y = $places[1] + [int](($places[3] - $places[1]) * $part / 20)
-                Move-Pointer -X $x -Y $y
+        'drag' { Send-Drag -X1 $places[0] -Y1 $places[1] -X2 $places[2] -Y2 $places[3] }
+        'across' {
+            $named = Find-Named -Name $rest
+            $middle = [int]($named.Top + $named.Height / 2)
+            Send-Drag -X1 ([int]$named.Left + 2) -Y1 $middle -X2 ([int]$named.Right - 2) -Y2 $middle
+        }
+        'selected' {
+            $pattern = $null
+            if ((Find-NamedElement -Name $rest).TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
+                $ranges = @($pattern.GetSelection() | ForEach-Object { $_.GetText(-1) })
+                $answers.Add("selected: `"$($ranges -join '|')`"")
+            } else {
+                $answers.Add('selected: no text offered')
             }
-            Send-LeftButton -Down $false
         }
         'keys' {
             [System.Windows.Forms.SendKeys]::SendWait($rest.Replace('{SPACE}', ' '))
@@ -236,6 +300,25 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
         'wait' { Start-Sleep -Milliseconds ([int] $rest) }
         'clear' { [System.Windows.Forms.Clipboard]::Clear() }
         'clipboard' { $answers.Add("clipboard: `"$([System.Windows.Forms.Clipboard]::GetText())`"") }
+        'formats' {
+            $kept = @([Pamba.Hand]::FormatNames() | Where-Object { $_ -in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard' })
+            $answers.Add("formats: $(if ($kept.Count -eq 0) { 'none' } else { $kept -join ', ' })")
+        }
+        'hold' {
+            $for, $keys = $rest -split '\s+', 2
+            if (-not [Pamba.Hand]::OpenClipboard([IntPtr]::Zero)) { throw 'the clipboard could not be held' }
+            try {
+                [System.Windows.Forms.SendKeys]::SendWait($keys)
+                Start-Sleep -Milliseconds ([int] $for)
+            } finally { [void][Pamba.Hand]::CloseClipboard() }
+        }
+        'layout' {
+            $layout = [Pamba.Hand]::LoadKeyboardLayout($rest, 1)
+            if ($layout -eq [IntPtr]::Zero) { throw "Windows has no keyboard layout $rest" }
+            # WM_INPUTLANGCHANGEREQUEST: the window's thread takes the layout as if she had switched to it.
+            [void][Pamba.Hand]::PostMessage([Pamba.Hand]::GetForegroundWindow(), 0x0050, [IntPtr]::Zero, $layout)
+            Start-Sleep -Milliseconds 300
+        }
         'cursor' { $answers.Add("cursor: $([Pamba.Hand]::Cursor())") }
         'touch' {
             $from = $rest -split '\s+' | ForEach-Object { [int] $_ }

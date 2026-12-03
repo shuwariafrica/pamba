@@ -141,6 +141,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
 /// of the drawing that are news.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     crate::choice::drawing();
+    crate::copies::drawing();
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
             named.places.begin();

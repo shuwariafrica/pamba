@@ -1,0 +1,16 @@
+copies starts
+pressed: Client
+copied
+copied
+pressed: Sale
+copied
+copied
+pressed: Outside
+pressed: Client
+not copied: another program holds the clipboard open
+copied
+pressed: Client
+copied
+protecting the ticket soon
+the ticket is protected
+copied
