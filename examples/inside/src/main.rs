@@ -18,8 +18,9 @@
 //! words hold nothing to take it; the field after the disabled one; the second of the two fields,
 //! where the keyboard stood when its place was asked; the field asked twice; the field that
 //! carries the shared name itself; the field inside the expander; the new field; the item the
-//! open list's arrow reached, the open calendar's day its arrow reached, and the field before the
-//! list, where the keyboard stood in the outside button's flyout. A place whose border carries no
+//! open list's arrow reached, the day the keys reached in the open calendar, which opens with the
+//! keyboard on its month, and the field before the list, where the keyboard stood in the outside
+//! button's flyout. A place whose border carries no
 //! reference of its name leaves the keyboard on the press that asked, so the first answer is the
 //! first to differ.
 //!
