@@ -65,6 +65,9 @@ struct Seen {
     resting: Option<(Control, Came)>,
     /// When the pointer last came to rest somewhere new.
     rested: Option<At>,
+    /// When a drawing stood that the resting place has not been read since: a pointer's going
+    /// down before the frame that reads it reads it itself.
+    unread: Option<At>,
     /// The layer brought something into view or moved the keyboard since the last drawing shown:
     /// a scroll seen at it is the layer's, not hers.
     scrolled: bool,
@@ -97,6 +100,7 @@ thread_local! {
         rest: None,
         resting: None,
         rested: None,
+        unread: None,
         scrolled: false,
         asked: None,
         placed: HashMap::new(),
@@ -162,6 +166,7 @@ pub(crate) fn gone() {
         seen.rest = None;
         seen.resting = None;
         seen.rested = None;
+        seen.unread = None;
         seen.scrolled = false;
         seen.placed.clear();
         seen.asked.take()
@@ -174,10 +179,13 @@ pub(crate) fn gone() {
 /// is read. Where XAML refuses the frame, nothing is read, and the control there is taken as one
 /// that stood: the rule errs to taking a press there.
 pub(crate) fn drawn() {
-    SEEN.with_borrow_mut(|seen| seen.applying = false);
+    SEEN.with_borrow_mut(|seen| {
+        seen.applying = false;
+        seen.unread = Some(clock::now());
+    });
     let asked = CompositionTarget::Rendering(|_, _| {
         read_keyboard();
-        read_rest();
+        read_rest(false);
         place_presses();
         let asked = SEEN.with_borrow_mut(|seen| seen.asked.take());
         drop(asked);
@@ -188,15 +196,23 @@ pub(crate) fn drawn() {
 }
 
 /// What stands at the resting place now: a control other than the one read there before came
-/// there now.
-fn read_rest() {
-    let Some(at) = SEEN.with_borrow(|seen| seen.rest) else {
+/// there now. Read ahead of the frame, `layout` lays the drawing out first, since what a drawing
+/// applied has no place to be found at until it is laid out.
+fn read_rest(layout: bool) {
+    let Some(at) = SEEN.with_borrow_mut(|seen| {
+        seen.unread = None;
+        seen.rest
+    }) else {
         return;
     };
     let content = root().and_then(|root| root.Content().ok());
     let Some(content) = content else {
         return;
     };
+    if layout {
+        // Where XAML refuses, the read finds what the last layout placed.
+        let _ = content.UpdateLayout();
+    }
     let found = VisualTreeHelper::FindAllElementsInHostCoordinatesPoint(at, &content, false)
         .ok()
         .and_then(|found| {
@@ -395,6 +411,11 @@ pub(super) enum Down {
 /// control whose press fires a click keeps the press for its click to judge; any other has its
 /// capture of the pointer let go, so that it takes nothing of the press.
 pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> Down {
+    // A drawing that stood after she made this press and before the frame that reads the resting
+    // place came under her pointer too late for her to have seen it.
+    if SEEN.with_borrow(|seen| seen.unread.is_some()) {
+        read_rest(true);
+    }
     let at = args
         .GetCurrentPoint(None::<&UIElement>)
         .and_then(|point| point.Position())
