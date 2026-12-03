@@ -7,7 +7,11 @@
 //! drawing made.
 //!
 //! The presses beneath it change what the drawing gives the group: a payment held, none, the
-//! payments in another order, one the group does not offer, one offered twice, and none offered.
+//! payments in another order, in an order that keeps Card where it stands, one the group does not
+//! offer, one offered twice, and none offered. "Shuffle" has the program draw the payments in its
+//! two orders by turns, every 2 ms, until pressed again, so that a choice of hers is told while the
+//! program's own drawings stand queued before it; the file names neither those drawings nor the
+//! orders they gave.
 //! "Ask its place in 2 s" has the program ask the keyboard of the group's place two seconds later,
 //! time for her to stand on a choice and press a key there first.
 //!
@@ -30,6 +34,8 @@ mod shown {
     use std::fs::OpenOptions;
     use std::io::Write as _;
     use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
     use std::time::Duration;
 
@@ -42,6 +48,9 @@ mod shown {
 
     /// How long after the press the program asks the keyboard of the group's place.
     const ASK_AFTER: Duration = Duration::from_secs(2);
+
+    /// How often the shuffle draws the payments in its other order.
+    const SHUFFLE_EVERY: Duration = Duration::from_millis(2);
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     enum Place {
@@ -61,6 +70,7 @@ mod shown {
     enum Offer {
         Three,
         Reordered,
+        CardInPlace,
         CashTwice,
         Nothing,
     }
@@ -75,6 +85,8 @@ mod shown {
         Chosen(Payment),
         Hold(Option<Payment>),
         Offer(Offer),
+        Shuffled(Offer),
+        Shuffle,
         AskLater,
         Ask,
     }
@@ -82,6 +94,7 @@ mod shown {
     #[derive(Debug)]
     enum Effect {
         Note(String),
+        Shuffle,
         AskLater,
         Ask,
     }
@@ -106,6 +119,11 @@ mod shown {
                     self.offer = offer;
                     vec![Effect::Note(format!("the drawing offers {offer:?}"))]
                 }
+                Message::Shuffled(offer) => {
+                    self.offer = offer;
+                    Vec::new()
+                }
+                Message::Shuffle => vec![Effect::Shuffle],
                 Message::AskLater => vec![Effect::AskLater],
                 Message::Ask => vec![
                     Effect::Note("the program asks the group's place".to_owned()),
@@ -126,6 +144,8 @@ mod shown {
 
     struct Hand {
         log: PathBuf,
+        /// Whether the shuffle runs, where one was started.
+        shuffling: Option<Arc<AtomicBool>>,
     }
 
     impl Hand {
@@ -133,6 +153,32 @@ mod shown {
             if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&self.log) {
                 let _ = writeln!(file, "{line}");
             }
+        }
+
+        /// Starts the shuffle, or stops the one running.
+        fn shuffle(&mut self, messages: &Sender<Message>) {
+            if let Some(running) = self.shuffling.take() {
+                running.store(false, Ordering::Relaxed);
+                self.note("the shuffle stops");
+                return;
+            }
+            let running = Arc::new(AtomicBool::new(true));
+            self.shuffling = Some(Arc::clone(&running));
+            self.note("the shuffle starts");
+            let messages = messages.clone();
+            thread::spawn(move || {
+                let orders = [Offer::Three, Offer::Reordered];
+                let mut turn = 0;
+                while running.load(Ordering::Relaxed) {
+                    thread::sleep(SHUFFLE_EVERY);
+                    turn = (turn + 1) % orders.len();
+                    if let Some(offer) = orders.get(turn)
+                        && messages.send(Message::Shuffled(*offer)).is_err()
+                    {
+                        return;
+                    }
+                }
+            });
         }
     }
 
@@ -142,6 +188,7 @@ mod shown {
         fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
             match effect {
                 Effect::Note(line) => self.note(&line),
+                Effect::Shuffle => self.shuffle(messages),
                 Effect::AskLater => {
                     let messages = messages.clone();
                     thread::spawn(move || {
@@ -169,6 +216,11 @@ mod shown {
                 (Payment::Account, "On account"),
                 (Payment::Cash, "Cash"),
                 (Payment::Card, "Card"),
+            ],
+            Offer::CardInPlace => vec![
+                (Payment::Account, "On account"),
+                (Payment::Card, "Card"),
+                (Payment::Cash, "Cash"),
             ],
             Offer::CashTwice => vec![
                 (Payment::Cash, "Cash"),
@@ -218,6 +270,12 @@ mod shown {
             press("Offer three", Message::Offer(Offer::Three), messages),
             press("Reorder", Message::Offer(Offer::Reordered), messages),
             press(
+                "Reorder, Card in place",
+                Message::Offer(Offer::CardInPlace),
+                messages,
+            ),
+            press("Shuffle", Message::Shuffle, messages),
+            press(
                 "Offer Cash twice",
                 Message::Offer(Offer::CashTwice),
                 messages,
@@ -235,7 +293,7 @@ mod shown {
                 x: 100,
                 y: 100,
                 width: 520,
-                height: 640,
+                height: 760,
                 maximized: false,
             }))
     }
@@ -244,7 +302,10 @@ mod shown {
         let log = std::env::args_os()
             .nth(1)
             .map_or_else(|| PathBuf::from("choices.log"), PathBuf::from);
-        let hand = Hand { log };
+        let hand = Hand {
+            log,
+            shuffling: None,
+        };
         hand.note("choices starts: holds nothing, offers three");
         let choices = Choices {
             held: None,
