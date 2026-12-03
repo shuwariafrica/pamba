@@ -32,6 +32,11 @@ Microsoft.UI.Xaml.Controls.ComboBox::{}
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 
+// A choice group's place asked the keyboard: the item the group holds chosen, else its first, given the keyboard by the
+// layer itself, since a pass into the group from outside lands on its first item whatever is chosen.
+Microsoft.UI.Xaml.Controls.RadioButtons::{get_SelectedIndex, ContainerFromIndex}
+Microsoft.UI.Xaml.UIElement::Focus
+
 // A place brought into view: its layout, which a drawing that shows it for the first time has not yet made when
 // the ask is carried out, its size, the viewport of each scrolling area it stands in, and the ask itself.
 Microsoft.UI.Xaml.UIElement::UpdateLayout

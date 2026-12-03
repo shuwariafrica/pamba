@@ -110,6 +110,7 @@ fn tell(ended: Option<(Ended, Asked)>, came: Came) {
 /// The window has gone, and its names with it.
 pub(crate) fn gone() {
     NAMED.with_borrow_mut(|named| *named = None);
+    crate::choice::gone();
 }
 
 /// Runs `make` with names of its own, which no window stands for and no ask of which is carried
@@ -139,6 +140,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
 /// one did not are dropped. Gives what `draw` made, the count of asks made so far, and the slips
 /// of the drawing that are news.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
+    crate::choice::drawing();
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
             named.places.begin();
@@ -185,9 +187,9 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
     let again = control.clone();
     let answering = asked.clone();
     let asking = crate::xaml::seen::asking();
-    let queued = control.request_focus_result(move |answer| {
+    let queued = request(&control, move |took| {
         asking.answered();
-        answered(&again, &answering, taken, matches!(answer, Ok(true)));
+        answered(&again, &answering, taken, took);
         let then = after.borrow_mut().take();
         if let Some(then) = then {
             then();
@@ -202,6 +204,18 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
             then();
         }
     }
+}
+
+/// Asks `control` for the keyboard, and gives `answer` whether it took it. The keyboard asked of a
+/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]);
+/// any other ask is the reactor's, whose answer may come later, more than once, or never. Gives
+/// whether the ask was made.
+fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
+    if let Some(tag) = crate::choice::tag_of(control) {
+        answer(crate::xaml::focus_choice(&tag));
+        return true;
+    }
+    control.request_focus_result(move |result| answer(matches!(result, Ok(true))))
 }
 
 /// Windows has answered an ask: the control took the keyboard, or it did not. An ask refused
@@ -289,9 +303,9 @@ fn ask_again(control: &ElementRef, asked: Asked) {
     let again = control.clone();
     let answering = asked.clone();
     let asking = crate::xaml::seen::asking();
-    let queued = control.request_focus_result(move |answer| {
+    let queued = request(control, move |took| {
         asking.answered();
-        answered(&again, &answering, true, matches!(answer, Ok(true)));
+        answered(&again, &answering, true, took);
     });
     // Not queued, it is never answered: it will not be carried out.
     if !queued {

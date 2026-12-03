@@ -2121,6 +2121,28 @@ pub struct IPointerRoutedEventArgs_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IRadioButtons,
+    IRadioButtons_Vtbl,
+    0x966daf80_ee85_5d90_b6b3_80bec9134673,
+    b"Microsoft.UI.Xaml.Controls.IRadioButtons"
+);
+#[repr(C)]
+pub struct IRadioButtons_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    ItemsSource: usize,
+    SetItemsSource: usize,
+    Items: usize,
+    ItemTemplate: usize,
+    SetItemTemplate: usize,
+    pub ContainerFromIndex: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        i32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SelectedIndex:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IRenderedEventArgs,
     IRenderedEventArgs_Vtbl,
     0xb268b885_118d_5b66_8099_3b6bb8644726,
@@ -2672,6 +2694,12 @@ pub struct IUIElement_Vtbl {
     pub StartBringIntoViewWithOptions: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    TryInvokeKeyboardAccelerator: usize,
+    pub Focus: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        FocusState,
+        *mut bool,
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
@@ -3485,6 +3513,58 @@ impl windows_core::RuntimeName for PointerRoutedEventArgs {
 }
 unsafe impl Send for PointerRoutedEventArgs {}
 unsafe impl Sync for PointerRoutedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RadioButtons(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    RadioButtons,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    RadioButtons,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl RadioButtons {
+    pub fn ContainerFromIndex(&self, index: i32) -> windows_core::Result<UIElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).ContainerFromIndex)(
+                windows_core::Interface::as_raw(self),
+                index,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn SelectedIndex(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SelectedIndex)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+impl windows_core::RuntimeType for RadioButtons {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IRadioButtons>();
+}
+unsafe impl windows_core::Interface for RadioButtons {
+    type Vtable = <IRadioButtons as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IRadioButtons as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for RadioButtons {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.RadioButtons";
+}
+unsafe impl Send for RadioButtons {}
+unsafe impl Sync for RadioButtons {}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -4522,6 +4602,17 @@ impl UIElement {
                 options.param().abi(),
             )
             .ok()
+        }
+    }
+    pub fn Focus(&self, value: FocusState) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Focus)(
+                windows_core::Interface::as_raw(self),
+                value,
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn PointerPressedEvent() -> windows_core::Result<RoutedEvent> {

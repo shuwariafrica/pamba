@@ -29,6 +29,7 @@ mod ahead;
 mod appearance;
 mod arrive;
 mod beside;
+mod choice;
 mod clipboard;
 mod clock;
 mod contrast;

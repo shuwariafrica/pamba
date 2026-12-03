@@ -31,9 +31,9 @@ use self::bindings::{
     CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
     DispatcherQueueHandler, DispatcherQueuePriority, FocusManager, FocusManagerGotFocusEventArgs,
     FocusState, FrameworkElement, FrameworkElementAutomationPeer, KeyEventHandler,
-    KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs, Rect,
-    RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TypedEventHandler, UIElement,
-    VisualTreeHelper, XamlRoot,
+    KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs,
+    RadioButtons, Rect, RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TypedEventHandler,
+    UIElement, VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
 use crate::keep::{self, Moved, Place};
@@ -253,9 +253,17 @@ fn root() -> Option<XamlRoot> {
 
 /// Walks the window's content and everything under it, in the tree's order, until `found` gives
 /// an answer.
-fn walk<T>(mut found: impl FnMut(&DependencyObject) -> Option<T>) -> Option<T> {
+fn walk<T>(found: impl FnMut(&DependencyObject) -> Option<T>) -> Option<T> {
     let content = root()?.Content().ok()?.cast::<DependencyObject>().ok()?;
-    let mut ahead = vec![content];
+    walk_from(content, found)
+}
+
+/// Walks `start` and everything under it, in the tree's order, until `found` gives an answer.
+fn walk_from<T>(
+    start: DependencyObject,
+    mut found: impl FnMut(&DependencyObject) -> Option<T>,
+) -> Option<T> {
+    let mut ahead = vec![start];
     while let Some(element) = ahead.pop() {
         if let Some(answer) = found(&element) {
             return Some(answer);
@@ -280,6 +288,41 @@ fn tagged(tag: &str) -> Option<UIElement> {
             None
         }
     })
+}
+
+/// Gives the keyboard to the choice group whose border holds `tag`. Where the keyboard already
+/// stands in the group it stays there; otherwise it goes to the choice the group holds, else to
+/// its first. Windows' own pass into the group from outside lands on the first choice whatever is
+/// held, and a pass from inside it chooses where it lands. Gives whether the keyboard stands in
+/// the group; false where the group is not in the window yet.
+pub(crate) fn focus_choice(tag: &str) -> bool {
+    let Some(border) = tagged(tag).and_then(|border| border.cast::<DependencyObject>().ok()) else {
+        return false;
+    };
+    let Ok(border_identity) = border.cast::<IUnknown>() else {
+        return false;
+    };
+    let focused = root()
+        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
+        .and_then(|focused| focused.cast::<DependencyObject>().ok());
+    let mut at = focused;
+    while let Some(element) = at {
+        if element
+            .cast::<IUnknown>()
+            .is_ok_and(|identity| identity == border_identity)
+        {
+            return true;
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    let Some(group) = walk_from(border, |element| element.cast::<RadioButtons>().ok()) else {
+        return false;
+    };
+    let index = group.SelectedIndex().unwrap_or(-1).max(0);
+    group
+        .ContainerFromIndex(index)
+        .and_then(|item| item.Focus(FocusState::Programmatic))
+        .unwrap_or(false)
 }
 
 /// The smallest viewport, across and down, of the scrolling areas `element` stands in. An area
