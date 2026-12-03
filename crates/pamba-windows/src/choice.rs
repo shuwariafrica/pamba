@@ -21,7 +21,8 @@ use windows_reactor::{
 ///
 /// Each choice is a value of the program's, and the program is told of the value she takes,
 /// never of a position. [`on_chosen`](Self::on_chosen) is told only of a choice of hers, by key or
-/// by hand: a choice a drawing holds, and the items a drawing changes, tell it nothing. A value
+/// by hand: a choice a drawing holds, and the items a drawing changes, tell it nothing. Her choice
+/// is told by the value she saw, even where a drawing made since no longer offers it. A value
 /// offered twice is one choice, named by the words first given with it. A group offering nothing
 /// draws nothing, and the keyboard does not stop at it.
 ///
@@ -243,20 +244,37 @@ impl<T: fmt::Debug> fmt::Display for ChoiceNotOffered<T> {
 
 impl<T: fmt::Debug> Error for ChoiceNotOffered<T> {}
 
-/// Which reports of Windows' group are hers: the position it last showed, given by the drawing or
-/// by her, is no new choice, and neither is no position.
-#[derive(Clone, Copy, Debug, Default)]
-struct Hearing {
-    shown: Option<usize>,
+/// A report of Windows' group: the position it now shows, among the items of the drawing whose
+/// callback it held when it raised the report.
+struct Report<T> {
+    position: Option<usize>,
+    offered: Rc<[T]>,
 }
 
-impl Hearing {
-    /// The value she chose, where `heard` is a choice of hers among `values`, which it then shows.
-    fn heard<T: Clone>(&mut self, values: &[T], heard: Option<usize>) -> Option<T> {
-        let index = heard.filter(|index| Some(*index) != self.shown)?;
-        let value = values.get(index).cloned()?;
-        self.shown = Some(index);
-        Some(value)
+/// The reports of a group showing `offered`, each told against those items. Windows' group raises
+/// a report to the callback it holds at that moment, which a later drawing does not replace.
+fn reporting<T>(offered: Rc<[T]>) -> impl Fn(Option<usize>) -> Report<T> {
+    move |position| Report {
+        position,
+        offered: Rc::clone(&offered),
+    }
+}
+
+/// Which reports of Windows' group are hers: the choice it last showed, held by the drawing or
+/// told as hers, is no new choice, and neither is no choice.
+struct Hearing<T> {
+    shown: Option<T>,
+}
+
+impl<T: Clone + PartialEq> Hearing<T> {
+    /// The value she chose, where `report` names a choice of hers, which the group then shows.
+    fn heard(&mut self, report: &Report<T>) -> Option<T> {
+        let value = report.offered.get(report.position?)?;
+        if self.shown.as_ref() == Some(value) {
+            return None;
+        }
+        self.shown = Some(value.clone());
+        Some(value.clone())
     }
 }
 
@@ -264,40 +282,72 @@ impl Hearing {
 /// are hers.
 struct Shown<T> {
     given: Given<T>,
-    hearing: Hearing,
+    hearing: Hearing<T>,
+    /// The callback Windows' group reports to, made for the items now given.
+    reports: Callback<Option<usize>>,
+}
+
+impl<T: Clone + PartialEq> Shown<T> {
+    /// The choice the drawing `given` holds, if any.
+    fn held(given: &Given<T>) -> Option<T> {
+        given
+            .held
+            .and_then(|index| given.values.get(index))
+            .cloned()
+    }
+
+    /// A drawing gives the group `input`. Returns whether it offers other items than the drawing
+    /// before, whose reports are then told against items no longer shown.
+    fn take(&mut self, input: &Given<T>) -> bool {
+        let offered = *self.given.values != *input.values;
+        self.given = input.clone();
+        self.hearing.shown = Self::held(input);
+        offered
+    }
+
+    /// The value she chose, where `report` names a choice of hers: told against the items the
+    /// report was raised against, which a drawing made since may no longer offer.
+    fn hear(&mut self, report: &Report<T>) -> Option<T> {
+        self.hearing.heard(report)
+    }
 }
 
 impl<T: Clone + PartialEq + 'static> Component for Shown<T> {
     type Input = Given<T>;
-    type Message = Option<usize>;
+    type Message = Report<T>;
 
-    fn create(input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
+    fn create(input: &Self::Input, context: &ComponentContext<'_, Self>) -> Self {
         Self {
             given: input.clone(),
-            hearing: Hearing { shown: input.held },
+            hearing: Hearing {
+                shown: Self::held(input),
+            },
+            reports: context.callback(reporting(Rc::clone(&input.values))),
         }
     }
 
-    fn input_changed(&mut self, input: &Self::Input, _context: &ComponentContext<'_, Self>) {
-        self.given = input.clone();
-        self.hearing.shown = input.held;
+    fn input_changed(&mut self, input: &Self::Input, context: &ComponentContext<'_, Self>) {
+        if self.take(input) {
+            self.reports = context.callback(reporting(Rc::clone(&input.values)));
+        }
     }
 
-    fn update(&mut self, heard: Self::Message, _context: &ComponentContext<'_, Self>) {
-        if let Some(value) = self.hearing.heard(&self.given.values, heard)
+    fn update(&mut self, report: Self::Message, _context: &ComponentContext<'_, Self>) {
+        if let Some(value) = self.hear(&report)
             && let Some(chosen) = &self.given.chosen
         {
             chosen.call(value);
         }
     }
 
-    fn view(&self, input: &Self::Input, context: &mut ViewContext<Self>) -> View {
-        // A callback of the component's own is the same one at every drawing, so Windows' group
-        // keeps its handler, and a report it queued before a drawing still arrives.
+    fn view(&self, input: &Self::Input, _context: &mut ViewContext<Self>) -> View {
+        // The callback is the same one until the items change, so Windows' group keeps its
+        // handler, and a report it raised before a drawing still arrives, told against the items
+        // it was raised against.
         let group = RadioButtons::new()
             .items_source(input.words.iter().cloned())
             .selected_index(input.held)
-            .on_selection_changed(context.callback(|heard: Option<usize>| heard));
+            .on_selection_changed(self.reports.clone());
         match &input.name {
             Some(name) => group.automation_name(&**name).into(),
             None => group.into(),
@@ -356,7 +406,11 @@ pub(crate) fn gone() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hearing, choice_group};
+    use std::rc::Rc;
+
+    use windows_reactor::Callback;
+
+    use super::{Given, Hearing, Report, Shown, choice_group, reporting};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Payment {
@@ -371,6 +425,21 @@ mod tests {
             (Payment::Card, "Card"),
             (Payment::Account, "On account"),
         ]
+    }
+
+    /// The group as a drawing gives it, shown with no callback of a program's.
+    fn shown(given: &Given<Payment>) -> Shown<Payment> {
+        Shown {
+            given: given.clone(),
+            hearing: Hearing {
+                shown: Shown::held(given),
+            },
+            reports: Callback::new(|_| {}),
+        }
+    }
+
+    fn report(offered: &[Payment], position: Option<usize>) -> Report<Payment> {
+        reporting(Rc::from(offered))(position)
     }
 
     #[test]
@@ -428,26 +497,80 @@ mod tests {
 
     #[test]
     fn the_choice_a_drawing_holds_tells_nothing() {
-        let values = [Payment::Cash, Payment::Card, Payment::Account];
-        let mut hearing = Hearing { shown: Some(1) };
-        assert_eq!(hearing.heard(&values, Some(1)), None);
-        assert_eq!(hearing.heard(&values, None), None);
+        let given = choice_group(three()).choosing(Payment::Card).unwrap().given;
+        let mut group = shown(&given);
+        assert_eq!(group.hear(&report(&given.values, Some(1))), None);
+        assert_eq!(group.hear(&report(&given.values, None)), None);
     }
 
     #[test]
     fn her_choice_is_told_once_by_its_value() {
-        let values = [Payment::Cash, Payment::Card, Payment::Account];
-        let mut hearing = Hearing { shown: Some(0) };
-        assert_eq!(hearing.heard(&values, Some(1)), Some(Payment::Card));
-        assert_eq!(hearing.heard(&values, Some(1)), None);
-        assert_eq!(hearing.heard(&values, Some(0)), Some(Payment::Cash));
+        let given = choice_group(three()).choosing(Payment::Cash).unwrap().given;
+        let mut group = shown(&given);
+        let card = report(&given.values, Some(1));
+        assert_eq!(group.hear(&card), Some(Payment::Card));
+        assert_eq!(group.hear(&card), None);
+        let cash = report(&given.values, Some(0));
+        assert_eq!(group.hear(&cash), Some(Payment::Cash));
     }
 
     #[test]
     fn a_position_beyond_the_choices_tells_nothing() {
-        let values = [Payment::Cash];
         let mut hearing = Hearing { shown: None };
-        assert_eq!(hearing.heard(&values, Some(3)), None);
+        assert_eq!(hearing.heard(&report(&[Payment::Cash], Some(3))), None);
         assert_eq!(hearing.shown, None);
+    }
+
+    #[test]
+    fn her_choice_is_told_against_the_items_shown_when_she_made_it() {
+        let first = choice_group(three()).given;
+        let mut group = shown(&first);
+        let account = report(&first.values, Some(2));
+        let reordered = choice_group([
+            (Payment::Account, "On account"),
+            (Payment::Cash, "Cash"),
+            (Payment::Card, "Card"),
+        ])
+        .choosing(Payment::Cash)
+        .unwrap()
+        .given;
+        assert!(group.take(&reordered));
+        assert_eq!(group.hear(&account), Some(Payment::Account));
+    }
+
+    #[test]
+    fn her_choice_is_told_where_a_later_drawing_no_longer_offers_it() {
+        let first = choice_group(three()).given;
+        let mut group = shown(&first);
+        let account = report(&first.values, Some(2));
+        let withdrawn = choice_group([(Payment::Cash, "Cash"), (Payment::Card, "Card")]).given;
+        assert!(group.take(&withdrawn));
+        assert_eq!(group.hear(&account), Some(Payment::Account));
+    }
+
+    #[test]
+    fn her_choice_where_a_later_drawing_holds_another_at_its_position_is_told() {
+        let first = choice_group(three()).given;
+        let mut group = shown(&first);
+        let account = report(&first.values, Some(2));
+        let moved = choice_group([
+            (Payment::Cash, "Cash"),
+            (Payment::Account, "On account"),
+            (Payment::Card, "Card"),
+        ])
+        .choosing(Payment::Card)
+        .unwrap()
+        .given;
+        assert!(group.take(&moved));
+        assert_eq!(group.hear(&account), Some(Payment::Account));
+    }
+
+    #[test]
+    fn a_drawing_that_offers_the_same_items_keeps_the_callback() {
+        let first = choice_group(three()).given;
+        let mut group = shown(&first);
+        let held = choice_group(three()).choosing(Payment::Card).unwrap().given;
+        assert!(!group.take(&held));
+        assert_eq!(group.hearing.shown, Some(Payment::Card));
     }
 }
