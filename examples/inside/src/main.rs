@@ -4,16 +4,19 @@
 //! picker, which takes no name of its own; a place of words alone; a place whose first field is
 //! disabled; a place round a field, asked again once the field holds the keyboard; a name given to
 //! a field and to a place round another field; a place inside an expander that starts closed,
-//! opened in the step that asks it; and a place the asking step draws for the first time. Each
-//! step and each ask is appended, a line each, to the file its first argument names.
+//! opened in the step that asks it; and a place the asking step draws for the first time. A place
+//! of two fields is asked whenever its second takes the keyboard, so the ask finds the keyboard
+//! inside the place already. Each step and each ask is appended, a line each, to the file its
+//! first argument names.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run the reach example's
 //! `hand.ps1` with `steps.txt` beside this crate's manifest. What the hand read of the keyboard's
 //! focus after each step is then `expected-answers.txt`: the date picker; the press, where the
-//! words hold nothing to take it; the field after the disabled one; the field asked twice; the
-//! field that carries the shared name itself; the field inside the expander; and the new field.
-//! A place whose border carries no reference of its name leaves the keyboard on the press that
-//! asked, so the first answer is the first to differ.
+//! words hold nothing to take it; the field after the disabled one; the second of the two fields,
+//! where the keyboard stood when its place was asked; the field asked twice; the field that
+//! carries the shared name itself; the field inside the expander; and the new field. A place whose
+//! border carries no reference of its name leaves the keyboard on the press that asked, so the
+//! first answer is the first to differ.
 //!
 //! Started with `--given-twice` after the log's path, it gives one name to two fields and a press
 //! that asks the keyboard of it, and writes what the layer tells it (`Window::on_told`) to the log
@@ -59,6 +62,7 @@ mod shown {
         Day,
         Words,
         Disabled,
+        Pair,
         Field,
         Shared,
         Closed,
@@ -92,6 +96,7 @@ mod shown {
         Open,
         Draw,
         FieldTook,
+        SecondTook,
         /// The menu's item chosen, by its key's text.
         Chose(Option<String>),
         Told(Told),
@@ -121,6 +126,7 @@ mod shown {
                     vec![Effect::Ask(Name::Field)]
                 }
                 Message::FieldTook => Vec::new(),
+                Message::SecondTook => vec![Effect::Ask(Name::Pair)],
                 Message::Open => {
                     self.open = true;
                     vec![Effect::Ask(Name::Closed)]
@@ -190,6 +196,22 @@ mod shown {
         TextBox::new().automation_name(name)
     }
 
+    /// A place of two fields, asked each time its second takes the keyboard, which then stands in
+    /// the place already.
+    fn pair(messages: &Messages<Message>) -> View {
+        pamba_windows::place(
+            Name::Pair,
+            StackPanel::new().children(vec![
+                field("The first of two").into(),
+                Border::new()
+                    .content(field("The second of two"))
+                    .on_got_focus(messages.callback(|_: FocusEventInfo| Message::SecondTook))
+                    .into(),
+            ]),
+        )
+        .into()
+    }
+
     fn view(inside: &Inside, messages: &Messages<Message>) -> Window {
         let mut presses = vec![
             press("Ask the day", Message::Ask(Name::Day), messages),
@@ -220,6 +242,7 @@ mod shown {
                 ]),
             )
             .into(),
+            pair(messages),
             // The field's taking the keyboard rises to the place's border, which hears it.
             pamba_windows::place(Name::Field, Border::new().content(field("The field")))
                 .on_got_focus(messages.callback(|_: FocusEventInfo| Message::FieldTook))

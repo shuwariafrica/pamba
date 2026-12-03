@@ -14,7 +14,7 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use pamba::{Asks, Places};
-use windows_reactor::{Border, View};
+use windows_reactor::{Border, ElementRef, View};
 
 use crate::named;
 use crate::xaml;
@@ -41,6 +41,10 @@ struct Arrivals {
     reached: bool,
     /// The number of the last tag made.
     last: u64,
+    /// Each place the drawing being made gives, by its reference, with its tag.
+    placed: Vec<(ElementRef, Rc<str>)>,
+    /// The same of the drawing before, whose references an ask made again may still hold.
+    placed_before: Vec<(ElementRef, Rc<str>)>,
 }
 
 impl Arrivals {
@@ -52,6 +56,8 @@ impl Arrivals {
             sayings: 0,
             reached: false,
             last: 0,
+            placed: Vec::new(),
+            placed_before: Vec::new(),
         }
     }
 
@@ -148,6 +154,7 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64) {
     ARRIVALS.with_borrow_mut(|arrivals| {
         if let Some(arrivals) = arrivals {
             arrivals.tags.begin();
+            arrivals.placed_before = std::mem::take(&mut arrivals.placed);
         }
     });
     // Not borrowed while the program draws: its drawing calls `place`.
@@ -189,9 +196,24 @@ fn perform(due: &[Act]) {
     }
 }
 
+/// The tag of the border that holds the place `reference` is the reference of, where the newest
+/// drawing or the one before gave that place.
+pub(crate) fn tag_of(reference: &ElementRef) -> Option<Rc<str>> {
+    ARRIVALS.with_borrow(|arrivals| {
+        let arrivals = arrivals.as_ref()?;
+        arrivals
+            .placed
+            .iter()
+            .chain(&arrivals.placed_before)
+            .find(|(placed, _)| placed == reference)
+            .map(|(_, tag)| Rc::clone(tag))
+    })
+}
+
 /// `content` as the place the program calls `name`, for an effect to bring into view with
 /// [`bring_into_view`] and to ask the keyboard of with [`focus`](crate::focus), which goes to the
-/// first control inside the place that takes it.
+/// first control inside the place that takes it, and stays where it is where it already stands on
+/// anything inside the place.
 ///
 /// The name is the program's own, as [`named`](crate::named) takes one. A drawing gives one name
 /// to one place, and may give the same name to a control inside or outside it, which `focus` then
@@ -201,9 +223,9 @@ fn perform(due: &[Act]) {
 /// reader is shown it, since a border has no automation peer.
 ///
 /// The name is asked to be `Clone`, as `named`'s is not, since a place keeps it for two things:
-/// bringing the place into view, which finds the border by its automation identifier, and asking
-/// it the keyboard, through its reference. The bound goes once the layer beneath can bring an
-/// element into view through its reference alone.
+/// its automation identifier, by which the border is found to bring it into view and to learn
+/// whether the keyboard stands inside it, and its reference, through which it is asked the
+/// keyboard. The bound goes once the layer beneath can do both through its reference alone.
 ///
 /// Called while no window of the program is being drawn, it gives a border that is no place.
 ///
@@ -222,8 +244,13 @@ fn perform(due: &[Act]) {
 pub fn place<K: Hash + Eq + Debug + Clone + 'static>(name: K, content: impl Into<View>) -> Border {
     let reference = named::place(name.clone());
     let at = Location::caller();
-    let tag = ARRIVALS
-        .with_borrow_mut(|arrivals| arrivals.as_mut().map(|arrivals| arrivals.tag(name, at)));
+    let tag = ARRIVALS.with_borrow_mut(|arrivals| {
+        arrivals.as_mut().map(|arrivals| {
+            let tag = arrivals.tag(name, at);
+            arrivals.placed.push((reference.clone(), Rc::clone(&tag)));
+            tag
+        })
+    });
     let border = Border::new().content(content).element_ref(&reference);
     match tag {
         Some(tag) => border.automation_id(&*tag),

@@ -207,12 +207,17 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
 }
 
 /// Asks `control` for the keyboard, and gives `answer` whether it took it. The keyboard asked of a
-/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]);
-/// any other ask is the reactor's, whose answer may come later, more than once, or never. Gives
-/// whether the ask was made.
+/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]), and
+/// so is an ask of a place where the keyboard already stands, which leaves it there; any other ask
+/// is the reactor's, whose answer may come later, more than once, or never. Gives whether the ask
+/// was made.
 fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
     if let Some(tag) = crate::choice::tag_of(control) {
         answer(crate::xaml::focus_choice(&tag));
+        return true;
+    }
+    if crate::arrive::tag_of(control).is_some_and(|tag| crate::xaml::keyboard_within(&tag)) {
+        answer(true);
         return true;
     }
     control.request_focus_result(move |result| answer(matches!(result, Ok(true))))
@@ -396,8 +401,8 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// drawing that follows the step stands, so the control or the place may be one that drawing
 /// shows for the first time. An ask made as the program starts, by an effect of its
 /// construction, is carried out when the window's content first takes the keyboard. Of several
-/// asks in one step the last is carried out. An ask of a place whose control already holds the
-/// keyboard leaves it there.
+/// asks in one step the last is carried out. An ask of a place where the keyboard already stands,
+/// on whatever inside the place holds it, leaves it there.
 ///
 /// The control may also be one Windows shows a moment after the step, as it shows what an
 /// expander holds once the expander's opening begins. Windows refuses the keyboard to a control

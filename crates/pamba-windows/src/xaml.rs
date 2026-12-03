@@ -290,31 +290,33 @@ fn tagged(tag: &str) -> Option<UIElement> {
     })
 }
 
+/// Whether the keyboard stands on the element that holds the automation identifier `tag`, or on
+/// anything inside it. Walks up from what holds the keyboard, so it costs the tree's depth there.
+pub(crate) fn keyboard_within(tag: &str) -> bool {
+    let mut at = root()
+        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
+        .and_then(|focused| focused.cast::<DependencyObject>().ok());
+    while let Some(element) = at {
+        if AutomationProperties::GetAutomationId(&element).is_ok_and(|id| id == tag) {
+            return true;
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    false
+}
+
 /// Gives the keyboard to the choice group whose border holds `tag`. Where the keyboard already
 /// stands in the group it stays there; otherwise it goes to the choice the group holds, else to
 /// its first. Windows' own pass into the group from outside lands on the first choice whatever is
 /// held, and a pass from inside it chooses where it lands. Gives whether the keyboard stands in
 /// the group; false where the group is not in the window yet.
 pub(crate) fn focus_choice(tag: &str) -> bool {
+    if keyboard_within(tag) {
+        return true;
+    }
     let Some(border) = tagged(tag).and_then(|border| border.cast::<DependencyObject>().ok()) else {
         return false;
     };
-    let Ok(border_identity) = border.cast::<IUnknown>() else {
-        return false;
-    };
-    let focused = root()
-        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
-        .and_then(|focused| focused.cast::<DependencyObject>().ok());
-    let mut at = focused;
-    while let Some(element) = at {
-        if element
-            .cast::<IUnknown>()
-            .is_ok_and(|identity| identity == border_identity)
-        {
-            return true;
-        }
-        at = VisualTreeHelper::GetParent(&element).ok();
-    }
     let Some(group) = walk_from(border, |element| element.cast::<RadioButtons>().ok()) else {
         return false;
     };

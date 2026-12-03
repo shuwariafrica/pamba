@@ -11,6 +11,9 @@ focus
 on Ask past the disabled
 wait 1200
 focus
+on The second of two
+wait 1200
+focus
 on Ask the field twice
 wait 1200
 focus
