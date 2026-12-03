@@ -7,7 +7,7 @@ name: release
 #
 # Taken from public-crates' template/: 9112863076f4ee8acd1aeee382e18028822e224f stands for the commit
 # of shuwariafrica/.github that holds the crate-* actions, and
-# 9cc50bcd016729cc73e80a8f3106cd656415d451 for public-crates' gate-commit; each is replaced by the
+# 455cf123a831bb014d06b2957e26db74708d2880 for public-crates' gate-commit; each is replaced by the
 # commit itself, and moves with it. crate-admit and crate-sign refuse a run whose actions are not at
 # those commits or at a commit .github's actions/third-party.tsv lists. Every artefact is uploaded,
 # downloaded and attested by a step of this file, downloaded by the id its upload returned, and
@@ -108,7 +108,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.package.outputs.artifact || 'none' }}
           path: ${{ runner.temp }}/packaged
-      - uses: shuwariafrica/public-crates/.github/actions/checks@9cc50bcd016729cc73e80a8f3106cd656415d451
+      - uses: shuwariafrica/public-crates/.github/actions/checks@455cf123a831bb014d06b2957e26db74708d2880
         with:
           project: project
           platform: ${{ matrix.platform }}
