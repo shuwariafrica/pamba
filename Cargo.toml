@@ -22,11 +22,12 @@ pamba-windows = { path = "crates/pamba-windows", version = "0.4.0" }
 pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.4.0" }
 windows-reactor = "0.101.0"
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
-# and names that release's runtime crates, which the reactor takes already: the five move together.
+# and names that release's runtime crates, which the reactor takes already: the six move together.
 windows-bindgen = "0.101.0"
 windows-core = "0.101.0"
 windows-collections = "0.101.0"
 windows-reference = "0.101.0"
+windows-future = "0.101.0"
 windows-threading = "0.100.0"
 
 [workspace.lints.rust]

@@ -1,0 +1,1006 @@
+//! A document the program holds, shown inert, and printed.
+//!
+//! A drawing shows a document with [`document`], by a name of the program's own, and an effect
+//! asks for it to be printed with [`print`], by the same name. What is shown is the document as
+//! its author wrote it, able to do nothing: no script runs in it, it asks the network for
+//! nothing, it goes nowhere, and nothing of the program is within its reach. A page of the web is
+//! another thing, and this module offers none.
+//!
+//! Windows shows it with its web view. The engine is sent to one address that no network holds
+//! and is answered there, from memory, with the document's own bytes under a policy that forbids
+//! script and every fetch; every other request it makes is refused, and every other place it
+//! would go is cancelled. Each of these is set before the document is given, and where one is
+//! refused the document is not given: a view that is not inert shows nothing.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::error::Error;
+use std::fmt;
+use std::hash::Hash;
+use std::panic::Location;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use pamba::{Asks, Places, Slip};
+use windows_core::{EventRevoker, HSTRING, Interface as _};
+use windows_reactor::{
+    Border, Callback, Component, ComponentContext, ElementRef, IntegrationError, LocalSender, View,
+    ViewContext, WebView2,
+};
+
+use self::bindings::{
+    CoreWebView2, CoreWebView2Environment, CoreWebView2PermissionState,
+    CoreWebView2PrintDialogKind, CoreWebView2PrintStatus, CoreWebView2ProcessFailedKind,
+    CoreWebView2WebResourceContext, CoreWebView2WebResourceRequestSourceKinds,
+    CoreWebView2WebResourceRequestedEventArgs, CryptographicBuffer, IRandomAccessStream,
+    InMemoryRandomAccessStream,
+};
+use self::prints::Prints;
+
+#[allow(
+    clippy::all,
+    clippy::pedantic,
+    clippy::unwrap_used,
+    dead_code,
+    elided_lifetimes_in_paths,
+    non_camel_case_types,
+    non_snake_case,
+    non_upper_case_globals,
+    trivial_casts,
+    unreachable_pub,
+    unsafe_code,
+    reason = "written by Microsoft's generator from the web view's own metadata: see `tools/bind`"
+)]
+#[rustfmt::skip]
+mod bindings;
+mod prints;
+
+/// Where the engine is sent for the document. No network holds a name under `.invalid`, so where
+/// the answer from memory does not come, nothing does.
+const ADDRESS: &str = "https://document.pamba.invalid/";
+/// What the document's answer carries: its kind, and the policy the engine holds it to. No source
+/// of script is allowed, and `sandbox` allows none either. Styles written in the document and
+/// images and fonts carried in it are allowed, and no fetch of any kind.
+const SHOWN: &str = "Content-Type: text/html; charset=utf-8\n\
+     Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; \
+     font-src data:; form-action 'none'; base-uri 'none'; sandbox\n\
+     X-Content-Type-Options: nosniff\n\
+     Referrer-Policy: no-referrer\n\
+     Cache-Control: no-store";
+const REFUSED: &str = "Cache-Control: no-store";
+/// The code given where the whole document did not reach the engine and Windows named no failure -
+/// a document longer than Windows counts, or fewer bytes written than it holds: Windows' own code
+/// for a failure it names no further.
+const E_FAIL: i32 = i32::from_ne_bytes(0x8000_4005_u32.to_ne_bytes());
+
+/// Why a document is not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unshown {
+    /// The web view's engine did not start: Windows has none, or the engine could not make the
+    /// folder it keeps. Windows' code, where it gave one.
+    NoEngine(Option<i32>),
+    /// The engine started and refused a step of making the view inert, as one too old for a step
+    /// does, so it was given nothing. Windows' code.
+    Refused(i32),
+    /// The engine did not load the document. Its own status for why.
+    Unloaded(i32),
+    /// The engine's process ended while the document stood.
+    Stopped,
+}
+
+impl fmt::Display for Unshown {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoEngine(Some(code)) => {
+                write!(
+                    formatter,
+                    "the web view's engine did not start (0x{code:08X})"
+                )
+            }
+            Self::NoEngine(None) => formatter.write_str("the web view's engine did not start"),
+            Self::Refused(code) => write!(
+                formatter,
+                "the web view's engine refused a step of making it inert (0x{code:08X})"
+            ),
+            Self::Unloaded(status) => write!(
+                formatter,
+                "the web view's engine did not load the document (status {status})"
+            ),
+            Self::Stopped => formatter.write_str("the web view's engine stopped"),
+        }
+    }
+}
+
+impl Error for Unshown {}
+
+/// Where a print goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Printer {
+    /// The printer Windows holds as the person's default.
+    Default,
+    /// The printer of this name, as Windows lists it.
+    Named(String),
+    /// The one she chooses: Windows' own print window is opened over the program's.
+    Chosen,
+}
+
+/// What came of a print that was not refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Printed {
+    /// Windows took the document for the printer. Microsoft does not say whether that is the job
+    /// queued or the page out, so no more is claimed here.
+    Sent,
+    /// Windows' print window was opened. What she does in it is not told to a program.
+    Asked,
+}
+
+/// Why a document was not printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unprinted {
+    /// The drawing that followed the ask gave no document that name, or the document left the
+    /// drawing before its turn came. Nothing was sent to a printer.
+    NoDocument,
+    /// The document could not be shown, so there was nothing to print.
+    Unshown(Unshown),
+    /// Windows has no printer of the name given, or none by default, or the printer does not
+    /// answer.
+    NoPrinter,
+    /// The engine took the print and then said it failed, and no more.
+    Failed,
+    /// The engine refused the print. Windows' code.
+    Refused(i32),
+    /// The document left the drawing, or its engine stopped, while the engine had the print in
+    /// hand. Whether it printed is not known: asking again may print it twice.
+    Unheard,
+}
+
+impl fmt::Display for Unprinted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoDocument => formatter.write_str("no document of that name is shown"),
+            Self::Unshown(why) => write!(formatter, "the document is not shown: {why}"),
+            Self::NoPrinter => formatter.write_str("the printer is not there or does not answer"),
+            Self::Failed => formatter.write_str("the print failed"),
+            Self::Refused(code) => write!(formatter, "the print was refused (0x{code:08X})"),
+            Self::Unheard => formatter.write_str("the document left before its print was heard of"),
+        }
+    }
+}
+
+impl Error for Unprinted {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unshown(why) => Some(why),
+            _ => None,
+        }
+    }
+}
+
+/// What answers the asker of a print.
+type Done = Box<dyn FnOnce(Result<Printed, Unprinted>)>;
+
+/// A print asked of a document.
+struct Print {
+    to: Printer,
+    done: Done,
+}
+
+/// What a drawing's name for a document stands for: the prints asked of it that the document has
+/// not yet taken, and the way to tell the document that there are some.
+#[derive(Default)]
+struct Slot {
+    asked: RefCell<VecDeque<Print>>,
+    /// The document drawn under this name, by its own number, and how it is told.
+    shown: RefCell<Option<(u64, LocalSender<Event>)>>,
+}
+
+#[derive(Default)]
+struct Documents {
+    places: Places<Rc<Slot>>,
+    asks: Asks<Print>,
+}
+
+thread_local! {
+    /// The documents of the window that stands on this thread; none where no window does.
+    static DOCUMENTS: RefCell<Option<Documents>> = const { RefCell::new(None) };
+    /// The number the next document drawn takes, to tell it from one drawn under its name before.
+    static NEXT: Cell<u64> = const { Cell::new(1) };
+}
+
+/// The window stands on this thread.
+pub(crate) fn stands() {
+    DOCUMENTS.with_borrow_mut(|documents| *documents = Some(Documents::default()));
+}
+
+/// The window has gone: every print still waiting for a drawing is answered.
+pub(crate) fn gone() {
+    let waiting = DOCUMENTS.with_borrow_mut(|documents| {
+        documents
+            .take()
+            .map(|mut documents| documents.asks.take(&documents.places))
+    });
+    // No drawing follows, so none of them reaches a document. Not borrowed while an asker is
+    // answered: it may ask again.
+    for (_, print) in waiting.into_iter().flatten() {
+        (print.done)(Err(Unprinted::NoDocument));
+    }
+}
+
+/// Runs `make` with documents of their own, which no window stands for and no print of which is
+/// carried out; what a window standing on this thread holds is as it was once `make` returns, or
+/// once it unwinds.
+pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Documents>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let standing = self.0.take();
+            DOCUMENTS.with_borrow_mut(|documents| *documents = standing);
+        }
+    }
+    let _restore =
+        Restore(DOCUMENTS.with_borrow_mut(|documents| documents.replace(Documents::default())));
+    make()
+}
+
+/// Makes one drawing: the documents `draw` names are kept, and those the drawing before named and
+/// this one did not are dropped. Gives what `draw` made, the count of prints asked so far, and the
+/// drawing's slips over the names it gave its documents.
+pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, (u64, Vec<Slip>)) {
+    DOCUMENTS.with_borrow_mut(|documents| {
+        if let Some(documents) = documents {
+            documents.places.begin();
+        }
+    });
+    // Not borrowed while the program draws: its drawing calls `document`.
+    let drawn = draw();
+    let made = DOCUMENTS.with_borrow_mut(|documents| {
+        documents.as_mut().map_or((0, Vec::new()), |documents| {
+            let slips = documents.places.end();
+            (documents.asks.made(), slips)
+        })
+    });
+    (drawn, made)
+}
+
+/// Hands each print asked since the drawing before to the document this drawing gave its name,
+/// and answers each whose name the drawing did not give.
+pub(crate) fn carry_out() {
+    let asked = DOCUMENTS.with_borrow_mut(|documents| {
+        documents
+            .as_mut()
+            .map(|documents| documents.asks.take(&documents.places))
+    });
+    // Not borrowed while a document is told or an asker answered: either may ask again.
+    for (slot, print) in asked.into_iter().flatten() {
+        match slot {
+            Some(slot) => {
+                slot.asked.borrow_mut().push_back(print);
+                let shown = slot.shown.borrow().as_ref().map(|(_, told)| told.clone());
+                if let Some(told) = shown {
+                    let _ = told.send(Event::Asked);
+                }
+            }
+            None => (print.done)(Err(Unprinted::NoDocument)),
+        }
+    }
+}
+
+/// A document the program holds, to be shown inert: made by [`document`], and a part of a drawing
+/// like any control.
+pub struct Document {
+    given: Given,
+}
+
+/// A document shown inert under the name this drawing calls `name`: `html` is the whole of an HTML
+/// document, in UTF-8, as the program holds it.
+///
+/// It is shown as its author wrote it and can do nothing. No script in it runs. What it carries
+/// in itself is shown: its own styles, and images and fonts written into it as data. What it
+/// would fetch is not fetched, a link in it goes nowhere, and it reaches nothing of the program.
+/// She reads it, selects and copies its text, scrolls it and enlarges it.
+///
+/// The document fills the room the drawing gives it; stand it in an element of the size it is to
+/// take. It is loaded again only when `html` changes: a program that keeps the same `Arc` from
+/// one drawing to the next is compared by the pointer alone.
+///
+/// The name is the program's own, as for [`named`](crate::named), and is kept as `named` keeps
+/// one: where a drawing gives it to more than one document, the first keeps it and a print of the
+/// name reaches that one, and the program is told of the others as `named` tells.
+///
+/// ```no_run
+/// use std::sync::Arc;
+///
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// enum Paper {
+///     Receipt,
+/// }
+///
+/// // In the drawing: the receipt, and a message of the program's when it stands or cannot.
+/// fn receipt(messages: &pamba_windows::Messages<bool>, paper: Arc<[u8]>) -> pamba_windows::ui::View {
+///     pamba_windows::document(Paper::Receipt, paper)
+///         .automation_name("Receipt")
+///         .on_shown(messages.callback(|shown: Result<(), pamba_windows::Unshown>| shown.is_ok()))
+///         .into()
+/// }
+///
+/// // Where the program's effect is performed: what came of the print is sent on as a message.
+/// fn print(messages: pamba::Sender<bool>) {
+///     pamba_windows::print(Paper::Receipt, pamba_windows::Printer::Default, move |printed| {
+///         let _ = messages.send(printed.is_ok());
+///     });
+/// }
+/// ```
+#[must_use]
+#[track_caller]
+pub fn document<K: Hash + Eq + fmt::Debug + 'static>(name: K, html: Arc<[u8]>) -> Document {
+    let at = Location::caller();
+    let slot = DOCUMENTS.with_borrow_mut(|documents| match documents {
+        Some(documents) => documents.places.named(name, at, Rc::default),
+        // No window is being drawn: the document stands for nothing that can be asked.
+        None => Rc::default(),
+    });
+    Document {
+        given: Given {
+            slot,
+            html,
+            told: None,
+            name: None,
+        },
+    }
+}
+
+impl Document {
+    /// Tells `told` each time the document comes to stand, and when it cannot be shown or no
+    /// longer is.
+    #[must_use]
+    pub fn on_shown(mut self, told: Callback<Result<(), Unshown>>) -> Self {
+        self.given.told = Some(told);
+        self
+    }
+
+    /// What a screen reader calls the document.
+    #[must_use]
+    pub fn automation_name(mut self, name: impl AsRef<str>) -> Self {
+        self.given.name = Some(name.as_ref().to_owned());
+        self
+    }
+}
+
+impl fmt::Debug for Document {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Document")
+            .field("bytes", &self.given.html.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl From<Document> for View {
+    fn from(document: Document) -> Self {
+        Self::component::<Shown>(document.given)
+    }
+}
+
+/// Asks for the document the drawing calls `name` to be printed: what a program's effect comes to
+/// where its logic says a document goes to paper.
+///
+/// Called while an effect is performed, on the window's thread. It is carried out once the drawing
+/// that follows the step stands and the document does, so a document may be printed by the step
+/// that first shows it. A document's prints are carried out one after another, in the order
+/// asked. `done` is called once, on the window's thread, with what came of it; send that on as a
+/// message of the program's.
+///
+/// Neither an address nor a date is printed around the document. Every other setting of the print
+/// is the printer's own.
+pub fn print<K: Hash + Eq + 'static>(
+    name: K,
+    to: Printer,
+    done: impl FnOnce(Result<Printed, Unprinted>) + 'static,
+) {
+    let print = Print {
+        to,
+        done: Box::new(done),
+    };
+    let unasked = DOCUMENTS.with_borrow_mut(|documents| match documents {
+        Some(documents) => {
+            documents.asks.ask(name, print);
+            None
+        }
+        None => Some(print),
+    });
+    // No window of the program stands on this thread.
+    if let Some(print) = unasked {
+        (print.done)(Err(Unprinted::NoDocument));
+    }
+}
+
+/// What a drawing gives a document.
+#[derive(Clone)]
+struct Given {
+    slot: Rc<Slot>,
+    html: Arc<[u8]>,
+    told: Option<Callback<Result<(), Unshown>>>,
+    name: Option<String>,
+}
+
+impl PartialEq for Given {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.slot, &other.slot)
+            && same(&self.html, &other.html)
+            && self.told == other.told
+            && self.name == other.name
+    }
+}
+
+/// Whether two documents are the same bytes: by the pointer where a program kept its `Arc`.
+fn same(one: &Arc<[u8]>, other: &Arc<[u8]>) -> bool {
+    Arc::ptr_eq(one, other) || one == other
+}
+
+/// What the engine's events, which Windows may raise from any thread, tell the document.
+enum Report {
+    /// The bytes given at this count are in the stream the engine reads them from, with how many
+    /// were written, or Windows' code for why not.
+    Written(u64, Result<(InMemoryRandomAccessStream, u32), i32>),
+    /// A journey of the engine's ended: its number, whether it arrived, and its status.
+    Arrived {
+        journey: u64,
+        loaded: bool,
+        status: i32,
+    },
+    /// A step of holding the document inert was refused. Windows' code.
+    Refused(i32),
+    /// The engine's process ended.
+    Stopped,
+    /// The engine says what came of the print in hand: its status, or Windows' code.
+    Printed(Result<CoreWebView2PrintStatus, i32>),
+    /// The document has left the drawing.
+    Gone,
+}
+
+enum Event {
+    /// The engine's core is here, or why it is not.
+    Core(Result<CoreWebView2, Unshown>),
+    Reported(Report),
+    /// The document's name holds prints asked of it.
+    Asked,
+}
+
+/// What the engine's events decide by, wherever Windows raises them.
+struct Held {
+    environment: CoreWebView2Environment,
+    /// The document's bytes, as the engine reads them.
+    stream: Mutex<Option<InMemoryRandomAccessStream>>,
+    /// Whether the layer has sent the engine to the document and that journey has not yet begun.
+    /// One journey is let through for each time the layer sends it, and no other.
+    sent: AtomicBool,
+    /// The number of the journey that was let through.
+    journey: AtomicU64,
+    reports: Sender<Report>,
+}
+
+impl Held {
+    /// Reports a step of holding the document inert that Windows refused.
+    fn hold(&self, step: windows_core::Result<()>) {
+        if let Err(error) = step {
+            let _ = self.reports.send(Report::Refused(error.code().0));
+        }
+    }
+
+    /// Answers a request of the engine's: the document's own with its bytes, and any other with a
+    /// refusal.
+    fn answer(
+        &self,
+        asked: &CoreWebView2WebResourceRequestedEventArgs,
+    ) -> windows_core::Result<()> {
+        let stream = if asked.Request()?.Uri()? == ADDRESS {
+            let stream = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
+            stream
+                .as_ref()
+                .map(InMemoryRandomAccessStream::CloneStream)
+                .transpose()?
+        } else {
+            None
+        };
+        let response = match stream {
+            Some(stream) => self.environment.CreateWebResourceResponse(
+                &stream,
+                200,
+                &HSTRING::from("OK"),
+                &HSTRING::from(SHOWN),
+            )?,
+            None => self.environment.CreateWebResourceResponse(
+                None::<&IRandomAccessStream>,
+                403,
+                &HSTRING::from("Forbidden"),
+                &HSTRING::from(REFUSED),
+            )?,
+        };
+        asked.SetResponse(&response)
+    }
+}
+
+/// A step of showing the document that Windows refused, with its code.
+fn refused(error: &windows_core::Error) -> Unshown {
+    Unshown::Refused(error.code().0)
+}
+
+/// A document in a drawing: the engine's control, and the document's own small state.
+struct Shown {
+    number: u64,
+    slot: Rc<Slot>,
+    html: Arc<[u8]>,
+    control: ElementRef<WebView2>,
+    /// How often the engine has been asked for: once, and once more for each time a document that
+    /// could not be shown was given other bytes.
+    attempt: u64,
+    core: Option<CoreWebView2>,
+    held: Option<Arc<Held>>,
+    /// The engine's events while they are listened to.
+    listened: Vec<EventRevoker>,
+    /// How often bytes have been given to the engine.
+    given: u64,
+    cannot: Option<Unshown>,
+    prints: Prints<Done>,
+    reports: Sender<Report>,
+    reported: Arc<Mutex<Receiver<Report>>>,
+}
+
+impl Shown {
+    /// Starts the one task that waits for the engine's next report.
+    fn wait(reported: &Arc<Mutex<Receiver<Report>>>, context: &ComponentContext<'_, Self>) {
+        let reported = Arc::clone(reported);
+        let _ = context.spawn_background(move |_| {
+            let report = reported
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv()
+                .unwrap_or(Report::Gone);
+            Event::Reported(report)
+        });
+    }
+
+    /// Takes the name `slot` as this document's.
+    fn claim(&self, told: LocalSender<Event>) {
+        *self.slot.shown.borrow_mut() = Some((self.number, told));
+    }
+
+    /// Lets go of the document's name, where another document has not taken it since.
+    fn release(&self) -> bool {
+        let mut shown = self.slot.shown.borrow_mut();
+        let ours = shown
+            .as_ref()
+            .is_some_and(|(number, _)| *number == self.number);
+        if ours {
+            *shown = None;
+        }
+        ours
+    }
+
+    /// Makes the engine inert and listens to it: every setting, refusal and cancellation, before
+    /// it is given anything.
+    fn inert(&self, core: &CoreWebView2) -> windows_core::Result<(Arc<Held>, Vec<EventRevoker>)> {
+        let settings = core.Settings()?;
+        settings.SetIsScriptEnabled(false)?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetAreDevToolsEnabled(false)?;
+        settings.SetAreDefaultContextMenusEnabled(false)?;
+        settings.SetAreDefaultScriptDialogsEnabled(false)?;
+        settings.SetAreBrowserAcceleratorKeysEnabled(false)?;
+        settings.SetIsStatusBarEnabled(false)?;
+        settings.SetIsBuiltInErrorPageEnabled(false)?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        settings.SetIsSwipeNavigationEnabled(false)?;
+        settings.SetIsReputationCheckingRequired(false)?;
+
+        let held = Arc::new(Held {
+            environment: core.Environment()?,
+            stream: Mutex::new(None),
+            sent: AtomicBool::new(false),
+            journey: AtomicU64::new(0),
+            reports: self.reports.clone(),
+        });
+        let mut listened = Vec::new();
+
+        // Every request the engine makes, from the document and from any frame of it.
+        let answers = Arc::clone(&held);
+        listened.push(core.WebResourceRequested(move |_, asked| {
+            answers.hold(asked.ok().and_then(|asked| answers.answer(asked)));
+        })?);
+        core.AddWebResourceRequestedFilter(
+            &HSTRING::from("*"),
+            CoreWebView2WebResourceContext::All,
+            CoreWebView2WebResourceRequestSourceKinds::All,
+        )?;
+
+        // The one journey the layer sends the engine on is let through, and every other cancelled.
+        let lets = Arc::clone(&held);
+        listened.push(core.NavigationStarting(move |_, starting| {
+            lets.hold(starting.ok().and_then(|starting| {
+                let ours = starting.Uri()? == ADDRESS && lets.sent.swap(false, Ordering::SeqCst);
+                if ours {
+                    lets.journey
+                        .store(starting.NavigationId()?, Ordering::SeqCst);
+                    Ok(())
+                } else {
+                    starting.SetCancel(true)
+                }
+            }));
+        })?);
+        let frames = Arc::clone(&held);
+        listened.push(core.FrameNavigationStarting(move |_, starting| {
+            frames.hold(starting.ok().and_then(|starting| starting.SetCancel(true)));
+        })?);
+        let windows = Arc::clone(&held);
+        listened.push(core.NewWindowRequested(move |_, asked| {
+            windows.hold(asked.ok().and_then(|asked| asked.SetHandled(true)));
+        })?);
+        let permissions = Arc::clone(&held);
+        listened.push(core.PermissionRequested(move |_, asked| {
+            permissions.hold(
+                asked
+                    .ok()
+                    .and_then(|asked| asked.SetState(CoreWebView2PermissionState::Deny)),
+            );
+        })?);
+        let downloads = Arc::clone(&held);
+        listened.push(core.DownloadStarting(move |_, starting| {
+            downloads.hold(starting.ok().and_then(|starting| starting.SetCancel(true)));
+        })?);
+        let schemes = Arc::clone(&held);
+        listened.push(core.LaunchingExternalUriScheme(move |_, launching| {
+            schemes.hold(
+                launching
+                    .ok()
+                    .and_then(|launching| launching.SetCancel(true)),
+            );
+        })?);
+
+        // What the engine reports of itself.
+        let arrivals = Arc::clone(&held);
+        listened.push(core.NavigationCompleted(move |_, completed| {
+            arrivals.hold(completed.ok().and_then(|completed| {
+                let _ = arrivals.reports.send(Report::Arrived {
+                    journey: completed.NavigationId()?,
+                    loaded: completed.IsSuccess()?,
+                    status: completed.WebErrorStatus()?.0,
+                });
+                Ok(())
+            }));
+        })?);
+        let failures = Arc::clone(&held);
+        listened.push(core.ProcessFailed(move |_, failed| {
+            failures.hold(failed.ok().and_then(|failed| {
+                let kind = failed.ProcessFailedKind()?;
+                // The engine starts its lesser processes again by itself.
+                if kind == CoreWebView2ProcessFailedKind::BrowserProcessExited
+                    || kind == CoreWebView2ProcessFailedKind::RenderProcessExited
+                {
+                    let _ = failures.reports.send(Report::Stopped);
+                }
+                Ok(())
+            }));
+        })?);
+        Ok((held, listened))
+    }
+
+    /// Puts the document's bytes where the engine reads them from. The engine is sent for them
+    /// when Windows says they are written.
+    fn give(&mut self) -> Result<(), Unshown> {
+        self.given += 1;
+        let (given, reports) = (self.given, self.reports.clone());
+        // Windows counts a buffer's bytes in 32 bits, and its binding does not check.
+        if u32::try_from(self.html.len()).is_err() {
+            return Err(Unshown::Refused(E_FAIL));
+        }
+        let stream = InMemoryRandomAccessStream::new().map_err(|error| refused(&error))?;
+        let bytes = CryptographicBuffer::CreateFromByteArray(&self.html)
+            .map_err(|error| refused(&error))?;
+        let written = stream.clone();
+        stream
+            .WriteAsync(&bytes)
+            .and_then(|writing| {
+                writing.when(move |count| {
+                    let written = count
+                        .map(|count| (written, count))
+                        .map_err(|error| error.code().0);
+                    let _ = reports.send(Report::Written(given, written));
+                })
+            })
+            .map_err(|error| refused(&error))
+    }
+
+    /// Sends the engine for the document, whose bytes are in `stream`.
+    fn send(&self, stream: InMemoryRandomAccessStream, count: u32) -> Result<(), Unshown> {
+        let (Some(core), Some(held)) = (&self.core, &self.held) else {
+            return Ok(());
+        };
+        if usize::try_from(count).ok() != Some(self.html.len()) {
+            return Err(Unshown::Refused(E_FAIL));
+        }
+        *held.stream.lock().unwrap_or_else(PoisonError::into_inner) = Some(stream);
+        held.sent.store(true, Ordering::SeqCst);
+        core.Navigate(&HSTRING::from(ADDRESS))
+            .map_err(|error| refused(&error))
+    }
+
+    /// Starts the print whose turn it is on `to`, and each after it that ends as it starts.
+    fn start(&mut self, to: Printer) {
+        let mut next = Some(to);
+        while let Some(to) = next.take() {
+            let outcome = match self.begin(&to) {
+                // The engine has it in hand, and says what comes of it.
+                Ok(None) => return,
+                Ok(Some(printed)) => Ok(printed),
+                Err(unprinted) => Err(unprinted),
+            };
+            let (done, following) = self.prints.printed();
+            if let Some(done) = done {
+                done(outcome);
+            }
+            next = following;
+        }
+    }
+
+    /// Begins one print. Gives what came of it where that is known at once.
+    fn begin(&self, to: &Printer) -> Result<Option<Printed>, Unprinted> {
+        let (Some(core), Some(held)) = (&self.core, &self.held) else {
+            return Err(Unprinted::NoDocument);
+        };
+        let unprinted = |error: windows_core::Error| Unprinted::Refused(error.code().0);
+        if matches!(to, Printer::Chosen) {
+            core.ShowPrintUI(CoreWebView2PrintDialogKind::System)
+                .map_err(unprinted)?;
+            return Ok(Some(Printed::Asked));
+        }
+        let reports = self.reports.clone();
+        held.environment
+            .CreatePrintSettings()
+            .and_then(|settings| {
+                settings.SetShouldPrintHeaderAndFooter(false)?;
+                if let Printer::Named(name) = to {
+                    settings.SetPrinterName(&HSTRING::from(name.as_str()))?;
+                }
+                core.PrintAsync(&settings)?.when(move |status| {
+                    let _ = reports.send(Report::Printed(status.map_err(|error| error.code().0)));
+                })
+            })
+            .map_err(unprinted)?;
+        Ok(None)
+    }
+
+    /// The document cannot be shown: its engine is let go, the control leaves the drawing, and
+    /// everyone owed an answer is given it.
+    fn stop(&mut self, why: Unshown, told: Option<&Callback<Result<(), Unshown>>>) {
+        self.listened.clear();
+        self.held = None;
+        self.core = None;
+        self.cannot = Some(why);
+        for (done, unprinted) in self.prints.cannot(why) {
+            done(Err(unprinted));
+        }
+        if let Some(told) = told {
+            told.call(Err(why));
+        }
+    }
+
+    /// Takes the prints asked under the document's name, each in its turn.
+    fn asked(&mut self) {
+        loop {
+            // Not borrowed while an asker is answered: it may ask again.
+            let Some(print) = self.slot.asked.borrow_mut().pop_front() else {
+                return;
+            };
+            match self.prints.ask(print.to, print.done) {
+                (Some(to), _) => self.start(to),
+                (None, Some((done, unprinted))) => done(Err(unprinted)),
+                (None, None) => {}
+            }
+        }
+    }
+
+    fn reported(&mut self, report: Report, told: Option<&Callback<Result<(), Unshown>>>) {
+        match report {
+            Report::Written(given, written) if given == self.given => {
+                let sent = written
+                    .map_err(Unshown::Refused)
+                    .and_then(|(stream, count)| self.send(stream, count));
+                if let Err(why) = sent {
+                    self.stop(why, told);
+                }
+            }
+            // Bytes that other bytes have since replaced, and the document's own leaving.
+            Report::Written(..) | Report::Gone => {}
+            Report::Arrived {
+                journey,
+                loaded,
+                status,
+            } => {
+                let ours = self
+                    .held
+                    .as_ref()
+                    .is_some_and(|held| held.journey.load(Ordering::SeqCst) == journey);
+                // A journey that was cancelled ends too, and is none of the document's.
+                if !ours {
+                    return;
+                }
+                if loaded {
+                    if let Some(told) = told {
+                        told.call(Ok(()));
+                    }
+                    if let Some(to) = self.prints.stands() {
+                        self.start(to);
+                    }
+                } else {
+                    self.stop(Unshown::Unloaded(status), told);
+                }
+            }
+            Report::Refused(code) => {
+                if self.cannot.is_none() {
+                    self.stop(Unshown::Refused(code), told);
+                }
+            }
+            Report::Stopped => {
+                if self.cannot.is_none() {
+                    self.stop(Unshown::Stopped, told);
+                }
+            }
+            Report::Printed(status) => {
+                let outcome = match status {
+                    Ok(CoreWebView2PrintStatus::Succeeded) => Ok(Printed::Sent),
+                    Ok(CoreWebView2PrintStatus::PrinterUnavailable) => Err(Unprinted::NoPrinter),
+                    Ok(_) => Err(Unprinted::Failed),
+                    Err(code) => Err(Unprinted::Refused(code)),
+                };
+                let (done, next) = self.prints.printed();
+                if let Some(done) = done {
+                    done(outcome);
+                }
+                if let Some(to) = next {
+                    self.start(to);
+                }
+            }
+        }
+    }
+}
+
+impl Component for Shown {
+    type Input = Given;
+    type Message = Event;
+
+    fn create(input: &Self::Input, context: &ComponentContext<'_, Self>) -> Self {
+        let (reports, reported) = channel();
+        let shown = Self {
+            number: NEXT.replace(NEXT.get() + 1),
+            slot: Rc::clone(&input.slot),
+            html: Arc::clone(&input.html),
+            control: ElementRef::new(),
+            attempt: 0,
+            core: None,
+            held: None,
+            listened: Vec::new(),
+            given: 0,
+            cannot: None,
+            prints: Prints::new(),
+            reports,
+            reported: Arc::new(Mutex::new(reported)),
+        };
+        let told = context.sender();
+        // Prints may have been asked of the name before the document was first drawn.
+        let _ = told.send(Event::Asked);
+        shown.claim(told);
+        Self::wait(&shown.reported, context);
+        shown
+    }
+
+    fn input_changed(&mut self, input: &Self::Input, context: &ComponentContext<'_, Self>) {
+        if !Rc::ptr_eq(&self.slot, &input.slot) {
+            self.release();
+            self.slot = Rc::clone(&input.slot);
+            self.claim(context.sender());
+            self.asked();
+        }
+        if same(&self.html, &input.html) {
+            return;
+        }
+        self.html = Arc::clone(&input.html);
+        self.prints.coming();
+        if self.cannot.take().is_some() {
+            // From the start: another control, and the engine asked for again.
+            self.control = ElementRef::new();
+            self.attempt += 1;
+        } else if self.core.is_some()
+            && let Err(why) = self.give()
+        {
+            self.stop(why, input.told.as_ref());
+        }
+    }
+
+    fn update(&mut self, message: Self::Message, context: &ComponentContext<'_, Self>) {
+        let told = context.input().told.clone();
+        match message {
+            Event::Core(Ok(core)) => {
+                let given = self.inert(&core).map_err(|error| refused(&error)).and_then(
+                    |(held, listened)| {
+                        self.core = Some(core);
+                        self.held = Some(held);
+                        self.listened = listened;
+                        self.give()
+                    },
+                );
+                if let Err(why) = given {
+                    self.stop(why, told.as_ref());
+                }
+            }
+            Event::Core(Err(why)) => self.stop(why, told.as_ref()),
+            Event::Reported(Report::Gone) => {}
+            Event::Reported(report) => {
+                Self::wait(&self.reported, context);
+                self.reported(report, told.as_ref());
+            }
+            Event::Asked => self.asked(),
+        }
+    }
+
+    fn view(&self, input: &Self::Input, context: &mut ViewContext<Self>) -> View {
+        if self.cannot.is_some() {
+            // A document that cannot be held inert is not shown at all.
+            return Border::new().into();
+        }
+        let (control, told) = (self.control.clone(), context.sender());
+        // The reactor runs this once the control stands in the window, and again for each attempt.
+        context.use_effect(
+            "pamba-windows: a document's engine",
+            self.attempt,
+            move || {
+                let answered = told.clone();
+                let asked = control.request_core_web_view2(move |core| {
+                    let core = match core {
+                        Ok(core) => core
+                            .cast::<CoreWebView2>()
+                            .map_err(|error| Unshown::Refused(error.code().0)),
+                        Err(IntegrationError::Native(code)) => Err(Unshown::NoEngine(Some(code))),
+                        Err(IntegrationError::Unavailable) => Err(Unshown::NoEngine(None)),
+                    };
+                    let _ = answered.send(Event::Core(core));
+                });
+                if !asked {
+                    let _ = told.send(Event::Core(Err(Unshown::NoEngine(None))));
+                }
+                None
+            },
+        );
+        let control = WebView2::new().element_ref(&self.control);
+        match &input.name {
+            Some(name) => control.automation_name(name).into(),
+            None => control.into(),
+        }
+    }
+}
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        // The engine's events are let go before anyone is answered.
+        self.listened.clear();
+        let mut owed = self.prints.gone();
+        if self.release() {
+            // Asked under the name and not yet taken: never started.
+            owed.extend(
+                self.slot
+                    .asked
+                    .borrow_mut()
+                    .drain(..)
+                    .map(|print| (print.done, Unprinted::NoDocument)),
+            );
+        }
+        for (done, unprinted) in owed {
+            done(Err(unprinted));
+        }
+        // The task that waits for the engine's next report is let go.
+        let _ = self.reports.send(Report::Gone);
+    }
+}

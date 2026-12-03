@@ -7,6 +7,7 @@
 //! reaches it by a name the drawing gives it with `named`: `focus` stands the keyboard there.
 //! What arrives in answer stands in a place the drawing gives with `place`: `bring_into_view`
 //! scrolls it into sight, and `announce` says the answer to a screen reader.
+//! A document the program holds is shown with `document`, inert, and `print` sends it to paper.
 //! What WinUI's reactor does not reach, Windows itself gives beside it: `copy` puts text on the
 //! clipboard. Other threads ask work of the window's thread through `WindowThread`, which runs it
 //! there with the window's `WindowHandle`: `bring_forward` brings the window in front of the
@@ -32,6 +33,7 @@ mod clipboard;
 mod clock;
 mod contrast;
 mod days;
+mod document;
 mod fill;
 mod hold;
 mod host;
@@ -53,6 +55,7 @@ mod xaml;
 pub use arrive::{announce, bring_into_view, place};
 pub use beside::{Behind, WindowHandle};
 pub use clipboard::{Uncopied, copy};
+pub use document::{Document, Printed, Printer, Unprinted, Unshown, document, print};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips};
 pub use named::{focus, named};

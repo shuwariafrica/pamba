@@ -17,6 +17,7 @@ use crate::ahead::Ended;
 use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
+use crate::document;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
 use crate::named::{self, Came};
@@ -656,7 +657,7 @@ where
         let threads = Arc::new(Threads::default());
         let dispatcher: Arc<dyn pamba::Dispatcher> = threads.clone();
         // Before the loop starts: an effect of the program's construction may ask where the
-        // keyboard stands at the start.
+        // keyboard stands at the start, or for a document to be printed.
         let sender = context.sender();
         named::stands(
             move || {
@@ -677,6 +678,7 @@ where
             let _ = sender.send(Event::Typed);
         });
         arrive::stands();
+        document::stands();
         let running = Loop::start(parts.program, parts.effects, parts.performer, dispatcher);
         Self::wait(&threads, context);
         // What Pamba reaches through Windows beside the reactor is reached for this window.
@@ -814,10 +816,16 @@ where
             sender: Some(context.sender()),
             news: self.news,
         };
-        let (((window, asks, mut slips), arrivals), keyed) = keys::drawing(|| {
-            arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)))
-        });
+        let ((((window, asks, mut slips), arrivals), keyed), (prints, documented)) =
+            document::drawing(|| {
+                keys::drawing(|| {
+                    arrive::drawing(|| {
+                        named::drawing(|| (self.view)(self.running.program(), &messages))
+                    })
+                })
+            });
         slips.extend(keyed.into_iter().map(Slip::from));
+        slips.extend(documented);
         self.drawings.set(self.drawings.get().wrapping_add(1));
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
         // press held for it.
@@ -830,13 +838,15 @@ where
                 None
             },
         );
-        // The reactor runs this once this drawing stands, with every control and place it names
-        // in place, and only where an ask of either was made since the drawing before.
+        // The reactor runs this once this drawing stands, with every control, place and document
+        // it names in place, and only where an ask of any of them was made since the drawing
+        // before.
         context.use_effect(
             "pamba-windows: what was asked of a named control",
-            (asks, arrivals),
+            (asks, arrivals, prints),
             || {
                 arrive::carry_out();
+                document::carry_out();
                 None
             },
         );
@@ -901,6 +911,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         arrive::gone();
         keys::gone();
         window_thread::gone();
+        document::gone();
         self.threads.end();
     }
 }
@@ -981,11 +992,17 @@ pub fn slips<P, M: 'static>(
     named::apart(|| {
         arrive::apart(|| {
             keys::apart(|| {
-                let (((_window, _asks, mut slips), _arrivals), keyed) = keys::drawing(|| {
-                    arrive::drawing(|| named::drawing(|| view(program, &messages)))
-                });
-                slips.extend(keyed.into_iter().map(Slip::from));
-                slips
+                document::apart(|| {
+                    let ((((_window, _asks, mut slips), _arrivals), keyed), (_prints, documented)) =
+                        document::drawing(|| {
+                            keys::drawing(|| {
+                                arrive::drawing(|| named::drawing(|| view(program, &messages)))
+                            })
+                        });
+                    slips.extend(keyed.into_iter().map(Slip::from));
+                    slips.extend(documented);
+                    slips
+                })
             })
         })
     })
