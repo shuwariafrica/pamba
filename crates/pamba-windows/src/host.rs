@@ -453,6 +453,7 @@ where
         let judging = judge(xaml::counts(), self.pressed.as_ref(), beside, &press);
         self.before = judged(self.before.take(), &press);
         if judging == Judged::SameGesture {
+            typing::same_gesture();
             return;
         }
         // A pointer's press on what a drawing made or moved under it too lately for her to have
