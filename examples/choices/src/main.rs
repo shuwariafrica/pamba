@@ -15,7 +15,16 @@
 //! "Ask its place in 2 s" has the program ask the keyboard of the group's place two seconds later,
 //! time for her to stand on a choice and press a key there first.
 //!
-//! On a signed-in Windows desktop: `choices choices.log`.
+//! On a signed-in Windows desktop, start it with the path of a log, then run the reach example's
+//! `hand.ps1` with `steps.txt` beside this crate's manifest. What the hand read of the keyboard's
+//! focus after each step is then `expected-answers.txt`, and the log `expected-log.txt`: an ask
+//! with nothing chosen lands on the first choice and chooses nothing; her press of Card is told;
+//! an ask from outside lands on Card; an ask while she stands on Card leaves her there, told
+//! nothing; the program's own holds tell nothing; Shift+Tab into the group lands on Card and her
+//! arrow moves to On account and is told; and drawings that move On account, keep it in place, and
+//! hold nothing while reordering tell nothing, each ask landing on what is held, else on the first.
+//! Run at every move of the reactor's pin: the last three rest on how the reactor applies a
+//! drawing's items and position together.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 

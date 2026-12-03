@@ -1,0 +1,45 @@
+wait 1500
+front choices
+wait 600
+on Ask its place in 2 s
+wait 2600
+focus
+on Card
+wait 600
+focus
+on Ask its place in 2 s
+wait 2600
+focus
+on Ask its place in 2 s
+wait 300
+on Card
+keys {ENTER}
+wait 2400
+focus
+on Hold nothing
+wait 600
+on Hold Card
+wait 600
+keys +{TAB}
+wait 600
+focus
+keys {DOWN}
+wait 600
+focus
+on Reorder
+wait 600
+on Ask its place in 2 s
+wait 2600
+focus
+on Reorder, Card in place
+wait 600
+on Ask its place in 2 s
+wait 2600
+focus
+on Hold nothing
+wait 600
+on Offer three
+wait 600
+on Ask its place in 2 s
+wait 2600
+focus
