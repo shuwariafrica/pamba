@@ -20,7 +20,7 @@ use std::fmt;
 use std::ops::{Bound, RangeBounds};
 use std::ptr::null;
 
-use windows_reactor::{Border, CalendarDatePicker, DateTime, IntoPayloadCallback};
+use windows_reactor::{Border, CalendarDatePicker, DateTime, IntoPayloadCallback, View};
 
 /// The first and last years a [`CalendarDay`] is of.
 const YEARS: (i16, i16) = (1602, 9999);
@@ -501,9 +501,8 @@ pub trait DayPicker: sealed::Sealed + Sized {
     #[must_use]
     fn days(self, days: impl Into<Days>) -> Self;
 
-    /// States which day is today to the program, and gives the picker in a border of its own that
-    /// carries that day, so it is the last call made of the picker. The border is what the program
-    /// places, as any child: the position a grid or a canvas gives goes to the border.
+    /// States which day is today to the program, and gives the picker as [`Dated`], which takes
+    /// only where it stands: everything else is set on the picker before this call.
     ///
     /// Opened with no day held, the picker's calendar takes the keyboard on `today`, else on the
     /// computer's today, or on the end of the days offered nearer it. Windows marks today in the
@@ -511,12 +510,107 @@ pub trait DayPicker: sealed::Sealed + Sized {
     /// where the two are one day, and no day is marked as today where they differ or `today` is
     /// none.
     #[must_use]
-    fn today(self, today: impl Into<Option<CalendarDay>>) -> Border;
+    fn today(self, today: impl Into<Option<CalendarDay>>) -> Dated;
 
     /// Tells the program the day a person picked, or none where she cleared it. Nothing is told
     /// of a day the program itself gave.
     #[must_use]
     fn on_day_changed(self, changed: impl IntoPayloadCallback<Option<CalendarDay>>) -> Self;
+}
+
+/// A date picker that carries the day the program states as today, in a border of its own that
+/// no screen reader or key stops at. Where it stands in its parent is set here, and nothing else:
+///
+/// ```no_run
+/// use pamba_windows::ui::DayPicker as _;
+/// use windows_reactor::{CalendarDatePicker, View};
+///
+/// let picker: View = CalendarDatePicker::new()
+///     .automation_name("Day of the visit")
+///     .width(220.0)
+///     .today(None)
+///     .grid_row(1)
+///     .into();
+/// ```
+///
+/// A setter of the picker's own after [`DayPicker::today`] would set the border, which is no
+/// picker, and does not compile:
+///
+/// ```compile_fail
+/// use pamba_windows::ui::DayPicker as _;
+/// use windows_reactor::CalendarDatePicker;
+///
+/// let picker = CalendarDatePicker::new().today(None).automation_name("Day of the visit");
+/// ```
+#[must_use]
+pub struct Dated(Border);
+
+impl Dated {
+    /// Its distance from a canvas's left edge.
+    pub fn canvas_left(self, canvas_left: f64) -> Self {
+        Self(self.0.canvas_left(canvas_left))
+    }
+
+    /// Its distance from a canvas's top edge.
+    pub fn canvas_top(self, canvas_top: f64) -> Self {
+        Self(self.0.canvas_top(canvas_top))
+    }
+
+    /// The row of a grid it stands in.
+    pub fn grid_row(self, grid_row: i32) -> Self {
+        Self(self.0.grid_row(grid_row))
+    }
+
+    /// The column of a grid it stands in.
+    pub fn grid_column(self, grid_column: i32) -> Self {
+        Self(self.0.grid_column(grid_column))
+    }
+
+    /// How many rows of a grid it spans.
+    pub fn grid_row_span(self, grid_row_span: i32) -> Self {
+        Self(self.0.grid_row_span(grid_row_span))
+    }
+
+    /// How many columns of a grid it spans.
+    pub fn grid_column_span(self, grid_column_span: i32) -> Self {
+        Self(self.0.grid_column_span(grid_column_span))
+    }
+
+    /// Its left edge on a relative panel's left edge.
+    pub fn relative_align_left(self) -> Self {
+        Self(self.0.relative_align_left())
+    }
+
+    /// Its top edge on a relative panel's top edge.
+    pub fn relative_align_top(self) -> Self {
+        Self(self.0.relative_align_top())
+    }
+
+    /// Its right edge on a relative panel's right edge.
+    pub fn relative_align_right(self) -> Self {
+        Self(self.0.relative_align_right())
+    }
+
+    /// Its bottom edge on a relative panel's bottom edge.
+    pub fn relative_align_bottom(self) -> Self {
+        Self(self.0.relative_align_bottom())
+    }
+
+    /// Centred across a relative panel.
+    pub fn relative_align_horizontal_center(self) -> Self {
+        Self(self.0.relative_align_horizontal_center())
+    }
+
+    /// Centred down a relative panel.
+    pub fn relative_align_vertical_center(self) -> Self {
+        Self(self.0.relative_align_vertical_center())
+    }
+}
+
+impl From<Dated> for View {
+    fn from(dated: Dated) -> Self {
+        dated.0.into()
+    }
 }
 
 impl DayPicker for CalendarDatePicker {
@@ -533,13 +627,13 @@ impl DayPicker for CalendarDatePicker {
             .date(days.held.and_then(noon))
     }
 
-    fn today(self, today: impl Into<Option<CalendarDay>>) -> Border {
+    fn today(self, today: impl Into<Option<CalendarDay>>) -> Dated {
         let today = today.into();
         let border = Border::new().content(self.is_today_highlighted(today == Some(self::today())));
-        match today {
+        Dated(match today {
             Some(day) => border.automation_id(carried(day)),
             None => border,
-        }
+        })
     }
 
     fn on_day_changed(self, changed: impl IntoPayloadCallback<Option<CalendarDay>>) -> Self {

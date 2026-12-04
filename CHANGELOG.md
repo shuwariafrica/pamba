@@ -59,10 +59,11 @@ so. -->
 - A date picker's calendar opens with the keyboard on the day the picker holds, else on today,
   or, where today is not among the days it offers, on the end of them nearer today, whether Enter
   or a click opened it; before, Windows put the keyboard on the month's name, three Tabs from the
-  days. `DayPicker::today` states the program's today and gives the picker in a border the program
-  places; a picker given no today opens on the computer's. A date picker she presses takes the
-  keyboard, as a button does, so that closing its calendar returns her to it; before, the keyboard
-  went back to whatever she had pressed before, where her next Enter acted again.
+  days. `DayPicker::today` states the program's today and gives the picker as a `Dated`, which
+  takes only where it stands in its parent, so everything else is set on the picker first; a
+  picker given no today opens on the computer's. A date picker she presses takes the keyboard, as
+  a button does, so that closing its calendar returns her to it; before, the keyboard went back to
+  whatever she had pressed before, where her next Enter acted again.
 
 ## 0.4.0
 
