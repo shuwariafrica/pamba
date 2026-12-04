@@ -676,7 +676,7 @@ impl Shown {
         listened.push(core.WebResourceRequested(move |_, asked| {
             answers.hold(asked.ok().and_then(|asked| answers.answer(asked)));
         })?);
-        core.AddWebResourceRequestedFilter(
+        core.AddWebResourceRequestedFilterWithRequestSourceKinds(
             &HSTRING::from("*"),
             CoreWebView2WebResourceContext::All,
             CoreWebView2WebResourceRequestSourceKinds::All,

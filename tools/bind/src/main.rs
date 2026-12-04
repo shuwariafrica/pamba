@@ -36,8 +36,10 @@
 //! such delegate a delegate's signature, built from the same builders, and says which it
 //! corrected. It refuses a set where a delegate's signature is neither form, and where the
 //! generator writes a delegate's form itself, which is the sign that Microsoft has mended the
-//! generator and this correction is to be removed. The committed set is replaced only once it is
-//! corrected.
+//! generator and this correction is to be removed. It then writes, on the web view core's class,
+//! the filter for requests of every kind of source, which the generator leaves without a method
+//! (the `overload` module says why and when that correction goes). The committed set is replaced
+//! only once it is corrected.
 //!
 //! Exits 0 once the set is written; 1 where a file cannot be read or is not the one held, where
 //! the module the set is written into is not on this line of the tree, or where the written set is
@@ -52,6 +54,7 @@ use std::{env, fs};
 use sha2::{Digest as _, Sha256};
 
 mod correct;
+mod overload;
 
 const REFUSED_INVOCATION: u8 = 2;
 
@@ -187,16 +190,27 @@ fn main() -> ExitCode {
         .map_err(|error| format!("`{}` could not be read: {error}", written.display()))
         .and_then(|text| correct::corrected(&text).map_err(|refused| refused.to_string()))
         .and_then(|(text, names)| {
+            overload::written(&text)
+                .map(|(text, wrote)| (text, names, wrote))
+                .map_err(|refused| refused.to_string())
+        })
+        .and_then(|(text, names, wrote)| {
             fs::write(&written, text)
                 .and_then(|()| fs::rename(&written, &output))
-                .map(|()| names)
+                .map(|()| (names, wrote))
                 .map_err(|error| format!("`{}` could not be written: {error}", output.display()))
         });
     match outcome {
-        Ok(delegates) => {
+        Ok((delegates, wrote)) => {
             println!("wrote {}", output.display());
             for name in delegates {
                 println!("  gave the delegate `{name}` a delegate's signature");
+            }
+            if wrote {
+                println!(
+                    "  wrote `CoreWebView2::{}`, which the generator does not bind",
+                    overload::NAME
+                );
             }
             ExitCode::SUCCESS
         }

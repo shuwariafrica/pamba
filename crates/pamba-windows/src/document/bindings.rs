@@ -7,6 +7,23 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl CoreWebView2 {
+    pub fn AddWebResourceRequestedFilterWithRequestSourceKinds(
+        &self,
+        uri: &windows_core::HSTRING,
+        resourcecontext: CoreWebView2WebResourceContext,
+        requestsourcekinds: CoreWebView2WebResourceRequestSourceKinds,
+    ) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<ICoreWebView2_Manual>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).AddWebResourceRequestedFilter)(
+                windows_core::Interface::as_raw(this),
+                core::mem::transmute_copy(uri),
+                resourcecontext,
+                requestsourcekinds,
+            )
+            .ok()
+        }
+    }
     pub fn Settings(&self) -> windows_core::Result<CoreWebView2Settings> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -347,23 +364,6 @@ impl CoreWebView2 {
                 token__,
                 windows_core::Interface::vtable(this).RemoveDownloadStarting,
             ))
-        }
-    }
-    pub fn AddWebResourceRequestedFilter(
-        &self,
-        uri: &windows_core::HSTRING,
-        resourcecontext: CoreWebView2WebResourceContext,
-        requestsourcekinds: CoreWebView2WebResourceRequestSourceKinds,
-    ) -> windows_core::Result<()> {
-        let this = &windows_core::Interface::cast::<ICoreWebView2_Manual>(self)?;
-        unsafe {
-            (windows_core::Interface::vtable(this).AddWebResourceRequestedFilter)(
-                windows_core::Interface::as_raw(this),
-                core::mem::transmute_copy(uri),
-                resourcecontext,
-                requestsourcekinds,
-            )
-            .ok()
         }
     }
 }
@@ -746,6 +746,60 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl CoreWebView2PrintSettings {
+    pub fn SetScaleFactor(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetScaleFactor)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetMarginTop(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMarginTop)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetMarginBottom(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMarginBottom)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetMarginLeft(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMarginLeft)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetMarginRight(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMarginRight)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetShouldPrintBackgrounds(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetShouldPrintBackgrounds)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn SetShouldPrintHeaderAndFooter(&self, value: bool) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetShouldPrintHeaderAndFooter)(
@@ -1387,6 +1441,56 @@ pub struct IBuffer_Vtbl {
     pub SetLength: unsafe extern "system" fn(*mut core::ffi::c_void, u32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IClosable,
+    IClosable_Vtbl,
+    0x30d5a829_7fa4_4026_83bb_d75bae4ea99e,
+    b"Windows.Foundation.IClosable"
+);
+windows_core::imp::interface_hierarchy!(
+    IClosable,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl IClosable {
+    pub fn Close(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Close)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
+}
+impl windows_core::RuntimeName for IClosable {
+    const NAME: &'static str = "Windows.Foundation.IClosable";
+}
+pub trait IClosable_Impl: windows_core::IUnknownImpl {
+    fn Close(&self) -> windows_core::Result<()>;
+}
+impl IClosable_Vtbl {
+    pub const fn new<Identity: IClosable_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn Close<Identity: IClosable_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IClosable_Impl::Close(this).into()
+            }
+        }
+        Self {
+            base__: windows_core::IInspectable_Vtbl::new::<Identity, OFFSET>(),
+            Close: Close::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IClosable as windows_core::Interface>::IID
+    }
+}
+#[repr(C)]
+pub struct IClosable_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Close: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     ICoreWebView2,
     ICoreWebView2_Vtbl,
     0x3a3f559a_e5e9_5338_bb67_4eb0504a4f14,
@@ -1626,21 +1730,27 @@ pub struct ICoreWebView2PrintSettings_Vtbl {
     Orientation: usize,
     SetOrientation: usize,
     ScaleFactor: usize,
-    SetScaleFactor: usize,
+    pub SetScaleFactor:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     PageWidth: usize,
     SetPageWidth: usize,
     PageHeight: usize,
     SetPageHeight: usize,
     MarginTop: usize,
-    SetMarginTop: usize,
+    pub SetMarginTop:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     MarginBottom: usize,
-    SetMarginBottom: usize,
+    pub SetMarginBottom:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     MarginLeft: usize,
-    SetMarginLeft: usize,
+    pub SetMarginLeft:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     MarginRight: usize,
-    SetMarginRight: usize,
+    pub SetMarginRight:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     ShouldPrintBackgrounds: usize,
-    SetShouldPrintBackgrounds: usize,
+    pub SetShouldPrintBackgrounds:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
     ShouldPrintSelectionOnly: usize,
     SetShouldPrintSelectionOnly: usize,
     ShouldPrintHeaderAndFooter: usize,
@@ -1909,6 +2019,12 @@ pub struct ICoreWebView2_Manual_Vtbl {
         CoreWebView2WebResourceContext,
         CoreWebView2WebResourceRequestSourceKinds,
     ) -> windows_core::HRESULT,
+    pub RemoveWebResourceRequestedFilter: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        CoreWebView2WebResourceContext,
+        CoreWebView2WebResourceRequestSourceKinds,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICryptographicBufferStatics,
@@ -1926,6 +2042,100 @@ pub struct ICryptographicBufferStatics_Vtbl {
         *mut core::ffi::c_void,
         u32,
         *const u8,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IInputStream,
+    IInputStream_Vtbl,
+    0x905a0fe2_bc53_11df_8c49_001e4fc686da,
+    b"Windows.Storage.Streams.IInputStream"
+);
+windows_core::imp::interface_hierarchy!(
+    IInputStream,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl IInputStream {
+    pub fn ReadAsync<P0>(
+        &self,
+        buffer: P0,
+        count: u32,
+        options: InputStreamOptions,
+    ) -> windows_core::Result<windows_future::IAsyncOperationWithProgress<IBuffer, u32>>
+    where
+        P0: windows_core::Param<IBuffer>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).ReadAsync)(
+                windows_core::Interface::as_raw(self),
+                buffer.param().abi(),
+                count,
+                options,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeName for IInputStream {
+    const NAME: &'static str = "Windows.Storage.Streams.IInputStream";
+}
+pub trait IInputStream_Impl: IClosable_Impl {
+    fn ReadAsync(
+        &self,
+        buffer: windows_core::Ref<IBuffer>,
+        count: u32,
+        options: InputStreamOptions,
+    ) -> windows_core::Result<windows_future::IAsyncOperationWithProgress<IBuffer, u32>>;
+}
+impl IInputStream_Vtbl {
+    pub const fn new<Identity: IInputStream_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn ReadAsync<Identity: IInputStream_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+            buffer: *mut core::ffi::c_void,
+            count: u32,
+            options: InputStreamOptions,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IInputStream_Impl::ReadAsync(
+                    this,
+                    core::mem::transmute_copy(&buffer),
+                    count,
+                    options,
+                ) {
+                    Ok(ok__) => {
+                        core::ptr::write(result__.cast(), ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IInspectable_Vtbl::new::<Identity, OFFSET>(),
+            ReadAsync: ReadAsync::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IInputStream as windows_core::Interface>::IID
+    }
+}
+#[repr(C)]
+pub struct IInputStream_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub ReadAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        u32,
+        InputStreamOptions,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
 }
@@ -1958,15 +2168,87 @@ impl IOutputStream {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn FlushAsync(&self) -> windows_core::Result<windows_future::IAsyncOperation<bool>> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).FlushAsync)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
 }
 impl windows_core::RuntimeName for IOutputStream {
     const NAME: &'static str = "Windows.Storage.Streams.IOutputStream";
+}
+pub trait IOutputStream_Impl: IClosable_Impl {
+    fn WriteAsync(
+        &self,
+        buffer: windows_core::Ref<IBuffer>,
+    ) -> windows_core::Result<windows_future::IAsyncOperationWithProgress<u32, u32>>;
+    fn FlushAsync(&self) -> windows_core::Result<windows_future::IAsyncOperation<bool>>;
+}
+impl IOutputStream_Vtbl {
+    pub const fn new<Identity: IOutputStream_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn WriteAsync<Identity: IOutputStream_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+            buffer: *mut core::ffi::c_void,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IOutputStream_Impl::WriteAsync(this, core::mem::transmute_copy(&buffer)) {
+                    Ok(ok__) => {
+                        core::ptr::write(result__.cast(), ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn FlushAsync<Identity: IOutputStream_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IOutputStream_Impl::FlushAsync(this) {
+                    Ok(ok__) => {
+                        core::ptr::write(result__.cast(), ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IInspectable_Vtbl::new::<Identity, OFFSET>(),
+            WriteAsync: WriteAsync::<Identity, OFFSET>,
+            FlushAsync: FlushAsync::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IOutputStream as windows_core::Interface>::IID
+    }
 }
 #[repr(C)]
 pub struct IOutputStream_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     pub WriteAsync: unsafe extern "system" fn(
         *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub FlushAsync: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
@@ -1983,6 +2265,66 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl IRandomAccessStream {
+    pub fn Size(&self) -> windows_core::Result<u64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Size)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetSize(&self, value: u64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetSize)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn GetInputStreamAt(&self, position: u64) -> windows_core::Result<IInputStream> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetInputStreamAt)(
+                windows_core::Interface::as_raw(self),
+                position,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn GetOutputStreamAt(&self, position: u64) -> windows_core::Result<IOutputStream> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetOutputStreamAt)(
+                windows_core::Interface::as_raw(self),
+                position,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn Position(&self) -> windows_core::Result<u64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Position)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Seek(&self, position: u64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Seek)(
+                windows_core::Interface::as_raw(self),
+                position,
+            )
+            .ok()
+        }
+    }
     pub fn CloneStream(&self) -> windows_core::Result<Self> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -1993,41 +2335,264 @@ impl IRandomAccessStream {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
-    pub fn WriteAsync<P0>(
-        &self,
-        buffer: P0,
-    ) -> windows_core::Result<windows_future::IAsyncOperationWithProgress<u32, u32>>
-    where
-        P0: windows_core::Param<IBuffer>,
-    {
-        let this = &windows_core::Interface::cast::<IOutputStream>(self)?;
+    pub fn CanRead(&self) -> windows_core::Result<bool> {
         unsafe {
             let mut result__ = core::mem::zeroed();
-            (windows_core::Interface::vtable(this).WriteAsync)(
-                windows_core::Interface::as_raw(this),
-                buffer.param().abi(),
+            (windows_core::Interface::vtable(self).CanRead)(
+                windows_core::Interface::as_raw(self),
                 &mut result__,
             )
-            .and_then(|| windows_core::imp::from_abi(result__))
+            .map(|| result__)
+        }
+    }
+    pub fn CanWrite(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CanWrite)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
 }
 impl windows_core::RuntimeName for IRandomAccessStream {
     const NAME: &'static str = "Windows.Storage.Streams.IRandomAccessStream";
 }
+pub trait IRandomAccessStream_Impl:
+    IClosable_Impl + IInputStream_Impl + IOutputStream_Impl
+{
+    fn Size(&self) -> windows_core::Result<u64>;
+    fn SetSize(&self, value: u64) -> windows_core::Result<()>;
+    fn GetInputStreamAt(&self, position: u64) -> windows_core::Result<IInputStream>;
+    fn GetOutputStreamAt(&self, position: u64) -> windows_core::Result<IOutputStream>;
+    fn Position(&self) -> windows_core::Result<u64>;
+    fn Seek(&self, position: u64) -> windows_core::Result<()>;
+    fn CloneStream(&self) -> windows_core::Result<IRandomAccessStream>;
+    fn CanRead(&self) -> windows_core::Result<bool>;
+    fn CanWrite(&self) -> windows_core::Result<bool>;
+}
+impl IRandomAccessStream_Vtbl {
+    pub const fn new<Identity: IRandomAccessStream_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn Size<Identity: IRandomAccessStream_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+            result__: *mut u64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::Size(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn SetSize<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            value: u64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IRandomAccessStream_Impl::SetSize(this, value).into()
+            }
+        }
+        unsafe extern "system" fn GetInputStreamAt<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            position: u64,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::GetInputStreamAt(this, position) {
+                    Ok(ok__) => {
+                        core::ptr::write(result__.cast(), ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn GetOutputStreamAt<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            position: u64,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::GetOutputStreamAt(this, position) {
+                    Ok(ok__) => {
+                        core::ptr::write(result__.cast(), ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn Position<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut u64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::Position(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn Seek<Identity: IRandomAccessStream_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+            position: u64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IRandomAccessStream_Impl::Seek(this, position).into()
+            }
+        }
+        unsafe extern "system" fn CloneStream<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::CloneStream(this) {
+                    Ok(ok__) => {
+                        core::ptr::write(result__.cast(), ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CanRead<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut bool,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::CanRead(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CanWrite<
+            Identity: IRandomAccessStream_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut bool,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRandomAccessStream_Impl::CanWrite(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IInspectable_Vtbl::new::<Identity, OFFSET>(),
+            Size: Size::<Identity, OFFSET>,
+            SetSize: SetSize::<Identity, OFFSET>,
+            GetInputStreamAt: GetInputStreamAt::<Identity, OFFSET>,
+            GetOutputStreamAt: GetOutputStreamAt::<Identity, OFFSET>,
+            Position: Position::<Identity, OFFSET>,
+            Seek: Seek::<Identity, OFFSET>,
+            CloneStream: CloneStream::<Identity, OFFSET>,
+            CanRead: CanRead::<Identity, OFFSET>,
+            CanWrite: CanWrite::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IRandomAccessStream as windows_core::Interface>::IID
+    }
+}
 #[repr(C)]
 pub struct IRandomAccessStream_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
-    Size: usize,
-    SetSize: usize,
-    GetInputStreamAt: usize,
-    GetOutputStreamAt: usize,
-    Position: usize,
-    Seek: usize,
+    pub Size: unsafe extern "system" fn(*mut core::ffi::c_void, *mut u64) -> windows_core::HRESULT,
+    pub SetSize: unsafe extern "system" fn(*mut core::ffi::c_void, u64) -> windows_core::HRESULT,
+    pub GetInputStreamAt: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        u64,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub GetOutputStreamAt: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        u64,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub Position:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut u64) -> windows_core::HRESULT,
+    pub Seek: unsafe extern "system" fn(*mut core::ffi::c_void, u64) -> windows_core::HRESULT,
     pub CloneStream: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+    pub CanRead:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub CanWrite:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2038,7 +2603,12 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable,
     IRandomAccessStream
 );
-windows_core::imp::required_hierarchy!(InMemoryRandomAccessStream, IOutputStream);
+windows_core::imp::required_hierarchy!(
+    InMemoryRandomAccessStream,
+    IClosable,
+    IInputStream,
+    IOutputStream
+);
 impl InMemoryRandomAccessStream {
     pub fn new() -> windows_core::Result<Self> {
         Self::IActivationFactory(|f| f.ActivateInstance::<Self>())
@@ -2055,6 +2625,35 @@ impl InMemoryRandomAccessStream {
         > = windows_core::imp::FactoryCache::new();
         SHARED.call(callback)
     }
+    pub fn Close(&self) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<IClosable>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).Close)(windows_core::Interface::as_raw(this))
+                .ok()
+        }
+    }
+    pub fn ReadAsync<P0>(
+        &self,
+        buffer: P0,
+        count: u32,
+        options: InputStreamOptions,
+    ) -> windows_core::Result<windows_future::IAsyncOperationWithProgress<IBuffer, u32>>
+    where
+        P0: windows_core::Param<IBuffer>,
+    {
+        let this = &windows_core::Interface::cast::<IInputStream>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).ReadAsync)(
+                windows_core::Interface::as_raw(this),
+                buffer.param().abi(),
+                count,
+                options,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn WriteAsync<P0>(
         &self,
         buffer: P0,
@@ -2073,6 +2672,77 @@ impl InMemoryRandomAccessStream {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn FlushAsync(&self) -> windows_core::Result<windows_future::IAsyncOperation<bool>> {
+        let this = &windows_core::Interface::cast::<IOutputStream>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).FlushAsync)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn Size(&self) -> windows_core::Result<u64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Size)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetSize(&self, value: u64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetSize)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn GetInputStreamAt(&self, position: u64) -> windows_core::Result<IInputStream> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetInputStreamAt)(
+                windows_core::Interface::as_raw(self),
+                position,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn GetOutputStreamAt(&self, position: u64) -> windows_core::Result<IOutputStream> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetOutputStreamAt)(
+                windows_core::Interface::as_raw(self),
+                position,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn Position(&self) -> windows_core::Result<u64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Position)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Seek(&self, position: u64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Seek)(
+                windows_core::Interface::as_raw(self),
+                position,
+            )
+            .ok()
+        }
+    }
     pub fn CloneStream(&self) -> windows_core::Result<IRandomAccessStream> {
         unsafe {
             let mut result__ = core::mem::zeroed();
@@ -2081,6 +2751,26 @@ impl InMemoryRandomAccessStream {
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn CanRead(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CanRead)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn CanWrite(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CanWrite)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
 }
@@ -2098,6 +2788,57 @@ impl windows_core::RuntimeName for InMemoryRandomAccessStream {
 }
 unsafe impl Send for InMemoryRandomAccessStream {}
 unsafe impl Sync for InMemoryRandomAccessStream {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct InputStreamOptions(pub u32);
+impl InputStreamOptions {
+    pub const None: Self = Self(0);
+    pub const Partial: Self = Self(1);
+    pub const ReadAhead: Self = Self(2);
+}
+impl windows_core::imp::TypeKind for InputStreamOptions {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for InputStreamOptions {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Windows.Storage.Streams.InputStreamOptions;u4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Windows.Storage.Streams.InputStreamOptions");
+}
+impl InputStreamOptions {
+    pub const fn contains(&self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+impl core::ops::BitOr for InputStreamOptions {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+impl core::ops::BitAnd for InputStreamOptions {
+    type Output = Self;
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+impl core::ops::BitOrAssign for InputStreamOptions {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0.bitor_assign(other.0);
+    }
+}
+impl core::ops::BitAndAssign for InputStreamOptions {
+    fn bitand_assign(&mut self, other: Self) {
+        self.0.bitand_assign(other.0);
+    }
+}
+impl core::ops::Not for InputStreamOptions {
+    type Output = Self;
+    fn not(self) -> Self {
+        Self(self.0.not())
+    }
+}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypedEventHandler<TSender, TResult>(
