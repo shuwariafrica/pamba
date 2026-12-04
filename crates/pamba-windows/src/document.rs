@@ -65,6 +65,9 @@ mod bindings;
 mod folder;
 mod prints;
 
+/// The margin a print leaves at each edge of the paper, in the engine's inches: 1 cm.
+const MARGIN: f64 = 1.0 / 2.54;
+
 /// Where the engine is sent for the document. No network holds a name under `.invalid`, so where
 /// the answer from memory does not come, nothing does.
 const ADDRESS: &str = "https://document.pamba.invalid/";
@@ -416,8 +419,10 @@ impl From<Document> for View {
 /// asked. `done` is called once, on the window's thread, with what came of it; send that on as a
 /// message of the program's.
 ///
-/// Neither an address nor a date is printed around the document. Every other setting of the print
-/// is the printer's own.
+/// On Windows' default printer and on a named one, the document is printed at its own scale on the
+/// printer's default paper, 1 cm in from each edge, without its background colours and images and
+/// with neither an address nor a date around it: lay it out within that. Where she chooses the
+/// printer, Windows' print window holds the settings, and they are hers to change.
 pub fn print<K: Hash + Eq + 'static>(
     name: K,
     to: Printer,
@@ -827,6 +832,14 @@ impl Shown {
             .CreatePrintSettings()
             .and_then(|settings| {
                 settings.SetShouldPrintHeaderAndFooter(false)?;
+                // Set though each is the engine's default too, so that the page a document is laid
+                // out for does not move with a later engine's defaults.
+                settings.SetScaleFactor(1.0)?;
+                settings.SetMarginTop(MARGIN)?;
+                settings.SetMarginBottom(MARGIN)?;
+                settings.SetMarginLeft(MARGIN)?;
+                settings.SetMarginRight(MARGIN)?;
+                settings.SetShouldPrintBackgrounds(false)?;
                 if let Printer::Named(name) = to {
                     settings.SetPrinterName(&HSTRING::from(name.as_str()))?;
                 }
