@@ -10,6 +10,7 @@
 //! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.UI.Text.winmd
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
 //! ```
 //!
 //! The sets:
@@ -24,6 +25,9 @@
 //!   version `pamba-windows-build` stages, and the set moves with that package.
 //! - `presses`: the window's dispatcher queue, for the `presses` example to keep the window's
 //!   thread busy. Its metadata is the `xaml` set's, and it moves with it.
+//! - `printers`: Windows' devices, for what lies behind each printer, and its launcher, for a page
+//!   of its settings. Its metadata is `Windows.winmd` of `windows-default`, which the generator
+//!   takes as its own, at the version `Cargo.lock` names; the set moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -105,6 +109,17 @@ const SETS: &[Set] = &[
         )],
         filter: "document.txt",
         output: "crates/pamba-windows/src/document/bindings.rs",
+    },
+    Set {
+        name: "printers",
+        // `Windows.winmd` of `windows-default` 0.101.0, the metadata `windows-bindgen` 0.101.0 holds
+        // as its own and the lock holds to its checksum.
+        metadata: &[(
+            "Windows.winmd",
+            "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
+        )],
+        filter: "printers.txt",
+        output: "crates/pamba-windows/src/printers/bindings.rs",
     },
     Set {
         name: "presses",

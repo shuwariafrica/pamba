@@ -1,9 +1,11 @@
 //! A document a program on Pamba holds, shown inert and printed, on a desktop.
 //!
 //! It draws one document with presses beside it: to print it on a named printer or Windows'
-//! default, to let her choose a printer, to give the document other bytes, and to put it away and
-//! bring it back. Every thing it is told - that the document stands or why it does not, and what
-//! came of each print - is appended, a line each, to the file its first argument names.
+//! default, as it is, in two copies, only some of its pages, landscape, with runs that overlap or
+//! say a page twice, or with a page it does not have; to list the printers this computer holds; to open Windows' printer settings; to give the
+//! document other bytes; and to put it away and bring it back. Every thing it is told - that the document stands or why it does not, what came of each
+//! print, and the printers listed - is appended, a line each, to the file its first argument
+//! names.
 //!
 //! ```text
 //! document <log> [<document> [<other document> [<printer> [at-start]]]]
@@ -42,7 +44,10 @@ mod shown {
         Border, Button, Orientation, StackPanel, TextBlock, Thickness, View, WindowPlacement,
         WindowVisuals,
     };
-    use pamba_windows::{Fault, Messages, Printed, Printer, Unprinted, Unshown, Window};
+    use pamba_windows::{
+        Copies, Fault, Installed, Messages, PageOrientation, Pages, Print, Printer, SettingsPage,
+        Unlisted, Unprinted, Unshown, Window,
+    };
 
     /// The document this program carries: a receipt as a shop's program would hold it.
     const CARRIED: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -68,37 +73,77 @@ mod shown {
         printer: Printer,
     }
 
+    /// What a press asks a print to put on paper.
+    #[derive(Clone, Copy, Debug)]
+    enum Way {
+        AsItIs,
+        TwoCopies,
+        /// The third page and on, and the first: given out of order, printed in order.
+        FirstAndThirdOn,
+        Landscape,
+        /// A page the carried documents do not have.
+        PastTheEnd,
+        /// A run from a page the carried documents have to one they do not.
+        RunPastTheEnd,
+        /// Pages 1 to 2 and 2 to 3: printed once each.
+        Overlapping,
+        /// Page 2, said twice: printed once.
+        PageTwice,
+    }
+
     #[derive(Clone, Debug)]
     enum Message {
         Shown(Result<(), Unshown>),
-        Print,
-        Choose,
+        Print(Way),
         Other,
         PutAway,
         BringBack,
-        Printed(Result<Printed, Unprinted>),
+        Printed(Result<(), Unprinted>),
+        List,
+        Listed(Result<Vec<Installed>, Unlisted>),
+        Settings,
     }
 
     #[derive(Debug)]
     enum Effect {
         Note(String),
-        Print(Printer),
+        Print(Print),
+        List,
+        Settings,
     }
 
     fn note(said: &str) -> Vec<Effect> {
         vec![Effect::Note(said.to_owned())]
     }
 
-    fn asked(to: &Printer) -> Vec<Effect> {
-        let on = match to {
-            Printer::Default => "Windows' default printer".to_owned(),
-            Printer::Named(name) => format!("the printer \"{name}\""),
-            Printer::Chosen => "the printer she chooses".to_owned(),
-        };
+    fn asked(print: Print) -> Vec<Effect> {
         vec![
-            Effect::Note(format!("asked to print on {on}")),
-            Effect::Print(to.clone()),
+            Effect::Note(format!("asked to print: {print:?}")),
+            Effect::Print(print),
         ]
+    }
+
+    impl Shows {
+        fn print(&self, way: Way) -> Print {
+            let print = Print::to(self.printer.clone());
+            match way {
+                Way::AsItIs => print,
+                Way::TwoCopies => match Copies::new(2) {
+                    Some(two) => print.copies(two),
+                    None => print,
+                },
+                Way::FirstAndThirdOn => {
+                    print.pages(Pages::onward(3).into_iter().chain(Pages::one(1)))
+                }
+                Way::Landscape => print.orientation(PageOrientation::Landscape),
+                Way::PastTheEnd => print.pages(Pages::one(4)),
+                Way::RunPastTheEnd => print.pages(Pages::between(2, 99)),
+                Way::Overlapping => {
+                    print.pages(Pages::between(1, 2).into_iter().chain(Pages::between(2, 3)))
+                }
+                Way::PageTwice => print.pages(Pages::one(2).into_iter().chain(Pages::one(2))),
+            }
+        }
     }
 
     impl Program for Shows {
@@ -111,8 +156,7 @@ mod shown {
             match message {
                 Message::Shown(Ok(())) => note("the document stands"),
                 Message::Shown(Err(why)) => vec![Effect::Note(format!("not shown: {why}"))],
-                Message::Print => asked(&self.printer),
-                Message::Choose => asked(&Printer::Chosen),
+                Message::Print(way) => asked(self.print(way)),
                 Message::Other => {
                     std::mem::swap(&mut self.paper, &mut self.other);
                     note("the document is given other bytes")
@@ -125,9 +169,26 @@ mod shown {
                     self.drawn = true;
                     note("the document is brought back")
                 }
-                Message::Printed(Ok(Printed::Sent)) => note("printed: Windows took it"),
-                Message::Printed(Ok(Printed::Asked)) => note("printed: Windows' window opened"),
+                Message::Printed(Ok(())) => note("printed: Windows took it"),
                 Message::Printed(Err(why)) => vec![Effect::Note(format!("not printed: {why}"))],
+                Message::List => vec![
+                    Effect::Note("asked for the printers".to_owned()),
+                    Effect::List,
+                ],
+                Message::Listed(Ok(printers)) => {
+                    let mut said = vec![Effect::Note(format!("printers: {}", printers.len()))];
+                    said.extend(printers.iter().map(|printer| {
+                        Effect::Note(format!(
+                            "printer \"{}\" {:?}{}",
+                            printer.name,
+                            printer.kind,
+                            if printer.default { " default" } else { "" }
+                        ))
+                    }));
+                    said
+                }
+                Message::Listed(Err(why)) => vec![Effect::Note(format!("not listed: {why}"))],
+                Message::Settings => vec![Effect::Settings],
             }
         }
     }
@@ -159,13 +220,26 @@ mod shown {
         fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
             match effect {
                 Effect::Note(line) => self.note(&line),
-                Effect::Print(to) => {
+                Effect::Print(print) => {
                     let messages = messages.clone();
-                    pamba_windows::print(Paper, to, move |printed| {
+                    pamba_windows::print(Paper, print, move |printed| {
                         // Where the loop has ended there is no window to tell.
                         let _ = messages.send(Message::Printed(printed));
                     });
                 }
+                Effect::List => {
+                    let messages = messages.clone();
+                    pamba_windows::printers(move |listed| {
+                        // Where the loop has ended there is no window to tell.
+                        let _ = messages.send(Message::Listed(listed));
+                    });
+                }
+                Effect::Settings => self.note(&match pamba_windows::open_settings(
+                    SettingsPage::Printers,
+                ) {
+                    Ok(()) => "printer settings opened".to_owned(),
+                    Err(why) => format!("printer settings not opened: {why}"),
+                }),
             }
         }
 
@@ -177,19 +251,37 @@ mod shown {
     fn view(shows: &Shows, messages: &Messages<Message>) -> Window {
         let press = |name: &'static str, message: Message| -> View {
             Button::new()
-                .width(180.0)
+                .width(170.0)
                 .height(32.0)
                 .automation_name(name)
                 .on_click(messages.press(message))
                 .content(name)
                 .into()
         };
+        let prints = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(12.0)
+            .children(vec![
+                press("Print", Message::Print(Way::AsItIs)),
+                press("Print two copies", Message::Print(Way::TwoCopies)),
+                press("Print page 1, 3 on", Message::Print(Way::FirstAndThirdOn)),
+                press("Print landscape", Message::Print(Way::Landscape)),
+            ]);
+        let pages = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(12.0)
+            .children(vec![
+                press("Print page 4", Message::Print(Way::PastTheEnd)),
+                press("Print pages 2 to 99", Message::Print(Way::RunPastTheEnd)),
+                press("Print pages 1-2, 2-3", Message::Print(Way::Overlapping)),
+                press("Print page 2 twice", Message::Print(Way::PageTwice)),
+            ]);
         let presses = StackPanel::new()
             .orientation(Orientation::Horizontal)
             .spacing(12.0)
             .children(vec![
-                press("Print", Message::Print),
-                press("Choose a printer", Message::Choose),
+                press("Printers", Message::List),
+                press("Printer settings", Message::Settings),
                 press("Other document", Message::Other),
                 if shows.drawn {
                     press("Put away", Message::PutAway)
@@ -200,7 +292,7 @@ mod shown {
         let paper: View = if shows.drawn {
             Border::new()
                 .width(920.0)
-                .height(560.0)
+                .height(512.0)
                 .content(
                     pamba_windows::document(Paper, Arc::clone(&shows.paper))
                         .automation_name("The document")
@@ -213,14 +305,14 @@ mod shown {
         let content = StackPanel::new()
             .spacing(12.0)
             .margin(Thickness::uniform(16.0))
-            .children(vec![presses.into(), paper]);
+            .children(vec![prints.into(), pages.into(), presses.into(), paper]);
         Window::new(content)
             .title("Document")
             .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
                 x: 300,
                 y: 120,
                 width: 980,
-                height: 700,
+                height: 750,
                 maximized: false,
             }))
     }
@@ -264,7 +356,7 @@ mod shown {
         };
         // The step that first shows the document may be the one that asks for its print.
         let first = if at_start {
-            asked(&shows.printer)
+            asked(shows.print(Way::AsItIs))
         } else {
             Vec::new()
         };

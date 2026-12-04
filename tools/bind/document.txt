@@ -4,8 +4,9 @@
 // a named member's signature uses is named too: the generator leaves a member unbound, and says nothing, where one is
 // missing. A member a class does not hold stops the generator with its name.
 
-// The core: where it is sent, what it is told to refuse, what it reports, and its printing.
-Microsoft.Web.WebView2.Core.CoreWebView2::{get_Settings, Navigate, add_NavigationStarting, remove_NavigationStarting, add_FrameNavigationStarting, remove_FrameNavigationStarting, add_NavigationCompleted, remove_NavigationCompleted, add_NewWindowRequested, remove_NewWindowRequested, add_PermissionRequested, remove_PermissionRequested, add_ProcessFailed, remove_ProcessFailed, add_WebResourceRequested, remove_WebResourceRequested, get_Environment, add_DownloadStarting, remove_DownloadStarting, PrintAsync, ShowPrintUI, add_LaunchingExternalUriScheme, remove_LaunchingExternalUriScheme}
+// The core: where it is sent, what it is told to refuse, what it reports, its printing, and its laying out of a
+// document to count its pages.
+Microsoft.Web.WebView2.Core.CoreWebView2::{get_Settings, Navigate, add_NavigationStarting, remove_NavigationStarting, add_FrameNavigationStarting, remove_FrameNavigationStarting, add_NavigationCompleted, remove_NavigationCompleted, add_NewWindowRequested, remove_NewWindowRequested, add_PermissionRequested, remove_PermissionRequested, add_ProcessFailed, remove_ProcessFailed, add_WebResourceRequested, remove_WebResourceRequested, get_Environment, add_DownloadStarting, remove_DownloadStarting, PrintAsync, PrintToPdfStreamAsync, add_LaunchingExternalUriScheme, remove_LaunchingExternalUriScheme}
 // Every request the view makes, of every kind of source, is answered by its handler: the manual interface's form,
 // which the class does not give its own method.
 Microsoft.Web.WebView2.Core.ICoreWebView2_Manual
@@ -15,9 +16,10 @@ Microsoft.Web.WebView2.Core.CoreWebView2WebResourceRequestSourceKinds
 Microsoft.Web.WebView2.Core.CoreWebView2Settings::{put_IsScriptEnabled, put_IsWebMessageEnabled, put_AreHostObjectsAllowed, put_AreDevToolsEnabled, put_AreDefaultContextMenusEnabled, put_AreDefaultScriptDialogsEnabled, put_IsStatusBarEnabled, put_IsBuiltInErrorPageEnabled, put_AreBrowserAcceleratorKeysEnabled, put_IsGeneralAutofillEnabled, put_IsPasswordAutosaveEnabled, put_IsSwipeNavigationEnabled, put_IsReputationCheckingRequired}
 
 // The environment: an answer made from memory, and a print's settings: its printer, no header or footer, its
-// margins, its scale and no backgrounds.
+// margins, its scale, no backgrounds, its copies, its pages, which way round they lie, and the paper's size where a
+// document is laid out to count its pages.
 Microsoft.Web.WebView2.Core.CoreWebView2Environment::{CreateWebResourceResponse, CreatePrintSettings}
-Microsoft.Web.WebView2.Core.CoreWebView2PrintSettings::{put_ShouldPrintHeaderAndFooter, put_PrinterName, put_MarginTop, put_MarginBottom, put_MarginLeft, put_MarginRight, put_ScaleFactor, put_ShouldPrintBackgrounds}
+Microsoft.Web.WebView2.Core.CoreWebView2PrintSettings::{put_ShouldPrintHeaderAndFooter, put_PrinterName, put_MarginTop, put_MarginBottom, put_MarginLeft, put_MarginRight, put_ScaleFactor, put_ShouldPrintBackgrounds, put_Copies, put_PageRanges, put_Orientation, put_PageWidth, put_PageHeight}
 
 // What each event hands its handler.
 Microsoft.Web.WebView2.Core.CoreWebView2NavigationStartingEventArgs::{get_Uri, put_Cancel, get_NavigationId}
@@ -30,10 +32,12 @@ Microsoft.Web.WebView2.Core.CoreWebView2WebResourceRequestedEventArgs::{get_Requ
 Microsoft.Web.WebView2.Core.CoreWebView2WebResourceRequest::get_Uri
 Microsoft.Web.WebView2.Core.CoreWebView2ProcessFailedEventArgs::get_ProcessFailedKind
 
-// Windows' own: an event's handler, and a stream made from bytes held in memory.
+// Windows' own: an event's handler, a stream made from bytes held in memory, and its reader of PDF, which counts the
+// pages of a document laid out.
 Windows.Foundation.TypedEventHandler
 Windows.Storage.Streams.InMemoryRandomAccessStream
 Windows.Storage.Streams.IRandomAccessStream::CloneStream
 Windows.Storage.Streams.IOutputStream::WriteAsync
 Windows.Storage.Streams.IBuffer
 Windows.Security.Cryptography.CryptographicBuffer::CreateFromByteArray
+Windows.Data.Pdf.PdfDocument::{LoadFromStreamAsync, get_PageCount}

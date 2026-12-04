@@ -10,14 +10,22 @@ so. -->
 - `pamba_windows::document` shows a document the program holds, by a name of the program's own,
   inert: no script runs in it, it asks the network for nothing, it goes nowhere, and nothing of the
   program is within its reach. A view that cannot be held so shows nothing. `pamba_windows::print`
-  sends the document a drawing shows under that name to paper: on the default printer, a printer
-  named as Windows lists it, or the one she chooses in Windows' print window. It answers once with
-  what came of it. On the default printer and a named one, the document is printed at its own scale
-  on the printer's default paper, 1 cm in from each edge, without its background colours and images
-  and with no address or date around it. The engine keeps its data in a folder of each launch's own under the user's
-  temporary folder. When the window closes the folder is removed but for what the engine, still
-  closing, holds; that, and the folder of a launch that was killed, the next launch that shows a
-  document removes.
+  sends the document a drawing shows under that name to paper, on the default printer or a printer
+  named as Windows lists it, and answers once with what came of it. A `Print` says how many copies,
+  which pages and which way round; a printer alone is one copy of every page, portrait. Pages
+  asked are printed once each in the document's order, however the runs overlap; a print naming a
+  page past the document's last, as it lays out on the printer's paper, is refused with the
+  document's count of pages before anything goes to paper. The document is printed at its own
+  scale on the printer's default paper, 1 cm in from each edge, without its background colours and
+  images and with no address or date around it, and no window of Windows' is opened. The engine
+  keeps its data in a folder of each launch's own under the user's temporary folder. When the
+  window closes the folder is removed but for what the engine, still closing, holds; that, and the
+  folder of a launch that was killed, the next launch that shows a document removes.
+- `pamba_windows::printers` lists the printers Windows holds, each with its name, whether it is
+  her default, and whether a print to it puts ink on paper, goes elsewhere (a file, a fax) or
+  Windows does not say. `pamba_windows::open_settings(SettingsPage::Printers)` opens Windows'
+  settings for printers, where she adds one, chooses her default and sets each printer's own
+  preferences.
 - `pamba_windows::ui::choice_group` offers a group of choices, each a value of the program's and
   the words that name it, and tells the program only a choice she made herself, by its value,
   against the choices shown when she made it. `choosing` holds a choice and refuses a value not

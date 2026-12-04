@@ -39,12 +39,15 @@ use windows_reactor::{
 
 use self::bindings::{
     CoreWebView2, CoreWebView2Environment, CoreWebView2PermissionState,
-    CoreWebView2PrintDialogKind, CoreWebView2PrintStatus, CoreWebView2ProcessFailedKind,
-    CoreWebView2WebResourceContext, CoreWebView2WebResourceRequestSourceKinds,
-    CoreWebView2WebResourceRequestedEventArgs, CryptographicBuffer, IRandomAccessStream,
-    InMemoryRandomAccessStream,
+    CoreWebView2PrintOrientation, CoreWebView2PrintSettings, CoreWebView2PrintStatus,
+    CoreWebView2ProcessFailedKind, CoreWebView2WebResourceContext,
+    CoreWebView2WebResourceRequestSourceKinds, CoreWebView2WebResourceRequestedEventArgs,
+    CryptographicBuffer, IRandomAccessStream, InMemoryRandomAccessStream, PdfDocument,
 };
+pub use self::paper::{Copies, PageOrientation, Pages, Print};
+use self::paper::{past, ranges};
 use self::prints::Prints;
+use crate::spooler::{self, Sheet, Unread};
 
 #[allow(
     clippy::all,
@@ -63,10 +66,13 @@ use self::prints::Prints;
 #[rustfmt::skip]
 mod bindings;
 mod folder;
+mod paper;
 mod prints;
 
 /// The margin a print leaves at each edge of the paper, in the engine's inches: 1 cm.
 const MARGIN: f64 = 1.0 / 2.54;
+/// The spooler's tenths of a millimetre in the engine's inch.
+const TENTHS_IN_AN_INCH: f64 = 254.0;
 
 /// Where the engine is sent for the document. No network holds a name under `.invalid`, so where
 /// the answer from memory does not come, nothing does.
@@ -142,18 +148,6 @@ pub enum Printer {
     Default,
     /// The printer of this name, as Windows lists it.
     Named(String),
-    /// The one she chooses: Windows' own print window is opened over the program's.
-    Chosen,
-}
-
-/// What came of a print that was not refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Printed {
-    /// Windows took the document for the printer. Microsoft does not say whether that is the job
-    /// queued or the page out, so no more is claimed here.
-    Sent,
-    /// Windows' print window was opened. What she does in it is not told to a program.
-    Asked,
 }
 
 /// Why a document was not printed.
@@ -167,6 +161,10 @@ pub enum Unprinted {
     /// Windows has no printer of the name given, or none by default, or the printer does not
     /// answer.
     NoPrinter,
+    /// A run of pages asked reaches past the document's last page, as the print lays the document
+    /// out: the document's count of pages, and the first run asked, in the order given, that
+    /// reaches past it. Nothing was printed.
+    NoSuchPage { pages: u32, refused: Pages },
     /// The engine took the print and then said it failed, and no more.
     Failed,
     /// The engine refused the print. Windows' code.
@@ -182,6 +180,10 @@ impl fmt::Display for Unprinted {
             Self::NoDocument => formatter.write_str("no document of that name is shown"),
             Self::Unshown(why) => write!(formatter, "the document is not shown: {why}"),
             Self::NoPrinter => formatter.write_str("the printer is not there or does not answer"),
+            Self::NoSuchPage { pages, refused } => write!(
+                formatter,
+                "the pages {refused} reach past the document's {pages}"
+            ),
             Self::Failed => formatter.write_str("the print failed"),
             Self::Refused(code) => write!(formatter, "the print was refused (0x{code:08X})"),
             Self::Unheard => formatter.write_str("the document left before its print was heard of"),
@@ -199,11 +201,11 @@ impl Error for Unprinted {
 }
 
 /// What answers the asker of a print.
-type Done = Box<dyn FnOnce(Result<Printed, Unprinted>)>;
+type Done = Box<dyn FnOnce(Result<(), Unprinted>)>;
 
-/// A print asked of a document.
-struct Print {
-    to: Printer,
+/// A print asked of a document, and whom to answer.
+struct Asked {
+    print: Print,
     done: Done,
 }
 
@@ -211,7 +213,7 @@ struct Print {
 /// not yet taken, and the way to tell the document that there are some.
 #[derive(Default)]
 struct Slot {
-    asked: RefCell<VecDeque<Print>>,
+    asked: RefCell<VecDeque<Asked>>,
     /// The document drawn under this name, by its own number, and how it is told.
     shown: RefCell<Option<(u64, LocalSender<Event>)>>,
 }
@@ -219,7 +221,7 @@ struct Slot {
 #[derive(Default)]
 struct Documents {
     places: Places<Rc<Slot>>,
-    asks: Asks<Print>,
+    asks: Asks<Asked>,
 }
 
 thread_local! {
@@ -419,29 +421,64 @@ impl From<Document> for View {
 /// asked. `done` is called once, on the window's thread, with what came of it; send that on as a
 /// message of the program's.
 ///
-/// On Windows' default printer and on a named one, the document is printed at its own scale on the
-/// printer's default paper, 1 cm in from each edge, without its background colours and images and
-/// with neither an address nor a date around it: lay it out within that. Where she chooses the
-/// printer, Windows' print window holds the settings, and they are hers to change.
+/// `print` is a [`Printer`] alone, for one copy of every page, portrait, or a [`Print`] that says
+/// more. The document is printed at its own scale on the printer's default paper, 1 cm in from
+/// each edge, without its background colours and images and with neither an address nor a date
+/// around it: lay it out within that. No window of Windows' is opened. `Ok` is Windows taking the
+/// document for the printer: Microsoft does not say whether that is the job queued or the paper
+/// out, so no more is claimed.
 pub fn print<K: Hash + Eq + 'static>(
     name: K,
-    to: Printer,
-    done: impl FnOnce(Result<Printed, Unprinted>) + 'static,
+    print: impl Into<Print>,
+    done: impl FnOnce(Result<(), Unprinted>) + 'static,
 ) {
-    let print = Print {
-        to,
+    let asked = Asked {
+        print: print.into(),
         done: Box::new(done),
     };
     let unasked = DOCUMENTS.with_borrow_mut(|documents| match documents {
         Some(documents) => {
-            documents.asks.ask(name, print);
+            documents.asks.ask(name, asked);
             None
         }
-        None => Some(print),
+        None => Some(asked),
     });
     // No window of the program stands on this thread.
-    if let Some(print) = unasked {
-        (print.done)(Err(Unprinted::NoDocument));
+    if let Some(asked) = unasked {
+        (asked.done)(Err(Unprinted::NoDocument));
+    }
+}
+
+/// A print's settings for how the document is laid out on its paper, which the print and the
+/// count of its pages share.
+fn laid_out(
+    environment: &CoreWebView2Environment,
+    print: &Print,
+) -> windows_core::Result<CoreWebView2PrintSettings> {
+    let settings = environment.CreatePrintSettings()?;
+    settings.SetShouldPrintHeaderAndFooter(false)?;
+    // Set though each is the engine's default too, so that the page a document is laid out for does
+    // not move with a later engine's defaults.
+    settings.SetScaleFactor(1.0)?;
+    settings.SetMarginTop(MARGIN)?;
+    settings.SetMarginBottom(MARGIN)?;
+    settings.SetMarginLeft(MARGIN)?;
+    settings.SetMarginRight(MARGIN)?;
+    settings.SetShouldPrintBackgrounds(false)?;
+    settings.SetOrientation(match print.orientation {
+        PageOrientation::Portrait => CoreWebView2PrintOrientation::Portrait,
+        PageOrientation::Landscape => CoreWebView2PrintOrientation::Landscape,
+    })?;
+    Ok(settings)
+}
+
+/// What came of a print, by what the engine said of it: its status, or Windows' code.
+fn outcome(status: Result<CoreWebView2PrintStatus, i32>) -> Result<(), Unprinted> {
+    match status {
+        Ok(CoreWebView2PrintStatus::Succeeded) => Ok(()),
+        Ok(CoreWebView2PrintStatus::PrinterUnavailable) => Err(Unprinted::NoPrinter),
+        Ok(_) => Err(Unprinted::Failed),
+        Err(code) => Err(Unprinted::Refused(code)),
     }
 }
 
@@ -483,6 +520,11 @@ enum Report {
     Refused(i32),
     /// The engine's process ended.
     Stopped,
+    /// The paper the print in hand goes on, read for the bytes given at this count.
+    Sheet(u64, Result<Sheet, Unread>),
+    /// The pages of the bytes given at this count, as the print in hand lays them out, or Windows'
+    /// code for why they were not counted.
+    Counted(u64, Result<u32, i32>),
     /// The engine says what came of the print in hand: its status, or Windows' code.
     Printed(Result<CoreWebView2PrintStatus, i32>),
     /// The document has left the drawing.
@@ -614,6 +656,8 @@ struct Shown {
     given: u64,
     cannot: Option<Unshown>,
     prints: Prints<Done>,
+    /// The print in hand while its pages are counted, and the count of bytes given it counts.
+    counting: Option<(Print, u64)>,
     reports: Sender<Report>,
     reported: Arc<Mutex<Receiver<Report>>>,
 }
@@ -798,63 +842,135 @@ impl Shown {
             .map_err(|error| refused(&error))
     }
 
-    /// Starts the print whose turn it is on `to`, and each after it that ends as it starts.
-    fn start(&mut self, to: Printer) {
-        let mut next = Some(to);
-        while let Some(to) = next.take() {
-            let outcome = match self.begin(&to) {
-                // The engine has it in hand, and says what comes of it.
-                Ok(None) => return,
-                Ok(Some(printed)) => Ok(printed),
-                Err(unprinted) => Err(unprinted),
+    /// Starts the print whose turn it is, and each after it that cannot be started.
+    fn start(&mut self, print: Print) {
+        let mut next = Some(print);
+        while let Some(print) = next.take() {
+            let Err(unprinted) = self.begin(print) else {
+                return;
             };
-            let (done, following) = self.prints.printed();
-            if let Some(done) = done {
-                done(outcome);
-            }
-            next = following;
+            next = self.finish(Err(unprinted));
         }
     }
 
-    /// Begins one print. Gives what came of it where that is known at once.
-    fn begin(&self, to: &Printer) -> Result<Option<Printed>, Unprinted> {
+    /// Answers the print in hand, and gives the next to start, where one waits.
+    fn finish(&mut self, printed: Result<(), Unprinted>) -> Option<Print> {
+        self.counting = None;
+        let (done, following) = self.prints.printed();
+        if let Some(done) = done {
+            done(printed);
+        }
+        following
+    }
+
+    /// Answers the print in hand where it could not go on, and starts the next.
+    fn end(&mut self, went_on: Result<(), Unprinted>) {
+        if let Err(unprinted) = went_on
+            && let Some(print) = self.finish(Err(unprinted))
+        {
+            self.start(print);
+        }
+    }
+
+    /// Begins one print, or says why it could not. A print that names pages first has the
+    /// document's pages counted, since the engine, given a page past the end, never answers.
+    fn begin(&mut self, print: Print) -> Result<(), Unprinted> {
+        if self.core.is_none() || self.held.is_none() {
+            return Err(Unprinted::NoDocument);
+        }
+        if print.pages.is_empty() {
+            self.send_print(&print)
+        } else {
+            self.count(print);
+            Ok(())
+        }
+    }
+
+    /// Reads the paper the print's printer prints on, off the window's thread, since the spooler
+    /// may wait on a printer across the network; [`Report::Sheet`] brings it.
+    fn count(&mut self, print: Print) {
+        let (given, reports) = (self.given, self.reports.clone());
+        let name = match &print.to {
+            Printer::Named(name) => Some(name.clone()),
+            Printer::Default => None,
+        };
+        self.counting = Some((print, given));
+        windows_threading::submit(move || {
+            let _ = reports.send(Report::Sheet(given, spooler::sheet(name.as_deref())));
+        });
+    }
+
+    /// Lays the document out on `sheet` as `print` would print it, into a PDF the engine writes in
+    /// memory, and counts its pages with Windows' own reader of PDF; [`Report::Counted`] brings
+    /// the count.
+    fn lay_out(&self, print: &Print, sheet: Sheet, given: u64) -> Result<(), Unprinted> {
         let (Some(core), Some(held)) = (&self.core, &self.held) else {
             return Err(Unprinted::NoDocument);
         };
-        let unprinted = |error: windows_core::Error| Unprinted::Refused(error.code().0);
-        if matches!(to, Printer::Chosen) {
-            core.ShowPrintUI(CoreWebView2PrintDialogKind::System)
-                .map_err(unprinted)?;
-            return Ok(Some(Printed::Asked));
-        }
         let reports = self.reports.clone();
-        held.environment
-            .CreatePrintSettings()
+        laid_out(&held.environment, print)
             .and_then(|settings| {
-                settings.SetShouldPrintHeaderAndFooter(false)?;
-                // Set though each is the engine's default too, so that the page a document is laid
-                // out for does not move with a later engine's defaults.
-                settings.SetScaleFactor(1.0)?;
-                settings.SetMarginTop(MARGIN)?;
-                settings.SetMarginBottom(MARGIN)?;
-                settings.SetMarginLeft(MARGIN)?;
-                settings.SetMarginRight(MARGIN)?;
-                settings.SetShouldPrintBackgrounds(false)?;
-                if let Printer::Named(name) = to {
+                settings.SetPageWidth(f64::from(sheet.width) / TENTHS_IN_AN_INCH)?;
+                settings.SetPageHeight(f64::from(sheet.length) / TENTHS_IN_AN_INCH)?;
+                core.PrintToPdfStreamAsync(&settings)?.when(move |stream| {
+                    let unread = reports.clone();
+                    let read = stream.and_then(|stream| {
+                        PdfDocument::LoadFromStreamAsync(&stream)?.when(move |pdf| {
+                            let count = pdf.and_then(|pdf| pdf.PageCount());
+                            let _ = reports.send(Report::Counted(
+                                given,
+                                count.map_err(|error| error.code().0),
+                            ));
+                        })
+                    });
+                    if let Err(error) = read {
+                        let _ = unread.send(Report::Counted(given, Err(error.code().0)));
+                    }
+                })
+            })
+            .map_err(|error| Unprinted::Refused(error.code().0))
+    }
+
+    /// Gives the engine the print to print.
+    fn send_print(&mut self, print: &Print) -> Result<(), Unprinted> {
+        let (Some(core), Some(held)) = (&self.core, &self.held) else {
+            return Err(Unprinted::NoDocument);
+        };
+        let reports = self.reports.clone();
+        laid_out(&held.environment, print)
+            .and_then(|settings| {
+                settings.SetCopies(i32::from(print.copies.get()))?;
+                settings.SetPageRanges(&HSTRING::from(ranges(&print.pages)))?;
+                if let Printer::Named(name) = &print.to {
                     settings.SetPrinterName(&HSTRING::from(name.as_str()))?;
                 }
                 core.PrintAsync(&settings)?.when(move |status| {
                     let _ = reports.send(Report::Printed(status.map_err(|error| error.code().0)));
                 })
             })
-            .map_err(unprinted)?;
-        Ok(None)
+            .map_err(|error| Unprinted::Refused(error.code().0))?;
+        self.prints.sent();
+        Ok(())
+    }
+
+    /// The print being counted is counted again where the document was given other bytes since
+    /// its count began, which now stand.
+    fn recount(&mut self) {
+        let Some((print, counted)) = self.counting.take() else {
+            return;
+        };
+        if counted == self.given {
+            self.counting = Some((print, counted));
+        } else {
+            self.count(print);
+        }
     }
 
     /// The document cannot be shown: its engine is let go, the control leaves the drawing, and
     /// everyone owed an answer is given it.
     fn stop(&mut self, why: Unshown, told: Option<&Callback<Result<(), Unshown>>>) {
         self.listened.clear();
+        self.counting = None;
         self.held = None;
         self.core = None;
         self.cannot = Some(why);
@@ -870,11 +986,11 @@ impl Shown {
     fn asked(&mut self) {
         loop {
             // Not borrowed while an asker is answered: it may ask again.
-            let Some(print) = self.slot.asked.borrow_mut().pop_front() else {
+            let Some(asked) = self.slot.asked.borrow_mut().pop_front() else {
                 return;
             };
-            match self.prints.ask(print.to, print.done) {
-                (Some(to), _) => self.start(to),
+            match self.prints.ask(asked.print, asked.done) {
+                (Some(print), _) => self.start(print),
                 (None, Some((done, unprinted))) => done(Err(unprinted)),
                 (None, None) => {}
             }
@@ -910,8 +1026,9 @@ impl Shown {
                     if let Some(told) = told {
                         told.call(Ok(()));
                     }
-                    if let Some(to) = self.prints.stands() {
-                        self.start(to);
+                    self.recount();
+                    if let Some(print) = self.prints.stands() {
+                        self.start(print);
                     }
                 } else {
                     self.stop(Unshown::Unloaded(status), told);
@@ -927,19 +1044,46 @@ impl Shown {
                     self.stop(Unshown::Stopped, told);
                 }
             }
-            Report::Printed(status) => {
-                let outcome = match status {
-                    Ok(CoreWebView2PrintStatus::Succeeded) => Ok(Printed::Sent),
-                    Ok(CoreWebView2PrintStatus::PrinterUnavailable) => Err(Unprinted::NoPrinter),
-                    Ok(_) => Err(Unprinted::Failed),
-                    Err(code) => Err(Unprinted::Refused(code)),
+            // A sheet or a count for bytes the document no longer holds, or for a print already
+            // answered, is no longer anyone's.
+            Report::Sheet(given, sheet) => {
+                let Some((print, counted)) = self.counting.take() else {
+                    return;
                 };
-                let (done, next) = self.prints.printed();
-                if let Some(done) = done {
-                    done(outcome);
+                let laid = if counted == given && given == self.given {
+                    match sheet {
+                        Ok(sheet) => self.lay_out(&print, sheet, given),
+                        Err(Unread::NoPrinter) => Err(Unprinted::NoPrinter),
+                        Err(Unread::Refused(code)) => Err(Unprinted::Refused(code)),
+                    }
+                } else {
+                    Ok(())
+                };
+                self.counting = Some((print, counted));
+                self.end(laid);
+            }
+            Report::Counted(given, count) => {
+                let Some((print, counted)) = self.counting.take() else {
+                    return;
+                };
+                if counted != given || given != self.given {
+                    self.counting = Some((print, counted));
+                    return;
                 }
-                if let Some(to) = next {
-                    self.start(to);
+                let sent = count.map_err(Unprinted::Refused).and_then(|count| {
+                    match past(&print.pages, count) {
+                        Some(refused) => Err(Unprinted::NoSuchPage {
+                            pages: count,
+                            refused,
+                        }),
+                        None => self.send_print(&print),
+                    }
+                });
+                self.end(sent);
+            }
+            Report::Printed(status) => {
+                if let Some(print) = self.finish(outcome(status)) {
+                    self.start(print);
                 }
             }
         }
@@ -964,6 +1108,7 @@ impl Component for Shown {
             given: 0,
             cannot: None,
             prints: Prints::new(),
+            counting: None,
             reports,
             reported: Arc::new(Mutex::new(reported)),
         };
@@ -1087,7 +1232,26 @@ impl Drop for Shown {
 mod tests {
     use windows_reactor::IntegrationError;
 
-    use super::{Unshown, unstarted};
+    use super::bindings::CoreWebView2PrintStatus;
+    use super::{E_FAIL, Unprinted, Unshown, outcome, unstarted};
+
+    #[test]
+    fn a_print_is_answered_by_the_status_the_engine_gives() {
+        assert_eq!(outcome(Ok(CoreWebView2PrintStatus::Succeeded)), Ok(()));
+        assert_eq!(
+            outcome(Ok(CoreWebView2PrintStatus::PrinterUnavailable)),
+            Err(Unprinted::NoPrinter)
+        );
+        assert_eq!(
+            outcome(Ok(CoreWebView2PrintStatus::OtherError)),
+            Err(Unprinted::Failed)
+        );
+    }
+
+    #[test]
+    fn a_print_the_engine_calls_invalid_asked_for_a_page_past_the_end() {
+        assert_eq!(outcome(Err(E_FAIL)), Err(Unprinted::Refused(E_FAIL)));
+    }
 
     #[test]
     fn an_engine_that_did_not_say_why_gives_no_code() {

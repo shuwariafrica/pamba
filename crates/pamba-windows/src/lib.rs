@@ -43,7 +43,9 @@ mod keep;
 mod keys;
 mod named;
 mod press;
+mod printers;
 mod scroll;
+mod spooler;
 mod tell;
 mod threads;
 mod told;
@@ -58,10 +60,13 @@ pub use arrive::{announce, bring_into_view, place};
 pub use beside::{Behind, WindowHandle};
 pub use clipboard::{Copied, Uncopied, copy};
 pub use copies::copies;
-pub use document::{Document, Printed, Printer, Unprinted, Unshown, document, print};
+pub use document::{
+    Copies, Document, PageOrientation, Pages, Print, Printer, Unprinted, Unshown, document, print,
+};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips};
 pub use named::{focus, named};
+pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;
 pub use told::{Told, Unarrived};
 pub use unfilled::Unfilled;

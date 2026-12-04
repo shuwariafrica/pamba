@@ -276,17 +276,22 @@ impl CoreWebView2 {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
-    pub fn ShowPrintUI(
+    pub fn PrintToPdfStreamAsync<P0>(
         &self,
-        printdialogkind: CoreWebView2PrintDialogKind,
-    ) -> windows_core::Result<()> {
+        printsettings: P0,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<IRandomAccessStream>>
+    where
+        P0: windows_core::Param<CoreWebView2PrintSettings>,
+    {
         let this = &windows_core::Interface::cast::<ICoreWebView2_16>(self)?;
         unsafe {
-            (windows_core::Interface::vtable(this).ShowPrintUI)(
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).PrintToPdfStreamAsync)(
                 windows_core::Interface::as_raw(this),
-                printdialogkind,
+                printsettings.param().abi(),
+                &mut result__,
             )
-            .ok()
+            .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
     pub fn LaunchingExternalUriScheme<F>(
@@ -721,20 +726,20 @@ impl windows_core::RuntimeType for CoreWebView2PermissionState {
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct CoreWebView2PrintDialogKind(pub i32);
-impl CoreWebView2PrintDialogKind {
-    pub const Browser: Self = Self(0);
-    pub const System: Self = Self(1);
+pub struct CoreWebView2PrintOrientation(pub i32);
+impl CoreWebView2PrintOrientation {
+    pub const Portrait: Self = Self(0);
+    pub const Landscape: Self = Self(1);
 }
-impl windows_core::imp::TypeKind for CoreWebView2PrintDialogKind {
+impl windows_core::imp::TypeKind for CoreWebView2PrintOrientation {
     type TypeKind = windows_core::imp::CopyType;
 }
-impl windows_core::RuntimeType for CoreWebView2PrintDialogKind {
+impl windows_core::RuntimeType for CoreWebView2PrintOrientation {
     const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"enum(Microsoft.Web.WebView2.Core.CoreWebView2PrintDialogKind;i4)",
+        b"enum(Microsoft.Web.WebView2.Core.CoreWebView2PrintOrientation;i4)",
     );
     const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"Microsoft.Web.WebView2.Core.CoreWebView2PrintDialogKind",
+        b"Microsoft.Web.WebView2.Core.CoreWebView2PrintOrientation",
     );
 }
 #[repr(transparent)]
@@ -746,9 +751,36 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 impl CoreWebView2PrintSettings {
+    pub fn SetOrientation(&self, value: CoreWebView2PrintOrientation) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetOrientation)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn SetScaleFactor(&self, value: f64) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetScaleFactor)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetPageWidth(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPageWidth)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetPageHeight(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPageHeight)(
                 windows_core::Interface::as_raw(self),
                 value,
             )
@@ -804,6 +836,26 @@ impl CoreWebView2PrintSettings {
         unsafe {
             (windows_core::Interface::vtable(self).SetShouldPrintHeaderAndFooter)(
                 windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetPageRanges(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<ICoreWebView2PrintSettings2>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetPageRanges)(
+                windows_core::Interface::as_raw(this),
+                core::mem::transmute_copy(value),
+            )
+            .ok()
+        }
+    }
+    pub fn SetCopies(&self, value: i32) -> windows_core::Result<()> {
+        let this = &windows_core::Interface::cast::<ICoreWebView2PrintSettings2>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetCopies)(
+                windows_core::Interface::as_raw(this),
                 value,
             )
             .ok()
@@ -1728,14 +1780,19 @@ windows_core::imp::define_winrt_interface!(
 pub struct ICoreWebView2PrintSettings_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     Orientation: usize,
-    SetOrientation: usize,
+    pub SetOrientation: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        CoreWebView2PrintOrientation,
+    ) -> windows_core::HRESULT,
     ScaleFactor: usize,
     pub SetScaleFactor:
         unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     PageWidth: usize,
-    SetPageWidth: usize,
+    pub SetPageWidth:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     PageHeight: usize,
-    SetPageHeight: usize,
+    pub SetPageHeight:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
     MarginTop: usize,
     pub SetMarginTop:
         unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
@@ -1767,11 +1824,14 @@ windows_core::imp::define_winrt_interface!(
 pub struct ICoreWebView2PrintSettings2_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     PageRanges: usize,
-    SetPageRanges: usize,
+    pub SetPageRanges: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     PagesPerSide: usize,
     SetPagesPerSide: usize,
     Copies: usize,
-    SetCopies: usize,
+    pub SetCopies: unsafe extern "system" fn(*mut core::ffi::c_void, i32) -> windows_core::HRESULT,
     Collation: usize,
     SetCollation: usize,
     ColorMode: usize,
@@ -1948,9 +2008,11 @@ pub struct ICoreWebView2_16_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    pub ShowPrintUI: unsafe extern "system" fn(
+    ShowPrintUI: usize,
+    pub PrintToPdfStreamAsync: unsafe extern "system" fn(
         *mut core::ffi::c_void,
-        CoreWebView2PrintDialogKind,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
@@ -2249,6 +2311,36 @@ pub struct IOutputStream_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     pub FlushAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IPdfDocument,
+    IPdfDocument_Vtbl,
+    0xac7ebedd_80fa_4089_846e_81b77ff5a86c,
+    b"Windows.Data.Pdf.IPdfDocument"
+);
+#[repr(C)]
+pub struct IPdfDocument_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    GetPage: usize,
+    pub PageCount:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut u32) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IPdfDocumentStatics,
+    IPdfDocumentStatics_Vtbl,
+    0x433a0b5f_c007_4788_90f2_08143d922599,
+    b"Windows.Data.Pdf.IPdfDocumentStatics"
+);
+#[repr(C)]
+pub struct IPdfDocumentStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    LoadFromFileAsync: usize,
+    LoadFromFileWithPasswordAsync: usize,
+    pub LoadFromStreamAsync: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
@@ -2839,6 +2931,63 @@ impl core::ops::Not for InputStreamOptions {
         Self(self.0.not())
     }
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PdfDocument(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    PdfDocument,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl PdfDocument {
+    pub fn PageCount(&self) -> windows_core::Result<u32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).PageCount)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn LoadFromStreamAsync<P0>(
+        inputstream: P0,
+    ) -> windows_core::Result<windows_future::IAsyncOperation<Self>>
+    where
+        P0: windows_core::Param<IRandomAccessStream>,
+    {
+        Self::IPdfDocumentStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LoadFromStreamAsync)(
+                windows_core::Interface::as_raw(this),
+                inputstream.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    fn IPdfDocumentStatics<R, F: FnOnce(&IPdfDocumentStatics) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<PdfDocument, IPdfDocumentStatics> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for PdfDocument {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IPdfDocument>();
+}
+unsafe impl windows_core::Interface for PdfDocument {
+    type Vtable = <IPdfDocument as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IPdfDocument as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for PdfDocument {
+    const NAME: &'static str = "Windows.Data.Pdf.PdfDocument";
+}
+unsafe impl Send for PdfDocument {}
+unsafe impl Sync for PdfDocument {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TypedEventHandler<TSender, TResult>(
