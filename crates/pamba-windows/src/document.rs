@@ -13,6 +13,11 @@
 //! refused the document is not given: a view that is not inert shows nothing. Beneath them, the
 //! engine itself is started with every connection sent where nothing listens and every name left
 //! unfound, so that what it reaches for ahead of any request reaches nothing.
+//!
+//! The engine keeps its data in a folder of the launch's own under the user's temporary folder,
+//! so that an engine a killed launch left running does not stop a later one. When the window
+//! closes the folder is removed but for what the engine, still closing, holds; that, and a killed
+//! launch's whole folder, the next launch that shows a document removes.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -23,7 +28,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, Once, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use pamba::{Asks, Places, Slip};
 use windows_core::{EventRevoker, HSTRING, Interface as _};
@@ -57,6 +62,7 @@ use self::prints::Prints;
 )]
 #[rustfmt::skip]
 mod bindings;
+mod folder;
 mod prints;
 
 /// Where the engine is sent for the document. No network holds a name under `.invalid`, so where
@@ -90,7 +96,7 @@ const E_FAIL: i32 = i32::from_ne_bytes(0x8000_4005_u32.to_ne_bytes());
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unshown {
     /// The web view's engine did not start: Windows has none, or the engine could not make the
-    /// folder it keeps. Windows' code, where it gave one.
+    /// folder it keeps. Windows' code, where it gave one: the web view does not always say why.
     NoEngine(Option<i32>),
     /// The engine started and refused a step of making the view inert, as one too old for a step
     /// does, so it was given nothing. Windows' code.
@@ -236,6 +242,10 @@ pub(crate) fn gone() {
     // answered: it may ask again.
     for (_, print) in waiting.into_iter().flatten() {
         (print.done)(Err(Unprinted::NoDocument));
+    }
+    // One window is the launch's; WinUI starts once in a process.
+    if let Some(Some(launch)) = LAUNCH.get() {
+        launch.end();
     }
 }
 
@@ -541,12 +551,19 @@ fn refused(error: &windows_core::Error) -> Unshown {
     Unshown::Refused(error.code().0)
 }
 
-/// Gives the engine [`OFF_THE_NETWORK`] for the whole process, once, before the first document's
-/// engine is asked for. The engine reads the variable when it starts; a value the process
-/// inherited, which could carry a debugging port or a proxy of its own, is replaced.
-fn hold_engine_off_the_network() {
-    static HELD: Once = Once::new();
-    HELD.call_once(|| {
+/// This launch's engine folder, taken with the first document. `None` inside where none could be
+/// taken, and the engine keeps Windows' own.
+static LAUNCH: OnceLock<Option<folder::Launch>> = OnceLock::new();
+
+/// Gives the engine, for the whole process and before the first document's engine is asked for,
+/// [`OFF_THE_NETWORK`] and a folder of this launch's own; then removes, apart from the window's
+/// thread, the folders of the program's launches that no longer run. The engine reads both
+/// variables when it starts; a value the process inherited, which could carry a debugging port or
+/// a proxy of its own, is replaced.
+fn ready_the_engine() {
+    LAUNCH.get_or_init(|| {
+        let place = folder::place();
+        let launch = folder::Launch::take(&place).ok();
         #[allow(
             unsafe_code,
             reason = "the one write of the process's environment, which the engine reads"
@@ -555,8 +572,24 @@ fn hold_engine_off_the_network() {
         // also always sound to call on Windows, in single-threaded and multi-threaded programs."
         unsafe {
             std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", OFF_THE_NETWORK);
+            if let Some(launch) = &launch {
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", launch.folder());
+            }
         }
+        // Where no thread can be had, the folders wait for a later launch.
+        let _ = std::thread::Builder::new()
+            .name("pamba-windows: engine folders".to_owned())
+            .spawn(move || folder::sweep(&place));
+        launch
     });
+}
+
+/// What the engine's failure to start says. A code of 0 is no code: the web view did not say why.
+fn unstarted(error: IntegrationError) -> Unshown {
+    match error {
+        IntegrationError::Native(code) if code != 0 => Unshown::NoEngine(Some(code)),
+        IntegrationError::Native(_) | IntegrationError::Unavailable => Unshown::NoEngine(None),
+    }
 }
 
 /// A document in a drawing: the engine's control, and the document's own small state.
@@ -990,14 +1023,13 @@ impl Component for Shown {
             self.attempt,
             move || {
                 let answered = told.clone();
-                hold_engine_off_the_network();
+                ready_the_engine();
                 let asked = control.request_core_web_view2(move |core| {
                     let core = match core {
                         Ok(core) => core
                             .cast::<CoreWebView2>()
                             .map_err(|error| Unshown::Refused(error.code().0)),
-                        Err(IntegrationError::Native(code)) => Err(Unshown::NoEngine(Some(code))),
-                        Err(IntegrationError::Unavailable) => Err(Unshown::NoEngine(None)),
+                        Err(error) => Err(unstarted(error)),
                     };
                     let _ = answered.send(Event::Core(core));
                 });
@@ -1035,5 +1067,33 @@ impl Drop for Shown {
         }
         // The task that waits for the engine's next report is let go.
         let _ = self.reports.send(Report::Gone);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows_reactor::IntegrationError;
+
+    use super::{Unshown, unstarted};
+
+    #[test]
+    fn an_engine_that_did_not_say_why_gives_no_code() {
+        assert_eq!(
+            unstarted(IntegrationError::Native(0)),
+            Unshown::NoEngine(None)
+        );
+        assert_eq!(
+            unstarted(IntegrationError::Unavailable),
+            Unshown::NoEngine(None)
+        );
+    }
+
+    #[test]
+    fn an_engine_that_said_why_gives_its_code() {
+        let code = 0x8007_0005_u32.cast_signed();
+        assert_eq!(
+            unstarted(IntegrationError::Native(code)),
+            Unshown::NoEngine(Some(code))
+        );
     }
 }

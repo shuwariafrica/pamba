@@ -12,7 +12,10 @@ so. -->
   program is within its reach. A view that cannot be held so shows nothing. `pamba_windows::print`
   sends the document a drawing shows under that name to paper: on the default printer, a printer
   named as Windows lists it, or the one she chooses in Windows' print window. It answers once with
-  what came of it.
+  what came of it. The engine keeps its data in a folder of each launch's own under the user's
+  temporary folder. When the window closes the folder is removed but for what the engine, still
+  closing, holds; that, and the folder of a launch that was killed, the next launch that shows a
+  document removes.
 - `pamba_windows::ui::choice_group` offers a group of choices, each a value of the program's and
   the words that name it, and tells the program only a choice she made herself, by its value,
   against the choices shown when she made it. `choosing` holds a choice and refuses a value not
