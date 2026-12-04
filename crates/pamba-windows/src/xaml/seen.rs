@@ -22,11 +22,17 @@
 //! finger and a pen that does not hover where they last touched. Once each drawing is shown, the
 //! control that stands at the resting place is read; one that is not the control read there before
 //! came there then, put by whatever made the drawing. A press of any pointer at the resting place,
-//! on that control, less than her double-press time after it came, is one she cannot have seen. A
-//! control whose press fires a click keeps it for that click, which hands it to the program's
-//! `unseen` where the control is wired with `press` and drops it otherwise; any other control has
-//! its capture of the pointer let go at the press, so that it takes nothing of it. A pointer that
-//! moved since the control came was aimed at it, and its press is hers.
+//! on that control, less than her double-press time after it came, is one she cannot have seen; so
+//! is one on a control whose press fires a click that a drawing made or moved under the press in
+//! that time. Such a press is stopped at the root of the control's template, before the control
+//! hears it, so that the control takes neither the keyboard nor the press: the keyboard stays
+//! where it stood. Letting the control's capture go instead stops a mouse's press alone: Windows
+//! tells a control nothing when a finger's or a pen's capture is let go, so the control clicks at
+//! the release (`InputSiteAdapter.cpp` 777-790, `PointerInputProcessor.cpp` 1563-1625). A stopped
+//! press of a control whose press fires a click, released on that control, is its click, made
+//! through the control's own invoke, which hands it to the program's `unseen` where the control is
+//! wired with `press`. A pointer that moved since the control came was aimed at it, and its press
+//! is hers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -35,14 +41,23 @@ use windows_core::{HSTRING, Interface as _};
 
 use super::bindings::{
     Button, ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject,
-    FocusInputDeviceKind, FocusManager, FocusState, FrameworkElement, GettingFocusEventArgs,
-    HyperlinkButton, MenuFlyoutItem, Point, PointerDeviceType, PointerRoutedEventArgs, Rect,
-    RepeatButton, ScrollView, ScrollViewer, UIElement, Visibility, VisualTreeHelper,
+    FocusInputDeviceKind, FocusManager, FocusState, FontIcon, FrameworkElement,
+    GettingFocusEventArgs, HyperlinkButton, IInvokeProvider, MenuFlyoutItem, PatternInterface,
+    Point, PointerDeviceType, PointerEventHandler, PointerRoutedEventArgs, Rect, RepeatButton,
+    ScrollView, ScrollViewer, SymbolIcon, TextBlock, ToggleButton, ToggleSwitch, UIElement,
+    Visibility, VisualTreeHelper,
 };
 use super::{Control, control_of, peer, root};
 use crate::clock;
-use crate::press::{At, Came, Put, Since, unseen};
+use crate::press::{
+    At, Came, Look, Put, Shows, Sign, Since, Stopped, came_at_read, drawn_under, rest_as_left,
+    unseen,
+};
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag is its own fact of the window's, which no one state joins"
+)]
 struct Seen {
     /// What made the newest drawing.
     making: Put,
@@ -63,8 +78,12 @@ struct Seen {
     /// shown, with when it came there and what put it; none where the pointer has moved since.
     rest: Option<Point>,
     resting: Option<(Control, Came)>,
+    /// What she reads of that control, as the read that found it there left it.
+    look: Option<Look>,
     /// When the pointer last came to rest somewhere new.
     rested: Option<At>,
+    /// The resting place was read since the pointer came to rest there.
+    read: bool,
     /// When a drawing stood that the resting place has not been read since: a pointer's going
     /// down before the frame that reads it reads it itself.
     unread: Option<At>,
@@ -75,6 +94,59 @@ struct Seen {
     asked: Option<windows_core::EventRevoker>,
     /// Each control that takes a press, as the last drawing shown placed it.
     placed: HashMap<Control, Placed>,
+}
+
+/// A control heard at its template's root, and the root it was heard at, held weakly: neither is
+/// kept past the control's going.
+struct Hooked {
+    control: windows_core::Weak<UIElement>,
+    root: windows_core::Weak<UIElement>,
+}
+
+/// What she reads of `element` now. Where XAML refuses a reading, it reads as nothing, which a
+/// reading that answers then differs from.
+fn look(element: &DependencyObject) -> Look {
+    let name = element
+        .cast::<UIElement>()
+        .ok()
+        .and_then(|element| peer(&element))
+        .and_then(|peer| peer.GetName().ok())
+        .map(|name| name.to_string_lossy());
+    let (mut words, mut signs) = (Vec::new(), Vec::new());
+    super::walk_from(element.clone(), |part| {
+        if let Ok(text) = part.cast::<TextBlock>() {
+            words.extend(text.Text().ok().map(|text| text.to_string_lossy()));
+        } else if let Ok(icon) = part.cast::<FontIcon>() {
+            signs.extend(
+                icon.Glyph()
+                    .ok()
+                    .map(|glyph| Sign::Glyph(glyph.to_string_lossy())),
+            );
+        } else if let Ok(icon) = part.cast::<SymbolIcon>() {
+            signs.extend(icon.Symbol().ok().map(|symbol| Sign::Symbol(symbol.0)));
+        }
+        None::<()>
+    });
+    let enabled = element
+        .cast::<XamlControl>()
+        .and_then(|control| control.IsEnabled())
+        .unwrap_or(true);
+    let shows = if let Ok(toggle) = element.cast::<ToggleButton>() {
+        Some(Shows::Checked(toggle.IsChecked().ok()))
+    } else {
+        element
+            .cast::<ToggleSwitch>()
+            .ok()
+            .and_then(|switch| switch.IsOn().ok())
+            .map(Shows::On)
+    };
+    Look {
+        name,
+        words,
+        signs,
+        enabled,
+        shows,
+    }
 }
 
 /// Where a control that takes a press stands, and since when.
@@ -89,6 +161,12 @@ struct Placed {
 }
 
 thread_local! {
+    /// Each control whose template's root the layer hears a press at before the control does.
+    static HOOKED: RefCell<HashMap<Control, Hooked>> = RefCell::new(HashMap::new());
+    /// The presses stopped on a control whose press fires a click, until each ends.
+    static STOPPED: RefCell<Stopped<Control>> = RefCell::new(Stopped::default());
+    /// Each control that takes a press as the last drawing stood, which the frame after it places.
+    static FOUND: RefCell<Vec<(Control, DependencyObject)>> = const { RefCell::new(Vec::new()) };
     static SEEN: RefCell<Seen> = RefCell::new(Seen {
         making: Put::Step,
         asking: 0,
@@ -99,7 +177,9 @@ thread_local! {
         typed: false,
         rest: None,
         resting: None,
+        look: None,
         rested: None,
+        read: false,
         unread: None,
         scrolled: false,
         asked: None,
@@ -143,9 +223,16 @@ pub(crate) fn asking() -> Asking {
 }
 
 /// A drawing is being made: until it stands, a move away from what it disabled or collapsed is
-/// the drawing's maker's.
+/// the drawing's maker's. The layout XAML holds is still the one she sees, so what stands at a
+/// resting place not read since she came to rest is read now, before the drawing can change it.
 pub(crate) fn drawing() {
-    SEEN.with_borrow_mut(|seen| seen.applying = true);
+    let left = SEEN.with_borrow_mut(|seen| {
+        seen.applying = true;
+        rest_as_left(seen.rested, seen.read, seen.unread)
+    });
+    if left {
+        read_rest(false, Read::AsLeft);
+    }
 }
 
 /// The window's host is about to step what `put` names: the drawings that follow are its.
@@ -165,27 +252,35 @@ pub(crate) fn gone() {
         seen.typed = false;
         seen.rest = None;
         seen.resting = None;
+        seen.look = None;
         seen.rested = None;
+        seen.read = false;
         seen.unread = None;
         seen.scrolled = false;
         seen.placed.clear();
         seen.asked.take()
     });
+    HOOKED.with_borrow_mut(HashMap::clear);
+    STOPPED.with_borrow_mut(Stopped::forget);
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(asked);
 }
 
-/// A drawing stands: at the next frame XAML renders, what stands at the pointer's resting place
-/// is read. Where XAML refuses the frame, nothing is read, and the control there is taken as one
-/// that stood: the rule errs to taking a press there.
+/// A drawing stands: each control that takes a press is heard at its template's root now, before
+/// any input after it, and at the next frame XAML renders, what stands at the pointer's resting
+/// place is read and each control placed. Where XAML refuses the frame, nothing is read, and the
+/// control there is taken as one that stood: the rule errs to taking a press there.
 pub(crate) fn drawn() {
     SEEN.with_borrow_mut(|seen| {
         seen.applying = false;
         seen.unread = Some(clock::now());
     });
+    find_presses();
     let asked = CompositionTarget::Rendering(|_, _| {
         read_keyboard();
-        read_rest(false);
+        // What a drawing changed is read once laid out: a string a control shows is made its
+        // text only then.
+        read_rest(true, Read::Drawn);
         place_presses();
         let asked = SEEN.with_borrow_mut(|seen| seen.asked.take());
         drop(asked);
@@ -195,12 +290,23 @@ pub(crate) fn drawn() {
     drop(replaced);
 }
 
-/// What stands at the resting place now: a control other than the one read there before came
-/// there now. Read ahead of the frame, `layout` lays the drawing out first, since what a drawing
-/// applied has no place to be found at until it is laid out.
-fn read_rest(layout: bool) {
+/// How what a read of the resting place finds came there, where it is not the control read there
+/// before.
+#[derive(Clone, Copy)]
+enum Read {
+    /// By her move, when she came to rest: nothing has been drawn there since.
+    AsLeft,
+    /// By the drawing that stood last, now.
+    Drawn,
+}
+
+/// What stands at the resting place now: a control other than the one read there before, or the
+/// same one read otherwise than she read it then, came there as `read` says. Read ahead of the frame, `layout` lays the drawing out first, since what
+/// a drawing applied has no place to be found at until it is laid out.
+fn read_rest(layout: bool, read: Read) {
     let Some(at) = SEEN.with_borrow_mut(|seen| {
         seen.unread = None;
+        seen.read = true;
         seen.rest
     }) else {
         return;
@@ -217,46 +323,80 @@ fn read_rest(layout: bool) {
         .ok()
         .and_then(|found| {
             found.into_iter().find_map(|element| {
-                element
-                    .cast::<XamlControl>()
-                    .ok()
-                    .and_then(|control| control_of(control.cast().ok()))
+                let control = control_of(element.cast::<XamlControl>().ok()?.cast().ok())?;
+                hook(control, &element);
+                Some((control, look(&element.cast().ok()?)))
             })
         });
     let now = clock::now();
     SEEN.with_borrow_mut(|seen| {
-        let making = seen.making;
-        seen.resting = match (found, seen.resting) {
-            (Some(control), Some((was, came))) if was == control => Some((control, came)),
-            (Some(control), _) => Some((
-                control,
-                Came {
-                    at: now,
-                    by: making,
-                },
-            )),
-            (None, _) => None,
+        let came = match read {
+            Read::AsLeft => Came {
+                at: seen.rested.unwrap_or(now),
+                by: Put::Her,
+            },
+            Read::Drawn => Came {
+                at: now,
+                by: seen.making,
+            },
         };
+        let Some((control, look)) = found else {
+            seen.resting = None;
+            seen.look = None;
+            return;
+        };
+        let was = seen
+            .resting
+            .as_ref()
+            .zip(seen.look.as_ref())
+            .map(|((was, came), read)| (was, read, *came));
+        let came = came_at_read(was, (&control, &look), came);
+        seen.resting = Some((control, came));
+        seen.look = Some(look);
     });
 }
 
-/// Walks the window's content for every control that takes a press, and keeps where each stands:
-/// one that is new, or stands elsewhere than the last drawing placed it, was made or moved now,
-/// unless a scroll of hers alone moved it.
-fn place_presses() {
-    let Some(content) = root().and_then(|root| root.Content().ok()) else {
-        return;
-    };
+/// Walks the window's content, as a drawing stands, for every control that takes a press, and hears
+/// each at its template's root. A control the drawing just made has no template until its first
+/// layout, which input waiting on the window's thread can come before: its template is applied
+/// now, so that a press of it is stopped as any other. The frame after places what this finds.
+fn find_presses() {
     let mut found = Vec::new();
     super::walk(|element| {
         if element.cast::<ButtonBase>().is_ok()
             && let Some(control) = control_of(element.cast().ok())
-            && let Some(window) = bounds(element, &content)
         {
-            found.push((control, element.clone(), window));
+            if VisualTreeHelper::GetChildrenCount(element).unwrap_or(0) == 0
+                && let Ok(templated) = element.cast::<XamlControl>()
+            {
+                // Where XAML refuses, the control is heard once its first layout applies it.
+                let _ = templated.ApplyTemplate();
+            }
+            if let Ok(hooked) = element.cast::<UIElement>() {
+                hook(control, &hooked);
+            }
+            found.push((control, element.clone()));
         }
         None::<()>
     });
+    FOUND.with_borrow_mut(|kept| *kept = found);
+}
+
+/// Keeps where each control the last drawing's walk found stands: one that is new, or stands
+/// elsewhere than the last drawing placed it, was made or moved now, unless a scroll of hers alone
+/// moved it. One gone from the window since is not placed.
+fn place_presses() {
+    let Some(content) = root().and_then(|root| root.Content().ok()) else {
+        return;
+    };
+    let found: Vec<(Control, DependencyObject, Rect)> = FOUND
+        .with_borrow_mut(std::mem::take)
+        .into_iter()
+        .filter_map(|(control, element)| {
+            let window = bounds(&element, &content)?;
+            Some((control, element, window))
+        })
+        .collect();
     let now = clock::now();
     let (before, hers) = SEEN.with_borrow_mut(|seen| {
         let hers = !seen.scrolled && seen.making != Put::News;
@@ -389,6 +529,7 @@ pub(super) fn moved(args: &PointerRoutedEventArgs) {
             seen.rest = at;
             seen.resting = None;
             seen.rested = Some(clock::now());
+            seen.read = false;
         }
     });
 }
@@ -396,64 +537,239 @@ pub(super) fn moved(args: &PointerRoutedEventArgs) {
 /// What a pointer's going down comes to, where it fell on what she cannot have seen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Down {
-    /// She can have seen what it fell on.
+    /// She can have seen what it fell on, or it fell on a control whose press fires no click.
     Seen,
-    /// It fell on a control whose press fires a click, which carries it to its judgement.
+    /// It fell on a control whose press fires a click, which she cannot have seen: its click,
+    /// where it comes, is judged as such.
     Unseen,
-    /// It fell on a control that changes itself at its release, which takes nothing of it.
-    TakenAway,
 }
 
-/// A pointer of any kind went down at `made`: where it rests where the control it fell on came
-/// under it, by no input of hers, less than her double-press time before, she cannot have seen
-/// that control. A mouse and a hovering pen rest where they last moved; a finger, and a pen that
-/// does not hover, where they last touched, so that this contact is where it rests from now. A
-/// control whose press fires a click keeps the press for its click to judge; any other has its
-/// capture of the pointer let go, so that it takes nothing of the press.
-pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> Down {
-    // A drawing that stood after she made this press and before the frame that reads the resting
-    // place came under her pointer too late for her to have seen it.
-    if SEEN.with_borrow(|seen| seen.unread.is_some()) {
-        read_rest(true);
+/// Whether `control`, which a pointer went down on at `made`, is the control at the pointer's
+/// resting place and came there by no input of hers less than her double-press time before. A
+/// mouse and a hovering pen rest where they last moved; a finger, and a pen that does not hover,
+/// where they last touched.
+fn resting_unseen(control: Control, made: At) -> bool {
+    SEEN.with_borrow(|seen| {
+        seen.resting.is_some_and(|(rested, came)| {
+            rested == control
+                && unseen(
+                    came,
+                    made,
+                    0,
+                    clock::double_press(),
+                    Since::Pointer { rested: true },
+                )
+        })
+    })
+}
+
+/// A pointer is going down: a resting place not read since she came to rest, with nothing drawn
+/// since, is read as her move left it; one a drawing stood on that no frame has read since is read
+/// as that drawing's, since what it put there came too late for her to have seen it.
+fn read_unread() {
+    let (left, unread) = SEEN.with_borrow(|seen| {
+        (
+            rest_as_left(seen.rested, seen.read, seen.unread),
+            seen.unread.is_some(),
+        )
+    });
+    if left {
+        read_rest(unread, Read::AsLeft);
+    } else if unread {
+        read_rest(true, Read::Drawn);
     }
+}
+
+/// A pointer of any kind went down at `made`, as the root hears it: what it fell on, and where it
+/// rests from now. A finger, and a pen that does not hover, rest where this contact is.
+pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> Down {
+    read_unread();
     let at = args
         .GetCurrentPoint(None::<&UIElement>)
         .and_then(|point| point.Position())
         .ok();
     let source = super::source(args);
-    let unseen_here = control_of(source.clone()).is_some_and(|control| {
-        SEEN.with_borrow(|seen| {
-            seen.resting.is_some_and(|(rested, came)| {
-                rested == control
-                    && unseen(
-                        came,
-                        made,
-                        0,
-                        clock::double_press(),
-                        Since::Pointer { rested: true },
-                    )
-            })
-        })
-    });
+    let unseen_here =
+        control_of(source.clone()).is_some_and(|control| resting_unseen(control, made));
     SEEN.with_borrow_mut(|seen| {
         if at.is_some() && seen.rest != at {
             seen.rest = at;
             seen.resting = None;
             seen.rested = Some(made);
+            seen.read = false;
         }
     });
-    if !unseen_here {
-        return Down::Seen;
+    if unseen_here && control_element(source).is_some_and(|element| fires_click(&element)) {
+        Down::Unseen
+    } else {
+        Down::Seen
     }
-    let Some(element) = control_element(source) else {
-        return Down::Seen;
+}
+
+/// Hears, at the root of `element`'s template, each press of `control` before `control` does, and
+/// each release, once for each root it holds: a control given another template is heard at its
+/// new root from the drawing that shows it. Nothing is held of the root, so that it goes when the
+/// control lets it go.
+fn hook(control: Control, element: &UIElement) {
+    let Some(template) = VisualTreeHelper::GetChild(element, 0)
+        .ok()
+        .and_then(|root| root.cast::<UIElement>().ok())
+    else {
+        return;
     };
-    if fires_click(&element) {
-        return Down::Unseen;
+    let heard = HOOKED.with_borrow(|hooked| {
+        hooked
+            .get(&control)
+            .and_then(|hooked| hooked.root.upgrade())
+            .is_some_and(|root| root.as_raw() == template.as_raw())
+    });
+    if heard {
+        return;
+    }
+    let clicks = fires_click(element);
+    let pressed = PointerEventHandler::new(
+        move |_, args: windows_core::Ref<'_, PointerRoutedEventArgs>| {
+            if let Some(args) = args.as_ref() {
+                stop(args, control, clicks);
+            }
+            Ok(())
+        },
+    );
+    let released = PointerEventHandler::new(
+        move |root: windows_core::Ref<'_, windows_core::IInspectable>,
+              args: windows_core::Ref<'_, PointerRoutedEventArgs>| {
+            if clicks && let Some(args) = args.as_ref() {
+                release(root.as_ref(), args, control);
+            }
+            Ok(())
+        },
+    );
+    let added = [
+        (
+            UIElement::PointerPressedEvent(),
+            super::agile::boxed(pressed),
+        ),
+        (
+            UIElement::PointerReleasedEvent(),
+            super::agile::boxed(released),
+        ),
+    ]
+    .into_iter()
+    .all(|(event, handler)| {
+        event
+            .and_then(|event| template.AddHandler(&event, &handler?, true))
+            .is_ok()
+    });
+    let (Ok(root), Ok(owner)) = (template.downgrade(), element.downgrade()) else {
+        return;
+    };
+    if added {
+        HOOKED.with_borrow_mut(|hooked| {
+            hooked.retain(|_, hooked| hooked.control.upgrade().is_some());
+            hooked.insert(
+                control,
+                Hooked {
+                    control: owner,
+                    root,
+                },
+            );
+        });
+    }
+}
+
+/// A layout pass ended: a control that can be judged now, at the pointer's resting place or placed
+/// by a drawing less than her double-press time ago, and that holds another template's root than
+/// the one it was heard at, is heard at the new root. A new template is laid out before any press
+/// can fall on it, so a press is heard at the root its control holds when it is made.
+pub(super) fn laid_out() {
+    let now = clock::now();
+    let double = clock::double_press();
+    let recent = |at: At| now.0 <= at.0.saturating_add(double);
+    let judged: Vec<(Control, UIElement)> = SEEN.with_borrow(|seen| {
+        let resting = seen
+            .resting
+            .filter(|(_, came)| recent(came.at))
+            .map(|(control, _)| control);
+        let placed = seen
+            .placed
+            .iter()
+            .filter(|(_, placed)| recent(placed.since))
+            .map(|(control, _)| *control);
+        let candidates: Vec<Control> = resting.into_iter().chain(placed).collect();
+        HOOKED.with_borrow(|hooked| {
+            candidates
+                .into_iter()
+                .filter_map(|control| {
+                    let element = hooked.get(&control)?.control.upgrade()?;
+                    Some((control, element))
+                })
+                .collect()
+        })
+    });
+    for (control, element) in judged {
+        hook(control, &element);
+    }
+}
+
+/// A pointer went down inside `control`'s template, before `control` hears it. Where she cannot
+/// have seen `control`, the press is marked handled, so that `control` takes neither the keyboard
+/// nor the press (`microsoft-ui-xaml` 7cc6dcc, `ButtonBase_Partial.cpp` 677-681,
+/// `MenuFlyoutItem_Partial.cpp` 77-80); a control whose press fires a click keeps it, to be its
+/// click at its release on it. Of a control whose press fires a click, a press a drawing made or
+/// moved under within her double-press time is stopped too.
+fn stop(args: &PointerRoutedEventArgs, control: Control, clicks: bool) {
+    let point = args.GetCurrentPoint(None::<&UIElement>).ok();
+    let made = point
+        .as_ref()
+        .and_then(|point| point.Timestamp().ok())
+        .map_or_else(clock::now, At);
+    read_unread();
+    let unseen = resting_unseen(control, made)
+        || (clicks
+            && placed(control)
+                .is_some_and(|drawn| drawn_under(drawn, made, clock::double_press(), rested())));
+    if !unseen {
+        return;
     }
     // Where XAML refuses, the control takes the press, as it would have.
-    let _ = element.ReleasePointerCaptures();
-    Down::TakenAway
+    let _ = args.SetHandled(true);
+    if clicks && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId()) {
+        STOPPED.with_borrow_mut(|stopped| stopped.stopped(pointer, control));
+    }
+}
+
+/// A pointer was released inside `control`'s template, at `root`: where it ends a press stopped on
+/// `control`, `control` is clicked through its own invoke, which takes no keyboard
+/// (`ButtonAutomationPeer_Partial.cpp` 93-108, `MenuFlyoutItemAutomationPeer_Partial.cpp`
+/// 148-163). The reactor queues the click, which pairs with the press as one that went down here.
+fn release(
+    root: Option<&windows_core::IInspectable>,
+    args: &PointerRoutedEventArgs,
+    control: Control,
+) {
+    let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId()) else {
+        return;
+    };
+    if !STOPPED.with_borrow_mut(|stopped| stopped.released(pointer, &control)) {
+        return;
+    }
+    let invoker = root
+        .and_then(|root| root.cast::<DependencyObject>().ok())
+        .and_then(|root| VisualTreeHelper::GetParent(&root).ok())
+        .and_then(|owner| owner.cast::<UIElement>().ok())
+        .and_then(|owner| peer(&owner))
+        .and_then(|peer| peer.GetPattern(PatternInterface::Invoke).ok())
+        .and_then(|pattern| pattern.cast::<IInvokeProvider>().ok());
+    if let Some(invoker) = invoker {
+        // Where XAML refuses, the press comes to nothing, as a press released off its control does.
+        let _ = invoker.Invoke();
+    }
+}
+
+/// A pointer ended off the control a press of it was stopped on, or was cancelled: that press is
+/// no click.
+pub(super) fn ended(pointer: u32) {
+    STOPPED.with_borrow_mut(|stopped| stopped.ended(pointer));
 }
 
 /// Whether `control` is of a kind whose press fires a click: a button, a hyperlink, a repeating

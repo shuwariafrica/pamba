@@ -40,6 +40,13 @@ so. -->
 - Asking the keyboard to a place where it already stands, on whatever inside the place holds it,
   leaves it there. A combo box's list, a date picker's calendar, and a flyout attached to a control
   of the place stand inside the place while they are open.
+- A press she cannot have seen no longer moves the keyboard, whatever the control and whether by
+  mouse, finger or pen: it stays where it stood. Before, the control the press fell on took the
+  keyboard though it took nothing else of the press. A finger's or a pen's tap on a check box or a
+  radio button a drawing put where it last touched, within her double-press time, takes nothing,
+  as a mouse's click does; before, it ticked the box or chose the button. A press, a hyperlink, a
+  repeating button or a menu's item so pressed and released hands the press to the program's
+  `unseen` at its release, by every kind of pointer alike.
 
 ## 0.4.0
 

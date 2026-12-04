@@ -849,6 +849,7 @@ struct Hearing {
     content: UIElement,
     handlers: Vec<(RoutedEvent, IInspectable)>,
     _rendered: EventRevoker,
+    _laid_out: Option<EventRevoker>,
 }
 
 impl Hearing {
@@ -881,6 +882,11 @@ impl Hearing {
         });
         let ended = || {
             PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+                if let Some(args) = args.as_ref()
+                    && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+                {
+                    seen::ended(pointer);
+                }
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                     && let Some(mark) = PAIRING.with_borrow_mut(|pairing| pairing.ended(pointer))
@@ -949,10 +955,17 @@ impl Hearing {
                 wait.set(wait.get().drawn(now));
             }
         })?;
+        // Where XAML refuses, a control given another template between drawings is heard at its
+        // new root from the next drawing.
+        let laid_out = content
+            .cast::<FrameworkElement>()
+            .and_then(|content| content.LayoutUpdated(|_, _| seen::laid_out()))
+            .ok();
         Ok(Self {
             content,
             handlers,
             _rendered: rendered,
+            _laid_out: laid_out,
         })
     }
 }
