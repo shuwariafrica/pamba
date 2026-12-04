@@ -439,12 +439,14 @@ pub(crate) enum Paired<C> {
     /// The oldest pointer press released and not yet taken when it ran. Its control is known only
     /// where every such press fell on one control. `between`: a key went down since the click
     /// before ran. `unseen`: the press went down on what came under the pointer where it rested,
-    /// too lately for her to have seen it.
+    /// too lately for her to have seen it. `rested`: when its pointer last came to rest somewhere
+    /// new before it went down; none where it never had.
     Pointer {
         made: At,
         control: Option<C>,
         between: bool,
         unseen: bool,
+        rested: Option<At>,
     },
     /// A key heard since the click before, on the control that holds the keyboard. `between`: two
     /// different keys went down since the click before ran.
@@ -498,6 +500,8 @@ struct Kept<C> {
     control: C,
     /// It went down on what she cannot have seen.
     unseen: bool,
+    /// When its pointer last came to rest somewhere new before it went down.
+    rested: Option<At>,
     /// Its pointer was released, cancelled or lost its capture.
     released: bool,
     /// A click has taken it.
@@ -534,8 +538,16 @@ impl<C> Default for Pairing<C> {
 }
 
 impl<C: PartialEq + Clone> Pairing<C> {
-    /// A pointer went down on `control`, on what she cannot have seen where `unseen` says so.
-    pub(crate) fn pressed(&mut self, pointer: u32, made: At, control: C, unseen: bool) {
+    /// A pointer went down on `control`, on what she cannot have seen where `unseen` says so, having
+    /// last come to rest somewhere new at `rested`.
+    pub(crate) fn pressed(
+        &mut self,
+        pointer: u32,
+        made: At,
+        control: C,
+        unseen: bool,
+        rested: Option<At>,
+    ) {
         // A pointer heard going down again before it was heard to end is down once.
         self.kept
             .retain(|kept| kept.released || kept.pointer != pointer);
@@ -547,6 +559,7 @@ impl<C: PartialEq + Clone> Pairing<C> {
             made,
             control,
             unseen,
+            rested,
             released: false,
             spent: false,
             marks: 0,
@@ -616,6 +629,7 @@ impl<C: PartialEq + Clone> Pairing<C> {
             control: one.then(|| oldest.control.clone()),
             between: keyed,
             unseen: oldest.unseen,
+            rested: oldest.rested,
         }
     }
 
@@ -1037,12 +1051,13 @@ mod tests {
             control,
             between: false,
             unseen: false,
+            rested: None,
         }
     }
 
     /// A press on `control` by `pointer`, released.
     fn released(pairing: &mut Pairing<char>, pointer: u32, made: u64, control: char) -> Mark {
-        pairing.pressed(pointer, At(made), control, false);
+        pairing.pressed(pointer, At(made), control, false, None);
         pairing.ended(pointer).expect("the press is kept")
     }
 
@@ -1083,7 +1098,7 @@ mod tests {
     #[test]
     fn a_press_still_down_is_no_clicks_and_the_click_takes_the_released_one() {
         let mut pairing = Pairing::default();
-        pairing.pressed(1, At(10), 'a', false);
+        pairing.pressed(1, At(10), 'a', false, None);
         released(&mut pairing, 2, 20, 'b');
         assert_eq!(pairing.click(None), pointer(20, Some('b')));
     }
@@ -1118,7 +1133,7 @@ mod tests {
     #[test]
     fn a_press_down_on_what_she_cannot_have_seen_is_said_so_at_its_click_until_its_mark_runs() {
         let mut pairing = Pairing::default();
-        pairing.pressed(1, At(10), 'a', true);
+        pairing.pressed(1, At(10), 'a', true, Some(At(4)));
         assert!(
             !pairing.unseen_click(),
             "a press still down was taken as a click's"
@@ -1128,10 +1143,15 @@ mod tests {
             pairing.unseen_click(),
             "the click of an unseen press was not told so"
         );
-        let Paired::Pointer { unseen, .. } = pairing.click(None) else {
+        let Paired::Pointer { unseen, rested, .. } = pairing.click(None) else {
             panic!("a pointer's press paired as no pointer's");
         };
         assert!(unseen, "the click lost what its going down judged");
+        assert_eq!(
+            rested,
+            Some(At(4)),
+            "the click lost where its pointer rested before it went down"
+        );
         pairing.marked(mark);
         assert!(
             !pairing.unseen_click(),
@@ -1142,7 +1162,7 @@ mod tests {
     #[test]
     fn a_pointer_heard_going_down_again_is_kept_once() {
         let mut pairing = Pairing::default();
-        pairing.pressed(1, At(10), 'a', false);
+        pairing.pressed(1, At(10), 'a', false, None);
         released(&mut pairing, 1, 20, 'a');
         assert_eq!(pairing.kept.len(), 1);
         assert_eq!(pairing.click(None), pointer(20, Some('a')));

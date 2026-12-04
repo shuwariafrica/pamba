@@ -19,8 +19,9 @@
 //! release, unless she has typed into it since and her own input made the drawing.
 //!
 //! Every pointer rests somewhere: a mouse and a hovering pen where the root last heard one move, a
-//! finger and a pen that does not hover where they last touched. Once each drawing is shown, the
-//! control that stands at the resting place is read; one that is not the control read there before
+//! finger and a pen that does not hover where they last touched. Each kind, mouse, pen and finger,
+//! rests apart, so that a finger's tap leaves the mouse resting where it was. Once each drawing is
+//! shown, the control that stands at each resting place is read; one that is not the control read there before
 //! came there then, put by whatever made the drawing. A press of any pointer at the resting place,
 //! on that control, less than her double-press time after it came, is one she cannot have seen; so
 //! is one on a control whose press fires a click that a drawing made or moved under the press in
@@ -43,9 +44,9 @@ use super::bindings::{
     Button, ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject,
     FocusInputDeviceKind, FocusManager, FocusState, FontIcon, FrameworkElement,
     GettingFocusEventArgs, HyperlinkButton, IInvokeProvider, MenuFlyoutItem, PatternInterface,
-    Point, PointerDeviceType, PointerEventHandler, PointerRoutedEventArgs, Rect, RepeatButton,
-    ScrollView, ScrollViewer, SymbolIcon, TextBlock, ToggleButton, ToggleSwitch, UIElement,
-    Visibility, VisualTreeHelper,
+    Point, PointerDeviceType, PointerEventHandler, PointerPoint, PointerRoutedEventArgs, Rect,
+    RepeatButton, ScrollView, ScrollViewer, SymbolIcon, TextBlock, ToggleButton, ToggleSwitch,
+    UIElement, Visibility, VisualTreeHelper,
 };
 use super::{Control, control_of, peer, root};
 use crate::clock;
@@ -74,9 +75,50 @@ struct Seen {
     named: Option<HSTRING>,
     /// A key of hers typed into that control since.
     typed: bool,
-    /// Where a mouse or a pen last rested, and the control read there once the last drawing was
-    /// shown, with when it came there and what put it; none where the pointer has moved since.
-    rest: Option<Point>,
+    /// Where each kind of pointer rests.
+    rests: Rests,
+    /// The layer brought something into view or moved the keyboard since the last drawing shown:
+    /// a scroll seen at it is the layer's, not hers.
+    scrolled: bool,
+    /// The handler of the frame asked for after a drawing, until it comes.
+    asked: Option<windows_core::EventRevoker>,
+    /// Each control that takes a press, as the last drawing shown placed it.
+    placed: HashMap<Control, Placed>,
+}
+
+/// A kind of pointer: each rests where it alone left it.
+#[derive(Clone, Copy)]
+enum Kind {
+    Mouse,
+    Pen,
+    Touch,
+}
+
+impl Kind {
+    const ALL: [Self; 3] = [Self::Mouse, Self::Pen, Self::Touch];
+
+    /// The kind of pointer at `point`; none where Windows does not say.
+    fn of(point: &PointerPoint) -> Option<Self> {
+        let kind = point.PointerDeviceType().ok()?;
+        if kind == PointerDeviceType::Mouse {
+            Some(Self::Mouse)
+        } else if kind == PointerDeviceType::Pen {
+            Some(Self::Pen)
+        } else if kind == PointerDeviceType::Touch {
+            Some(Self::Touch)
+        } else {
+            None
+        }
+    }
+}
+
+/// Where one kind of pointer rests, and what stands there.
+#[derive(Default)]
+struct Rest {
+    /// Where it last rested; none where it never has.
+    at: Option<Point>,
+    /// The control read there once the last drawing was shown, with when it came there and what
+    /// put it; none where the pointer has moved since.
     resting: Option<(Control, Came)>,
     /// What she reads of that control, as the read that found it there left it.
     look: Option<Look>,
@@ -87,13 +129,45 @@ struct Seen {
     /// When a drawing stood that the resting place has not been read since: a pointer's going
     /// down before the frame that reads it reads it itself.
     unread: Option<At>,
-    /// The layer brought something into view or moved the keyboard since the last drawing shown:
-    /// a scroll seen at it is the layer's, not hers.
-    scrolled: bool,
-    /// The handler of the frame asked for after a drawing, until it comes.
-    asked: Option<windows_core::EventRevoker>,
-    /// Each control that takes a press, as the last drawing shown placed it.
-    placed: HashMap<Control, Placed>,
+}
+
+impl Rest {
+    /// The pointer comes to rest at `at`, at `now`, where it rested elsewhere: what stood where it
+    /// was is no longer its.
+    fn moved(&mut self, at: Option<Point>, now: At) {
+        if self.at != at {
+            self.at = at;
+            self.resting = None;
+            self.rested = Some(now);
+            self.read = false;
+        }
+    }
+}
+
+/// Where each kind of pointer rests.
+#[derive(Default)]
+struct Rests {
+    mouse: Rest,
+    pen: Rest,
+    touch: Rest,
+}
+
+impl Rests {
+    fn of(&self, kind: Kind) -> &Rest {
+        match kind {
+            Kind::Mouse => &self.mouse,
+            Kind::Pen => &self.pen,
+            Kind::Touch => &self.touch,
+        }
+    }
+
+    fn of_mut(&mut self, kind: Kind) -> &mut Rest {
+        match kind {
+            Kind::Mouse => &mut self.mouse,
+            Kind::Pen => &mut self.pen,
+            Kind::Touch => &mut self.touch,
+        }
+    }
 }
 
 /// A control heard at its template's root, and the root it was heard at, held weakly: neither is
@@ -175,12 +249,7 @@ thread_local! {
         keyboard: None,
         named: None,
         typed: false,
-        rest: None,
-        resting: None,
-        look: None,
-        rested: None,
-        read: false,
-        unread: None,
+        rests: Rests::default(),
         scrolled: false,
         asked: None,
         placed: HashMap::new(),
@@ -226,12 +295,15 @@ pub(crate) fn asking() -> Asking {
 /// the drawing's maker's. The layout XAML holds is still the one she sees, so what stands at a
 /// resting place not read since she came to rest is read now, before the drawing can change it.
 pub(crate) fn drawing() {
-    let left = SEEN.with_borrow_mut(|seen| {
-        seen.applying = true;
-        rest_as_left(seen.rested, seen.read, seen.unread)
-    });
-    if left {
-        read_rest(false, Read::AsLeft);
+    SEEN.with_borrow_mut(|seen| seen.applying = true);
+    for kind in Kind::ALL {
+        let left = SEEN.with_borrow(|seen| {
+            let rest = seen.rests.of(kind);
+            rest_as_left(rest.rested, rest.read, rest.unread)
+        });
+        if left {
+            read_rest(kind, false, Read::AsLeft);
+        }
     }
 }
 
@@ -250,12 +322,7 @@ pub(crate) fn gone() {
         seen.keyboard = None;
         seen.named = None;
         seen.typed = false;
-        seen.rest = None;
-        seen.resting = None;
-        seen.look = None;
-        seen.rested = None;
-        seen.read = false;
-        seen.unread = None;
+        seen.rests = Rests::default();
         seen.scrolled = false;
         seen.placed.clear();
         seen.asked.take()
@@ -273,14 +340,19 @@ pub(crate) fn gone() {
 pub(crate) fn drawn() {
     SEEN.with_borrow_mut(|seen| {
         seen.applying = false;
-        seen.unread = Some(clock::now());
+        let now = clock::now();
+        for kind in Kind::ALL {
+            seen.rests.of_mut(kind).unread = Some(now);
+        }
     });
     find_presses();
     let asked = CompositionTarget::Rendering(|_, _| {
         read_keyboard();
         // What a drawing changed is read once laid out: a string a control shows is made its
         // text only then.
-        read_rest(true, Read::Drawn);
+        for kind in Kind::ALL {
+            read_rest(kind, true, Read::Drawn);
+        }
         place_presses();
         let asked = SEEN.with_borrow_mut(|seen| seen.asked.take());
         drop(asked);
@@ -300,14 +372,16 @@ enum Read {
     Drawn,
 }
 
-/// What stands at the resting place now: a control other than the one read there before, or the
-/// same one read otherwise than she read it then, came there as `read` says. Read ahead of the frame, `layout` lays the drawing out first, since what
-/// a drawing applied has no place to be found at until it is laid out.
-fn read_rest(layout: bool, read: Read) {
+/// What stands at `kind`'s resting place now: a control other than the one read there before, or
+/// the same one read otherwise than she read it then, came there as `read` says. Read ahead of the
+/// frame, `layout` lays the drawing out first, since what a drawing applied has no place to be
+/// found at until it is laid out.
+fn read_rest(kind: Kind, layout: bool, read: Read) {
     let Some(at) = SEEN.with_borrow_mut(|seen| {
-        seen.unread = None;
-        seen.read = true;
-        seen.rest
+        let rest = seen.rests.of_mut(kind);
+        rest.unread = None;
+        rest.read = true;
+        rest.at
     }) else {
         return;
     };
@@ -330,29 +404,31 @@ fn read_rest(layout: bool, read: Read) {
         });
     let now = clock::now();
     SEEN.with_borrow_mut(|seen| {
+        let making = seen.making;
+        let rest = seen.rests.of_mut(kind);
         let came = match read {
             Read::AsLeft => Came {
-                at: seen.rested.unwrap_or(now),
+                at: rest.rested.unwrap_or(now),
                 by: Put::Her,
             },
             Read::Drawn => Came {
                 at: now,
-                by: seen.making,
+                by: making,
             },
         };
         let Some((control, look)) = found else {
-            seen.resting = None;
-            seen.look = None;
+            rest.resting = None;
+            rest.look = None;
             return;
         };
-        let was = seen
+        let was = rest
             .resting
             .as_ref()
-            .zip(seen.look.as_ref())
+            .zip(rest.look.as_ref())
             .map(|((was, came), read)| (was, read, *came));
         let came = came_at_read(was, (&control, &look), came);
-        seen.resting = Some((control, came));
-        seen.look = Some(look);
+        rest.resting = Some((control, came));
+        rest.look = Some(look);
     });
 }
 
@@ -474,11 +550,6 @@ pub(crate) fn scrolling() {
     SEEN.with_borrow_mut(|seen| seen.scrolled = true);
 }
 
-/// When the pointer last came to rest somewhere new.
-pub(crate) fn rested() -> Option<At> {
-    SEEN.with_borrow(|seen| seen.rested)
-}
-
 /// Where `element` stands on the window's content.
 fn bounds(element: &DependencyObject, content: &UIElement) -> Option<Rect> {
     let sized = element.cast::<FrameworkElement>().ok()?;
@@ -515,23 +586,16 @@ pub(crate) fn placed(control: Control) -> Option<At> {
 }
 
 /// A pointer moved: where a mouse or a pen moved, it rests there now, and what stands there is
-/// read at the next drawing shown.
+/// read at the next drawing shown. A finger moved rests where it next touches.
 pub(super) fn moved(args: &PointerRoutedEventArgs) {
-    let point = args.GetCurrentPoint(None::<&UIElement>).ok();
-    let resting = point.as_ref().is_some_and(|point| {
-        point
-            .PointerDeviceType()
-            .is_ok_and(|kind| kind == PointerDeviceType::Mouse || kind == PointerDeviceType::Pen)
-    });
-    let at = point.and_then(|point| point.Position().ok());
-    SEEN.with_borrow_mut(|seen| {
-        if resting && seen.rest != at {
-            seen.rest = at;
-            seen.resting = None;
-            seen.rested = Some(clock::now());
-            seen.read = false;
-        }
-    });
+    let Ok(point) = args.GetCurrentPoint(None::<&UIElement>) else {
+        return;
+    };
+    let Some(kind @ (Kind::Mouse | Kind::Pen)) = Kind::of(&point) else {
+        return;
+    };
+    let at = point.Position().ok();
+    SEEN.with_borrow_mut(|seen| seen.rests.of_mut(kind).moved(at, clock::now()));
 }
 
 /// What a pointer's going down comes to, where it fell on what she cannot have seen.
@@ -544,13 +608,13 @@ pub(super) enum Down {
     Unseen,
 }
 
-/// Whether `control`, which a pointer went down on at `made`, is the control at the pointer's
-/// resting place and came there by no input of hers less than her double-press time before. A
-/// mouse and a hovering pen rest where they last moved; a finger, and a pen that does not hover,
+/// Whether `control`, which a pointer of `kind` went down on at `made`, is the control at that
+/// kind's resting place and came there by no input of hers less than her double-press time before.
+/// A mouse and a hovering pen rest where they last moved; a finger, and a pen that does not hover,
 /// where they last touched.
-fn resting_unseen(control: Control, made: At) -> bool {
+fn resting_unseen(kind: Kind, control: Control, made: At) -> bool {
     SEEN.with_borrow(|seen| {
-        seen.resting.is_some_and(|(rested, came)| {
+        seen.rests.of(kind).resting.is_some_and(|(rested, came)| {
             rested == control
                 && unseen(
                     came,
@@ -563,47 +627,53 @@ fn resting_unseen(control: Control, made: At) -> bool {
     })
 }
 
-/// A pointer is going down: a resting place not read since she came to rest, with nothing drawn
-/// since, is read as her move left it; one a drawing stood on that no frame has read since is read
-/// as that drawing's, since what it put there came too late for her to have seen it.
-fn read_unread() {
+/// A pointer of `kind` is going down: its resting place not read since she came to rest, with
+/// nothing drawn since, is read as her move left it; one a drawing stood on that no frame has read
+/// since is read as that drawing's, since what it put there came too late for her to have seen it.
+fn read_unread(kind: Kind) {
     let (left, unread) = SEEN.with_borrow(|seen| {
+        let rest = seen.rests.of(kind);
         (
-            rest_as_left(seen.rested, seen.read, seen.unread),
-            seen.unread.is_some(),
+            rest_as_left(rest.rested, rest.read, rest.unread),
+            rest.unread.is_some(),
         )
     });
     if left {
-        read_rest(unread, Read::AsLeft);
+        read_rest(kind, unread, Read::AsLeft);
     } else if unread {
-        read_rest(true, Read::Drawn);
+        read_rest(kind, true, Read::Drawn);
     }
 }
 
-/// A pointer of any kind went down at `made`, as the root hears it: what it fell on, and where it
-/// rests from now. A finger, and a pen that does not hover, rest where this contact is.
-pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> Down {
-    read_unread();
-    let at = args
-        .GetCurrentPoint(None::<&UIElement>)
-        .and_then(|point| point.Position())
-        .ok();
+/// A pointer of any kind went down at `made`, as the root hears it: what it fell on, and when its
+/// pointer last came to rest somewhere new before this down, which its click is judged against.
+/// It rests from now where this contact is: a mouse and a hovering pen moved here before it, and a
+/// finger, and a pen that does not hover, rest where they touch.
+pub(super) fn pressed(args: &PointerRoutedEventArgs, made: At) -> (Down, Option<At>) {
+    let point = args.GetCurrentPoint(None::<&UIElement>).ok();
+    let Some(kind) = point.as_ref().and_then(Kind::of) else {
+        return (Down::Seen, None);
+    };
+    read_unread(kind);
+    let at = point.and_then(|point| point.Position().ok());
     let source = super::source(args);
     let unseen_here =
-        control_of(source.clone()).is_some_and(|control| resting_unseen(control, made));
-    SEEN.with_borrow_mut(|seen| {
-        if at.is_some() && seen.rest != at {
-            seen.rest = at;
-            seen.resting = None;
-            seen.rested = Some(made);
-            seen.read = false;
+        control_of(source.clone()).is_some_and(|control| resting_unseen(kind, control, made));
+    let rested = SEEN.with_borrow_mut(|seen| {
+        let rest = seen.rests.of_mut(kind);
+        let rested = rest.rested;
+        if at.is_some() {
+            rest.moved(at, made);
         }
+        rested
     });
-    if unseen_here && control_element(source).is_some_and(|element| fires_click(&element)) {
-        Down::Unseen
-    } else {
-        Down::Seen
-    }
+    let down =
+        if unseen_here && control_element(source).is_some_and(|element| fires_click(&element)) {
+            Down::Unseen
+        } else {
+            Down::Seen
+        };
+    (down, rested)
 }
 
 /// Hears, at the root of `element`'s template, each press of `control` before `control` does, and
@@ -686,16 +756,19 @@ pub(super) fn laid_out() {
     let double = clock::double_press();
     let recent = |at: At| now.0 <= at.0.saturating_add(double);
     let judged: Vec<(Control, UIElement)> = SEEN.with_borrow(|seen| {
-        let resting = seen
-            .resting
-            .filter(|(_, came)| recent(came.at))
-            .map(|(control, _)| control);
+        let resting = Kind::ALL.into_iter().filter_map(|kind| {
+            seen.rests
+                .of(kind)
+                .resting
+                .filter(|(_, came)| recent(came.at))
+                .map(|(control, _)| control)
+        });
         let placed = seen
             .placed
             .iter()
             .filter(|(_, placed)| recent(placed.since))
             .map(|(control, _)| *control);
-        let candidates: Vec<Control> = resting.into_iter().chain(placed).collect();
+        let candidates: Vec<Control> = resting.chain(placed).collect();
         HOOKED.with_borrow(|hooked| {
             candidates
                 .into_iter()
@@ -719,15 +792,20 @@ pub(super) fn laid_out() {
 /// moved under within her double-press time is stopped too.
 fn stop(args: &PointerRoutedEventArgs, control: Control, clicks: bool) {
     let point = args.GetCurrentPoint(None::<&UIElement>).ok();
+    let Some(kind) = point.as_ref().and_then(Kind::of) else {
+        return;
+    };
     let made = point
         .as_ref()
         .and_then(|point| point.Timestamp().ok())
         .map_or_else(clock::now, At);
-    read_unread();
-    let unseen = resting_unseen(control, made)
+    read_unread(kind);
+    // Heard before the root hears this down, so the rest is as it stood before it.
+    let rested = SEEN.with_borrow(|seen| seen.rests.of(kind).rested);
+    let unseen = resting_unseen(kind, control, made)
         || (clicks
             && placed(control)
-                .is_some_and(|drawn| drawn_under(drawn, made, clock::double_press(), rested())));
+                .is_some_and(|drawn| drawn_under(drawn, made, clock::double_press(), rested)));
     if !unseen {
         return;
     }

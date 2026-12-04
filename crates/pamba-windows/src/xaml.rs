@@ -852,31 +852,32 @@ struct Hearing {
     _laid_out: Option<EventRevoker>,
 }
 
+/// A pointer went down, as the root hears it: what it fell on is judged, and its press kept for the
+/// click it may raise.
+fn went_down(args: &PointerRoutedEventArgs) {
+    let point = args.GetCurrentPoint(None::<&UIElement>).ok();
+    let made = point
+        .as_ref()
+        .and_then(|point| point.Timestamp().ok())
+        .map_or_else(clock::now, At);
+    typing::moved(made);
+    let (down, rested) = seen::pressed(args, made);
+    // Heard after the text began a selection, which making it unselectable ends.
+    text_reached(source(args));
+    if let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+        && point.is_some()
+        && let Some(control) = control_of(source(args))
+    {
+        let unseen = down == seen::Down::Unseen;
+        PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control, unseen, rested));
+    }
+}
+
 impl Hearing {
     fn new(content: UIElement) -> windows_core::Result<Self> {
         let pressed = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
-            let point = args
-                .as_ref()
-                .and_then(|args| args.GetCurrentPoint(None::<&UIElement>).ok());
-            let made = point
-                .as_ref()
-                .and_then(|point| point.Timestamp().ok())
-                .map_or_else(clock::now, At);
-            typing::moved(made);
-            let down = args
-                .as_ref()
-                .map_or(seen::Down::Seen, |args| seen::pressed(args, made));
             if let Some(args) = args.as_ref() {
-                // Heard after the text began a selection, which making it unselectable ends.
-                text_reached(source(args));
-            }
-            if let Some(args) = args.as_ref()
-                && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
-                && point.is_some()
-                && let Some(control) = control_of(source(args))
-            {
-                let unseen = down == seen::Down::Unseen;
-                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control, unseen));
+                went_down(args);
             }
             Ok(())
         });

@@ -47,6 +47,10 @@ so. -->
   as a mouse's click does; before, it ticked the box or chose the button. A press, a hyperlink, a
   repeating button or a menu's item so pressed and released hands the press to the program's
   `unseen` at its release, by every kind of pointer alike.
+- A finger's or a pen's tap on a control a drawing made or moved under it within her double-press
+  time is one she cannot have seen, as a mouse's click there is; before, it was taken as her press.
+  Each kind of pointer rests where it alone was left, so a finger's touch elsewhere leaves the
+  mouse's next click, where it rests unmoved, judged as before the touch.
 
 ## 0.4.0
 

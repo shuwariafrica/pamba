@@ -458,7 +458,10 @@ where
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
         let double = clock::double_press();
         let pointer = matches!(paired, Paired::Pointer { .. });
-        let unseen_down = matches!(paired, Paired::Pointer { unseen: true, .. });
+        let (unseen_down, rested) = match paired {
+            Paired::Pointer { unseen, rested, .. } => (unseen, rested),
+            _ => (false, None),
+        };
         let mut press = paired.press(ran, double, clock::KEY_GRAIN);
         press.gesture = same_gesture(self.before.as_ref(), &press, double);
         let beside = Beside {
@@ -479,9 +482,7 @@ where
         if judging == Judged::Taken
             && pointer
             && (unseen_down
-                || drawn.is_some_and(|drawn| {
-                    drawn_under(drawn, press.made, double, xaml::seen::rested())
-                }))
+                || drawn.is_some_and(|drawn| drawn_under(drawn, press.made, double, rested)))
         {
             xaml::seen::making(Put::Step);
             self.running.unseen(message);
