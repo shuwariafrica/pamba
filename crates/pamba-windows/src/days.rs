@@ -509,7 +509,6 @@ pub trait DayPicker: sealed::Sealed + Sized {
     /// picker by the computer's own clock and can be told no other day, so its mark is shown only
     /// where the two are one day, and no day is marked as today where they differ or `today` is
     /// none.
-    #[must_use]
     fn today(self, today: impl Into<Option<CalendarDay>>) -> Dated;
 
     /// Tells the program the day a person picked, or none where she cleared it. Nothing is told
