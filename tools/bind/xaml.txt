@@ -180,3 +180,11 @@ Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider::Invoke
 // A control given another template has a root the layer has not heard at: it is heard there once the next layout pass
 // lays the new root out, which comes before any press can fall on it.
 Microsoft.UI.Xaml.FrameworkElement::{add_LayoutUpdated, remove_LayoutUpdated}
+
+// A row of acts: Windows' CommandBar keeps as many acts as fit and folds the rest into its menu. The layer
+// writes what the reactor does not: the acts' words beside their signs, and the order each folds in, with
+// the fold redone where an act it keeps changed its sign or its order.
+Microsoft.UI.Xaml.Controls.CommandBar::{put_DefaultLabelPosition, get_PrimaryCommands, put_IsDynamicOverflowEnabled}
+Microsoft.UI.Xaml.Controls.CommandBarDefaultLabelPosition
+Microsoft.UI.Xaml.Controls.AppBarButton::{get_Label, put_DynamicOverflowOrder}
+Microsoft.UI.Xaml.Controls.ICommandBarElement

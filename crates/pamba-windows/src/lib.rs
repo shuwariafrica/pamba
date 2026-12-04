@@ -25,6 +25,7 @@
 #![cfg(windows)]
 #![deny(unsafe_code)]
 
+mod acts;
 mod ahead;
 mod appearance;
 mod arrive;

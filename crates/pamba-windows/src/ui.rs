@@ -26,6 +26,7 @@
 
 pub use windows_reactor::*;
 
+pub use crate::acts::{Act, ActRow, act, act_row};
 pub use crate::appearance::{Accent, Appearance, FillColor};
 pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::contrast::Contrast;

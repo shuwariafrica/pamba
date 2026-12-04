@@ -63,6 +63,7 @@ mod bindings;
 mod agile;
 mod arrival;
 pub(crate) mod fields;
+pub(crate) mod rows;
 pub(crate) mod seen;
 pub(crate) mod typing;
 
@@ -96,6 +97,9 @@ struct Held {
     _getting: Option<EventRevoker>,
     /// Called the first time the root is known.
     reached: fn(),
+    /// What needs the root and came before it was known, in the order it came: carried out once
+    /// it is known, after `reached`.
+    waiting: Vec<Box<dyn FnOnce()>>,
 }
 
 thread_local! {
@@ -104,8 +108,9 @@ thread_local! {
 }
 
 /// The window stands on this thread: the root of its content is learnt the first time a control
-/// of it takes the keyboard, and `reached` is called then, once; and from now the keyboard stays
-/// where [`keep::keeps`] says.
+/// of it takes the keyboard, and `reached` is called then, once, and what waited for the root
+/// ([`when_reached`]) carried out after it; and from now the keyboard stays where [`keep::keeps`]
+/// says.
 ///
 /// The argument-free read of the focused element gives nothing in a desktop program
 /// (`microsoft-ui-xaml`, `FocusManager.cpp`, `GetFocusedElement`), so the root is learnt from the
@@ -141,6 +146,7 @@ pub(crate) fn stands(reached: fn()) {
             _keeping: keeping,
             _getting: getting,
             reached,
+            waiting: Vec::new(),
         });
     });
 }
@@ -173,20 +179,47 @@ fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
     }
     // The keyboard can come with no getting raised, so its arrival is heard too.
     fields::heard(element);
+    if let Some(root) = focused
+        .and_then(|focused| focused.NewFocusedElement().ok())
+        .and_then(|element| element.cast::<UIElement>().ok())
+        .and_then(|element| element.XamlRoot().ok())
+    {
+        learnt(root);
+    }
+}
+
+/// The window's root is known: where it was not known before, it is held, the root's hearing made,
+/// `reached` called and what waited for the root carried out, in the order it waited.
+fn learnt(root: XamlRoot) {
     let first = HELD.with_borrow_mut(|held| {
         let held = held.as_mut().filter(|held| held.root.is_none())?;
-        let root = focused?
-            .NewFocusedElement()
-            .and_then(|element| element.cast::<UIElement>())
-            .and_then(|element| element.XamlRoot())
-            .ok()?;
         held.hearing = root.Content().and_then(Hearing::new).ok();
         held.root = Some(root);
-        Some(held.reached)
+        Some((held.reached, std::mem::take(&mut held.waiting)))
     });
     // Not borrowed while the layer carries out what waited: it reaches the root through here.
-    if let Some(reached) = first {
+    if let Some((reached, waiting)) = first {
         reached();
+        for work in waiting {
+            work();
+        }
+    }
+}
+
+/// Carries out `work`, which needs the window's root, now where the root is known, and once it is
+/// known where it is not yet; not at all where no window stands.
+pub(crate) fn when_reached(work: impl FnOnce() + 'static) {
+    let now = HELD.with_borrow_mut(|held| {
+        let held = held.as_mut()?;
+        if held.root.is_some() {
+            return Some(work);
+        }
+        held.waiting.push(Box::new(work));
+        None
+    });
+    // Not borrowed while it runs: it reaches the root through here.
+    if let Some(work) = now {
+        work();
     }
 }
 

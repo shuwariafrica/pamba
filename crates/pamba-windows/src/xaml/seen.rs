@@ -336,7 +336,9 @@ pub(crate) fn gone() {
 /// A drawing stands: each control that takes a press is heard at its template's root now, before
 /// any input after it, and at the next frame XAML renders, what stands at the pointer's resting
 /// place is read and each control placed. Where XAML refuses the frame, nothing is read, and the
-/// control there is taken as one that stood: the rule errs to taking a press there.
+/// control there is taken as one that stood: the rule errs to taking a press there. A drawing that
+/// stands before the window's root is known is walked once it is, before any input reaches the
+/// window, since input is heard only from there.
 pub(crate) fn drawn() {
     SEEN.with_borrow_mut(|seen| {
         seen.applying = false;
@@ -345,6 +347,11 @@ pub(crate) fn drawn() {
             seen.rests.of_mut(kind).unread = Some(now);
         }
     });
+    super::when_reached(walk_drawn);
+}
+
+/// The walk of the drawing that stands, and its reads at the frame after.
+fn walk_drawn() {
     find_presses();
     let asked = CompositionTarget::Rendering(|_, _| {
         read_keyboard();

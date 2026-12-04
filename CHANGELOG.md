@@ -26,6 +26,11 @@ so. -->
   Windows does not say. `pamba_windows::open_settings(SettingsPage::Printers)` opens Windows'
   settings for printers, where she adds one, chooses her default and sets each printer's own
   preferences.
+- `pamba_windows::ui::act_row` draws a row of acts, each its words beside its sign, that keeps in
+  view as many as its width holds and folds the rest into its own menu, by Windows' measure at her
+  font, scale and text size, again whenever any of them changes. `Act::fold_order` says which fold
+  first; acts given none fold from the row's end. `menu` adds the row's own items after the acts
+  it folds. An act's press is handed back as a button's is.
 - `pamba_windows::ui::choice_group` offers a group of choices, each a value of the program's and
   the words that name it, and tells the program only a choice she made herself, by its value,
   against the choices shown when she made it. `choosing` holds a choice and refuses a value not
