@@ -49,7 +49,7 @@ so. -->
   mouse, finger or pen: it stays where it stood. Before, the control the press fell on took the
   keyboard though it took nothing else of the press. A finger's or a pen's tap on a check box or a
   radio button a drawing put where it last touched, within her double-press time, takes nothing,
-  as a mouse's click does; before, it ticked the box or chose the button. A press, a hyperlink, a
+  as a mouse's click does; before, it ticked the box or chose the button. A button, a hyperlink, a
   repeating button or a menu's item so pressed and released hands the press to the program's
   `unseen` at its release, by every kind of pointer alike.
 - A finger's or a pen's tap on a control a drawing made or moved under it within her double-press
