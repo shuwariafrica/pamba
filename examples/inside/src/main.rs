@@ -35,6 +35,11 @@
 //! same way. Both fields stand, and the menu holds Copy alone, whose choice is the step `Chose`.
 //! With `steps-keyed-twice.txt` the hand reads `expected-answers-keyed-twice.txt`, and the log is
 //! `expected-log-keyed-twice.txt`. Without the layer's rule it ends at its first drawing.
+//!
+//! Started with `--menus` instead, it opens menus as a program does: the Act press's own menu; a
+//! thing's, a border's around "The thing", by the menu key or Shift+F10 with the keyboard inside
+//! it; and Ann's in the window's title band, which ends in Sign out. Each choice is the step
+//! `Chose`, written to the log.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -60,7 +65,8 @@ mod shown {
     use pamba_windows::ui::{
         Border, Button, CalendarDatePicker, CalendarDay, ComboBox, DayPicker as _, Expander,
         Flyout, FlyoutExt as _, FocusEventInfo, Key, Menu, MenuExt as _, MenuItem, Orientation,
-        StackPanel, TextBlock, TextBox, Thickness, View, WindowPlacement, WindowVisuals, keyed,
+        StackPanel, TextBlock, TextBox, Thickness, TitleBar, View, WindowPlacement, WindowVisuals,
+        keyed,
     };
     use pamba_windows::{Fault, Messages, Told, Window};
 
@@ -100,6 +106,9 @@ mod shown {
         /// One key to two children of one element and to two items of one menu, as
         /// `--keyed-twice` asks.
         KeyedTwice,
+        /// Menus as a program opens them, as `--menus` asks: a press's, a thing's by its own menu
+        /// key, and a person's in the window's title band.
+        Menus,
     }
 
     #[derive(Clone, Debug)]
@@ -340,7 +349,44 @@ mod shown {
         if inside.new {
             places.push(pamba_windows::place(Name::New, field("The new field")).into());
         }
-        if inside.names == Names::GivenTwice {
+        naming(inside.names, messages, &mut presses, &mut places);
+        let asked = StackPanel::new().spacing(8.0).width(340.0).children(vec![
+            StackPanel::new().spacing(4.0).children(presses).into(),
+            StackPanel::new().spacing(8.0).children(places).into(),
+        ]);
+        let content: View = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(24.0)
+            .margin(Thickness::uniform(16.0))
+            .children(vec![asked.into(), opened(messages)])
+            .into();
+        let content = if inside.names == Names::Menus {
+            StackPanel::new()
+                .children(vec![band(messages).into(), content])
+                .into()
+        } else {
+            content
+        };
+        Window::new(content)
+            .title("Inside")
+            .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
+                x: 200,
+                y: 40,
+                width: 760,
+                height: 900,
+                maximized: false,
+            }))
+            .on_told(messages.callback(Message::Told))
+    }
+
+    /// The presses and places the names the example was started with add.
+    fn naming(
+        names: Names,
+        messages: &Messages<Message>,
+        presses: &mut Vec<View>,
+        places: &mut Vec<View>,
+    ) {
+        if names == Names::GivenTwice {
             presses.push(press(
                 "Ask the name given twice",
                 Message::Ask(Name::GivenTwice),
@@ -357,30 +403,69 @@ mod shown {
                     .into(),
             );
         }
-        if inside.names == Names::KeyedTwice {
+        if names == Names::KeyedTwice {
             let (edit, rows) = keyed_twice(messages);
             presses.push(edit);
             places.push(rows);
         }
-        let asked = StackPanel::new().spacing(8.0).width(340.0).children(vec![
-            StackPanel::new().spacing(4.0).children(presses).into(),
-            StackPanel::new().spacing(8.0).children(places).into(),
-        ]);
-        let content = StackPanel::new()
-            .orientation(Orientation::Horizontal)
-            .spacing(24.0)
-            .margin(Thickness::uniform(16.0))
-            .children(vec![asked.into(), opened(messages)]);
-        Window::new(content)
-            .title("Inside")
-            .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
-                x: 200,
-                y: 40,
-                width: 760,
-                height: 900,
-                maximized: false,
-            }))
-            .on_told(messages.callback(Message::Told))
+        if names == Names::Menus {
+            presses.push(menu_press(messages));
+            places.push(menu_thing(messages));
+        }
+    }
+
+    /// What a menu's choice says to the program: the step `Chose`.
+    fn chose(messages: &Messages<Message>) -> pamba_windows::ui::Callback<Key> {
+        messages.callback(|key: Key| Message::Chose(key.as_str().map(str::to_owned)))
+    }
+
+    /// A press whose menu holds two items.
+    fn menu_press(messages: &Messages<Message>) -> View {
+        Button::new()
+            .automation_name("Act")
+            .content("Act")
+            .menu(Menu::new(
+                [
+                    MenuItem::item("copy", "Copy"),
+                    MenuItem::item("paste", "Paste"),
+                ],
+                chose(messages),
+            ))
+    }
+
+    /// A thing whose own menu, on a border, opens by the menu key or Shift+F10 where the
+    /// keyboard stands inside it. What stands inside is a press: a field opens its own menu.
+    fn menu_thing(messages: &Messages<Message>) -> View {
+        Border::new()
+            .content(
+                Button::new()
+                    .automation_name("The thing")
+                    .content("The thing"),
+            )
+            .menu(Menu::new(
+                [
+                    MenuItem::item("open", "Open"),
+                    MenuItem::item("copy", "Copy"),
+                ],
+                chose(messages),
+            ))
+    }
+
+    /// The window's title band, holding at its right a person's mark whose menu ends in signing
+    /// out, as a program's band does.
+    fn band(messages: &Messages<Message>) -> TitleBar {
+        let person = Button::new()
+            .automation_name("Ann")
+            .content("Ann")
+            .menu(Menu::new(
+                [
+                    MenuItem::item("ben", "Ben"),
+                    MenuItem::separator("above signing out"),
+                    MenuItem::item("sign out", "Sign out"),
+                ],
+                chose(messages),
+            ));
+        TitleBar::new().title("Inside").right_header(person)
     }
 
     /// A press whose menu gives one key to two items, and a column that gives one key to two
@@ -414,6 +499,7 @@ mod shown {
         let names = match arguments.next() {
             Some(switch) if switch == "--given-twice" => Names::GivenTwice,
             Some(switch) if switch == "--keyed-twice" => Names::KeyedTwice,
+            Some(switch) if switch == "--menus" => Names::Menus,
             _ => Names::Once,
         };
         write(&log, "started");

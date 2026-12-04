@@ -43,7 +43,7 @@ use windows_core::{HSTRING, Interface as _};
 use super::bindings::{
     Button, ButtonBase, CompositionTarget, Control as XamlControl, DependencyObject,
     FocusInputDeviceKind, FocusManager, FocusState, FontIcon, FrameworkElement,
-    GettingFocusEventArgs, HyperlinkButton, IInvokeProvider, MenuFlyoutItem, PatternInterface,
+    GettingFocusEventArgs, HyperlinkButton, IInvokeProvider, MenuFlyoutItemBase, PatternInterface,
     Point, PointerDeviceType, PointerEventHandler, PointerPoint, PointerRoutedEventArgs, Rect,
     RepeatButton, ScrollView, ScrollViewer, SymbolIcon, TextBlock, ToggleButton, ToggleSwitch,
     UIElement, Visibility, VisualTreeHelper,
@@ -797,11 +797,12 @@ pub(super) fn laid_out() {
     }
 }
 
-/// A popup Windows opened is drawn as a drawing of the layer's is: each pointer's resting place
-/// stands unread from its opening, so that a press there is judged against what the popup put under
-/// it, as one the second half of a double press that opened it lands on. What a popup a control's
-/// template holds shows, as a row's menu does, is found at the resting place as the window's
-/// content is; a flyout's own window is not read.
+/// A popup Windows opened, a menu or a submenu, is drawn as a drawing of the layer's is: each
+/// pointer's resting place stands unread from its opening, and each control it shows that takes a
+/// press is heard at its template's root and placed at the opening. A press on one within her
+/// double-press time, her pointer resting where it was as the popup opened, is one she cannot have
+/// seen (`drawn_under`), wherever the popup stands: a flyout's popup is a window of its own, where
+/// no point of the window's is read.
 fn popups_drawn(now: At) {
     let Some(root) = root() else {
         return;
@@ -810,18 +811,61 @@ fn popups_drawn(now: At) {
         .into_iter()
         .map(|(shown, _)| shown)
         .collect();
-    let opened = OPEN.with_borrow_mut(|open| {
-        let opened = shown.iter().any(|shown| !open.contains(shown));
+    let opened: Vec<DependencyObject> = OPEN.with_borrow_mut(|open| {
+        let opened = shown
+            .iter()
+            .filter(|shown| !open.contains(shown))
+            .cloned()
+            .collect();
         *open = shown;
         opened
     });
-    if opened {
-        SEEN.with_borrow_mut(|seen| {
-            for kind in Kind::ALL {
-                seen.rests.of_mut(kind).unread = Some(now);
-            }
-        });
+    if opened.is_empty() {
+        return;
     }
+    SEEN.with_borrow_mut(|seen| {
+        for kind in Kind::ALL {
+            seen.rests.of_mut(kind).unread = Some(now);
+        }
+    });
+    for shown in opened {
+        place_popup(shown, now);
+    }
+}
+
+/// Hears each control `shown` holds that takes a press, as a popup has just opened it, and places
+/// it there at `now`.
+fn place_popup(shown: DependencyObject, now: At) {
+    let Ok(within) = shown.cast::<UIElement>() else {
+        return;
+    };
+    let _ = super::walk_from(shown, |element| {
+        let takes =
+            element.cast::<ButtonBase>().is_ok() || element.cast::<MenuFlyoutItemBase>().is_ok();
+        if takes && let Some(control) = control_of(element.cast().ok()) {
+            if VisualTreeHelper::GetChildrenCount(element).unwrap_or(0) == 0
+                && let Ok(templated) = element.cast::<XamlControl>()
+            {
+                // Where XAML refuses, the control is heard once its first layout applies it.
+                let _ = templated.ApplyTemplate();
+            }
+            if let Ok(hooked) = element.cast::<UIElement>() {
+                hook(control, &hooked);
+                let window = bounds(element, &within).unwrap_or_default();
+                SEEN.with_borrow_mut(|seen| {
+                    seen.placed.insert(
+                        control,
+                        Placed {
+                            window,
+                            scrolled: None,
+                            since: now,
+                        },
+                    );
+                });
+            }
+        }
+        None::<()>
+    });
 }
 
 /// A pointer went down inside `control`'s template, before `control` hears it. Where she cannot
@@ -855,12 +899,6 @@ fn stop(args: &PointerRoutedEventArgs, control: Control, clicks: bool) {
         STOPPED_DOWN.set(Some(pointer));
         if clicks {
             STOPPED.with_borrow_mut(|stopped| stopped.stopped(pointer, control));
-            // The root hears no press inside a popup, so its click is paired from here.
-            if in_popup(super::source(args).and_then(|source| source.cast().ok())) {
-                super::PAIRING.with_borrow_mut(|pairing| {
-                    pairing.pressed(pointer, made, control, true, rested);
-                });
-            }
         }
     }
 }
@@ -889,8 +927,8 @@ pub(super) fn stopped_down(pointer: u32) -> bool {
 
 /// A pointer was released inside `control`'s template, at `root`: where it ends a press stopped on
 /// `control`, `control` is clicked through its own invoke, which takes no keyboard
-/// (`ButtonAutomationPeer_Partial.cpp` 93-108, `MenuFlyoutItemAutomationPeer_Partial.cpp`
-/// 148-163). The reactor queues the click, which pairs with the press as one that went down here.
+/// (`ButtonAutomationPeer_Partial.cpp` 93-108), and the reactor queues the click, which pairs with
+/// the press as one that went down here; where `control` stands in an open popup, nothing is.
 fn release(
     root: Option<&windows_core::IInspectable>,
     args: &PointerRoutedEventArgs,
@@ -900,6 +938,11 @@ fn release(
         return;
     };
     if !STOPPED.with_borrow_mut(|stopped| stopped.released(pointer, &control)) {
+        return;
+    }
+    // In an open popup, a menu she opened and has not read, the press comes to nothing: the menu
+    // stays open, and her press after a move is taken.
+    if in_popup(root.and_then(|root| root.cast().ok())) {
         return;
     }
     let invoker = root
@@ -913,13 +956,6 @@ fn release(
         // Where XAML refuses, the press comes to nothing, as a press released off its control does.
         let _ = invoker.Invoke();
     }
-    // Inside a popup the root hears no release: the press stop paired is ended here, its mark put
-    // after the click this invoke queued.
-    if in_popup(root.and_then(|root| root.cast().ok()))
-        && let Some(mark) = super::PAIRING.with_borrow_mut(|pairing| pairing.ended(pointer))
-    {
-        super::put(move || super::PAIRING.with_borrow_mut(|pairing| pairing.marked(mark)));
-    }
 }
 
 /// A pointer ended off the control a press of it was stopped on, or was cancelled: that press is
@@ -929,13 +965,13 @@ pub(super) fn ended(pointer: u32) {
 }
 
 /// Whether `control` is of a kind whose press fires a click: a button, a hyperlink, a repeating
-/// button or a menu's item. Every other kind, a kind added later among them, changes itself at its
-/// release.
+/// button or a menu's item of any kind, a submenu's among them. Every other kind, a kind added
+/// later among them, changes itself at its release.
 fn fires_click(control: &UIElement) -> bool {
     control.cast::<Button>().is_ok()
         || control.cast::<HyperlinkButton>().is_ok()
         || control.cast::<RepeatButton>().is_ok()
-        || control.cast::<MenuFlyoutItem>().is_ok()
+        || control.cast::<MenuFlyoutItemBase>().is_ok()
 }
 
 /// The control `element` stands in, itself included, as an element.

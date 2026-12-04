@@ -45,6 +45,15 @@ so. -->
 - Asking the keyboard to a place where it already stands, on whatever inside the place holds it,
   leaves it there. A combo box's list, a date picker's calendar, and a flyout attached to a control
   of the place stand inside the place while they are open.
+- A date picker's calendar opens with the keyboard on the day the picker holds, else on today,
+  or, where today is not among the days it offers, on the end of them nearer today, whether Enter
+  or a click opened it; before, Windows put the keyboard on the month's name, three Tabs from the
+  days. `DayPicker::today` states the program's today and gives the picker as a `Dated`, which
+  takes only where it stands in its parent, so everything else is set on the picker first; a
+  picker given no today opens on the computer's.
+
+### Fixes to 0.4.0
+
 - A press she cannot have seen no longer moves the keyboard, whatever the control and whether by
   mouse, finger or pen: it stays where it stood. Before, the control the press fell on took the
   keyboard though it took nothing else of the press. A finger's or a pen's tap on a check box or a
@@ -56,18 +65,14 @@ so. -->
   time is one she cannot have seen, as a mouse's click there is; before, it was taken as her press.
   Each kind of pointer rests where it alone was left, so a finger's touch elsewhere leaves the
   mouse's next click, where it rests unmoved, judged as before the touch.
-- A date picker's calendar opens with the keyboard on the day the picker holds, else on today,
-  or, where today is not among the days it offers, on the end of them nearer today, whether Enter
-  or a click opened it; before, Windows put the keyboard on the month's name, three Tabs from the
-  days. `DayPicker::today` states the program's today and gives the picker as a `Dated`, which
-  takes only where it stands in its parent, so everything else is set on the picker first; a
-  picker given no today opens on the computer's. A date picker she presses takes the keyboard, as
-  a button does, so that closing its calendar returns her to it; before, the keyboard went back to
-  whatever she had pressed before, where her next Enter acted again.
-- A press on an act folded into a row's menu, which the menu's opening put under her resting
-  pointer within her double-press time, is one she cannot have seen, as a press on what a drawing
-  put there is. Before, it was taken as her press, the second half of a double press that opened the
-  menu included.
+- A date picker she presses takes the keyboard, as a button does, so that closing its calendar
+  returns her to it; before, the keyboard went back to whatever she had pressed before, where her
+  next Enter acted again.
+- A press on an item of a menu, which the menu's opening put under her resting pointer within her
+  double-press time, comes to nothing: the item is not chosen, the menu stays open, the keyboard
+  stays where it stood, and her next press after a move is taken. Every menu is alike: a row's,
+  where its folded acts stand, a press's, a thing's own and one in the window's title band. Before,
+  the press chose the item, the second half of a double press that opened the menu included.
 
 ## 0.4.0
 
