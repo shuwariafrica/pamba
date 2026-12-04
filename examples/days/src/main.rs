@@ -12,7 +12,9 @@
 //! Two presses put the second picker's day outside the days it offers: one has the program hold
 //! a day of the month before, and one moves the days offered a month on. A picker cannot show a
 //! day it does not offer, so the program is refused the pair, gives the picker those days
-//! holding none, and goes on saying the day it holds in its own figures beside it.
+//! holding none, and goes on saying the day it holds in its own figures beside it. One more,
+//! "Make room above", draws another picker's row above the rest and moves each of them down a row,
+//! so that a picker comes where another stood: a press there she cannot have seen.
 //!
 //! On a signed-in Windows desktop: `days days.log 2026-11-21 2026-11-21`, the day held and
 //! then the day the program takes to be today. Either may be left out.
@@ -49,6 +51,7 @@ mod shown {
     use pamba_windows::ui::{
         Border, Button, CalendarDatePicker, CalendarDay, DayPicker, Orientation, StackPanel,
         TextBlock, ThemeBrush, Thickness, VerticalAlignment, View, WindowPlacement, WindowVisuals,
+        keyed,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -66,6 +69,8 @@ mod shown {
         month: Option<(CalendarDay, CalendarDay)>,
         /// The day the program takes to be today.
         today: Option<CalendarDay>,
+        /// Another picker's row stands above the rest, moving each of them down a row.
+        room: bool,
     }
 
     #[derive(Clone)]
@@ -75,6 +80,7 @@ mod shown {
         HoldNone,
         HoldBefore,
         MonthOn,
+        Room,
     }
 
     #[derive(Debug)]
@@ -112,6 +118,10 @@ mod shown {
                 Message::HoldBefore => {
                     self.of_month = self.month.and_then(|(first, _)| month_before(first));
                     format!("a day of the month: {}", self.offered().1)
+                }
+                Message::Room => {
+                    self.room = !self.room;
+                    format!("a row above: {}", self.room)
                 }
                 Message::MonthOn => {
                     self.month = self.month.and_then(|(first, _)| month_after(first));
@@ -285,30 +295,62 @@ mod shown {
             .placeholder_text("No day")
             .days(days.offered().0)
             .on_day_changed(messages.callback(Message::OfMonth));
-        let content = StackPanel::new().spacing(12.0).children((
-            row("Any day", "Pick any day", any, days.any, days.today),
-            row(
-                "A day of the month",
-                "Pick a day of the month",
-                of_month,
-                days.of_month,
-                days.today,
+        // Each keeps its own control as the row above comes and goes, the one the keyboard holds
+        // among them.
+        let mut rows: Vec<(&str, View)> = Vec::new();
+        if days.room {
+            let another = CalendarDatePicker::new()
+                .placeholder_text("No day")
+                .days(days.any);
+            rows.push((
+                "another",
+                row(
+                    "Another day",
+                    "Pick another day",
+                    another,
+                    days.any,
+                    days.today,
+                ),
+            ));
+        }
+        let press = |words: &str, message: Message| -> View {
+            Button::new()
+                .automation_name(words)
+                .on_click(messages.message(message))
+                .content(words)
+                .into()
+        };
+        rows.extend([
+            (
+                "any",
+                row("Any day", "Pick any day", any, days.any, days.today),
             ),
-            TextBlock::new().text(format!("Today, to the program: {}", figures(days.today))),
-            row_narrow(days, messages),
-            Button::new()
-                .automation_name("Hold no day")
-                .on_click(messages.message(Message::HoldNone))
-                .content("Hold no day"),
-            Button::new()
-                .automation_name("Hold a day before the month")
-                .on_click(messages.message(Message::HoldBefore))
-                .content("Hold a day before the month"),
-            Button::new()
-                .automation_name("Move the month on")
-                .on_click(messages.message(Message::MonthOn))
-                .content("Move the month on"),
-        ));
+            (
+                "month",
+                row(
+                    "A day of the month",
+                    "Pick a day of the month",
+                    of_month,
+                    days.of_month,
+                    days.today,
+                ),
+            ),
+            (
+                "today",
+                TextBlock::new()
+                    .text(format!("Today, to the program: {}", figures(days.today)))
+                    .into(),
+            ),
+            ("narrow", row_narrow(days, messages)),
+            ("hold-none", press("Hold no day", Message::HoldNone)),
+            (
+                "hold-before",
+                press("Hold a day before the month", Message::HoldBefore),
+            ),
+            ("month-on", press("Move the month on", Message::MonthOn)),
+            ("room", press("Make room above", Message::Room)),
+        ]);
+        let content = StackPanel::new().spacing(12.0).keyed_children(keyed(rows));
         let content = Border::new()
             .background(ThemeBrush::SolidBackground)
             .padding(Thickness::uniform(16.0))
@@ -342,6 +384,7 @@ mod shown {
             of_month: held,
             month: held.and_then(month_of),
             today,
+            room: false,
         };
         pamba_windows::run(days, Vec::new(), hand, view)
     }

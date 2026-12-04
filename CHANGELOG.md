@@ -64,6 +64,10 @@ so. -->
   picker given no today opens on the computer's. A date picker she presses takes the keyboard, as
   a button does, so that closing its calendar returns her to it; before, the keyboard went back to
   whatever she had pressed before, where her next Enter acted again.
+- A press on an act folded into a row's menu, which the menu's opening put under her resting
+  pointer within her double-press time, is one she cannot have seen, as a press on what a drawing
+  put there is. Before, it was taken as her press, the second half of a double press that opened the
+  menu included.
 
 ## 0.4.0
 

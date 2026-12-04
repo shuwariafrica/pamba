@@ -3,7 +3,8 @@
 //! A pane of a width the program sets holds a row of five acts with an item of its own. The presses
 //! beneath the pane set its width, and change what the row's fold reads: the acts' fold orders, one act's
 //! words, the first act there or not, and Charge's sign; "Draw again" draws it all as it was. Each
-//! act pressed, and each change, is appended a line each to the file the first argument names.
+//! act pressed, and each change, is appended a line each to the file the first argument names; an
+//! act's press she cannot have seen is written `unseen` and taken nothing of.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run the presses example's
 //! `facts.ps1` hand with `steps.txt` beside this crate's manifest: its pictures show the row at
@@ -61,6 +62,7 @@ mod shown {
     #[derive(Clone, Debug)]
     enum Message {
         Act(&'static str),
+        Unseen(&'static str),
         Width(f64),
         Toggle(Change),
         DrawAgain,
@@ -75,6 +77,7 @@ mod shown {
         fn update(&mut self, message: Message, _now: &()) -> Vec<String> {
             let note = match message {
                 Message::Act(words) => format!("pressed {words}"),
+                Message::Unseen(words) => format!("unseen {words}"),
                 Message::Width(width) => {
                     self.width = width;
                     format!("the pane is {width} wide")
@@ -98,6 +101,14 @@ mod shown {
 
         fn answered(&self) -> bool {
             true
+        }
+
+        // Each act's press she cannot have seen is told apart in the log, not taken.
+        fn unseen(&self, press: Message) -> Option<Message> {
+            match press {
+                Message::Act(words) => Some(Message::Unseen(words)),
+                _ => None,
+            }
         }
     }
 

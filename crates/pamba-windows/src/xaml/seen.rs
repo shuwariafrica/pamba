@@ -241,6 +241,8 @@ thread_local! {
     static STOPPED: RefCell<Stopped<Control>> = RefCell::new(Stopped::default());
     /// The pointer whose down a control's template root stopped, until the root hears that down.
     static STOPPED_DOWN: Cell<Option<u32>> = const { Cell::new(None) };
+    /// What each popup open at the last layout pass shows.
+    static OPEN: RefCell<Vec<DependencyObject>> = const { RefCell::new(Vec::new()) };
     /// Each control that takes a press as the last drawing stood, which the frame after it places.
     static FOUND: RefCell<Vec<(Control, DependencyObject)>> = const { RefCell::new(Vec::new()) };
     static SEEN: RefCell<Seen> = RefCell::new(Seen {
@@ -756,12 +758,14 @@ fn hook(control: Control, element: &UIElement) {
     }
 }
 
-/// A layout pass ended: a control that can be judged now, at the pointer's resting place or placed
-/// by a drawing less than her double-press time ago, and that holds another template's root than
-/// the one it was heard at, is heard at the new root. A new template is laid out before any press
-/// can fall on it, so a press is heard at the root its control holds when it is made.
+/// A layout pass ended: a popup opened since the last is drawn (`popups_drawn`), and a control
+/// that can be judged now, at the pointer's resting place or placed by a drawing less than her
+/// double-press time ago, and that holds another template's root than the one it was heard at, is
+/// heard at the new root. A new template is laid out before any press can fall on it, so a press is
+/// heard at the root its control holds when it is made.
 pub(super) fn laid_out() {
     let now = clock::now();
+    popups_drawn(now);
     let double = clock::double_press();
     let recent = |at: At| now.0 <= at.0.saturating_add(double);
     let judged: Vec<(Control, UIElement)> = SEEN.with_borrow(|seen| {
@@ -790,6 +794,33 @@ pub(super) fn laid_out() {
     });
     for (control, element) in judged {
         hook(control, &element);
+    }
+}
+
+/// A popup Windows opened is drawn as a drawing of the layer's is: each pointer's resting place
+/// stands unread from its opening, so that a press there is judged against what the popup put under
+/// it, as one the second half of a double press that opened it lands on. What a popup a control's
+/// template holds shows, as a row's menu does, is found at the resting place as the window's
+/// content is; a flyout's own window is not read.
+fn popups_drawn(now: At) {
+    let Some(root) = root() else {
+        return;
+    };
+    let shown: Vec<DependencyObject> = super::open_popups(&root)
+        .into_iter()
+        .map(|(shown, _)| shown)
+        .collect();
+    let opened = OPEN.with_borrow_mut(|open| {
+        let opened = shown.iter().any(|shown| !open.contains(shown));
+        *open = shown;
+        opened
+    });
+    if opened {
+        SEEN.with_borrow_mut(|seen| {
+            for kind in Kind::ALL {
+                seen.rests.of_mut(kind).unread = Some(now);
+            }
+        });
     }
 }
 
@@ -824,8 +855,30 @@ fn stop(args: &PointerRoutedEventArgs, control: Control, clicks: bool) {
         STOPPED_DOWN.set(Some(pointer));
         if clicks {
             STOPPED.with_borrow_mut(|stopped| stopped.stopped(pointer, control));
+            // The root hears no press inside a popup, so its click is paired from here.
+            if in_popup(super::source(args).and_then(|source| source.cast().ok())) {
+                super::PAIRING.with_borrow_mut(|pairing| {
+                    pairing.pressed(pointer, made, control, true, rested);
+                });
+            }
         }
     }
+}
+
+/// Whether `element` stands in what an open popup shows.
+fn in_popup(element: Option<DependencyObject>) -> bool {
+    let Some(root) = root() else {
+        return false;
+    };
+    let popups = super::open_popups(&root);
+    let mut at = element;
+    while let Some(element) = at {
+        if popups.iter().any(|(shown, _)| *shown == element) {
+            return true;
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    false
 }
 
 /// Whether a control's template root stopped the down of `pointer` the root is hearing now; asked
@@ -859,6 +912,13 @@ fn release(
     if let Some(invoker) = invoker {
         // Where XAML refuses, the press comes to nothing, as a press released off its control does.
         let _ = invoker.Invoke();
+    }
+    // Inside a popup the root hears no release: the press stop paired is ended here, its mark put
+    // after the click this invoke queued.
+    if in_popup(root.and_then(|root| root.cast().ok()))
+        && let Some(mark) = super::PAIRING.with_borrow_mut(|pairing| pairing.ended(pointer))
+    {
+        super::put(move || super::PAIRING.with_borrow_mut(|pairing| pairing.marked(mark)));
     }
 }
 
