@@ -173,7 +173,7 @@ Microsoft.UI.Xaml.BringIntoViewRequestedEventArgs::{get_TargetElement, get_Targe
 // A press she cannot have seen, stopped at the root of the control's template before the control hears it, so that the
 // control takes neither the keyboard nor the press; one of a control whose press fires a click is clicked again at its
 // release on the control through the control's own invoke, which takes no keyboard either.
-Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::put_Handled
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{get_Handled, put_Handled}
 Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::GetPattern
 Microsoft.UI.Xaml.Automation.Peers.PatternInterface
 Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider::Invoke
@@ -188,3 +188,13 @@ Microsoft.UI.Xaml.Controls.CommandBar::{put_DefaultLabelPosition, get_PrimaryCom
 Microsoft.UI.Xaml.Controls.CommandBarDefaultLabelPosition
 Microsoft.UI.Xaml.Controls.AppBarButton::{get_Label, put_DynamicOverflowOrder}
 Microsoft.UI.Xaml.Controls.ICommandBarElement
+
+// The calendar a date picker opens, as the keyboard comes into it from outside: the day it holds and the days it
+// offers, the date of each day's cell, and the keyboard moved to the cell of the day it opens on; and the month a
+// picker holding no day opens on, given as the keyboard comes to the picker.
+Microsoft.UI.Xaml.Controls.CalendarView::{get_SelectedDates, get_MinDate, get_MaxDate}
+Microsoft.UI.Xaml.Controls.CalendarDatePicker::{get_MinDate, get_MaxDate, SetDisplayDate}
+Microsoft.UI.Xaml.Controls.CalendarViewDayItem::get_Date
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::TrySetNewFocusedElement
+Windows.Foundation.DateTime
+Windows.Foundation.Collections.IVector

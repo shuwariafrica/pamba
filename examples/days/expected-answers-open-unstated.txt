@@ -1,0 +1,4 @@
+focus: "Hold no day" ControlType.Button Button
+focus: "Pick a day of the month" ControlType.Button CalendarDatePicker
+focus: "31" ControlType.DataItem CalendarViewDayItem
+focus: "31" ControlType.DataItem CalendarViewDayItem

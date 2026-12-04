@@ -62,6 +62,7 @@ mod bindings;
 
 mod agile;
 mod arrival;
+mod calendar;
 pub(crate) mod fields;
 pub(crate) mod rows;
 pub(crate) mod seen;
@@ -123,6 +124,10 @@ pub(crate) fn stands(reached: fn()) {
     let keeping = FocusManager::LosingFocus(|_, losing| leaving(losing.as_ref())).ok();
     // Raised on this thread as the keyboard moves, before the input that follows the move.
     let getting = FocusManager::GettingFocus(|_, getting| {
+        // First, so that what follows hears the element the keyboard now gets.
+        if let Some(getting) = getting.as_ref() {
+            calendar::getting(getting);
+        }
         let element = getting
             .as_ref()
             .and_then(|getting| getting.NewFocusedElement().ok())
@@ -895,6 +900,11 @@ fn went_down(args: &PointerRoutedEventArgs) {
         .map_or_else(clock::now, At);
     typing::moved(made);
     let (down, rested) = seen::pressed(args, made);
+    let stopped = args
+        .Pointer()
+        .and_then(|pointer| pointer.PointerId())
+        .is_ok_and(seen::stopped_down);
+    calendar::pressed(args, source(args), stopped);
     // Heard after the text began a selection, which making it unselectable ends.
     text_reached(source(args));
     if let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())

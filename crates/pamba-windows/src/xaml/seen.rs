@@ -239,6 +239,8 @@ thread_local! {
     static HOOKED: RefCell<HashMap<Control, Hooked>> = RefCell::new(HashMap::new());
     /// The presses stopped on a control whose press fires a click, until each ends.
     static STOPPED: RefCell<Stopped<Control>> = RefCell::new(Stopped::default());
+    /// The pointer whose down a control's template root stopped, until the root hears that down.
+    static STOPPED_DOWN: Cell<Option<u32>> = const { Cell::new(None) };
     /// Each control that takes a press as the last drawing stood, which the frame after it places.
     static FOUND: RefCell<Vec<(Control, DependencyObject)>> = const { RefCell::new(Vec::new()) };
     static SEEN: RefCell<Seen> = RefCell::new(Seen {
@@ -818,9 +820,18 @@ fn stop(args: &PointerRoutedEventArgs, control: Control, clicks: bool) {
     }
     // Where XAML refuses, the control takes the press, as it would have.
     let _ = args.SetHandled(true);
-    if clicks && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId()) {
-        STOPPED.with_borrow_mut(|stopped| stopped.stopped(pointer, control));
+    if let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId()) {
+        STOPPED_DOWN.set(Some(pointer));
+        if clicks {
+            STOPPED.with_borrow_mut(|stopped| stopped.stopped(pointer, control));
+        }
     }
+}
+
+/// Whether a control's template root stopped the down of `pointer` the root is hearing now; asked
+/// once for each down the root hears.
+pub(super) fn stopped_down(pointer: u32) -> bool {
+    STOPPED_DOWN.take() == Some(pointer)
 }
 
 /// A pointer was released inside `control`'s template, at `root`: where it ends a press stopped on

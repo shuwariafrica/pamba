@@ -39,7 +39,7 @@ on Ask the date in 2 s
 wait 300
 on The date
 wait 900
-keys {TAB}{TAB}{TAB}{RIGHT}
+keys {RIGHT}
 wait 2300
 focus
 keys {ESC}

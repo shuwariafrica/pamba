@@ -16,6 +16,15 @@
 //!
 //! On a signed-in Windows desktop: `days days.log 2026-11-21 2026-11-21`, the day held and
 //! then the day the program takes to be today. Either may be left out.
+//!
+//! Started `days days.log 2026-03-10 2026-01-15`, the reach example's `hand.ps1` with
+//! `steps-open.txt` beside this crate's manifest reads where the keyboard lands as a calendar opens,
+//! by Enter and by a click: on the day held, from which Right moves it a day; once the program holds
+//! no day, on its today in the first picker, and in the second on the first of the month's days,
+//! the end nearer that today; and that a picker clicked while another control holds the keyboard
+//! holds it once its calendar closes. That is `expected-answers-open.txt`. Started without a today,
+//! `steps-open-unstated.txt` reads the month's last day, the end nearer the computer's today, which
+//! lies after it (`expected-answers-open-unstated.txt`).
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -222,7 +231,13 @@ mod shown {
     /// One picker's row: what it is, the picker under a name of its own, and the day the program holds as figures.
     /// The picker's name is not the label's words, so that whoever works the window by a control's name finds the
     /// picker and not the words beside it.
-    fn row(label: &str, name: &str, picker: CalendarDatePicker, held: Option<CalendarDay>) -> View {
+    fn row(
+        label: &str,
+        name: &str,
+        picker: CalendarDatePicker,
+        held: Option<CalendarDay>,
+        today: Option<CalendarDay>,
+    ) -> View {
         StackPanel::new()
             .orientation(Orientation::Horizontal)
             .spacing(16.0)
@@ -231,7 +246,7 @@ mod shown {
                     .text(label)
                     .width(LABEL)
                     .vertical_alignment(VerticalAlignment::Center),
-                picker.width(PICKER).automation_name(name),
+                picker.width(PICKER).automation_name(name).today(today),
                 TextBlock::new()
                     .text(figures(held))
                     .vertical_alignment(VerticalAlignment::Center),
@@ -265,20 +280,19 @@ mod shown {
         let any = CalendarDatePicker::new()
             .placeholder_text("No day")
             .days(days.any)
-            .today(days.today)
             .on_day_changed(messages.callback(Message::Any));
         let of_month = CalendarDatePicker::new()
             .placeholder_text("No day")
             .days(days.offered().0)
-            .today(days.today)
             .on_day_changed(messages.callback(Message::OfMonth));
         let content = StackPanel::new().spacing(12.0).children((
-            row("Any day", "Pick any day", any, days.any),
+            row("Any day", "Pick any day", any, days.any, days.today),
             row(
                 "A day of the month",
                 "Pick a day of the month",
                 of_month,
                 days.of_month,
+                days.today,
             ),
             TextBlock::new().text(format!("Today, to the program: {}", figures(days.today))),
             row_narrow(days, messages),

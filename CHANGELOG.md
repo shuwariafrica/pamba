@@ -56,6 +56,13 @@ so. -->
   time is one she cannot have seen, as a mouse's click there is; before, it was taken as her press.
   Each kind of pointer rests where it alone was left, so a finger's touch elsewhere leaves the
   mouse's next click, where it rests unmoved, judged as before the touch.
+- A date picker's calendar opens with the keyboard on the day the picker holds, else on today,
+  or, where today is not among the days it offers, on the end of them nearer today, whether Enter
+  or a click opened it; before, Windows put the keyboard on the month's name, three Tabs from the
+  days. `DayPicker::today` states the program's today and gives the picker in a border the program
+  places; a picker given no today opens on the computer's. A date picker she presses takes the
+  keyboard, as a button does, so that closing its calendar returns her to it; before, the keyboard
+  went back to whatever she had pressed before, where her next Enter acted again.
 
 ## 0.4.0
 

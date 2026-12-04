@@ -339,6 +339,59 @@ fn the_refusal_says_the_day_that_is_not_offered() {
     );
 }
 
+#[test]
+fn the_day_a_border_carries_is_read_back_as_that_day() {
+    for today in crossed().into_iter().chain([day(2026, 3, 10)]) {
+        assert_eq!(stated(&carried(today)), Some(today));
+    }
+}
+
+#[test]
+fn an_identifier_that_carries_no_day_states_none() {
+    for identifier in [
+        "pamba.today.",
+        "pamba.today.2026-02-30",
+        "pamba.today.2026-2-01",
+        "pamba.today.2026-02-01-01",
+        "pamba.today.+026-02-01",
+        "pamba.copies.3",
+        "2026-02-01",
+        "",
+    ] {
+        assert_eq!(stated(identifier), None, "{identifier}");
+    }
+}
+
+#[test]
+fn a_calendar_opens_on_the_day_it_holds_wherever_today_is() {
+    let offered = (day(2026, 1, 1), day(2026, 12, 31));
+    for today in [day(2025, 6, 1), day(2026, 11, 21), day(2027, 2, 1)] {
+        assert_eq!(
+            opened_on(Some(day(2026, 3, 10)), offered, today),
+            day(2026, 3, 10)
+        );
+    }
+}
+
+#[test]
+fn a_calendar_holding_no_day_opens_on_today_where_today_is_offered() {
+    let offered = (day(2026, 1, 1), day(2026, 12, 31));
+    for today in [day(2026, 1, 1), day(2026, 11, 21), day(2026, 12, 31)] {
+        assert_eq!(opened_on(None, offered, today), today);
+    }
+}
+
+#[test]
+fn a_calendar_holding_no_day_opens_on_the_end_of_its_days_nearer_today() {
+    let offered = (day(2026, 12, 7), day(2026, 12, 20));
+    assert_eq!(opened_on(None, offered, a_saturday()), day(2026, 12, 7));
+    assert_eq!(opened_on(None, offered, day(2027, 1, 4)), day(2026, 12, 20));
+    let one = (day(2026, 12, 7), day(2026, 12, 7));
+    for today in [a_saturday(), day(2027, 1, 4)] {
+        assert_eq!(opened_on(None, one, today), day(2026, 12, 7));
+    }
+}
+
 /// Days of every kind the crossing must hold for: an ordinary one, a leap day, the first and the
 /// last a `CalendarDay` is of, and the days on which clocks change in the north and in the south.
 fn crossed() -> [CalendarDay; 10] {
