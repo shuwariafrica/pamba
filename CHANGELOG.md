@@ -73,6 +73,11 @@ so. -->
   stays where it stood, and her next press after a move is taken. Every menu is alike: a row's,
   where its folded acts stand, a press's, a thing's own and one in the window's title band. Before,
   the press chose the item, the second half of a double press that opened the menu included.
+- A panic while `run` runs, in the program's handling or in Pamba's, leaves its place and its first
+  words in the report Windows keeps of the program's end (the keys `Panic1At` and `Panic1Said`),
+  and the whole line with a backtrace in the debugger's output, before the panic hook the program
+  set is called. Before, a program with no hook of its own ended with no word anywhere: Windows
+  gives a program of its own subsystem no standard error.
 
 ## 0.4.0
 

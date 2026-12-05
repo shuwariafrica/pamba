@@ -108,6 +108,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ended"
+version = "0.5.0-alpha.1"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "fill"
 version = "0.5.0-alpha.1"
 dependencies = [

@@ -927,6 +927,13 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// step, and what it returns is brought onto the screen by changing only what differs. What
 /// in a drawing ends the program is in [`ui`](crate::ui)'s own documentation.
 ///
+/// A panic while it runs leaves its place and its first words in the report Windows keeps of the
+/// process's end (the keys `Panic1At` and `Panic1Said`, then `Panic2...` for the next), and the
+/// whole line with a backtrace in the debugger's output, before the panic hook that stood when
+/// `run` was called, which may be the program's own, is called. A panic in a callback cannot
+/// unwind through Windows, so the process then ends at that boundary, which panics a second time.
+/// `run` puts the earlier hook back as it returns.
+///
 /// # Errors
 ///
 /// [`Fault`] where WinUI could not start - the Windows App Runtime is neither beside the
@@ -938,6 +945,7 @@ where
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
+    let _kept = crate::ended::keep();
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,
