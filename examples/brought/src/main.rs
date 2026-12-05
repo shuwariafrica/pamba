@@ -3,11 +3,14 @@
 //!
 //! The day is twelve hours of 80 view pixels in a scrolling area 520 high, with a place from the
 //! fifth hour to the day's end over them: an empty border, Top-aligned, with a top margin. The
-//! start asks for the place to be brought into view, and so does "Back" after "Away" drew the day
-//! away. A card under the day opens a pane in the day's stead, and its step asks the keyboard onto
+//! start asks for the place to be brought into view, and for the keyboard on the card under the
+//! day, which is not the window's first stop; "Back" after "Away" drew the day away asks for the
+//! place again. A card under the day opens a pane in the day's stead, and its step asks the keyboard onto
 //! the pane's "Mark finished": Enter on the card takes the card out in the drawing that mounts the
-//! pane. "Card asking nowhere" opens the pane and asks the keyboard to a place no drawing gives.
-//! "Online" stands where a band's mark would. Each step is appended, a line each, to the file the
+//! pane. "Card asking nowhere" opens the pane and asks the keyboard to a place no drawing gives,
+//! in a window that begins at "Mark finished"; "Card asking nowhere, beginning nowhere" does the
+//! same in a window whose beginning no drawing gives either. "Online" stands where a band's mark
+//! would. Each step is appended, a line each, to the file the
 //! first argument names.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -40,6 +43,9 @@ mod shown {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     enum Place {
         AtHand,
+        /// The card under the day, which the start asks the keyboard to: not the window's first
+        /// stop.
+        Card,
         Away,
         /// The opened pane's foremost act.
         Next,
@@ -50,6 +56,8 @@ mod shown {
     struct Day {
         shown: bool,
         opened: bool,
+        /// Where the window says its keyboard begins.
+        begins: Place,
     }
 
     #[derive(Clone, Copy, Debug)]
@@ -59,6 +67,8 @@ mod shown {
         Open,
         /// Opens the pane and asks the keyboard to a place no drawing gives.
         OpenNowhere,
+        /// As `OpenNowhere`, with the window's beginning a place no drawing gives either.
+        OpenNowhereUnbegun,
     }
 
     #[derive(Debug)]
@@ -92,6 +102,14 @@ mod shown {
                     self.opened = true;
                     vec![
                         Effect::Note("opened, asking nowhere"),
+                        Effect::Focus(Place::Missing),
+                    ]
+                }
+                Message::OpenNowhereUnbegun => {
+                    self.opened = true;
+                    self.begins = Place::Missing;
+                    vec![
+                        Effect::Note("opened, asking nowhere, beginning nowhere"),
                         Effect::Focus(Place::Missing),
                     ]
                 }
@@ -191,8 +209,17 @@ mod shown {
                 .spacing(8.0)
                 .children(vec![
                     day,
-                    press("Card", Message::Open),
+                    Button::new()
+                        .automation_name("Card")
+                        .on_click(messages.message(Message::Open))
+                        .element_ref(&pamba_windows::named(Place::Card))
+                        .content("Card")
+                        .into(),
                     press("Card asking nowhere", Message::OpenNowhere),
+                    press(
+                        "Card asking nowhere, beginning nowhere",
+                        Message::OpenNowhereUnbegun,
+                    ),
                 ])
                 .into()
         } else {
@@ -205,6 +232,7 @@ mod shown {
                 .children(vec![presses.into(), work]),
         )
         .title("Brought")
+        .begins_at(day.begins)
     }
 
     pub(super) fn run() -> Result<(), Fault> {
@@ -216,8 +244,9 @@ mod shown {
             Day {
                 shown: true,
                 opened: false,
+                begins: Place::Next,
             },
-            vec![Effect::Focus(Place::Away), Effect::Bring],
+            vec![Effect::Focus(Place::Card), Effect::Bring],
             hand,
             view,
         )

@@ -218,7 +218,7 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
 /// so is an ask of a place where the keyboard already stands, which leaves it there; any other ask
 /// is the reactor's, whose answer may come later, more than once, or never. Gives whether the ask
 /// was made.
-fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
+pub(crate) fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
     if let Some(tag) = crate::choice::tag_of(control) {
         answer(crate::xaml::focus_choice(&tag));
         return true;
@@ -351,6 +351,21 @@ pub(crate) fn asks() -> u64 {
     NAMED.with_borrow(|named| named.as_ref().map_or(0, |named| named.places.asks()))
 }
 
+/// The reference the newest drawing has for `name`: its control's, else its place's.
+pub(crate) fn reference<K: Hash + Eq + 'static>(name: &K) -> Option<ElementRef> {
+    NAMED.with_borrow(|named| named.as_ref()?.places.reference(name))
+}
+
+/// Whether an ask is yet to be carried out: waiting for its drawing, for the window's content to
+/// take the keyboard, or for Windows' answer.
+pub(crate) fn pending() -> bool {
+    NAMED.with_borrow(|named| {
+        named.as_ref().is_some_and(|named| {
+            named.waits.is_some() || named.places.is_asked() || named.places.taken().is_some()
+        })
+    })
+}
+
 /// The name of the ask that waits for the drawing that follows it.
 pub(crate) fn asked() -> Option<Asked> {
     NAMED.with_borrow(|named| named.as_ref()?.places.asked().cloned())
@@ -461,9 +476,12 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// directly, by `ElementRef::request_focus_result`, is one the layer cannot tell from the person's
 /// own, so Enter after it within her double-press time presses what it brought under her hand.
 ///
-/// The keyboard stays where it is where no window of the program stands on this thread, where the
-/// drawing gives the name to nothing, where a place holds nothing that takes the keyboard, and
-/// where nothing asked can take it within that time.
+/// The keyboard stays where it is where no window of the program stands on this thread, where a
+/// place holds nothing that takes the keyboard, and where nothing asked can take it within that
+/// time. Where the drawing that follows gives the name to nothing, the program is told of it as a
+/// slip, [`AskedNotDrawn`](pamba::AskedNotDrawn), and the keyboard stays where it is; where that
+/// drawing also took out the control that held the keyboard, the keyboard goes where the window
+/// [begins](crate::Window::begins_at).
 ///
 /// ```no_run
 /// use pamba_windows::ui::CalendarDatePicker;
@@ -479,7 +497,13 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// // Where the program's effect is performed: the keyboard goes to the day's control.
 /// pamba_windows::focus(Place::Expiry);
 /// ```
+#[track_caller]
 pub fn focus<K: Hash + Eq + Debug + 'static>(name: K) {
+    ask_at(name, Location::caller());
+}
+
+/// The program asks at `at` for the keyboard at the place called `name`.
+pub(crate) fn ask_at<K: Hash + Eq + Debug + 'static>(name: K, at: &'static Location<'static>) {
     let replaced = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
         let before = named
@@ -488,7 +512,7 @@ pub fn focus<K: Hash + Eq + Debug + 'static>(name: K) {
             .or(named.places.taken())
             .cloned()
             .map(|before| (Rc::clone(&named.ended), before));
-        named.places.ask(name);
+        named.places.ask_at(name, at);
         named.waits = None;
         before
     });

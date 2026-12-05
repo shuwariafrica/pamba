@@ -3,24 +3,25 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::fmt::Debug;
+use std::hash::Hash;
 use std::mem;
 use std::panic::Location;
 use std::rc::Rc;
 
 use pamba::FrontNotGiven;
-use windows_reactor::{
-    Border, Component, ComponentContext, ElementRef, Grid, Key, View, ViewContext, keyed,
-};
+use windows_reactor::{Border, Component, ComponentContext, Grid, Key, View, ViewContext, keyed};
 
+use crate::begins::Begins;
 use crate::keys;
-use crate::xaml::deck::{Shown, part_tag, show, taken_out};
+use crate::xaml::deck::{Shown, coming, part_tag, show, taken_out};
 
 /// One part of a [`deck`]: its key, what it shows, and where the keyboard begins in it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     key: Rc<str>,
     view: View,
-    begin: Option<ElementRef>,
+    begin: Option<Begins>,
 }
 
 impl Part {
@@ -35,11 +36,15 @@ impl Part {
     }
 
     /// Where the keyboard begins when the part comes to the front holding no place of its own:
-    /// the program's foremost act in it, or its mark for more. Where `reference` names nothing
-    /// the drawing gives inside the part, the keyboard begins on the part's first stop.
+    /// the program's foremost act in it, or its mark for more, by the name its drawing gives
+    /// that control with [`named`](crate::named) or that place with [`place`](crate::place).
+    /// Where the drawing gives the name to nothing inside the part, the keyboard begins on the
+    /// part's first stop and the program is told, at that moment, of a
+    /// [`BeginningNotDrawn`](pamba::BeginningNotDrawn).
+    #[track_caller]
     #[must_use]
-    pub fn begins_at(mut self, reference: &ElementRef) -> Self {
-        self.begin = Some(reference.clone());
+    pub fn begins_at<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
+        self.begin = Some(Begins::new(name, Location::caller()));
         self
     }
 }
@@ -49,6 +54,20 @@ impl Part {
 pub struct Deck {
     front: Option<Rc<str>>,
     parts: Rc<[Part]>,
+    brought: Option<u64>,
+}
+
+impl Deck {
+    /// How many times her own acts have brought a part of this deck forward, as the program
+    /// counts them. A drawing in which the count has moved since the drawing before takes the
+    /// keyboard into the part in front. The program moves it at each act of hers that brings a
+    /// part forward, a press or a key, and not at news, nor at her typing elsewhere that changes
+    /// what is in front: a field she types in keeps the keyboard.
+    #[must_use]
+    pub fn brought(mut self, count: u64) -> Self {
+        self.brought = Some(count);
+        self
+    }
 }
 
 /// A deck of `parts` showing the part `front`: an open item in a pane, the day among them.
@@ -57,14 +76,17 @@ pub struct Deck {
 /// field's text and caret and selection, the keyboard's place in it and a document's engine. The
 /// part in front is shown; the others are out of sight, out of the keyboard's order and out of a
 /// screen reader's tree, by Windows' own `Visibility`. A part whose key is not given again is
-/// taken out. A part given as a component whose input is unchanged costs nothing at a drawing.
+/// taken out. A part is given as plain views: a component's own view is drawn after the window's
+/// drawing, and the names, places, keys and documents it gives are kept by none.
 ///
 /// When a part comes to the front, it is laid out and the keyboard taken into it before the part
 /// that leaves is put out of sight, so a screen reader hears one move: to the last place the
 /// keyboard held in that part, where it still stands, else to where the part
 /// [begins](Part::begins_at), else to the part's first stop. The keyboard is taken there where it
-/// stood in the part that leaves, or where the person's own input brought the part forward. A
-/// part brought forward by news leaves the keyboard where it stands.
+/// stood in the part that leaves, and where the program's count of her acts
+/// [moved](Deck::brought) in the drawing. Windows' own move off a control the same drawing takes
+/// out is held back until then, so a part taken out with the keyboard in it is heard once, at the
+/// part that comes forward. Otherwise the keyboard stays where it stands.
 ///
 /// The first part given a key keeps it, and each later part of that key is left out. A key in
 /// front that no part is given shows nothing of the deck. Each is a slip, told to the program
@@ -85,7 +107,11 @@ pub fn deck(front: impl AsRef<str>, parts: impl IntoIterator<Item = Part>) -> De
         not_given(at, front);
         None
     };
-    Deck { front, parts }
+    Deck {
+        front,
+        parts,
+        brought: None,
+    }
 }
 
 impl From<Deck> for View {
@@ -135,9 +161,12 @@ impl Component for Drawn {
                 )
             })
             .collect();
+        // Before the drawing is applied, so that Windows' move off what it takes out is held.
+        coming(&self.tag, input.brought);
         let shown = Shown {
             deck: Rc::clone(&self.tag),
             front: input.front.clone(),
+            brought: input.brought,
             parts: input
                 .parts
                 .iter()

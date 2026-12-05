@@ -1,12 +1,16 @@
-//! A deck of a day, a visit and a receipt, on a desktop.
+//! A deck of a day, a visit, a receipt and notes, on a desktop.
 //!
-//! The day is forty rows in a scrolling area; the visit is a field and its foremost act, "Mark
-//! finished", where the part begins; the receipt is a document Windows' web view shows. One is in
-//! front. Above the deck: "Show day", "Show visit" and "Show receipt", which bring a part forward
-//! as her presses do; "Day by news", which brings the day forward 1.5 s later as news would; and a
-//! field, "Outside", beside the deck. Inside each part, "Next" brings the next part forward from
-//! within it. Each step, and each time the document stands, is appended, a line each, to the file
-//! the first argument names.
+//! The day is forty rows in a scrolling area; the visit is a field, its foremost act "Mark
+//! finished", where the part begins, and "Close", which takes the visit out and brings the day
+//! forward as Ctrl+W would; the receipt is a document Windows' web view shows, and begins at "Mark
+//! finished", which is drawn in the visit and not in it; the notes begin at a name drawn nowhere.
+//! One is in front. Above the deck: "Show day", "Show visit", "Show receipt" and "Show notes",
+//! which bring a part forward as her presses do and move the deck's count of her acts; "Day by
+//! news", which brings the day forward 1.5 s later as news would; and a field, "Outside", where
+//! typing a part's number (1 the day, 2 the visit, 3 the receipt, 4 the notes) brings that part
+//! forward as finding it would, with no count moved. Inside
+//! each part, "Next" brings the next part forward from within it. Each step, each slip told and
+//! each time the document stands is appended, a line each, to the file the first argument names.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -25,15 +29,15 @@ mod shown {
     use std::fs::OpenOptions;
     use std::io::Write as _;
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::time::Duration;
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, ElementRef, Orientation, Part, ScrollViewer, StackPanel, TextBox,
-        Thickness, View, deck,
+        Border, Button, Orientation, Part, ScrollViewer, StackPanel, TextBox, Thickness, View, deck,
     };
-    use pamba_windows::{Fault, Messages, Unshown, Window};
+    use pamba_windows::{Fault, Messages, Told, Unshown, Window};
 
     const RECEIPT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
         <title>Receipt 0042</title></head><body><h1>Receipt 0042</h1>\
@@ -42,11 +46,21 @@ mod shown {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     struct Paper;
 
+    /// The names the drawing gives the places parts begin at.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    enum Spot {
+        /// The visit's foremost act.
+        Mark,
+        /// A name no drawing gives.
+        Nowhere,
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Front {
         Day,
         Visit,
         Receipt,
+        Notes,
     }
 
     impl Front {
@@ -55,6 +69,7 @@ mod shown {
                 Self::Day => "day",
                 Self::Visit => "visit",
                 Self::Receipt => "receipt",
+                Self::Notes => "notes",
             }
         }
 
@@ -62,22 +77,42 @@ mod shown {
             match self {
                 Self::Day => Self::Visit,
                 Self::Visit => Self::Receipt,
-                Self::Receipt => Self::Day,
+                Self::Receipt | Self::Notes => Self::Day,
+            }
+        }
+
+        fn numbered(text: &str) -> Option<Self> {
+            match text {
+                "1" => Some(Self::Day),
+                "2" => Some(Self::Visit),
+                "3" => Some(Self::Receipt),
+                "4" => Some(Self::Notes),
+                _ => None,
             }
         }
     }
 
     struct Desk {
         front: Front,
+        /// How many times her acts have brought a part forward.
+        brought: u64,
+        /// Whether the visit is open: "Close" takes it out of the deck.
+        visit_open: bool,
         receipt: Arc<[u8]>,
-        /// Where the visit begins, kept from one drawing to the next.
-        begin: ElementRef,
     }
 
     #[derive(Clone, Debug)]
     enum Message {
+        /// Her act brings a part forward.
         Show(Front),
+        /// News brings a part forward.
+        Brought(Front),
         DayByNews,
+        /// She typed in "Outside".
+        Typed(String),
+        /// She closed the visit.
+        Close,
+        Told(String),
         Shown(Result<(), Unshown>),
     }
 
@@ -97,9 +132,29 @@ mod shown {
             match message {
                 Message::Show(front) => {
                     self.front = front;
+                    self.brought += 1;
+                    self.visit_open |= front == Front::Visit;
                     vec![Effect::Note(format!("front {}", front.key()))]
                 }
+                Message::Brought(front) => {
+                    self.front = front;
+                    vec![Effect::Note(format!("front {} by news", front.key()))]
+                }
                 Message::DayByNews => vec![Effect::Later(Front::Day)],
+                Message::Typed(text) => match Front::numbered(&text) {
+                    Some(front) if front != self.front => {
+                        self.front = front;
+                        vec![Effect::Note(format!("front {} by typing", front.key()))]
+                    }
+                    _ => Vec::new(),
+                },
+                Message::Close => {
+                    self.visit_open = false;
+                    self.front = Front::Day;
+                    self.brought += 1;
+                    vec![Effect::Note("visit closed, front day".to_owned())]
+                }
+                Message::Told(line) => vec![Effect::Note(format!("told: {line}"))],
                 Message::Shown(Ok(())) => vec![Effect::Note("the document stands".to_owned())],
                 Message::Shown(Err(why)) => vec![Effect::Note(format!("not shown: {why}"))],
             }
@@ -135,7 +190,7 @@ mod shown {
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_millis(1500));
                         // Where the loop has ended there is no window to tell.
-                        let _ = messages.send(Message::Show(front));
+                        let _ = messages.send(Message::Brought(front));
                     });
                 }
             }
@@ -167,10 +222,14 @@ mod shown {
                 press("Show day".to_owned(), Message::Show(Front::Day)),
                 press("Show visit".to_owned(), Message::Show(Front::Visit)),
                 press("Show receipt".to_owned(), Message::Show(Front::Receipt)),
+                press("Show notes".to_owned(), Message::Show(Front::Notes)),
                 press("Day by news".to_owned(), Message::DayByNews),
                 TextBox::new()
                     .width(200.0)
                     .automation_name("Outside")
+                    .on_text_changed(
+                        messages.callback(|text: Rc<str>| Message::Typed(text.to_string())),
+                    )
                     .into(),
             ]);
         let rows: Vec<View> = std::iter::once(next(Front::Day))
@@ -184,10 +243,11 @@ mod shown {
             TextBox::new().width(300.0).automation_name("Words").into(),
             Button::new()
                 .automation_name("Mark finished")
-                .element_ref(&desk.begin)
+                .element_ref(&pamba_windows::named(Spot::Mark))
                 .on_click(messages.press(Message::Show(Front::Day)))
                 .content("Mark finished")
                 .into(),
+            press("Close".to_owned(), Message::Close),
             next(Front::Visit),
         ]);
         let receipt = StackPanel::new().spacing(8.0).children(vec![
@@ -202,14 +262,23 @@ mod shown {
                 )
                 .into(),
         ]);
+        let notes = StackPanel::new().spacing(8.0).children(vec![
+            press("Note".to_owned(), Message::Show(Front::Notes)),
+            next(Front::Notes),
+        ]);
         let parts = deck(
             desk.front.key(),
             [
-                Part::new(Front::Day.key(), day),
-                Part::new(Front::Visit.key(), visit).begins_at(&desk.begin),
-                Part::new(Front::Receipt.key(), receipt),
-            ],
-        );
+                Some(Part::new(Front::Day.key(), day)),
+                desk.visit_open
+                    .then(|| Part::new(Front::Visit.key(), visit).begins_at(Spot::Mark)),
+                Some(Part::new(Front::Receipt.key(), receipt).begins_at(Spot::Mark)),
+                Some(Part::new(Front::Notes.key(), notes).begins_at(Spot::Nowhere)),
+            ]
+            .into_iter()
+            .flatten(),
+        )
+        .brought(desk.brought);
         Window::new(
             StackPanel::new()
                 .spacing(12.0)
@@ -217,6 +286,7 @@ mod shown {
                 .children(vec![presses.into(), parts.into()]),
         )
         .title("Deck")
+        .on_told(messages.callback(|told: Told| Message::Told(told.to_string())))
     }
 
     pub(super) fn run() -> Result<(), Fault> {
@@ -225,8 +295,9 @@ mod shown {
             .map_or_else(|| PathBuf::from("deck.log"), PathBuf::from);
         let desk = Desk {
             front: Front::Day,
+            brought: 0,
+            visit_open: true,
             receipt: Arc::from(RECEIPT.as_bytes()),
-            begin: ElementRef::new(),
         };
         pamba_windows::run(desk, Vec::new(), Hand { log }, view)
     }

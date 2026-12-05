@@ -1835,6 +1835,16 @@ impl GettingFocusEventArgs {
             .map(|| result__)
         }
     }
+    pub fn TryCancel(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).TryCancel)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn TrySetNewFocusedElement<P0>(&self, element: P0) -> windows_core::Result<bool>
     where
         P0: windows_core::Param<DependencyObject>,
@@ -2959,7 +2969,8 @@ pub struct IGettingFocusEventArgs_Vtbl {
     Cancel: usize,
     SetCancel: usize,
     CorrelationId: usize,
-    TryCancel: usize,
+    pub TryCancel:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     pub TrySetNewFocusedElement: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,

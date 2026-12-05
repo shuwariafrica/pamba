@@ -29,6 +29,7 @@ mod acts;
 mod ahead;
 mod appearance;
 mod arrive;
+mod begins;
 mod beside;
 mod choice;
 mod clipboard;
@@ -67,7 +68,7 @@ pub use document::{
     Copies, Document, PageOrientation, Pages, Print, Printer, Unprinted, Unshown, document, print,
 };
 pub use hold::Held;
-pub use host::{Fault, Messages, run, slips};
+pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{focus, named};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;

@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Debug};
+use std::hash::Hash;
 use std::num::NonZeroUsize;
+use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -870,6 +872,8 @@ where
         // what else decides how Windows draws and tells the program of the two as one fact.
         copies::told_by(window.copied);
         self.told.replace(window.told);
+        crate::told::hold(self.told.borrow().clone());
+        crate::xaml::begins_at(window.begin);
         // A program's callback sends a message, and the reactor is inside this drawing's call
         // while the view runs: a slip is told once the drawing stands.
         if !slips.is_empty() {
@@ -922,6 +926,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         window_thread::gone();
         document::gone();
         deck::gone();
+        crate::told::hold(None);
         self.threads.end();
     }
 }
@@ -1003,11 +1008,58 @@ pub fn slips<P, M: 'static>(
     program: &P,
     view: impl FnOnce(&P, &Messages<M>) -> Window,
 ) -> Vec<Slip> {
+    drawn_slips(program, view, || ())
+}
+
+/// The slips of the drawing of `view` over `program` that follows a step's ask for the keyboard
+/// at the place called `asked`, made as [`slips`] makes them: among them, where the drawing gives
+/// that name to no control and no place, an [`AskedNotDrawn`](pamba::AskedNotDrawn) that says
+/// where the case asked. What a case calls for each step a program's walk takes that asks for the
+/// keyboard, with the drawing that step leads to.
+///
+/// ```
+/// use pamba::Slip;
+/// use pamba_windows::ui::{Border, Button, StackPanel};
+/// use pamba_windows::{Messages, Window, named, place, slips_asking};
+///
+/// fn view(_: &(), _: &Messages<()>) -> Window {
+///     let pay = Button::new().content("Pay").element_ref(&named("pay"));
+///     let till = place("till", Border::new());
+///     Window::new(StackPanel::new().children([pay.into(), till.into()]))
+/// }
+///
+/// // A control and a place each hold an ask.
+/// assert_eq!(slips_asking(&(), "pay", view), []);
+/// assert_eq!(slips_asking(&(), "till", view), []);
+/// let told = slips_asking(&(), "receipt", view);
+/// let [Slip::AskedNotDrawn(missed)] = told.as_slice() else {
+///     unreachable!("the drawing gives \"receipt\" to nothing");
+/// };
+/// assert_eq!(missed.name, "\"receipt\"");
+/// ```
+#[track_caller]
+pub fn slips_asking<P, M: 'static, K: Hash + Eq + Debug + 'static>(
+    program: &P,
+    asked: K,
+    view: impl FnOnce(&P, &Messages<M>) -> Window,
+) -> Vec<Slip> {
+    let at = Location::caller();
+    drawn_slips(program, view, move || named::ask_at(asked, at))
+}
+
+/// One drawing's slips, made apart from any window on the thread, after `ask` has made whatever
+/// ask the drawing follows.
+fn drawn_slips<P, M: 'static>(
+    program: &P,
+    view: impl FnOnce(&P, &Messages<M>) -> Window,
+    ask: impl FnOnce(),
+) -> Vec<Slip> {
     let messages = Messages {
         sender: None,
         news: 0,
     };
     named::apart(|| {
+        ask();
         copies::apart(|| {
             arrive::apart(|| {
                 keys::apart(|| {

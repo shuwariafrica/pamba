@@ -8,15 +8,19 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use windows_core::{IInspectable, Interface as _, Weak};
-use windows_reactor::ElementRef;
 
 use super::bindings::{
     AutomationProperties, DependencyObject, FocusManager, FocusState, UIElement, Visibility,
     VisualTreeHelper,
 };
 use super::{root, seen, tagged, when_reached};
+use crate::begins::Begins;
 
 thread_local! {
+    /// By a deck's tag, the program's count of her acts its last drawing stood with.
+    static BROUGHT: RefCell<HashMap<Rc<str>, u64>> = RefCell::new(HashMap::new());
+    /// The tag of each deck whose carry waits for the drawing being applied.
+    static CARRY_WAITS: RefCell<HashSet<Rc<str>>> = RefCell::new(HashSet::new());
     /// The tag of each part of each deck the drawings give.
     static PARTS: RefCell<HashSet<Rc<str>>> = RefCell::new(HashSet::new());
     /// By a part's tag, the element that last held the keyboard inside it.
@@ -54,7 +58,8 @@ pub(crate) fn landed(element: &IInspectable) {
 pub(crate) struct Shown {
     pub(crate) deck: Rc<str>,
     pub(crate) front: Option<Rc<str>>,
-    pub(crate) parts: Vec<(Rc<str>, Option<ElementRef>)>,
+    pub(crate) parts: Vec<(Rc<str>, Option<Begins>)>,
+    pub(crate) brought: Option<u64>,
 }
 
 /// The tag of the part `key` of the deck tagged `deck`.
@@ -62,11 +67,32 @@ pub(crate) fn part_tag(deck: &str, key: &str) -> Rc<str> {
     Rc::from(format!("{deck}/{key}"))
 }
 
-/// Whether the keyboard is taken into the part brought forward: where it stood in a part that
-/// leaves, or where her own input brought the part forward. News that brings a part forward
-/// leaves the keyboard where she has it.
-fn carries(stood_in_leaving: bool, made_by_her: bool) -> bool {
-    stood_in_leaving || made_by_her
+/// Whether the keyboard is taken into the part in front: where it stood in a part that leaves, or
+/// where the program's count of her acts moved. News, and her typing in a field outside the deck,
+/// leave the keyboard where she has it.
+fn carries(stood_in_leaving: bool, moved: bool) -> bool {
+    stood_in_leaving || moved
+}
+
+/// Whether the program's count of her acts moved between the drawing before and this one. A deck's
+/// first drawing, and a program that keeps no count, move nothing.
+fn moved(before: Option<u64>, now: Option<u64>) -> bool {
+    matches!((before, now), (Some(before), Some(now)) if before != now)
+}
+
+/// The drawing of the deck tagged `deck` is made with the program's count `brought`: where it moved,
+/// the deck's carry waits for this drawing to stand, and Windows' move off what the drawing takes
+/// out is held back until the keyboard lands.
+pub(crate) fn coming(deck: &Rc<str>, brought: Option<u64>) {
+    let before = BROUGHT.with_borrow(|counts| counts.get(deck).copied());
+    if moved(before, brought) {
+        CARRY_WAITS.with_borrow_mut(|waits| waits.insert(Rc::clone(deck)));
+    }
+}
+
+/// Whether a deck's carry waits for the drawing being applied.
+pub(crate) fn carry_waits() -> bool {
+    CARRY_WAITS.with_borrow(|waits| !waits.is_empty())
 }
 
 fn within(element: &DependencyObject, part: &DependencyObject) -> bool {
@@ -115,21 +141,32 @@ pub(crate) fn show(shown: &Shown) {
         leaving.push(part);
     }
     forget_dropped(shown);
-    let collapse = move || {
+    let before = BROUGHT.with_borrow(|counts| counts.get(&shown.deck).copied());
+    let moved = moved(before, shown.brought);
+    if let Some(count) = shown.brought {
+        BROUGHT.with_borrow_mut(|counts| counts.insert(Rc::clone(&shown.deck), count));
+    }
+    // Windows' move off what the drawing took out was held back for this carry: it is let go
+    // once the keyboard has landed, or where it does not land, goes on as without the carry.
+    let waited = CARRY_WAITS.with_borrow_mut(|waits| waits.remove(&shown.deck));
+    let collapse = move |landed: bool| {
         for part in &leaving {
             // Where XAML refuses, the part stays in sight, and nothing else is lost.
             let _ = part.SetVisibility(Visibility::Collapsed);
         }
+        if waited {
+            super::ask_ended(landed);
+        }
     };
     let Some((tag, part, begin)) = front else {
-        collapse();
+        collapse(false);
         return;
     };
     let _ = part.SetVisibility(Visibility::Visible);
     // A part just shown is not laid out, and refuses the keyboard until it is.
     let _ = part.UpdateLayout();
-    if !carries(stood_in_leaving, seen::made_by_her()) {
-        collapse();
+    if !carries(stood_in_leaving, moved) {
+        collapse(false);
         return;
     }
     let asking = seen::asking();
@@ -145,40 +182,19 @@ pub(crate) fn show(shown: &Shown) {
     if let Some(element) = remembered {
         let _ = element.Focus(FocusState::Programmatic);
         drop(asking);
-        collapse();
+        collapse(true);
         return;
     }
-    let first = |part: &UIElement| {
-        let _ = FocusManager::FindFirstFocusableElement(part)
+    let inside = part.clone();
+    let first = move || {
+        let _ = FocusManager::FindFirstFocusableElement(&part)
             .ok()
             .and_then(|first| first.cast::<UIElement>().ok())
             .map(|first| first.Focus(FocusState::Programmatic));
     };
-    let Some(begin) = begin else {
-        first(&part);
-        drop(asking);
-        collapse();
-        return;
-    };
-    // The reactor answers the ask for the beginning, later or never: the part that leaves stays
-    // in sight until it does, and the answer is taken once.
-    let pending = Rc::new(RefCell::new(Some((part.clone(), asking, collapse))));
-    let answered = Rc::clone(&pending);
-    let queued = begin.request_focus_result(move |result| {
-        let Some((part, asking, collapse)) = answered.borrow_mut().take() else {
-            return;
-        };
-        if !matches!(result, Ok(true)) {
-            first(&part);
-        }
-        drop(asking);
-        collapse();
+    super::begin_at(begin.as_ref(), Some(&inside), asking, first, move || {
+        collapse(true);
     });
-    if !queued && let Some((part, asking, collapse)) = pending.borrow_mut().take() {
-        first(&part);
-        drop(asking);
-        collapse();
-    }
 }
 
 /// Knows each part the drawing of the deck `shown` gives, and forgets each part, with the
@@ -204,9 +220,12 @@ fn forget_dropped(shown: &Shown) {
     LAST.with_borrow_mut(|last| last.retain(|tag, _| given(tag)));
 }
 
-/// The deck tagged `deck` has been taken out of the window: its parts and their places are
-/// forgotten. Where the thread is ending and has dropped them already, there is nothing to forget.
+/// The deck tagged `deck` has been taken out of the window: its parts and their places, its count
+/// and its carry are forgotten. Where the thread is ending and has dropped them already, there is
+/// nothing to forget.
 pub(crate) fn taken_out(deck: &str) {
+    let _ = BROUGHT.try_with(|counts| counts.borrow_mut().remove(deck));
+    let _ = CARRY_WAITS.try_with(|waits| waits.borrow_mut().remove(deck));
     let prefix = format!("{deck}/");
     let _ = PARTS.try_with(|parts| parts.borrow_mut().retain(|tag| !tag.starts_with(&prefix)));
     let _ = LAST.try_with(|last| {
@@ -216,13 +235,15 @@ pub(crate) fn taken_out(deck: &str) {
 
 /// The window has gone: no part is known, nor its place remembered.
 pub(crate) fn gone() {
+    BROUGHT.with_borrow_mut(HashMap::clear);
+    CARRY_WAITS.with_borrow_mut(HashSet::clear);
     PARTS.with_borrow_mut(HashSet::clear);
     LAST.with_borrow_mut(HashMap::clear);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::carries;
+    use super::{carries, moved};
 
     #[test]
     fn the_keyboard_is_taken_into_the_front_where_it_stood_in_a_part_that_leaves() {
@@ -231,12 +252,29 @@ mod tests {
     }
 
     #[test]
-    fn the_keyboard_is_taken_into_the_front_her_own_input_brought_forward() {
+    fn the_keyboard_is_taken_into_the_front_where_the_programs_count_of_her_acts_moved() {
         assert!(carries(false, true));
     }
 
     #[test]
-    fn news_that_brings_a_part_forward_leaves_the_keyboard_where_she_has_it() {
+    fn news_or_her_typing_elsewhere_that_brings_a_part_forward_leaves_the_keyboard_where_it_is() {
         assert!(!carries(false, false));
+    }
+
+    #[test]
+    fn a_count_moves_where_it_differs_from_the_drawing_before() {
+        assert!(moved(Some(3), Some(4)));
+        assert!(moved(Some(4), Some(3)), "a count set back is a move too");
+    }
+
+    #[test]
+    fn a_count_unchanged_a_decks_first_drawing_and_no_count_move_nothing() {
+        assert!(!moved(Some(3), Some(3)));
+        assert!(
+            !moved(None, Some(1)),
+            "a deck's first drawing carried the keyboard"
+        );
+        assert!(!moved(Some(1), None));
+        assert!(!moved(None, None));
     }
 }

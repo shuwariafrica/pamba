@@ -12,23 +12,40 @@ so. -->
   look.
 - `pamba_windows::ui::deck` keeps parts of a program in the window, each by its key while that
   key is given, and shows the part in front. A part out of sight keeps its scroll, its fields'
-  text and selection and the keyboard's place in it. When her own input brings a part forward, or
-  the keyboard stood in the part that leaves, the keyboard goes to the last place it held in the
-  part, else to where the part `begins_at`, else to its first stop, and a screen reader hears that
-  one move. A part that news brings forward leaves the keyboard where it is. Of two parts given
-  one key the first keeps it and the second is told as `GivenTwice` to the new `GivenTo::Part`; a
-  front no part has shows nothing and is told as the new `Slip::FrontNotGiven`. A `match` on
-  `GivenTo` takes an arm for `Part`.
+  text and selection and the keyboard's place in it. Where the program's count of her acts,
+  `Deck::brought`, moves in a drawing, or the keyboard stood in the part that leaves, the keyboard
+  goes to the last place it held in the part in front, else to where the part `begins_at`, else to
+  its first stop, and a screen reader hears that one move, a part taken out with the keyboard in
+  it included. News, and her typing in a field outside the deck, leave the keyboard where it is.
+  Of two parts given one key the first keeps it and the second is told as `GivenTwice` to the new
+  `GivenTo::Part`; a front no part has shows nothing and is told as the new `Slip::FrontNotGiven`.
+  A `match` on `GivenTo` takes an arm for `Part`.
+- `Part::begins_at` and `Window::begins_at` name where the keyboard begins, by the name the
+  drawing gives that control with `named` or that place with `place`: the program's foremost act
+  in what is in front, or its mark for more. A part's beginning is taken inside that part alone.
+  The window's is taken when it first shows with no step's ask waiting, and when a step's ask
+  comes to nothing in a drawing that took out the control holding the keyboard; where the window's
+  is not drawn either, the keyboard goes to the stop after that control, else to the window's
+  first stop. A beginning whose name nothing drawn where it may begin holds is told, as it is
+  taken, as the new `Slip::BeginningNotDrawn`, and the keyboard goes as without one.
+- A step's ask for a place that the drawing following it gives to no control and no place is
+  told to the program once, as the new `Slip::AskedNotDrawn`, with where the step asked.
+  `pamba_windows::slips_asking` gives the slips of the drawing that follows an ask, with no
+  window, for a case that walks a program's steps. `Places::ask_at` takes where the ask was
+  made, as `Places::named` does; `Places::ask` and `pamba_windows::focus` take their caller's.
+  `Places::reference` gives the reference the newest drawing has for a name.
+- A window that first shows with a step's ask for the keyboard waiting, or with its beginning
+  stated, gives the keyboard there first: a screen reader no longer hears Windows' first stop
+  before it.
 
 ### Fixes to 0.5.0-alpha.1
 
 - `bring_into_view` brings a place into view where the step's drawing also mounts the scrolling
   area that holds it, as a pane or a day drawn anew. Before, such an ask came to nothing.
 - A step's ask for the keyboard holds where the same drawing takes out the control that held the
-  keyboard: the keyboard goes to the place asked, and a screen reader hears that move alone. Where
-  the ask comes to nothing, the keyboard goes where Windows would have taken it from the control
-  taken out, else to the window's first stop. Before, the ask was given up and the keyboard was
-  left on the window's next stop.
+  keyboard: the keyboard goes to the place asked, and a screen reader hears that move alone; where
+  the ask comes to nothing, it goes as `Window::begins_at` says. Before, the ask was given up and
+  the keyboard was left on the window's next stop.
 
 ## 0.5.0-alpha.1
 
