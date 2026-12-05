@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::panic::Location;
 
-use pamba::Places;
+use pamba::{Places, Slip};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Place {
@@ -27,8 +27,28 @@ fn draw(places: &mut Places<u32>, made: &Made, names: &[Place]) -> Vec<u32> {
         .iter()
         .map(|name| places.named(*name, Location::caller(), || made.next()))
         .collect();
-    assert_eq!(places.end(), [], "a name was told as given twice");
+    let told = places.end();
+    assert!(
+        no_name_twice(&told),
+        "a name was told as given twice: {told:?}"
+    );
     references
+}
+
+/// Whether no slip among `told` is a name given twice: what a walk of asks and drawings that
+/// gives each name once expects, whatever it tells of its asks.
+fn no_name_twice(told: &[Slip]) -> bool {
+    !told.iter().any(|slip| matches!(slip, Slip::GivenTwice(_)))
+}
+
+/// The names of the asks `told` says came to nothing.
+fn not_drawn(told: &[Slip]) -> Vec<&str> {
+    told.iter()
+        .filter_map(|slip| match slip {
+            Slip::AskedNotDrawn(missed) => Some(missed.name.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[test]
@@ -281,7 +301,11 @@ fn give(
         }
         Gives::Nothing => (None, None),
     };
-    assert_eq!(places.end(), [], "a name was told as given twice");
+    let told = places.end();
+    assert!(
+        no_name_twice(&told),
+        "a name was told as given twice: {told:?}"
+    );
     got
 }
 
@@ -493,4 +517,74 @@ fn two_asks_made_with_equal_names_are_told_apart() {
     );
     assert!(first.is(&first.clone()));
     assert_eq!(format!("{second:?}"), "Pay");
+}
+
+/// One drawing that gives each of `names`, and what it tells.
+fn draw_telling(places: &mut Places<u32>, made: &Made, names: &[Place]) -> Vec<Slip> {
+    places.begin();
+    for name in names {
+        let _ = places.named(*name, Location::caller(), || made.next());
+    }
+    places.end()
+}
+
+#[test]
+fn an_ask_the_drawing_after_it_gives_a_control_tells_nothing() {
+    let (mut places, made) = (Places::new(), Made::default());
+    places.ask(Place::Pay);
+    assert_eq!(draw_telling(&mut places, &made, &[Place::Pay]), []);
+}
+
+#[test]
+fn an_ask_the_drawing_after_it_gives_a_place_alone_tells_nothing() {
+    let (mut places, made) = (Places::new(), Made::default());
+    places.ask(Place::Pay);
+    places.begin();
+    let _ = places.place(Place::Pay, Location::caller(), || made.next());
+    assert_eq!(places.end(), []);
+}
+
+#[test]
+fn an_ask_the_drawing_after_it_gives_nothing_is_told_once_with_where_it_was_asked() {
+    let (mut places, made) = (Places::new(), Made::default());
+    let asked = Location::caller();
+    places.ask_at(Place::Pay, asked);
+    let told = draw_telling(&mut places, &made, &[Place::Find]);
+    let [Slip::AskedNotDrawn(missed)] = told.as_slice() else {
+        panic!("not one ask told as not drawn: {told:?}");
+    };
+    assert_eq!((missed.name.as_str(), missed.at), ("Pay", asked));
+    // A drawing made again before the ask is taken does not tell it again.
+    assert_eq!(draw_telling(&mut places, &made, &[Place::Find]), []);
+    // A new ask is judged by the drawing that follows it.
+    places.ask(Place::Pay);
+    assert_eq!(
+        not_drawn(&draw_telling(&mut places, &made, &[Place::Find])),
+        ["Pay"]
+    );
+}
+
+#[test]
+fn a_drawing_with_no_ask_waiting_tells_no_ask() {
+    let (mut places, made) = (Places::new(), Made::default());
+    places.ask(Place::Pay);
+    let _ = draw_telling(&mut places, &made, &[Place::Pay]);
+    let _ = places.take_asked();
+    assert_eq!(draw_telling(&mut places, &made, &[Place::Find]), []);
+}
+
+#[test]
+fn the_reference_of_a_name_is_its_control_else_its_place_in_the_newest_drawing() {
+    let (mut places, made) = (Places::new(), Made::default());
+    let (control, place) = give(&mut places, &made, Place::Pay, Gives::Both);
+    assert_eq!(places.reference(&Place::Pay), control);
+    let (_, place_alone) = give(&mut places, &made, Place::Pay, Gives::Place);
+    assert_ne!(place_alone, None);
+    assert_eq!(places.reference(&Place::Pay), place_alone);
+    assert_eq!(
+        place_alone, place,
+        "a place given again kept no reference of its own"
+    );
+    give(&mut places, &made, Place::Pay, Gives::Nothing);
+    assert_eq!(places.reference(&Place::Pay), None);
 }

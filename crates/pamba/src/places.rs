@@ -298,6 +298,67 @@ impl fmt::Display for FrontNotGiven {
     }
 }
 
+/// A place a step asked for that the drawing following the ask gave to no control and no place:
+/// the ask comes to nothing. The drawer still does what it does for an ask that comes to nothing,
+/// and the program is told, since its step asked for what its drawing does not draw.
+///
+/// ```
+/// use std::panic::Location;
+///
+/// use pamba::{Places, Slip};
+///
+/// let mut places = Places::new();
+/// let asked = Location::caller();
+/// places.ask_at("receipt", asked);
+/// places.begin();
+/// let _ = places.named("pay", Location::caller(), || "the press that pays");
+/// let told = places.end();
+/// let [Slip::AskedNotDrawn(missed)] = told.as_slice() else {
+///     unreachable!("the ask's name was given to nothing");
+/// };
+/// assert_eq!((missed.name.as_str(), missed.at), ("\"receipt\"", asked));
+/// assert_eq!(places.take_asked(), None);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedNotDrawn {
+    /// The name asked for, as its `Debug` writes it.
+    pub name: String,
+    /// Where the program asked for it.
+    pub at: &'static Location<'static>,
+}
+
+impl fmt::Display for AskedNotDrawn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a step asked at {} for {}, and the drawing that followed gave that name to no control and no place: the ask came to nothing",
+            self.at, self.name
+        )
+    }
+}
+
+/// A beginning a window or a part of one was given by a name, taken at a moment when no drawing
+/// gives that name where it may begin: to no control and no place, or, for a part, to none inside
+/// that part. The keyboard goes where it goes without a beginning, and the program is told, since
+/// its drawing names a beginning it does not draw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BeginningNotDrawn {
+    /// The name the beginning was given, as its `Debug` writes it.
+    pub name: String,
+    /// Where the program's drawing gave it.
+    pub at: &'static Location<'static>,
+}
+
+impl fmt::Display for BeginningNotDrawn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the beginning given at {} names {}, which nothing drawn where it may begin holds: the keyboard went where it goes without one",
+            self.at, self.name
+        )
+    }
+}
+
 /// A slip in a program's drawing, which the places found and did not let end the program.
 ///
 /// A drawer gets these from [`Places::end`] and tells its program of each once the drawing
@@ -343,6 +404,10 @@ pub enum Slip {
     GivenTwice(GivenTwice),
     /// A key put in front of a deck that none of its parts was given.
     FrontNotGiven(FrontNotGiven),
+    /// A place a step asked for that the drawing following the ask gave to nothing.
+    AskedNotDrawn(AskedNotDrawn),
+    /// A beginning by a name that nothing drawn where it may begin holds, when it was taken.
+    BeginningNotDrawn(BeginningNotDrawn),
 }
 
 impl fmt::Display for Slip {
@@ -350,6 +415,8 @@ impl fmt::Display for Slip {
         match self {
             Self::GivenTwice(twice) => twice.fmt(formatter),
             Self::FrontNotGiven(front) => front.fmt(formatter),
+            Self::AskedNotDrawn(missed) => missed.fmt(formatter),
+            Self::BeginningNotDrawn(missed) => missed.fmt(formatter),
         }
     }
 }
@@ -357,6 +424,18 @@ impl fmt::Display for Slip {
 impl From<FrontNotGiven> for Slip {
     fn from(front: FrontNotGiven) -> Self {
         Self::FrontNotGiven(front)
+    }
+}
+
+impl From<BeginningNotDrawn> for Slip {
+    fn from(missed: BeginningNotDrawn) -> Self {
+        Self::BeginningNotDrawn(missed)
+    }
+}
+
+impl From<AskedNotDrawn> for Slip {
+    fn from(missed: AskedNotDrawn) -> Self {
+        Self::AskedNotDrawn(missed)
     }
 }
 
@@ -457,6 +536,9 @@ pub struct Places<R> {
     /// The drawing being made, or the last one made.
     drawing: u64,
     asked: Option<Asked>,
+    /// Where the program made the waiting ask, and whether a drawing has judged it yet.
+    asked_at: &'static Location<'static>,
+    judged: bool,
     asks: u64,
     /// How many times an ask the platform cannot carry out yet is retried.
     retries: u8,
@@ -491,6 +573,8 @@ impl<R> Places<R> {
             held: HashMap::new(),
             drawing: 0,
             asked: None,
+            asked_at: Location::caller(),
+            judged: true,
             asks: 0,
             retries: times,
             taken: None,
@@ -612,9 +696,10 @@ impl<R> Places<R> {
     /// The drawing is made: of each name's control and place, the one it did not give is dropped
     /// with its reference, and a name it gave to neither is dropped.
     ///
-    /// Gives this drawing's slips. Today those are the names it gave to more than one control,
-    /// or to more than one place, and the drawing before did not: one for each name and kind,
-    /// at the first drawing of a run of drawings that do so. A drawer tells its program of each.
+    /// Gives this drawing's slips: the names it gave to more than one control, or to more than
+    /// one place, and the drawing before did not, one for each name and kind at the first drawing
+    /// of a run of drawings that do so; and the waiting ask, where this is the first drawing to
+    /// follow it and it gave the ask's name to nothing. A drawer tells its program of each.
     #[must_use = "a slip in the drawing is the program's to be told of"]
     pub fn end(&mut self) -> Vec<Slip> {
         let drawing = self.drawing;
@@ -623,16 +708,39 @@ impl<R> Places<R> {
             held.place.take_if(|given| given.drawn != drawing);
             held.control.is_some() || held.place.is_some()
         });
-        std::mem::take(&mut self.twice)
+        let mut slips: Vec<Slip> = std::mem::take(&mut self.twice)
             .into_iter()
             .map(Slip::GivenTwice)
-            .collect()
+            .collect();
+        if !std::mem::replace(&mut self.judged, true)
+            && let Some(asked) = &self.asked
+            && !self.held.contains_key(asked.found())
+        {
+            slips.push(Slip::AskedNotDrawn(AskedNotDrawn {
+                name: format!("{asked:?}"),
+                at: self.asked_at,
+            }));
+        }
+        slips
     }
 
-    /// The program asks for the place called `name`. It replaces an ask not yet taken, and ends
-    /// the retrying of the ask before it.
+    /// The program asks for the place called `name`, here. It replaces an ask not yet taken, and
+    /// ends the retrying of the ask before it.
+    #[track_caller]
     pub fn ask<K: Hash + Eq + fmt::Debug + 'static>(&mut self, name: K) {
+        self.ask_at(name, Location::caller());
+    }
+
+    /// The program asks for the place called `name` at `at`, which a drawer takes from its own
+    /// caller, as for [`named`](Self::named).
+    pub fn ask_at<K: Hash + Eq + fmt::Debug + 'static>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+    ) {
         self.asked = Some(Asked(Rc::new(name)));
+        self.asked_at = at;
+        self.judged = false;
         self.asks += 1;
         self.taken = None;
     }
@@ -661,6 +769,33 @@ impl<R> Places<R> {
     #[must_use]
     pub fn is_asked(&self) -> bool {
         self.asked.is_some()
+    }
+
+    /// The reference the newest drawing has for `name`: its control's, else its place's; none
+    /// where that drawing gave the name to nothing. What a drawer takes a name to, where the name
+    /// is not an ask's.
+    ///
+    /// ```
+    /// use std::panic::Location;
+    ///
+    /// use pamba::Places;
+    ///
+    /// let mut places = Places::new();
+    /// places.begin();
+    /// let till = places.place("till", Location::caller(), || "the border");
+    /// let pay = places.named("pay", Location::caller(), || "the press");
+    /// assert!(places.end().is_empty());
+    /// assert_eq!(places.reference(&"pay"), Some(pay));
+    /// assert_eq!(places.reference(&"till"), Some(till));
+    /// assert_eq!(places.reference(&"receipt"), None);
+    /// ```
+    #[must_use]
+    pub fn reference<K: Hash + Eq + 'static>(&self, name: &K) -> Option<R>
+    where
+        R: Clone,
+    {
+        let name: &dyn Name = name;
+        self.held.get(name).and_then(Held::asked)
     }
 
     /// Takes the newest ask, once the drawing that follows it stands, and gives the reference

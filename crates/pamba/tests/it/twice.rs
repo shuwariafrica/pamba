@@ -21,12 +21,14 @@ impl Made {
     }
 }
 
-/// The names given twice among a drawing's slips, which is every slip the places find today.
+/// The names given twice among a drawing's slips.
 fn twice(slips: Vec<Slip>) -> Vec<GivenTwice> {
     slips
         .into_iter()
-        .map(|slip| match slip {
-            Slip::GivenTwice(twice) => twice,
+        .filter_map(|slip| match slip {
+            Slip::GivenTwice(twice) => Some(twice),
+            // The walk asks before drawings that give the name nothing: that ask's own slip.
+            Slip::AskedNotDrawn(_) => None,
             other => unreachable!("a slip that is no name given twice: {other}"),
         })
         .collect()
