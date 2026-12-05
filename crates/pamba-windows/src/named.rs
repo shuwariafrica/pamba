@@ -110,6 +110,7 @@ fn tell(ended: Option<(Ended, Asked)>, came: Came) {
 /// The window has gone, and its names with it.
 pub(crate) fn gone() {
     NAMED.with_borrow_mut(|named| *named = None);
+    crate::choice::gone();
 }
 
 /// Runs `make` with names of its own, which no window stands for and no ask of which is carried
@@ -139,6 +140,8 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
 /// one did not are dropped. Gives what `draw` made, the count of asks made so far, and the slips
 /// of the drawing that are news.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
+    crate::choice::drawing();
+    crate::copies::drawing();
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
             named.places.begin();
@@ -185,9 +188,9 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
     let again = control.clone();
     let answering = asked.clone();
     let asking = crate::xaml::seen::asking();
-    let queued = control.request_focus_result(move |answer| {
+    let queued = request(&control, move |took| {
         asking.answered();
-        answered(&again, &answering, taken, matches!(answer, Ok(true)));
+        answered(&again, &answering, taken, took);
         let then = after.borrow_mut().take();
         if let Some(then) = then {
             then();
@@ -202,6 +205,23 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
             then();
         }
     }
+}
+
+/// Asks `control` for the keyboard, and gives `answer` whether it took it. The keyboard asked of a
+/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]), and
+/// so is an ask of a place where the keyboard already stands, which leaves it there; any other ask
+/// is the reactor's, whose answer may come later, more than once, or never. Gives whether the ask
+/// was made.
+fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
+    if let Some(tag) = crate::choice::tag_of(control) {
+        answer(crate::xaml::focus_choice(&tag));
+        return true;
+    }
+    if crate::arrive::tag_of(control).is_some_and(|tag| crate::xaml::keyboard_within(&tag)) {
+        answer(true);
+        return true;
+    }
+    control.request_focus_result(move |result| answer(matches!(result, Ok(true))))
 }
 
 /// Windows has answered an ask: the control took the keyboard, or it did not. An ask refused
@@ -289,9 +309,9 @@ fn ask_again(control: &ElementRef, asked: Asked) {
     let again = control.clone();
     let answering = asked.clone();
     let asking = crate::xaml::seen::asking();
-    let queued = control.request_focus_result(move |answer| {
+    let queued = request(control, move |took| {
         asking.answered();
-        answered(&again, &answering, true, matches!(answer, Ok(true)));
+        answered(&again, &answering, true, took);
     });
     // Not queued, it is never answered: it will not be carried out.
     if !queued {
@@ -382,8 +402,12 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// drawing that follows the step stands, so the control or the place may be one that drawing
 /// shows for the first time. An ask made as the program starts, by an effect of its
 /// construction, is carried out when the window's content first takes the keyboard. Of several
-/// asks in one step the last is carried out. An ask of a place whose control already holds the
-/// keyboard leaves it there.
+/// asks in one step the last is carried out. An ask of a place where the keyboard already stands,
+/// on whatever inside the place holds it, leaves it there. What a control of the place opens over
+/// the window is inside it: a combo box's list, a date picker's calendar, and a flyout attached to
+/// a control of the place, as a button's flyout or a context flyout is, while it is open at a
+/// control of the place. A flyout shown with no attachment (`ShowAt` alone) holds the keyboard
+/// outside every place.
 ///
 /// The control may also be one Windows shows a moment after the step, as it shows what an
 /// expander holds once the expander's opening begins. Windows refuses the keyboard to a control

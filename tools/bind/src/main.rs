@@ -7,9 +7,10 @@
 //! name and the path of each of its metadata files:
 //!
 //! ```text
-//! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.UI.Text.winmd
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
 //! ```
 //!
 //! The sets:
@@ -24,6 +25,9 @@
 //!   version `pamba-windows-build` stages, and the set moves with that package.
 //! - `presses`: the window's dispatcher queue, for the `presses` example to keep the window's
 //!   thread busy. Its metadata is the `xaml` set's, and it moves with it.
+//! - `printers`: Windows' devices, for what lies behind each printer, and its launcher, for a page
+//!   of its settings. Its metadata is `Windows.winmd` of `windows-default`, which the generator
+//!   takes as its own, at the version `Cargo.lock` names; the set moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -36,8 +40,10 @@
 //! such delegate a delegate's signature, built from the same builders, and says which it
 //! corrected. It refuses a set where a delegate's signature is neither form, and where the
 //! generator writes a delegate's form itself, which is the sign that Microsoft has mended the
-//! generator and this correction is to be removed. The committed set is replaced only once it is
-//! corrected.
+//! generator and this correction is to be removed. It then writes, on the web view core's class,
+//! the filter for requests of every kind of source, which the generator leaves without a method
+//! (the `overload` module says why and when that correction goes). The committed set is replaced
+//! only once it is corrected.
 //!
 //! Exits 0 once the set is written; 1 where a file cannot be read or is not the one held, where
 //! the module the set is written into is not on this line of the tree, or where the written set is
@@ -52,6 +58,7 @@ use std::{env, fs};
 use sha2::{Digest as _, Sha256};
 
 mod correct;
+mod overload;
 
 const REFUSED_INVOCATION: u8 = 2;
 
@@ -84,6 +91,10 @@ const SETS: &[Set] = &[
                 "Microsoft.Foundation.winmd",
                 "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
             ),
+            (
+                "Microsoft.UI.Text.winmd",
+                "2e9d476901d20502eea82c84dc68c34a370aa7c962bb8b79651343009742b47b",
+            ),
         ],
         filter: "xaml.txt",
         output: "crates/pamba-windows/src/xaml/bindings.rs",
@@ -98,6 +109,17 @@ const SETS: &[Set] = &[
         )],
         filter: "document.txt",
         output: "crates/pamba-windows/src/document/bindings.rs",
+    },
+    Set {
+        name: "printers",
+        // `Windows.winmd` of `windows-default` 0.101.0, the metadata `windows-bindgen` 0.101.0 holds
+        // as its own and the lock holds to its checksum.
+        metadata: &[(
+            "Windows.winmd",
+            "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
+        )],
+        filter: "printers.txt",
+        output: "crates/pamba-windows/src/printers/bindings.rs",
     },
     Set {
         name: "presses",
@@ -183,16 +205,27 @@ fn main() -> ExitCode {
         .map_err(|error| format!("`{}` could not be read: {error}", written.display()))
         .and_then(|text| correct::corrected(&text).map_err(|refused| refused.to_string()))
         .and_then(|(text, names)| {
+            overload::written(&text)
+                .map(|(text, wrote)| (text, names, wrote))
+                .map_err(|refused| refused.to_string())
+        })
+        .and_then(|(text, names, wrote)| {
             fs::write(&written, text)
                 .and_then(|()| fs::rename(&written, &output))
-                .map(|()| names)
+                .map(|()| (names, wrote))
                 .map_err(|error| format!("`{}` could not be written: {error}", output.display()))
         });
     match outcome {
-        Ok(delegates) => {
+        Ok((delegates, wrote)) => {
             println!("wrote {}", output.display());
             for name in delegates {
                 println!("  gave the delegate `{name}` a delegate's signature");
+            }
+            if wrote {
+                println!(
+                    "  wrote `CoreWebView2::{}`, which the generator does not bind",
+                    overload::NAME
+                );
             }
             ExitCode::SUCCESS
         }

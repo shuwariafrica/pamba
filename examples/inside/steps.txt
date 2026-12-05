@@ -11,6 +11,9 @@ focus
 on Ask past the disabled
 wait 1200
 focus
+on The second of two
+wait 1200
+focus
 on Ask the field twice
 wait 1200
 focus
@@ -23,3 +26,30 @@ focus
 on Draw and ask
 wait 1200
 focus
+on Ask the list in 2 s
+wait 300
+on The list
+wait 600
+keys {DOWN}
+wait 2600
+focus
+keys {ESC}
+wait 600
+on Ask the date in 2 s
+wait 300
+on The date
+wait 900
+keys {RIGHT}
+wait 2300
+focus
+keys {ESC}
+wait 600
+on Ask the list in 2 s
+wait 300
+on Needs
+wait 600
+on In the flyout
+wait 2300
+focus
+keys {ESC}
+wait 600

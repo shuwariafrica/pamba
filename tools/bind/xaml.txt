@@ -32,6 +32,34 @@ Microsoft.UI.Xaml.Controls.ComboBox::{}
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 
+// What an open popup shows stands under the window's popup root, not under what holds the popup: the window's open
+// popups and what each shows, for the walk up from what holds the keyboard to go on from the popup itself.
+Microsoft.UI.Xaml.Media.VisualTreeHelper::GetOpenPopupsForXamlRoot
+Microsoft.UI.Xaml.Controls.Primitives.Popup::get_Child
+Windows.Foundation.Collections.IVectorView
+
+// A flyout's popup stands under no element and names no flyout, so a place holds a flyout's keyboard through a flyout
+// attached inside it: each way an element holds one, whether it is open, and the element it is shown at.
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase::{get_IsOpen, get_Target, GetAttachedFlyout}
+Microsoft.UI.Xaml.Controls.Button::get_Flyout
+Microsoft.UI.Xaml.UIElement::get_ContextFlyout
+Microsoft.UI.Xaml.Controls.TextBox::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.PasswordBox::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.RichEditBox::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.TextBlock::get_SelectionFlyout
+Microsoft.UI.Xaml.Controls.RichTextBlock::get_SelectionFlyout
+
+// Selectable text holds Ctrl+C whether or not anything is selected in it: the place copies where nothing is. Inside
+// a place whose copies are protected, selectable text is made unselectable as she reaches it.
+Microsoft.UI.Xaml.Controls.TextBlock::{get_SelectedText, get_IsTextSelectionEnabled, put_IsTextSelectionEnabled}
+Microsoft.UI.Xaml.Controls.RichTextBlock::{get_SelectedText, get_IsTextSelectionEnabled, put_IsTextSelectionEnabled}
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::get_Handled
+
+// A choice group's place asked the keyboard: the item the group holds chosen, else its first, given the keyboard by the
+// layer itself, since a pass into the group from outside lands on its first item whatever is chosen.
+Microsoft.UI.Xaml.Controls.RadioButtons::{get_SelectedIndex, ContainerFromIndex}
+Microsoft.UI.Xaml.UIElement::Focus
+
 // A place brought into view: its layout, which a drawing that shows it for the first time has not yet made when
 // the ask is carried out, its size, the viewport of each scrolling area it stands in, and the ask itself.
 Microsoft.UI.Xaml.UIElement::UpdateLayout
@@ -60,7 +88,7 @@ Windows.Foundation.EventHandler
 // time, its number and the element it fell on, and its release, cancelling or loss of capture; each key's preview,
 // which reaches the root before the control acts on the key, which key went down and whether it is a held key's repeat;
 // the control an element stands in; each frame XAML renders, and the one frame asked after a press.
-Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent}
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PreviewKeyDownEvent, get_KeyDownEvent}
 Microsoft.UI.Xaml.RoutedEvent::{}
 Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
 Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer}
@@ -99,6 +127,19 @@ Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
 Microsoft.UI.Xaml.UIElement::get_Visibility
 Microsoft.UI.Xaml.Visibility
 
+// What she reads of the control under her resting pointer, which a drawing that changes it brings anew: its words,
+// and the state it shows.
+Microsoft.UI.Xaml.Controls.TextBlock::get_Text
+Microsoft.UI.Xaml.Controls.Primitives.ToggleButton::get_IsChecked
+Microsoft.UI.Xaml.Controls.ToggleSwitch::get_IsOn
+Microsoft.UI.Xaml.Controls.FontIcon::get_Glyph
+Microsoft.UI.Xaml.Controls.SymbolIcon::get_Symbol
+Microsoft.UI.Xaml.Controls.Symbol
+
+// A control a drawing just made, given its template as the drawing stands, so that a press before its first layout
+// is heard at its template's root.
+Microsoft.UI.Xaml.Controls.Control::ApplyTemplate
+
 // Windows' own mark on what takes the keyboard and is no control, standing outside its edge as a button's does, and a
 // field's text selected as the keyboard comes.
 Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
@@ -128,3 +169,32 @@ Microsoft.UI.Xaml.UIElement::TransformToVisual
 Microsoft.UI.Xaml.Media.GeneralTransform::TransformBounds
 Microsoft.UI.Xaml.UIElement::{add_BringIntoViewRequested, remove_BringIntoViewRequested}
 Microsoft.UI.Xaml.BringIntoViewRequestedEventArgs::{get_TargetElement, get_TargetRect, put_TargetRect}
+
+// A press she cannot have seen, stopped at the root of the control's template before the control hears it, so that the
+// control takes neither the keyboard nor the press; one of a control whose press fires a click is clicked again at its
+// release on the control through the control's own invoke, which takes no keyboard either.
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{get_Handled, put_Handled}
+Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::GetPattern
+Microsoft.UI.Xaml.Automation.Peers.PatternInterface
+Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider::Invoke
+// A control given another template has a root the layer has not heard at: it is heard there once the next layout pass
+// lays the new root out, which comes before any press can fall on it.
+Microsoft.UI.Xaml.FrameworkElement::{add_LayoutUpdated, remove_LayoutUpdated}
+
+// A row of acts: Windows' CommandBar keeps as many acts as fit and folds the rest into its menu. The layer
+// writes what the reactor does not: the acts' words beside their signs, and the order each folds in, with
+// the fold redone where an act it keeps changed its sign or its order.
+Microsoft.UI.Xaml.Controls.CommandBar::{put_DefaultLabelPosition, get_PrimaryCommands, put_IsDynamicOverflowEnabled}
+Microsoft.UI.Xaml.Controls.CommandBarDefaultLabelPosition
+Microsoft.UI.Xaml.Controls.AppBarButton::{get_Label, put_DynamicOverflowOrder}
+Microsoft.UI.Xaml.Controls.ICommandBarElement
+
+// The calendar a date picker opens, as the keyboard comes into it from outside: the day it holds and the days it
+// offers, the date of each day's cell, and the keyboard moved to the cell of the day it opens on; and the month a
+// picker holding no day opens on, given as the keyboard comes to the picker.
+Microsoft.UI.Xaml.Controls.CalendarView::{get_SelectedDates, get_MinDate, get_MaxDate}
+Microsoft.UI.Xaml.Controls.CalendarDatePicker::{get_MinDate, get_MaxDate, SetDisplayDate}
+Microsoft.UI.Xaml.Controls.CalendarViewDayItem::get_Date
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::TrySetNewFocusedElement
+Windows.Foundation.DateTime
+Windows.Foundation.Collections.IVector

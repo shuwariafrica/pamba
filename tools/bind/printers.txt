@@ -1,0 +1,14 @@
+// What Pamba's Windows layer reads of Windows itself for the printers a program prints to, and how it opens a page of
+// Windows' settings. One filter to a line. A member this file does not name is left unbound. A member is named on its
+// class, by its overload's own name where the class holds several. Every type of another namespace that a named
+// member's signature uses is named too: the generator leaves a member unbound, and says nothing, where one is missing.
+
+// Each print queue's device, its container, and the other devices that container holds.
+Windows.Devices.Enumeration.DeviceInformation::{FindAllAsyncWithKindAqsFilterAndAdditionalProperties, CreateFromIdAsyncWithKindAndAdditionalProperties, get_Name, get_Properties}
+Windows.Devices.Enumeration.DeviceInformationCollection
+Windows.Devices.Enumeration.DeviceInformationKind
+Windows.Foundation.IPropertyValue::{GetGuid, GetStringArray}
+
+// A page of Windows' settings, by its address.
+Windows.System.Launcher::LaunchUriAsync
+Windows.Foundation.Uri::CreateUri

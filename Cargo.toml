@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "examples/arrive", "examples/counter", "examples/days", "examples/fill", "examples/forward", "examples/inside", "examples/keep", "examples/presses", "examples/reach", "examples/switch", "examples/tones", "tools/bind"]
+members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "examples/arrive", "examples/choices", "examples/copies", "examples/counter", "examples/days", "examples/document", "examples/ended", "examples/fill", "examples/forward", "examples/inside", "examples/keep", "examples/presses", "examples/reach", "examples/rows", "examples/switch", "examples/tones", "tools/bind"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0-alpha.1"
 edition = "2024"
 # The release rust-toolchain.toml names, raised with it; or a lower one the crates build on, which
 # the checks build them on and a raise leaves as it is.
@@ -16,17 +16,18 @@ keywords = ["gui", "loop", "effects", "elm", "native"]
 categories = ["gui"]
 
 [workspace.dependencies]
-pamba = { path = "crates/pamba", version = "0.4.0" }
-pamba-host = { path = "crates/pamba-host", version = "0.4.0" }
-pamba-windows = { path = "crates/pamba-windows", version = "0.4.0" }
-pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.4.0" }
+pamba = { path = "crates/pamba", version = "0.5.0-alpha.1" }
+pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.1" }
+pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.1" }
+pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.1" }
 windows-reactor = "0.101.0"
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
-# and names that release's runtime crates, which the reactor takes already: the five move together.
+# and names that release's runtime crates, which the reactor takes already: the six move together.
 windows-bindgen = "0.101.0"
 windows-core = "0.101.0"
 windows-collections = "0.101.0"
 windows-reference = "0.101.0"
+windows-future = "0.101.0"
 windows-threading = "0.100.0"
 
 [workspace.lints.rust]

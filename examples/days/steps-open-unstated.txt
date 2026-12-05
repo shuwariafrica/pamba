@@ -1,0 +1,19 @@
+wait 1500
+front days
+wait 600
+on Hold no day
+wait 600
+focus
+keys +{TAB}+{TAB}
+wait 600
+focus
+keys {ENTER}
+wait 1200
+focus
+keys {ESC}
+wait 600
+on Pick a day of the month
+wait 1200
+focus
+keys {ESC}
+wait 600

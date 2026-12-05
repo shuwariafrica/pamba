@@ -7,6 +7,7 @@
 //! reaches it by a name the drawing gives it with `named`: `focus` stands the keyboard there.
 //! What arrives in answer stands in a place the drawing gives with `place`: `bring_into_view`
 //! scrolls it into sight, and `announce` says the answer to a screen reader.
+//! A document the program holds is shown with `document`, inert, and `print` sends it to paper.
 //! What WinUI's reactor does not reach, Windows itself gives beside it: `copy` puts text on the
 //! clipboard. Other threads ask work of the window's thread through `WindowThread`, which runs it
 //! there with the window's `WindowHandle`: `bring_forward` brings the window in front of the
@@ -24,14 +25,19 @@
 #![cfg(windows)]
 #![deny(unsafe_code)]
 
+mod acts;
 mod ahead;
 mod appearance;
 mod arrive;
 mod beside;
+mod choice;
 mod clipboard;
 mod clock;
 mod contrast;
+mod copies;
 mod days;
+mod document;
+mod ended;
 mod fill;
 mod hold;
 mod host;
@@ -39,7 +45,9 @@ mod keep;
 mod keys;
 mod named;
 mod press;
+mod printers;
 mod scroll;
+mod spooler;
 mod tell;
 mod threads;
 mod told;
@@ -52,10 +60,15 @@ mod xaml;
 
 pub use arrive::{announce, bring_into_view, place};
 pub use beside::{Behind, WindowHandle};
-pub use clipboard::{Uncopied, copy};
+pub use clipboard::{Copied, Uncopied, copy};
+pub use copies::copies;
+pub use document::{
+    Copies, Document, PageOrientation, Pages, Print, Printer, Unprinted, Unshown, document, print,
+};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips};
 pub use named::{focus, named};
+pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;
 pub use told::{Told, Unarrived};
 pub use unfilled::Unfilled;

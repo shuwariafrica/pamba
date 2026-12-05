@@ -1,0 +1,15 @@
+choices starts: holds nothing, offers three
+the program asks the group's place
+her choice: Card
+the program asks the group's place
+the program asks the group's place
+the program holds None
+the program holds Some(Card)
+her choice: Account
+the drawing offers Reordered
+the program asks the group's place
+the drawing offers CardInPlace
+the program asks the group's place
+the program holds None
+the drawing offers Three
+the program asks the group's place

@@ -4,16 +4,25 @@
 //! picker, which takes no name of its own; a place of words alone; a place whose first field is
 //! disabled; a place round a field, asked again once the field holds the keyboard; a name given to
 //! a field and to a place round another field; a place inside an expander that starts closed,
-//! opened in the step that asks it; and a place the asking step draws for the first time. Each
+//! opened in the step that asks it; and a place the asking step draws for the first time. A place
+//! of two fields is asked whenever its second takes the keyboard, so the ask finds the keyboard
+//! inside the place already. Three presses ask a place two seconds after they are pressed, so
+//! that what a control of a place opens can be open when the ask comes: a place of a field and a
+//! combo box, asked while its list is open, a place of a field and a date picker, asked while its
+//! calendar is open, and the first again while the flyout of a button outside it is open. Each
 //! step and each ask is appended, a line each, to the file its first argument names.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run the reach example's
 //! `hand.ps1` with `steps.txt` beside this crate's manifest. What the hand read of the keyboard's
 //! focus after each step is then `expected-answers.txt`: the date picker; the press, where the
-//! words hold nothing to take it; the field after the disabled one; the field asked twice; the
-//! field that carries the shared name itself; the field inside the expander; and the new field.
-//! A place whose border carries no reference of its name leaves the keyboard on the press that
-//! asked, so the first answer is the first to differ.
+//! words hold nothing to take it; the field after the disabled one; the second of the two fields,
+//! where the keyboard stood when its place was asked; the field asked twice; the field that
+//! carries the shared name itself; the field inside the expander; the new field; the item the
+//! open list's arrow reached, the day the arrow reached in the open calendar, which opens with the
+//! keyboard on the day it holds, and the field before the list, where the keyboard stood in the outside
+//! button's flyout. A place whose border carries no
+//! reference of its name leaves the keyboard on the press that asked, so the first answer is the
+//! first to differ.
 //!
 //! Started with `--given-twice` after the log's path, it gives one name to two fields and a press
 //! that asks the keyboard of it, and writes what the layer tells it (`Window::on_told`) to the log
@@ -26,6 +35,11 @@
 //! same way. Both fields stand, and the menu holds Copy alone, whose choice is the step `Chose`.
 //! With `steps-keyed-twice.txt` the hand reads `expected-answers-keyed-twice.txt`, and the log is
 //! `expected-log-keyed-twice.txt`. Without the layer's rule it ends at its first drawing.
+//!
+//! Started with `--menus` instead, it opens menus as a program does: the Act press's own menu; a
+//! thing's, a border's around "The thing", by the menu key or Shift+F10 with the keyboard inside
+//! it; and Ann's in the window's title band, which ends in Sign out. Each choice is the step
+//! `Chose`, written to the log.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -44,14 +58,20 @@ mod shown {
     use std::fs::OpenOptions;
     use std::io::Write as _;
     use std::path::PathBuf;
+    use std::thread;
+    use std::time::Duration;
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, CalendarDatePicker, Expander, FocusEventInfo, Key, Menu, MenuExt as _,
-        MenuItem, StackPanel, TextBlock, TextBox, Thickness, View, WindowPlacement, WindowVisuals,
+        Border, Button, CalendarDatePicker, CalendarDay, ComboBox, DayPicker as _, Expander,
+        Flyout, FlyoutExt as _, FocusEventInfo, Key, Menu, MenuExt as _, MenuItem, Orientation,
+        StackPanel, TextBlock, TextBox, Thickness, TitleBar, View, WindowPlacement, WindowVisuals,
         keyed,
     };
     use pamba_windows::{Fault, Messages, Told, Window};
+
+    /// How long after its press a later ask is made.
+    const ASK_AFTER: Duration = Duration::from_secs(2);
 
     /// The names the drawing gives.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -59,10 +79,13 @@ mod shown {
         Day,
         Words,
         Disabled,
+        Pair,
         Field,
         Shared,
         Closed,
         New,
+        List,
+        Dated,
         GivenTwice,
     }
 
@@ -83,15 +106,20 @@ mod shown {
         /// One key to two children of one element and to two items of one menu, as
         /// `--keyed-twice` asks.
         KeyedTwice,
+        /// Menus as a program opens them, as `--menus` asks: a press's, a thing's by its own menu
+        /// key, and a person's in the window's title band.
+        Menus,
     }
 
     #[derive(Clone, Debug)]
     enum Message {
         Ask(Name),
+        AskLater(Name),
         Twice,
         Open,
         Draw,
         FieldTook,
+        SecondTook,
         /// The menu's item chosen, by its key's text.
         Chose(Option<String>),
         Told(Told),
@@ -100,6 +128,7 @@ mod shown {
     #[derive(Debug)]
     enum Effect {
         Ask(Name),
+        AskLater(Name),
     }
 
     impl Program for Inside {
@@ -112,6 +141,7 @@ mod shown {
             write(&self.log, &format!("step: {message:?}"));
             match message {
                 Message::Ask(name) => vec![Effect::Ask(name)],
+                Message::AskLater(name) => vec![Effect::AskLater(name)],
                 Message::Twice => {
                     self.twice = true;
                     vec![Effect::Ask(Name::Field)]
@@ -121,6 +151,7 @@ mod shown {
                     vec![Effect::Ask(Name::Field)]
                 }
                 Message::FieldTook => Vec::new(),
+                Message::SecondTook => vec![Effect::Ask(Name::Pair)],
                 Message::Open => {
                     self.open = true;
                     vec![Effect::Ask(Name::Closed)]
@@ -157,11 +188,18 @@ mod shown {
     impl Performer<Inside> for Hand {
         fn moment(&mut self) {}
 
-        fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
+        fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
             match effect {
                 Effect::Ask(name) => {
                     write(&self.log, &format!("ask: {name:?}"));
                     pamba_windows::focus(name);
+                }
+                Effect::AskLater(name) => {
+                    let messages = messages.clone();
+                    thread::spawn(move || {
+                        thread::sleep(ASK_AFTER);
+                        let _ = messages.send(Message::Ask(name));
+                    });
                 }
             }
         }
@@ -188,6 +226,72 @@ mod shown {
 
     fn field(name: &str) -> TextBox {
         TextBox::new().automation_name(name)
+    }
+
+    /// A place of two fields, asked each time its second takes the keyboard, which then stands in
+    /// the place already.
+    fn pair(messages: &Messages<Message>) -> View {
+        pamba_windows::place(
+            Name::Pair,
+            StackPanel::new().children(vec![
+                field("The first of two").into(),
+                Border::new()
+                    .content(field("The second of two"))
+                    .on_got_focus(messages.callback(|_: FocusEventInfo| Message::SecondTook))
+                    .into(),
+            ]),
+        )
+        .into()
+    }
+
+    /// The places asked while what a control opens is open, the presses that ask them later, and a
+    /// button outside them whose flyout holds a field.
+    fn opened(messages: &Messages<Message>) -> View {
+        // A day of its own, which is not today, so that each day of the calendar is named by its
+        // figure alone.
+        let held = CalendarDay::new(2026, 3, 10).ok();
+        StackPanel::new()
+            .spacing(8.0)
+            .children(vec![
+                press(
+                    "Ask the list in 2 s",
+                    Message::AskLater(Name::List),
+                    messages,
+                ),
+                press(
+                    "Ask the date in 2 s",
+                    Message::AskLater(Name::Dated),
+                    messages,
+                ),
+                Button::new()
+                    .automation_name("Needs")
+                    .content("Needs")
+                    .flyout_with(Flyout::rich(field("In the flyout").width(200.0))),
+                pamba_windows::place(
+                    Name::List,
+                    StackPanel::new().spacing(4.0).children(vec![
+                        field("Before the list").into(),
+                        ComboBox::new()
+                            .automation_name("The list")
+                            .items_source(["Cash", "Card", "Mobile money"])
+                            .selected_index(0)
+                            .into(),
+                    ]),
+                )
+                .into(),
+                pamba_windows::place(
+                    Name::Dated,
+                    StackPanel::new().spacing(4.0).children(vec![
+                        field("Before the date").into(),
+                        CalendarDatePicker::new()
+                            .automation_name("The date")
+                            .days(held)
+                            .into(),
+                    ]),
+                )
+                .into(),
+            ])
+            .into()
     }
 
     fn view(inside: &Inside, messages: &Messages<Message>) -> Window {
@@ -220,6 +324,7 @@ mod shown {
                 ]),
             )
             .into(),
+            pair(messages),
             // The field's taking the keyboard rises to the place's border, which hears it.
             pamba_windows::place(Name::Field, Border::new().content(field("The field")))
                 .on_got_focus(messages.callback(|_: FocusEventInfo| Message::FieldTook))
@@ -244,7 +349,44 @@ mod shown {
         if inside.new {
             places.push(pamba_windows::place(Name::New, field("The new field")).into());
         }
-        if inside.names == Names::GivenTwice {
+        naming(inside.names, messages, &mut presses, &mut places);
+        let asked = StackPanel::new().spacing(8.0).width(340.0).children(vec![
+            StackPanel::new().spacing(4.0).children(presses).into(),
+            StackPanel::new().spacing(8.0).children(places).into(),
+        ]);
+        let content: View = StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .spacing(24.0)
+            .margin(Thickness::uniform(16.0))
+            .children(vec![asked.into(), opened(messages)])
+            .into();
+        let content = if inside.names == Names::Menus {
+            StackPanel::new()
+                .children(vec![band(messages).into(), content])
+                .into()
+        } else {
+            content
+        };
+        Window::new(content)
+            .title("Inside")
+            .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
+                x: 200,
+                y: 40,
+                width: 760,
+                height: 900,
+                maximized: false,
+            }))
+            .on_told(messages.callback(Message::Told))
+    }
+
+    /// The presses and places the names the example was started with add.
+    fn naming(
+        names: Names,
+        messages: &Messages<Message>,
+        presses: &mut Vec<View>,
+        places: &mut Vec<View>,
+    ) {
+        if names == Names::GivenTwice {
             presses.push(press(
                 "Ask the name given twice",
                 Message::Ask(Name::GivenTwice),
@@ -261,28 +403,69 @@ mod shown {
                     .into(),
             );
         }
-        if inside.names == Names::KeyedTwice {
+        if names == Names::KeyedTwice {
             let (edit, rows) = keyed_twice(messages);
             presses.push(edit);
             places.push(rows);
         }
-        let content = StackPanel::new()
-            .spacing(8.0)
-            .margin(Thickness::uniform(16.0))
-            .children(vec![
-                StackPanel::new().spacing(4.0).children(presses).into(),
-                StackPanel::new().spacing(8.0).children(places).into(),
-            ]);
-        Window::new(content)
-            .title("Inside")
-            .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
-                x: 200,
-                y: 40,
-                width: 760,
-                height: 900,
-                maximized: false,
-            }))
-            .on_told(messages.callback(Message::Told))
+        if names == Names::Menus {
+            presses.push(menu_press(messages));
+            places.push(menu_thing(messages));
+        }
+    }
+
+    /// What a menu's choice says to the program: the step `Chose`.
+    fn chose(messages: &Messages<Message>) -> pamba_windows::ui::Callback<Key> {
+        messages.callback(|key: Key| Message::Chose(key.as_str().map(str::to_owned)))
+    }
+
+    /// A press whose menu holds two items.
+    fn menu_press(messages: &Messages<Message>) -> View {
+        Button::new()
+            .automation_name("Act")
+            .content("Act")
+            .menu(Menu::new(
+                [
+                    MenuItem::item("copy", "Copy"),
+                    MenuItem::item("paste", "Paste"),
+                ],
+                chose(messages),
+            ))
+    }
+
+    /// A thing whose own menu, on a border, opens by the menu key or Shift+F10 where the
+    /// keyboard stands inside it. What stands inside is a press: a field opens its own menu.
+    fn menu_thing(messages: &Messages<Message>) -> View {
+        Border::new()
+            .content(
+                Button::new()
+                    .automation_name("The thing")
+                    .content("The thing"),
+            )
+            .menu(Menu::new(
+                [
+                    MenuItem::item("open", "Open"),
+                    MenuItem::item("copy", "Copy"),
+                ],
+                chose(messages),
+            ))
+    }
+
+    /// The window's title band, holding at its right a person's mark whose menu ends in signing
+    /// out, as a program's band does.
+    fn band(messages: &Messages<Message>) -> TitleBar {
+        let person = Button::new()
+            .automation_name("Ann")
+            .content("Ann")
+            .menu(Menu::new(
+                [
+                    MenuItem::item("ben", "Ben"),
+                    MenuItem::separator("above signing out"),
+                    MenuItem::item("sign out", "Sign out"),
+                ],
+                chose(messages),
+            ));
+        TitleBar::new().title("Inside").right_header(person)
     }
 
     /// A press whose menu gives one key to two items, and a column that gives one key to two
@@ -316,6 +499,7 @@ mod shown {
         let names = match arguments.next() {
             Some(switch) if switch == "--given-twice" => Names::GivenTwice,
             Some(switch) if switch == "--keyed-twice" => Names::KeyedTwice,
+            Some(switch) if switch == "--menus" => Names::Menus,
             _ => Names::Once,
         };
         write(&log, "started");

@@ -20,13 +20,16 @@ use std::fmt;
 use std::ops::{Bound, RangeBounds};
 use std::ptr::null;
 
-use windows_reactor::{CalendarDatePicker, DateTime, IntoPayloadCallback};
+use windows_reactor::{Border, CalendarDatePicker, DateTime, IntoPayloadCallback, View};
 
 /// The first and last years a [`CalendarDay`] is of.
 const YEARS: (i16, i16) = (1602, 9999);
 /// How far a picker reaches each side of today where a program gives it no bound: Windows' own
 /// reach for its picker, in years.
 const REACH: i16 = 100;
+/// What the automation identifier of a picker's border begins with where it carries the day the
+/// program states as today, followed by that day as `YYYY-MM-DD`.
+const TODAY: &str = "pamba.today.";
 
 /// A day of the calendar: a year, a month and a day of the month, with no time of day and no
 /// time zone. It is what a date picker holds, and a program's own date converts to it and from
@@ -336,6 +339,42 @@ fn span(days: Days, today: CalendarDay) -> (CalendarDay, CalendarDay) {
     (first, last)
 }
 
+/// The automation identifier of a picker's border that carries `today`.
+fn carried(today: CalendarDay) -> String {
+    format!(
+        "{TODAY}{:04}-{:02}-{:02}",
+        today.year, today.month, today.day
+    )
+}
+
+/// The day the program states as today, from the automation identifier of a picker's border; none
+/// where the identifier carries no day.
+pub(crate) fn stated(identifier: &str) -> Option<CalendarDay> {
+    let day = identifier.strip_prefix(TODAY)?;
+    let mut figures = day.splitn(3, '-');
+    let (year, month, of_month) = (figures.next()?, figures.next()?, figures.next()?);
+    if (year.len(), month.len(), of_month.len()) != (4, 2, 2) {
+        return None;
+    }
+    CalendarDay::new(
+        year.parse::<i16>().ok()?,
+        month.parse::<u8>().ok()?,
+        of_month.parse::<u8>().ok()?,
+    )
+    .ok()
+}
+
+/// The day a calendar opens with the keyboard on, so that her first arrow moves from a day: the
+/// day held, else `today`, else, where today is not offered, the end of the days offered nearer
+/// it. The day held is always offered (`span`).
+pub(crate) fn opened_on(
+    held: Option<CalendarDay>,
+    (first, last): (CalendarDay, CalendarDay),
+    today: CalendarDay,
+) -> CalendarDay {
+    held.unwrap_or_else(|| today.max(first).min(last))
+}
+
 /// A date and a time of day as Windows' C interface states them (`SYSTEMTIME`).
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -378,7 +417,7 @@ unsafe extern "system" {
 
 /// Today where the computer is, by its own clock: the day Windows' calendar marks as today.
 /// Where the clock stands outside the years a [`CalendarDay`] is of, the nearest day of them.
-fn today() -> CalendarDay {
+pub(crate) fn today() -> CalendarDay {
     let mut local = Clock::default();
     // SAFETY: `local` is a `SYSTEMTIME` that lives through the call, and Windows writes within
     // it alone.
@@ -400,7 +439,7 @@ fn day_on(clock: Clock) -> Option<CalendarDay> {
 
 /// Noon of `day` where the computer is, as the instant Windows' picker takes. None where
 /// Windows cannot place it.
-fn noon(day: CalendarDay) -> Option<DateTime> {
+pub(crate) fn noon(day: CalendarDay) -> Option<DateTime> {
     let local = Clock {
         year: u16::try_from(day.year).ok()?,
         month: day.month.into(),
@@ -424,7 +463,7 @@ fn noon(day: CalendarDay) -> Option<DateTime> {
 
 /// The day `instant` falls on where the computer is. None where Windows cannot place it, or it
 /// falls outside the years a [`CalendarDay`] is of.
-fn day_of(instant: DateTime) -> Option<CalendarDay> {
+pub(crate) fn day_of(instant: DateTime) -> Option<CalendarDay> {
     let whole = u64::try_from(instant.universal_time).ok()?;
     let count = Count {
         low: u32::try_from(whole & 0xFFFF_FFFF).ok()?,
@@ -462,16 +501,115 @@ pub trait DayPicker: sealed::Sealed + Sized {
     #[must_use]
     fn days(self, days: impl Into<Days>) -> Self;
 
-    /// States which day is today to the program. Windows marks today in the picker by the
-    /// computer's own clock and can be told no other day, so its mark is shown only where the
-    /// two are one day, and no day is marked as today where they differ or `today` is none.
-    #[must_use]
-    fn today(self, today: impl Into<Option<CalendarDay>>) -> Self;
+    /// States which day is today to the program, and gives the picker as [`Dated`], which takes
+    /// only where it stands: everything else is set on the picker before this call.
+    ///
+    /// Opened with no day held, the picker's calendar takes the keyboard on `today`, else on the
+    /// computer's today, or on the end of the days offered nearer it. Windows marks today in the
+    /// picker by the computer's own clock and can be told no other day, so its mark is shown only
+    /// where the two are one day, and no day is marked as today where they differ or `today` is
+    /// none.
+    fn today(self, today: impl Into<Option<CalendarDay>>) -> Dated;
 
     /// Tells the program the day a person picked, or none where she cleared it. Nothing is told
     /// of a day the program itself gave.
     #[must_use]
     fn on_day_changed(self, changed: impl IntoPayloadCallback<Option<CalendarDay>>) -> Self;
+}
+
+/// A date picker that carries the day the program states as today, in a border of its own that
+/// no screen reader or key stops at. Where it stands in its parent is set here, and nothing else:
+///
+/// ```no_run
+/// use pamba_windows::ui::DayPicker as _;
+/// use windows_reactor::{CalendarDatePicker, View};
+///
+/// let picker: View = CalendarDatePicker::new()
+///     .automation_name("Day of the visit")
+///     .width(220.0)
+///     .today(None)
+///     .grid_row(1)
+///     .into();
+/// ```
+///
+/// A setter of the picker's own after [`DayPicker::today`] would set the border, which is no
+/// picker, and does not compile:
+///
+/// ```compile_fail
+/// use pamba_windows::ui::DayPicker as _;
+/// use windows_reactor::CalendarDatePicker;
+///
+/// let picker = CalendarDatePicker::new().today(None).automation_name("Day of the visit");
+/// ```
+#[must_use]
+pub struct Dated(Border);
+
+impl Dated {
+    /// Its distance from a canvas's left edge.
+    pub fn canvas_left(self, canvas_left: f64) -> Self {
+        Self(self.0.canvas_left(canvas_left))
+    }
+
+    /// Its distance from a canvas's top edge.
+    pub fn canvas_top(self, canvas_top: f64) -> Self {
+        Self(self.0.canvas_top(canvas_top))
+    }
+
+    /// The row of a grid it stands in.
+    pub fn grid_row(self, grid_row: i32) -> Self {
+        Self(self.0.grid_row(grid_row))
+    }
+
+    /// The column of a grid it stands in.
+    pub fn grid_column(self, grid_column: i32) -> Self {
+        Self(self.0.grid_column(grid_column))
+    }
+
+    /// How many rows of a grid it spans.
+    pub fn grid_row_span(self, grid_row_span: i32) -> Self {
+        Self(self.0.grid_row_span(grid_row_span))
+    }
+
+    /// How many columns of a grid it spans.
+    pub fn grid_column_span(self, grid_column_span: i32) -> Self {
+        Self(self.0.grid_column_span(grid_column_span))
+    }
+
+    /// Its left edge on a relative panel's left edge.
+    pub fn relative_align_left(self) -> Self {
+        Self(self.0.relative_align_left())
+    }
+
+    /// Its top edge on a relative panel's top edge.
+    pub fn relative_align_top(self) -> Self {
+        Self(self.0.relative_align_top())
+    }
+
+    /// Its right edge on a relative panel's right edge.
+    pub fn relative_align_right(self) -> Self {
+        Self(self.0.relative_align_right())
+    }
+
+    /// Its bottom edge on a relative panel's bottom edge.
+    pub fn relative_align_bottom(self) -> Self {
+        Self(self.0.relative_align_bottom())
+    }
+
+    /// Centred across a relative panel.
+    pub fn relative_align_horizontal_center(self) -> Self {
+        Self(self.0.relative_align_horizontal_center())
+    }
+
+    /// Centred down a relative panel.
+    pub fn relative_align_vertical_center(self) -> Self {
+        Self(self.0.relative_align_vertical_center())
+    }
+}
+
+impl From<Dated> for View {
+    fn from(dated: Dated) -> Self {
+        dated.0.into()
+    }
 }
 
 impl DayPicker for CalendarDatePicker {
@@ -488,8 +626,13 @@ impl DayPicker for CalendarDatePicker {
             .date(days.held.and_then(noon))
     }
 
-    fn today(self, today: impl Into<Option<CalendarDay>>) -> Self {
-        self.is_today_highlighted(today.into() == Some(self::today()))
+    fn today(self, today: impl Into<Option<CalendarDay>>) -> Dated {
+        let today = today.into();
+        let border = Border::new().content(self.is_today_highlighted(today == Some(self::today())));
+        Dated(match today {
+            Some(day) => border.automation_id(carried(day)),
+            None => border,
+        })
     }
 
     fn on_day_changed(self, changed: impl IntoPayloadCallback<Option<CalendarDay>>) -> Self {

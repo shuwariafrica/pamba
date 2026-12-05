@@ -5,37 +5,41 @@
 //! metadata the reactor's own bindings are written from. This module is the only one that names
 //! those bindings.
 //!
-//! It adds no child to anything the reactor draws, and keeps no reference to one from one call to
-//! the next. Of what the reactor draws it changes only what a rule of the person's input asks: the
-//! keyboard's mark on each element that takes the keyboard, outside its edge as Windows marks a
-//! button; a one-line field's selection as the keyboard comes to it; what she typed ahead of a
-//! field, typed into it when it comes; a control's capture of a press she did not see, let go; and
-//! the rectangle a stop is brought into view by, widened by the mark's room. Besides, it calls what
-//! her own input or her screen reader could have caused, a scroll and words said, with the layout
-//! XAML would make on its next pass before a scroll; refuses the keyboard's leaving a control where
-//! [`keep`](crate::keep) says the keyboard stays; and hears at the root, for handled events too,
-//! what each press is made of: a pointer going down and ending, a key's preview, and each frame
-//! drawn. What it keeps of XAML, the window's root and the registrations of its handlers, is kept for the
-//! thread the window stands on, and let go with the window; of a control it keeps only an identity
-//! to compare.
+//! It adds no child to anything the reactor draws, and keeps no reference that holds one alive from
+//! one call to the next. Of what the reactor draws it changes only what a rule of the person's input
+//! asks: the keyboard's mark on each element that takes the keyboard, outside its edge as Windows
+//! marks a button; a one-line field's selection as the keyboard comes to it; what she typed ahead of
+//! a field, typed into it when it comes; a control's capture of a press she did not see, let go; the
+//! rectangle a stop is brought into view by, widened by the mark's room; and selectable text she
+//! reaches inside a border whose copies are protected, made unselectable (`copies`). Besides, it
+//! calls what her own input or her screen reader could have caused, a scroll and words said, with
+//! the layout XAML would make on its next pass before a scroll; refuses the keyboard's leaving a
+//! control where [`keep`](crate::keep) says the keyboard stays; and hears at the root, for handled
+//! events too, what each press is made of: a pointer going down and ending, a key's preview, and
+//! each frame drawn; and a key going down, which it takes where the key copies. What it keeps of
+//! XAML, the window's root and the registrations of its handlers, is kept for the thread the window
+//! stands on, and let go with the window; of a control it keeps only an identity to compare, and of
+//! text it made unselectable a weak reference.
 
 use std::cell::{Cell, RefCell};
 use std::thread::LocalKey;
 
-use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref};
+use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref, Weak};
 
 use self::agile::boxed;
 use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
-    AutomationProperties, BringIntoViewOptions, CharacterReceivedRoutedEventArgs,
+    AutomationProperties, BringIntoViewOptions, Button, CharacterReceivedRoutedEventArgs,
     CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
-    DispatcherQueueHandler, DispatcherQueuePriority, FocusManager, FocusManagerGotFocusEventArgs,
-    FocusState, FrameworkElement, FrameworkElementAutomationPeer, KeyEventHandler,
-    KeyRoutedEventArgs, LosingFocusEventArgs, PointerEventHandler, PointerRoutedEventArgs, Rect,
-    RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TypedEventHandler, UIElement,
+    DispatcherQueueHandler, DispatcherQueuePriority, FlyoutBase, FocusManager,
+    FocusManagerGotFocusEventArgs, FocusState, FrameworkElement, FrameworkElementAutomationPeer,
+    KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs, PasswordBox, PointerEventHandler,
+    PointerRoutedEventArgs, Popup, RadioButtons, Rect, RichEditBox, RichTextBlock, RoutedEvent,
+    RoutedEventArgs, ScrollView, ScrollViewer, TextBlock, TextBox, TypedEventHandler, UIElement,
     VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
+use crate::copies::Struck;
 use crate::keep::{self, Moved, Place};
 use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 
@@ -58,7 +62,9 @@ mod bindings;
 
 mod agile;
 mod arrival;
+mod calendar;
 pub(crate) mod fields;
+pub(crate) mod rows;
 pub(crate) mod seen;
 pub(crate) mod typing;
 
@@ -92,6 +98,9 @@ struct Held {
     _getting: Option<EventRevoker>,
     /// Called the first time the root is known.
     reached: fn(),
+    /// What needs the root and came before it was known, in the order it came: carried out once
+    /// it is known, after `reached`.
+    waiting: Vec<Box<dyn FnOnce()>>,
 }
 
 thread_local! {
@@ -100,8 +109,9 @@ thread_local! {
 }
 
 /// The window stands on this thread: the root of its content is learnt the first time a control
-/// of it takes the keyboard, and `reached` is called then, once; and from now the keyboard stays
-/// where [`keep::keeps`] says.
+/// of it takes the keyboard, and `reached` is called then, once, and what waited for the root
+/// ([`when_reached`]) carried out after it; and from now the keyboard stays where [`keep::keeps`]
+/// says.
 ///
 /// The argument-free read of the focused element gives nothing in a desktop program
 /// (`microsoft-ui-xaml`, `FocusManager.cpp`, `GetFocusedElement`), so the root is learnt from the
@@ -114,12 +124,17 @@ pub(crate) fn stands(reached: fn()) {
     let keeping = FocusManager::LosingFocus(|_, losing| leaving(losing.as_ref())).ok();
     // Raised on this thread as the keyboard moves, before the input that follows the move.
     let getting = FocusManager::GettingFocus(|_, getting| {
-        fields::heard(
-            getting
-                .as_ref()
-                .and_then(|getting| getting.NewFocusedElement().ok())
-                .map(IInspectable::from),
-        );
+        // First, so that what follows hears the element the keyboard now gets.
+        if let Some(getting) = getting.as_ref() {
+            calendar::getting(getting);
+        }
+        let element = getting
+            .as_ref()
+            .and_then(|getting| getting.NewFocusedElement().ok())
+            .map(IInspectable::from);
+        // Before the keyboard lands, so that no key of hers selects what she may not copy.
+        text_reached(element.clone());
+        fields::heard(element);
         if let Some(getting) = getting.as_ref() {
             arrival::getting(getting);
             typing::got();
@@ -136,6 +151,7 @@ pub(crate) fn stands(reached: fn()) {
             _keeping: keeping,
             _getting: getting,
             reached,
+            waiting: Vec::new(),
         });
     });
 }
@@ -151,6 +167,8 @@ pub(crate) fn gone() {
     seen::gone();
     arrival::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
+    MADE.with_borrow_mut(Vec::clear);
+    MOVED_OVER.set(0);
     for wait in [Wait::Press, Wait::News] {
         wait.set(Shown::Unwatched);
         wait.let_go();
@@ -166,20 +184,47 @@ fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
     }
     // The keyboard can come with no getting raised, so its arrival is heard too.
     fields::heard(element);
+    if let Some(root) = focused
+        .and_then(|focused| focused.NewFocusedElement().ok())
+        .and_then(|element| element.cast::<UIElement>().ok())
+        .and_then(|element| element.XamlRoot().ok())
+    {
+        learnt(root);
+    }
+}
+
+/// The window's root is known: where it was not known before, it is held, the root's hearing made,
+/// `reached` called and what waited for the root carried out, in the order it waited.
+fn learnt(root: XamlRoot) {
     let first = HELD.with_borrow_mut(|held| {
         let held = held.as_mut().filter(|held| held.root.is_none())?;
-        let root = focused?
-            .NewFocusedElement()
-            .and_then(|element| element.cast::<UIElement>())
-            .and_then(|element| element.XamlRoot())
-            .ok()?;
         held.hearing = root.Content().and_then(Hearing::new).ok();
         held.root = Some(root);
-        Some(held.reached)
+        Some((held.reached, std::mem::take(&mut held.waiting)))
     });
     // Not borrowed while the layer carries out what waited: it reaches the root through here.
-    if let Some(reached) = first {
+    if let Some((reached, waiting)) = first {
         reached();
+        for work in waiting {
+            work();
+        }
+    }
+}
+
+/// Carries out `work`, which needs the window's root, now where the root is known, and once it is
+/// known where it is not yet; not at all where no window stands.
+pub(crate) fn when_reached(work: impl FnOnce() + 'static) {
+    let now = HELD.with_borrow_mut(|held| {
+        let held = held.as_mut()?;
+        if held.root.is_some() {
+            return Some(work);
+        }
+        held.waiting.push(Box::new(work));
+        None
+    });
+    // Not borrowed while it runs: it reaches the root through here.
+    if let Some(work) = now {
+        work();
     }
 }
 
@@ -247,15 +292,135 @@ fn beneath(lower: &DependencyObject, upper: &DependencyObject) -> bool {
     false
 }
 
+/// Text she can select, where its drawing lets her: a text block or a rich text block.
+enum Text {
+    Block(TextBlock),
+    Rich(RichTextBlock),
+}
+
+impl Text {
+    fn of(element: &IInspectable) -> Option<Self> {
+        element
+            .cast::<TextBlock>()
+            .map(Self::Block)
+            .or_else(|_| element.cast::<RichTextBlock>().map(Self::Rich))
+            .ok()
+    }
+
+    /// Whether anything is selected in it. Where XAML refuses the read, something is taken to be,
+    /// so that no copy goes over a selection of hers.
+    fn selected(&self) -> bool {
+        match self {
+            Self::Block(text) => text.SelectedText(),
+            Self::Rich(text) => text.SelectedText(),
+        }
+        .map_or(true, |text| !text.is_empty())
+    }
+
+    fn selectable(&self) -> bool {
+        match self {
+            Self::Block(text) => text.IsTextSelectionEnabled(),
+            Self::Rich(text) => text.IsTextSelectionEnabled(),
+        }
+        .unwrap_or(false)
+    }
+
+    fn make_selectable(&self, selectable: bool) -> windows_core::Result<()> {
+        match self {
+            Self::Block(text) => text.SetIsTextSelectionEnabled(selectable),
+            Self::Rich(text) => text.SetIsTextSelectionEnabled(selectable),
+        }
+    }
+}
+
+thread_local! {
+    /// The text this layer made unselectable, which it makes selectable again where she reaches it
+    /// outside a protected border.
+    static MADE: RefCell<Vec<Weak<IUnknown>>> = const { RefCell::new(Vec::new()) };
+    /// The identity of what the pointer last moved over.
+    static MOVED_OVER: Cell<usize> = const { Cell::new(0) };
+}
+
+/// An element's identity, for comparison while it lives: the address of its `IUnknown`, which COM
+/// holds one for an object.
+fn identity(element: &IInspectable) -> usize {
+    element
+        .cast::<IUnknown>()
+        .map_or(0, |unknown| unknown.as_raw() as usize)
+}
+
+/// Where a key went down: on text she can select, with whether anything is selected in it, or
+/// elsewhere, with whether anything nearer the root took it.
+fn struck(args: &KeyRoutedEventArgs) -> Struck {
+    match source(args).as_ref().and_then(Text::of) {
+        Some(text) => Struck::text(text.selectable(), || text.selected()),
+        None => Struck::Other {
+            took: args.Handled().unwrap_or(true),
+        },
+    }
+}
+
+/// She reached `element`, by her pointer, the keyboard's coming or a key: where it is text, it is
+/// made selectable or not as [`copies::selectable`](crate::copies::selectable) says, by whether it
+/// stands inside a protected border. Costs the tree's depth where it is text whose selection may
+/// change, and two casts otherwise.
+fn text_reached(element: Option<IInspectable>) {
+    let Some(element) = element else {
+        return;
+    };
+    let Some(text) = Text::of(&element) else {
+        return;
+    };
+    let identity = identity(&element);
+    let made = MADE.with_borrow(|made| {
+        made.iter()
+            .filter_map(Weak::upgrade)
+            .any(|unknown| unknown.as_raw() as usize == identity)
+    });
+    let selectable = text.selectable();
+    if !selectable && !made {
+        return;
+    }
+    let (Some(root), Ok(from)) = (root(), element.cast::<DependencyObject>()) else {
+        return;
+    };
+    let protected =
+        from_element(&root, from, |id| crate::copies::protects(id).then_some(())).is_some();
+    let Some(now) = crate::copies::selectable(selectable, made, protected) else {
+        return;
+    };
+    if text.make_selectable(now).is_err() {
+        return;
+    }
+    let weak = (!now)
+        .then(|| element.cast::<IUnknown>().ok()?.downgrade().ok())
+        .flatten();
+    MADE.with_borrow_mut(|made| {
+        made.retain(|weak| {
+            weak.upgrade()
+                .is_some_and(|unknown| unknown.as_raw() as usize != identity)
+        });
+        made.extend(weak);
+    });
+}
+
 fn root() -> Option<XamlRoot> {
     HELD.with_borrow(|held| held.as_ref()?.root.clone())
 }
 
 /// Walks the window's content and everything under it, in the tree's order, until `found` gives
 /// an answer.
-fn walk<T>(mut found: impl FnMut(&DependencyObject) -> Option<T>) -> Option<T> {
+fn walk<T>(found: impl FnMut(&DependencyObject) -> Option<T>) -> Option<T> {
     let content = root()?.Content().ok()?.cast::<DependencyObject>().ok()?;
-    let mut ahead = vec![content];
+    walk_from(content, found)
+}
+
+/// Walks `start` and everything under it, in the tree's order, until `found` gives an answer.
+fn walk_from<T>(
+    start: DependencyObject,
+    mut found: impl FnMut(&DependencyObject) -> Option<T>,
+) -> Option<T> {
+    let mut ahead = vec![start];
     while let Some(element) = ahead.pop() {
         if let Some(answer) = found(&element) {
             return Some(answer);
@@ -280,6 +445,238 @@ fn tagged(tag: &str) -> Option<UIElement> {
             None
         }
     })
+}
+
+/// Whether what holds the keyboard is a field she types in: a text box, a password box or a rich
+/// edit box. A suggesting box, a number box and an editable list each hand the keyboard to a text
+/// box of their own.
+pub(crate) fn keyboard_in_entry() -> bool {
+    root()
+        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
+        .is_some_and(|focused| {
+            focused.cast::<TextBox>().is_ok()
+                || focused.cast::<PasswordBox>().is_ok()
+                || focused.cast::<RichEditBox>().is_ok()
+        })
+}
+
+/// Whether the keyboard stands on the element that holds the automation identifier `tag`, or on
+/// anything inside it. Walks up from what holds the keyboard, so it costs the tree's depth there;
+/// where the keyboard stands in a flyout, it walks the place as well.
+pub(crate) fn keyboard_within(tag: &str) -> bool {
+    let Some(root) = root() else {
+        return false;
+    };
+    let Some(focused) = FocusManager::GetFocusedElementWithRoot(&root)
+        .ok()
+        .and_then(|focused| focused.cast::<DependencyObject>().ok())
+    else {
+        return false;
+    };
+    let popups = open_popups(&root);
+    match reach(focused, tag, &popups) {
+        Climbed::Found(()) => true,
+        Climbed::Outside => false,
+        Climbed::Flyout => holds_open_flyout(tag, &popups),
+    }
+}
+
+/// The first answer `found` gives for an automation identifier met walking up from what holds the
+/// keyboard. The walk goes on from an open list to the control that opened it, and from an open
+/// flyout to the element it is shown at. Windows keeps one flyout of a window open at a time,
+/// beside those opened from inside it, so a flyout's content, whose popup names neither its flyout
+/// nor where it is shown, is taken to be that of the open flyout attached in the window. Costs the
+/// tree's depth, and a walk of the window where the keyboard stands in a flyout.
+pub(crate) fn from_keyboard<T>(found: impl FnMut(&str) -> Option<T>) -> Option<T> {
+    let root = root()?;
+    let from = FocusManager::GetFocusedElementWithRoot(&root)
+        .ok()?
+        .cast::<DependencyObject>()
+        .ok()?;
+    from_element(&root, from, found)
+}
+
+/// As [`from_keyboard`], walking up from `from`.
+fn from_element<T>(
+    root: &XamlRoot,
+    mut from: DependencyObject,
+    mut found: impl FnMut(&str) -> Option<T>,
+) -> Option<T> {
+    let popups = open_popups(root);
+    // Each step out of a flyout lands outside it, so the steps are bounded by the popups open.
+    for _ in 0..=popups.len() {
+        let identified = |element: &DependencyObject| {
+            AutomationProperties::GetAutomationId(element)
+                .ok()
+                .and_then(|id| found(&id.to_string_lossy()))
+        };
+        match climb(from, &popups, identified) {
+            Climbed::Found(answer) => return Some(answer),
+            Climbed::Outside => return None,
+            Climbed::Flyout => from = open_flyout_target()?,
+        }
+    }
+    None
+}
+
+/// The element the open flyout attached in the window's content is shown at.
+fn open_flyout_target() -> Option<DependencyObject> {
+    walk(|element| {
+        attached(element).into_iter().flatten().find_map(|flyout| {
+            flyout
+                .IsOpen()
+                .unwrap_or(false)
+                .then(|| {
+                    flyout
+                        .Target()
+                        .and_then(|target| target.cast::<DependencyObject>())
+                        .ok()
+                })
+                .flatten()
+        })
+    })
+}
+
+/// Where the walk up from an element ends.
+enum Climbed<T> {
+    /// At an element the walk was looking for, with what it found there.
+    Found(T),
+    /// At the top of the window.
+    Outside,
+    /// At what an open popup that stands under no element shows: a flyout's.
+    Flyout,
+}
+
+/// The window's open popups, each with what it shows.
+fn open_popups(root: &XamlRoot) -> Vec<(DependencyObject, Popup)> {
+    let Ok(popups) = VisualTreeHelper::GetOpenPopupsForXamlRoot(root) else {
+        return Vec::new();
+    };
+    (0..popups.Size().unwrap_or(0))
+        .filter_map(|index| popups.GetAt(index).ok())
+        .filter_map(|popup| {
+            let shown = popup.Child().ok()?.cast::<DependencyObject>().ok()?;
+            Some((shown, popup))
+        })
+        .collect()
+}
+
+/// Walks up from `element` towards the element that holds the automation identifier `tag`.
+fn reach(
+    element: DependencyObject,
+    tag: &str,
+    popups: &[(DependencyObject, Popup)],
+) -> Climbed<()> {
+    climb(element, popups, |element| {
+        AutomationProperties::GetAutomationId(element)
+            .is_ok_and(|id| id == tag)
+            .then_some(())
+    })
+}
+
+/// Walks up from `element` until `found` gives an answer. What an open popup shows stands under the
+/// window's popup root, not under the popup, so where the walk reaches it, it goes on from the
+/// popup, which stands where the control that holds it put it.
+fn climb<T>(
+    element: DependencyObject,
+    popups: &[(DependencyObject, Popup)],
+    mut found: impl FnMut(&DependencyObject) -> Option<T>,
+) -> Climbed<T> {
+    let mut at = Some(element);
+    while let Some(element) = at {
+        if let Some(answer) = found(&element) {
+            return Climbed::Found(answer);
+        }
+        at = match popups.iter().find(|(shown, _)| *shown == element) {
+            Some((_, popup)) => {
+                let Some(above) = popup
+                    .cast::<DependencyObject>()
+                    .and_then(|popup| VisualTreeHelper::GetParent(&popup))
+                    .ok()
+                else {
+                    return Climbed::Flyout;
+                };
+                Some(above)
+            }
+            None => VisualTreeHelper::GetParent(&element).ok(),
+        };
+    }
+    Climbed::Outside
+}
+
+/// Whether a flyout attached to an element of the place that holds `tag` is open and shown at an
+/// element of the place. A flyout's popup names neither its flyout nor where it is shown, and
+/// Windows keeps one flyout of a window open at a time, beside those opened from inside it, so the
+/// open flyout attached in the place is the one whose content holds the keyboard.
+fn holds_open_flyout(tag: &str, popups: &[(DependencyObject, Popup)]) -> bool {
+    let Some(place) = tagged(tag).and_then(|place| place.cast::<DependencyObject>().ok()) else {
+        return false;
+    };
+    walk_from(place, |element| {
+        attached(element)
+            .into_iter()
+            .flatten()
+            .any(|flyout| {
+                flyout.IsOpen().unwrap_or(false)
+                    && flyout
+                        .Target()
+                        .and_then(|target| target.cast::<DependencyObject>())
+                        .is_ok_and(|target| {
+                            matches!(reach(target, tag, popups), Climbed::Found(()))
+                        })
+            })
+            .then_some(())
+    })
+    .is_some()
+}
+
+/// The flyouts `element` holds: attached to it, as a button's, as its context flyout, and as a
+/// text control's flyout for what is selected.
+fn attached(element: &DependencyObject) -> [Option<FlyoutBase>; 4] {
+    let selection = element
+        .cast::<TextBox>()
+        .and_then(|text| text.SelectionFlyout())
+        .or_else(|_| element.cast::<PasswordBox>()?.SelectionFlyout())
+        .or_else(|_| element.cast::<RichEditBox>()?.SelectionFlyout())
+        .or_else(|_| element.cast::<TextBlock>()?.SelectionFlyout())
+        .or_else(|_| element.cast::<RichTextBlock>()?.SelectionFlyout());
+    [
+        element
+            .cast::<FrameworkElement>()
+            .and_then(|element| FlyoutBase::GetAttachedFlyout(&element))
+            .ok(),
+        element
+            .cast::<Button>()
+            .and_then(|button| button.Flyout())
+            .ok(),
+        element
+            .cast::<UIElement>()
+            .and_then(|element| element.ContextFlyout())
+            .ok(),
+        selection.ok(),
+    ]
+}
+
+/// Gives the keyboard to the choice group whose border holds `tag`. Where the keyboard already
+/// stands in the group it stays there; otherwise it goes to the choice the group holds, else to
+/// its first. Windows' own pass into the group from outside lands on the first choice whatever is
+/// held, and a pass from inside it chooses where it lands. Gives whether the keyboard stands in
+/// the group; false where the group is not in the window yet.
+pub(crate) fn focus_choice(tag: &str) -> bool {
+    if keyboard_within(tag) {
+        return true;
+    }
+    let Some(border) = tagged(tag).and_then(|border| border.cast::<DependencyObject>().ok()) else {
+        return false;
+    };
+    let Some(group) = walk_from(border, |element| element.cast::<RadioButtons>().ok()) else {
+        return false;
+    };
+    let index = group.SelectedIndex().unwrap_or(-1).max(0);
+    group
+        .ContainerFromIndex(index)
+        .and_then(|item| item.Focus(FocusState::Programmatic))
+        .unwrap_or(false)
 }
 
 /// The smallest viewport, across and down, of the scrolling areas `element` stands in. An area
@@ -490,34 +887,50 @@ struct Hearing {
     content: UIElement,
     handlers: Vec<(RoutedEvent, IInspectable)>,
     _rendered: EventRevoker,
+    _laid_out: Option<EventRevoker>,
+}
+
+/// A pointer went down, as the root hears it: what it fell on is judged, and its press kept for the
+/// click it may raise.
+fn went_down(args: &PointerRoutedEventArgs) {
+    let point = args.GetCurrentPoint(None::<&UIElement>).ok();
+    let made = point
+        .as_ref()
+        .and_then(|point| point.Timestamp().ok())
+        .map_or_else(clock::now, At);
+    typing::moved(made);
+    let (down, rested) = seen::pressed(args, made);
+    let stopped = args
+        .Pointer()
+        .and_then(|pointer| pointer.PointerId())
+        .is_ok_and(seen::stopped_down);
+    calendar::pressed(args, source(args), stopped);
+    // Heard after the text began a selection, which making it unselectable ends.
+    text_reached(source(args));
+    if let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+        && point.is_some()
+        && let Some(control) = control_of(source(args))
+    {
+        let unseen = down == seen::Down::Unseen;
+        PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control, unseen, rested));
+    }
 }
 
 impl Hearing {
     fn new(content: UIElement) -> windows_core::Result<Self> {
         let pressed = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
-            let point = args
-                .as_ref()
-                .and_then(|args| args.GetCurrentPoint(None::<&UIElement>).ok());
-            let made = point
-                .as_ref()
-                .and_then(|point| point.Timestamp().ok())
-                .map_or_else(clock::now, At);
-            typing::moved(made);
-            let down = args
-                .as_ref()
-                .map_or(seen::Down::Seen, |args| seen::pressed(args, made));
-            if let Some(args) = args.as_ref()
-                && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
-                && point.is_some()
-                && let Some(control) = control_of(source(args))
-            {
-                let unseen = down == seen::Down::Unseen;
-                PAIRING.with_borrow_mut(|pairing| pairing.pressed(pointer, made, control, unseen));
+            if let Some(args) = args.as_ref() {
+                went_down(args);
             }
             Ok(())
         });
         let ended = || {
             PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+                if let Some(args) = args.as_ref()
+                    && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+                {
+                    seen::ended(pointer);
+                }
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                     && let Some(mark) = PAIRING.with_borrow_mut(|pairing| pairing.ended(pointer))
@@ -536,6 +949,12 @@ impl Hearing {
                 return Ok(());
             };
             let first = args.KeyStatus().is_ok_and(|status| !status.WasKeyDown);
+            if first {
+                // Before the text hears the key: its place may have become protected while the
+                // keyboard stood in it, with no reach since, and a key selects, copies or opens
+                // its menu.
+                text_reached(source(args));
+            }
             let taken = if first {
                 typing::down(args)
             } else {
@@ -568,6 +987,7 @@ impl Hearing {
             (UIElement::PreviewKeyDownEvent()?, boxed(key)?),
         ];
         handlers.extend(Self::typing_and_resting()?);
+        handlers.push(Self::copying()?);
         for (event, handler) in &handlers {
             content.AddHandler(event, handler, true)?;
         }
@@ -579,15 +999,40 @@ impl Hearing {
                 wait.set(wait.get().drawn(now));
             }
         })?;
+        // Where XAML refuses, a control given another template between drawings is heard at its
+        // new root from the next drawing.
+        let laid_out = content
+            .cast::<FrameworkElement>()
+            .and_then(|content| content.LayoutUpdated(|_, _| seen::laid_out()))
+            .ok();
         Ok(Self {
             content,
             handlers,
             _rendered: rendered,
+            _laid_out: laid_out,
         })
     }
 }
 
 impl Hearing {
+    /// The handler of a key going down, heard taken too, since selectable text takes Ctrl+C with
+    /// nothing selected in it. A key the layer itself took in its preview is held for later, and
+    /// copies nothing now.
+    fn copying() -> windows_core::Result<(RoutedEvent, IInspectable)> {
+        let copying = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
+            if let Some(args) = args.as_ref()
+                && args.KeyStatus().is_ok_and(|status| !status.WasKeyDown)
+                && !typing::held(args)
+                && let Ok(key) = args.Key()
+                && crate::copies::key(key.0, struck(args))
+            {
+                let _ = args.SetHandled(true);
+            }
+            Ok(())
+        });
+        Ok((UIElement::KeyDownEvent()?, boxed(copying)?))
+    }
+
     /// The handlers of what she types and of where her pointer rests: each key's release, each
     /// character, and each move of a pointer.
     fn typing_and_resting() -> windows_core::Result<Vec<(RoutedEvent, IInspectable)>> {
@@ -610,6 +1055,13 @@ impl Hearing {
         let resting = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
             if let Some(args) = args.as_ref() {
                 seen::moved(args);
+                // Before she presses, so that the pointer over text she may not select is not the
+                // text cursor. Once for each element the pointer comes over.
+                let over = source(args);
+                let identity = over.as_ref().map_or(0, identity);
+                if MOVED_OVER.replace(identity) != identity {
+                    text_reached(over);
+                }
             }
             Ok(())
         });
@@ -630,7 +1082,6 @@ impl Drop for Hearing {
     }
 }
 
-/// A handler boxed as `AddHandler` takes it: a delegate answers no `IInspectable` of its own.
 /// The element a routed event was raised on, which the generator binds on `RoutedEventArgs` alone.
 fn source(args: &impl windows_core::Interface) -> Option<IInspectable> {
     args.cast::<RoutedEventArgs>()

@@ -316,6 +316,109 @@ pub(crate) fn drawn_under(drawn: At, made: At, double: u64, moved: Option<At>) -
     made.0 <= drawn.0.saturating_add(double) && moved.is_none_or(|moved| moved <= drawn)
 }
 
+/// Whether what stands at the pointer's resting place is to be read now as her move left it: she
+/// came to rest at `rested`, it has not been read since (`read`), and every drawing that stood
+/// unread (`unread`) stood before she came to rest. What such a read finds came there by her move,
+/// so a drawing applied after it, or her press, is judged against it.
+pub(crate) fn rest_as_left(rested: Option<At>, read: bool, unread: Option<At>) -> bool {
+    !read && rested.is_some_and(|rested| unread.is_none_or(|unread| unread <= rested))
+}
+
+/// What she reads of a control: what a screen reader calls it, the words and signs drawn in it,
+/// whether it takes a press, and the state it shows.
+#[derive(Clone, Debug)]
+pub(crate) struct Look {
+    pub(crate) name: Option<String>,
+    pub(crate) words: Vec<String>,
+    pub(crate) signs: Vec<Sign>,
+    pub(crate) enabled: bool,
+    pub(crate) shows: Option<Shows>,
+}
+
+/// A sign drawn in a control: a font's glyph, or one of Windows' symbols by its number.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Sign {
+    Glyph(String),
+    Symbol(i32),
+}
+
+/// The state a control shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shows {
+    /// Ticked or chosen, or neither; none where it shows itself in between.
+    Checked(Option<bool>),
+    On(bool),
+}
+
+impl Look {
+    /// Whether she reads `self` and `other` alike: each thing she reads of a control the same.
+    fn reads_as(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.words == other.words
+            && self.signs == other.signs
+            && self.enabled == other.enabled
+            && self.shows == other.shows
+    }
+}
+
+/// When the control a read of the resting place `found`, as she reads it, came there: when the
+/// control read there before came, where it is that control and she reads it as she read it then;
+/// else as the read says, `new`. A drawing that changes what she reads of a control gives her
+/// another control, wherever it stands.
+pub(crate) fn came_at_read<C: PartialEq>(
+    was: Option<(&C, &Look, Came)>,
+    found: (&C, &Look),
+    new: Came,
+) -> Came {
+    match was {
+        Some((control, read, came)) if control == found.0 && read.reads_as(found.1) => came,
+        _ => new,
+    }
+}
+
+/// The presses stopped before their control heard them, of controls whose press fires a click,
+/// each kept by its pointer until it ends: released on its control, it is that control's click.
+#[derive(Debug)]
+pub(crate) struct Stopped<C> {
+    kept: Vec<(u32, C)>,
+}
+
+impl<C> Default for Stopped<C> {
+    fn default() -> Self {
+        Self { kept: Vec::new() }
+    }
+}
+
+impl<C: PartialEq> Stopped<C> {
+    /// `pointer` went down on `control` and its press was stopped. A pointer heard going down
+    /// again before it was heard to end is down once, on what it went down on last.
+    pub(crate) fn stopped(&mut self, pointer: u32, control: C) {
+        self.ended(pointer);
+        self.kept.push((pointer, control));
+    }
+
+    /// `pointer` was released on `on`: whether that is the click of a press stopped on `on`. The
+    /// press ends either way.
+    pub(crate) fn released(&mut self, pointer: u32, on: &C) -> bool {
+        let clicked = self
+            .kept
+            .iter()
+            .any(|(kept, control)| *kept == pointer && control == on);
+        self.ended(pointer);
+        clicked
+    }
+
+    /// `pointer` ended off any control it was stopped on, or was cancelled: its press is no click.
+    pub(crate) fn ended(&mut self, pointer: u32) {
+        self.kept.retain(|(kept, _)| *kept != pointer);
+    }
+
+    /// The window has gone.
+    pub(crate) fn forget(&mut self) {
+        self.kept.clear();
+    }
+}
+
 /// A key pressed on the control that held the keyboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Key<C> {
@@ -336,12 +439,14 @@ pub(crate) enum Paired<C> {
     /// The oldest pointer press released and not yet taken when it ran. Its control is known only
     /// where every such press fell on one control. `between`: a key went down since the click
     /// before ran. `unseen`: the press went down on what came under the pointer where it rested,
-    /// too lately for her to have seen it.
+    /// too lately for her to have seen it. `rested`: when its pointer last came to rest somewhere
+    /// new before it went down; none where it never had.
     Pointer {
         made: At,
         control: Option<C>,
         between: bool,
         unseen: bool,
+        rested: Option<At>,
     },
     /// A key heard since the click before, on the control that holds the keyboard. `between`: two
     /// different keys went down since the click before ran.
@@ -395,6 +500,8 @@ struct Kept<C> {
     control: C,
     /// It went down on what she cannot have seen.
     unseen: bool,
+    /// When its pointer last came to rest somewhere new before it went down.
+    rested: Option<At>,
     /// Its pointer was released, cancelled or lost its capture.
     released: bool,
     /// A click has taken it.
@@ -431,8 +538,16 @@ impl<C> Default for Pairing<C> {
 }
 
 impl<C: PartialEq + Clone> Pairing<C> {
-    /// A pointer went down on `control`, on what she cannot have seen where `unseen` says so.
-    pub(crate) fn pressed(&mut self, pointer: u32, made: At, control: C, unseen: bool) {
+    /// A pointer went down on `control`, on what she cannot have seen where `unseen` says so, having
+    /// last come to rest somewhere new at `rested`.
+    pub(crate) fn pressed(
+        &mut self,
+        pointer: u32,
+        made: At,
+        control: C,
+        unseen: bool,
+        rested: Option<At>,
+    ) {
         // A pointer heard going down again before it was heard to end is down once.
         self.kept
             .retain(|kept| kept.released || kept.pointer != pointer);
@@ -444,6 +559,7 @@ impl<C: PartialEq + Clone> Pairing<C> {
             made,
             control,
             unseen,
+            rested,
             released: false,
             spent: false,
             marks: 0,
@@ -513,6 +629,7 @@ impl<C: PartialEq + Clone> Pairing<C> {
             control: one.then(|| oldest.control.clone()),
             between: keyed,
             unseen: oldest.unseen,
+            rested: oldest.rested,
         }
     }
 
@@ -534,9 +651,163 @@ impl<C: PartialEq + Clone> Pairing<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Asking, At, Before, Beside, By, Came, Code, Counts, Judged, Key, Mark, Paired, Pairing,
-        Press, Put, Shown, Since, drawn_under, invoked, judged, same_gesture, unseen,
+        Asking, At, Before, Beside, By, Came, Code, Counts, Judged, Key, Look, Mark, Paired,
+        Pairing, Press, Put, Shown, Shows, Sign, Since, Stopped, came_at_read, drawn_under,
+        invoked, judged, rest_as_left, same_gesture, unseen,
     };
+
+    const HERS: Came = Came {
+        at: At(1_000),
+        by: Put::Her,
+    };
+    const DRAWN: Came = Came {
+        at: At(2_000),
+        by: Put::News,
+    };
+
+    /// "Ask consent" as she read it under her resting pointer.
+    fn asked() -> Look {
+        Look {
+            name: Some("Ask consent".to_owned()),
+            words: vec!["Ask consent".to_owned()],
+            signs: vec![Sign::Glyph("\u{E8FB}".to_owned()), Sign::Symbol(57_611)],
+            enabled: true,
+            shows: Some(Shows::Checked(Some(false))),
+        }
+    }
+
+    /// Whether `now`, read where `asked` was read on the same control, came by the drawing.
+    fn redrawn(now: &Look) -> bool {
+        came_at_read(Some((&'a', &asked(), HERS)), (&'a', now), DRAWN) == DRAWN
+    }
+
+    #[test]
+    fn a_control_read_again_as_she_read_it_keeps_its_coming() {
+        assert!(!redrawn(&asked()));
+    }
+
+    #[test]
+    fn a_control_whose_name_alone_a_drawing_changed_came_by_that_drawing() {
+        assert!(redrawn(&Look {
+            name: Some("Consent".to_owned()),
+            ..asked()
+        }));
+    }
+
+    #[test]
+    fn a_control_whose_words_alone_a_drawing_changed_came_by_that_drawing() {
+        assert!(redrawn(&Look {
+            words: vec!["I consent".to_owned()],
+            ..asked()
+        }));
+    }
+
+    #[test]
+    fn a_control_whose_sign_alone_a_drawing_changed_came_by_that_drawing() {
+        assert!(redrawn(&Look {
+            signs: vec![Sign::Glyph("\u{E8FB}".to_owned()), Sign::Symbol(57_612)],
+            ..asked()
+        }));
+    }
+
+    #[test]
+    fn a_control_a_drawing_alone_made_unable_came_by_that_drawing() {
+        assert!(redrawn(&Look {
+            enabled: false,
+            ..asked()
+        }));
+    }
+
+    #[test]
+    fn a_control_whose_shown_state_alone_a_drawing_changed_came_by_that_drawing() {
+        assert!(redrawn(&Look {
+            shows: Some(Shows::Checked(Some(true))),
+            ..asked()
+        }));
+        assert!(redrawn(&Look {
+            shows: Some(Shows::On(false)),
+            ..asked()
+        }));
+    }
+
+    #[test]
+    fn another_control_at_the_rest_came_by_the_read() {
+        assert_eq!(
+            came_at_read(Some((&'a', &asked(), HERS)), (&'b', &asked()), DRAWN),
+            DRAWN
+        );
+        assert_eq!(came_at_read(None, (&'a', &asked()), DRAWN), DRAWN);
+    }
+
+    #[test]
+    fn a_rest_unread_with_nothing_drawn_since_is_read_as_her_move_left_it() {
+        assert!(rest_as_left(Some(At(1_000)), false, None));
+        assert!(
+            rest_as_left(Some(At(1_000)), false, Some(At(900))),
+            "a drawing that stood before she came to rest put nothing under her since"
+        );
+        assert!(rest_as_left(Some(At(1_000)), false, Some(At(1_000))));
+    }
+
+    #[test]
+    fn a_rest_read_since_she_came_to_rest_is_not_read_again() {
+        assert!(!rest_as_left(Some(At(1_000)), true, None));
+    }
+
+    #[test]
+    fn a_rest_a_drawing_stood_on_unread_since_is_left_to_that_drawing() {
+        assert!(!rest_as_left(Some(At(1_000)), false, Some(At(1_001))));
+    }
+
+    #[test]
+    fn no_rest_is_no_read() {
+        assert!(!rest_as_left(None, false, None));
+    }
+
+    #[test]
+    fn a_stopped_press_released_on_its_control_is_its_click_once() {
+        let mut stopped = Stopped::default();
+        stopped.stopped(1, 'a');
+        assert!(stopped.released(1, &'a'));
+        assert!(
+            !stopped.released(1, &'a'),
+            "a release heard twice clicked twice"
+        );
+    }
+
+    #[test]
+    fn a_stopped_press_released_off_its_control_is_no_click() {
+        let mut stopped = Stopped::default();
+        stopped.stopped(1, 'a');
+        assert!(!stopped.released(1, &'b'));
+        assert!(
+            !stopped.released(1, &'a'),
+            "the press outlived its release off the control"
+        );
+    }
+
+    #[test]
+    fn a_stopped_press_ended_or_cancelled_is_no_click() {
+        let mut stopped = Stopped::default();
+        stopped.stopped(1, 'a');
+        stopped.stopped(2, 'a');
+        stopped.ended(1);
+        assert!(!stopped.released(1, &'a'));
+        assert!(
+            stopped.released(2, &'a'),
+            "another pointer's press was ended with it"
+        );
+    }
+
+    #[test]
+    fn a_pointer_down_again_is_down_on_what_it_went_down_on_last() {
+        let mut stopped = Stopped::default();
+        stopped.stopped(1, 'a');
+        stopped.stopped(1, 'b');
+        assert!(!stopped.released(1, &'a'));
+        stopped.stopped(1, 'b');
+        assert!(stopped.released(1, &'b'));
+    }
 
     /// Nothing beside her last press: no news, and a program answered throughout.
     const QUIET: Beside = Beside {
@@ -780,12 +1051,13 @@ mod tests {
             control,
             between: false,
             unseen: false,
+            rested: None,
         }
     }
 
     /// A press on `control` by `pointer`, released.
     fn released(pairing: &mut Pairing<char>, pointer: u32, made: u64, control: char) -> Mark {
-        pairing.pressed(pointer, At(made), control, false);
+        pairing.pressed(pointer, At(made), control, false, None);
         pairing.ended(pointer).expect("the press is kept")
     }
 
@@ -826,7 +1098,7 @@ mod tests {
     #[test]
     fn a_press_still_down_is_no_clicks_and_the_click_takes_the_released_one() {
         let mut pairing = Pairing::default();
-        pairing.pressed(1, At(10), 'a', false);
+        pairing.pressed(1, At(10), 'a', false, None);
         released(&mut pairing, 2, 20, 'b');
         assert_eq!(pairing.click(None), pointer(20, Some('b')));
     }
@@ -861,7 +1133,7 @@ mod tests {
     #[test]
     fn a_press_down_on_what_she_cannot_have_seen_is_said_so_at_its_click_until_its_mark_runs() {
         let mut pairing = Pairing::default();
-        pairing.pressed(1, At(10), 'a', true);
+        pairing.pressed(1, At(10), 'a', true, Some(At(4)));
         assert!(
             !pairing.unseen_click(),
             "a press still down was taken as a click's"
@@ -871,10 +1143,15 @@ mod tests {
             pairing.unseen_click(),
             "the click of an unseen press was not told so"
         );
-        let Paired::Pointer { unseen, .. } = pairing.click(None) else {
+        let Paired::Pointer { unseen, rested, .. } = pairing.click(None) else {
             panic!("a pointer's press paired as no pointer's");
         };
         assert!(unseen, "the click lost what its going down judged");
+        assert_eq!(
+            rested,
+            Some(At(4)),
+            "the click lost where its pointer rested before it went down"
+        );
         pairing.marked(mark);
         assert!(
             !pairing.unseen_click(),
@@ -885,7 +1162,7 @@ mod tests {
     #[test]
     fn a_pointer_heard_going_down_again_is_kept_once() {
         let mut pairing = Pairing::default();
-        pairing.pressed(1, At(10), 'a', false);
+        pairing.pressed(1, At(10), 'a', false, None);
         released(&mut pairing, 1, 20, 'a');
         assert_eq!(pairing.kept.len(), 1);
         assert_eq!(pairing.click(None), pointer(20, Some('a')));

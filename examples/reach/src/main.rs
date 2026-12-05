@@ -304,10 +304,12 @@ mod shown {
         fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
             match effect {
                 Effect::Note(line) => self.note(&line),
-                Effect::Copy(text) => match pamba_windows::copy(&text) {
-                    Ok(()) => self.note(&format!("copied \"{text}\"")),
-                    Err(why) => self.note(&format!("not copied: {why}")),
-                },
+                Effect::Copy(text) => {
+                    match pamba_windows::copy(&pamba_windows::Copied::plain(&*text)) {
+                        Ok(()) => self.note(&format!("copied \"{text}\"")),
+                        Err(why) => self.note(&format!("not copied: {why}")),
+                    }
+                }
                 Effect::Stand(place) => pamba_windows::focus(place),
                 Effect::Able => {
                     let sender = messages.clone();

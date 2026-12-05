@@ -17,6 +17,8 @@ use crate::ahead::Ended;
 use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
+use crate::copies;
+use crate::document;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
 use crate::named::{self, Came};
@@ -159,8 +161,8 @@ impl<M: 'static> Messages<M> {
     /// activation counts, as a `RepeatButton` held down, is wired with
     /// [`message`](Self::message).
     ///
-    /// A press of a key or the mouse lands only on what she can have seen. A control put under the
-    /// keyboard or the mouse by no input of hers takes no press of either until her double-press
+    /// A press of a key or a pointer lands only on what she can have seen. A control put under the
+    /// keyboard or a pointer by no input of hers takes no press of either until her double-press
     /// time has passed since it came there.
     /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
     /// control the layer brought the keyboard to that recently, by the program's ask through
@@ -171,16 +173,16 @@ impl<M: 'static> Messages<M> {
     /// program's through UI Automation. Where her own press's step brought it there, a key of
     /// hers that typed into it makes it hers sooner, so a figure typed and entered into a form she
     /// opened is taken at every pace; where news brought it there, only her own move of the
-    /// keyboard does. Her own move, Tab or an arrow, is never held back. Under a mouse resting where
-    /// a drawing put the control, a press, a hyperlink, a repeating button or a menu's item hands
-    /// the press to the program's [`unseen`](pamba::Pressed::unseen) in place of itself, as it
-    /// does a mouse's press on a control a drawing made, or moved under the press, within that
-    /// time; every other control takes nothing of it. A mouse moved there after the control came
-    /// was aimed at it, and its press is hers, as is one on a control only her own scroll brought
-    /// under it. A pause of her double-press time ends all of it. A finger's or a pen's tap on a
-    /// check box or a radio button a drawing put where it last touched is taken as Windows takes
-    /// it; on a button wired with this or with [`message`](Self::message) that a drawing put
-    /// there, it is no press within her double-press time on that button.
+    /// keyboard does. Her own move, Tab or an arrow, is never held back. A pointer rests where it
+    /// last moved, a mouse and a hovering pen, or where it last touched, a finger and a pen that
+    /// does not hover. Where it rests on a control a drawing put there, a press, a hyperlink, a
+    /// repeating button or a menu's item pressed and released on it hands the press to the
+    /// program's [`unseen`](pamba::Pressed::unseen) in place of itself, as it does a press on such
+    /// a control a drawing made, or moved under the press, within that time; every other control
+    /// takes nothing of it. None of them takes the keyboard: it stays where it stood. A pointer
+    /// moved there after the control came was aimed at it, and its press is hers, as is one on a
+    /// control only her own scroll brought under it. A pause of her double-press time ends all of
+    /// it.
     ///
     /// What a press came to is shown at the first frame drawn once the program is
     /// [`answered`](pamba::Pressed::answered). A key's press on a field her own press's step
@@ -456,7 +458,10 @@ where
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At, news: u64) {
         let double = clock::double_press();
         let pointer = matches!(paired, Paired::Pointer { .. });
-        let unseen_down = matches!(paired, Paired::Pointer { unseen: true, .. });
+        let (unseen_down, rested) = match paired {
+            Paired::Pointer { unseen, rested, .. } => (unseen, rested),
+            _ => (false, None),
+        };
         let mut press = paired.press(ran, double, clock::KEY_GRAIN);
         press.gesture = same_gesture(self.before.as_ref(), &press, double);
         let beside = Beside {
@@ -477,9 +482,7 @@ where
         if judging == Judged::Taken
             && pointer
             && (unseen_down
-                || drawn.is_some_and(|drawn| {
-                    drawn_under(drawn, press.made, double, xaml::seen::rested())
-                }))
+                || drawn.is_some_and(|drawn| drawn_under(drawn, press.made, double, rested)))
         {
             xaml::seen::making(Put::Step);
             self.running.unseen(message);
@@ -656,7 +659,7 @@ where
         let threads = Arc::new(Threads::default());
         let dispatcher: Arc<dyn pamba::Dispatcher> = threads.clone();
         // Before the loop starts: an effect of the program's construction may ask where the
-        // keyboard stands at the start.
+        // keyboard stands at the start, or for a document to be printed.
         let sender = context.sender();
         named::stands(
             move || {
@@ -677,6 +680,8 @@ where
             let _ = sender.send(Event::Typed);
         });
         arrive::stands();
+        copies::stands();
+        document::stands();
         let running = Loop::start(parts.program, parts.effects, parts.performer, dispatcher);
         Self::wait(&threads, context);
         // What Pamba reaches through Windows beside the reactor is reached for this window.
@@ -814,10 +819,16 @@ where
             sender: Some(context.sender()),
             news: self.news,
         };
-        let (((window, asks, mut slips), arrivals), keyed) = keys::drawing(|| {
-            arrive::drawing(|| named::drawing(|| (self.view)(self.running.program(), &messages)))
-        });
+        let ((((window, asks, mut slips), arrivals), keyed), (prints, documented)) =
+            document::drawing(|| {
+                keys::drawing(|| {
+                    arrive::drawing(|| {
+                        named::drawing(|| (self.view)(self.running.program(), &messages))
+                    })
+                })
+            });
         slips.extend(keyed.into_iter().map(Slip::from));
+        slips.extend(documented);
         self.drawings.set(self.drawings.get().wrapping_add(1));
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
         // press held for it.
@@ -830,13 +841,15 @@ where
                 None
             },
         );
-        // The reactor runs this once this drawing stands, with every control and place it names
-        // in place, and only where an ask of either was made since the drawing before.
+        // The reactor runs this once this drawing stands, with every control, place and document
+        // it names in place, and only where an ask of any of them was made since the drawing
+        // before.
         context.use_effect(
             "pamba-windows: what was asked of a named control",
-            (asks, arrivals),
+            (asks, arrivals, prints),
             || {
                 arrive::carry_out();
+                document::carry_out();
                 None
             },
         );
@@ -851,6 +864,7 @@ where
         }
         // The reactor reports the colour mode alone, so the mode goes to the watch, which reads
         // what else decides how Windows draws and tells the program of the two as one fact.
+        copies::told_by(window.copied);
         self.told.replace(window.told);
         // A program's callback sends a message, and the reactor is inside this drawing's call
         // while the view runs: a slip is told once the drawing stands.
@@ -899,8 +913,10 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         watch::gone();
         named::gone();
         arrive::gone();
+        copies::gone();
         keys::gone();
         window_thread::gone();
+        document::gone();
         self.threads.end();
     }
 }
@@ -910,6 +926,13 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// `effects` are the ones the program's construction asked for. `view` is called after every
 /// step, and what it returns is brought onto the screen by changing only what differs. What
 /// in a drawing ends the program is in [`ui`](crate::ui)'s own documentation.
+///
+/// A panic while it runs leaves its place and its first words in the report Windows keeps of the
+/// process's end (the keys `Panic1At` and `Panic1Said`, then `Panic2...` for the next), and the
+/// whole line with a backtrace in the debugger's output, before the panic hook that stood when
+/// `run` was called, which may be the program's own, is called. A panic in a callback cannot
+/// unwind through Windows, so the process then ends at that boundary, which panics a second time.
+/// `run` puts the earlier hook back as it returns.
 ///
 /// # Errors
 ///
@@ -922,6 +945,7 @@ where
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
+    let _kept = crate::ended::keep();
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,
@@ -979,13 +1003,23 @@ pub fn slips<P, M: 'static>(
         news: 0,
     };
     named::apart(|| {
-        arrive::apart(|| {
-            keys::apart(|| {
-                let (((_window, _asks, mut slips), _arrivals), keyed) = keys::drawing(|| {
-                    arrive::drawing(|| named::drawing(|| view(program, &messages)))
-                });
-                slips.extend(keyed.into_iter().map(Slip::from));
-                slips
+        copies::apart(|| {
+            arrive::apart(|| {
+                keys::apart(|| {
+                    document::apart(|| {
+                        let (
+                            (((_window, _asks, mut slips), _arrivals), keyed),
+                            (_prints, documented),
+                        ) = document::drawing(|| {
+                            keys::drawing(|| {
+                                arrive::drawing(|| named::drawing(|| view(program, &messages)))
+                            })
+                        });
+                        slips.extend(keyed.into_iter().map(Slip::from));
+                        slips.extend(documented);
+                        slips
+                    })
+                })
             })
         })
     })
@@ -995,6 +1029,7 @@ pub fn slips<P, M: 'static>(
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::Arc;
 
     use pamba::{GivenTo, Slip};
     use windows_reactor::{
@@ -1002,6 +1037,7 @@ mod tests {
     };
 
     use super::{Messages, slips};
+    use crate::document::document;
     use crate::keys::{self, keyed};
     use crate::named::{self, named};
     use crate::told::Told;
@@ -1041,6 +1077,31 @@ mod tests {
             (twice.again.file(), twice.again.line()),
             (file!(), at_again),
             "the second place told is not the drawing's"
+        );
+    }
+
+    #[test]
+    fn a_name_given_to_two_documents_is_told_at_the_lines_that_gave_it() {
+        let html: Arc<[u8]> = Arc::from(&b"<p>Receipt 0042</p>"[..]);
+        let lines = Cell::new((0, 0));
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            let (first, at_first) = (document("receipt", Arc::clone(&html)), line!());
+            let (again, at_again) = (document("receipt", Arc::clone(&html)), line!());
+            lines.set((at_first, at_again));
+            Window::new(StackPanel::new().children([View::from(first), View::from(again)]))
+        });
+        let [Slip::GivenTwice(twice)] = slipped.as_slice() else {
+            panic!("one document's name was given twice, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(
+            (twice.name.as_str(), twice.to, twice.times),
+            ("\"receipt\"", GivenTo::Control, 2)
+        );
+        let (at_first, at_again) = lines.get();
+        assert_eq!(
+            (twice.first.line(), twice.again.line()),
+            (at_first, at_again),
+            "the places told are not the drawing's"
         );
     }
 

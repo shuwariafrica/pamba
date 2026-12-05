@@ -1,0 +1,157 @@
+wait 1500
+front copies
+wait 600
+clear
+on Client
+wait 400
+keys ^c
+wait 400
+clipboard
+formats
+clear
+keys ^{INSERT}
+wait 400
+clipboard
+on Sale
+wait 400
+clear
+keys ^c
+wait 400
+clipboard
+formats
+on Note
+wait 400
+clear
+keys ^a
+keys ^c
+wait 400
+clipboard
+formats
+on Visit
+wait 800
+focus
+clear
+keys ^c
+wait 400
+clipboard
+keys {ESC}
+wait 400
+on Outside
+wait 400
+clear
+keys ^c
+wait 400
+clipboard
+on Note
+wait 400
+keys {END}
+layout 00000415
+clear
+keys ^%c
+wait 400
+clipboard
+focus
+layout 00000409
+on Client
+wait 400
+hold 300 ^c
+wait 400
+on Note
+wait 400
+keys {END}
+clear
+keys ^c
+wait 400
+clipboard
+on Pin
+wait 400
+keys 1234
+keys ^a
+wait 300
+clear
+keys ^c
+wait 400
+clipboard
+on Amount
+wait 400
+keys 25
+keys ^a
+wait 300
+clear
+keys ^c
+wait 400
+clipboard
+on Find
+wait 400
+keys ab
+keys ^a
+wait 300
+clear
+keys ^c
+wait 400
+clipboard
+keys {ESC}
+on Payer
+wait 600
+keys Cash
+keys ^a
+wait 300
+clear
+keys ^c
+wait 400
+clipboard
+keys {ESC}
+wait 300
+on Remark
+wait 400
+keys rs
+keys ^a
+wait 300
+clear
+keys ^c
+wait 400
+clipboard
+on Sale 3,500.00
+wait 400
+focus
+clear
+keys ^c
+wait 400
+clipboard
+formats
+keys ^a
+wait 300
+selected Sale 3,500.00
+clear
+keys ^c
+wait 400
+clipboard
+formats
+on Client
+wait 400
+across Amina Said  0712 345 678
+wait 400
+cursor
+selected Amina Said  0712 345 678
+focus
+clear
+keys ^c
+wait 400
+clipboard
+formats
+on Protect the ticket soon
+wait 200
+on Ticket 42  Amina Said
+wait 200
+keys ^a
+wait 200
+selected Ticket 42  Amina Said
+wait 3000
+selected Ticket 42  Amina Said
+focus
+clear
+keys ^c
+wait 400
+clipboard
+formats
+selected Ticket 42  Amina Said

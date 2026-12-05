@@ -1,0 +1,13 @@
+focus: "Pick any day" ControlType.Button CalendarDatePicker
+focus: "10" ControlType.DataItem CalendarViewDayItem
+focus: "11" ControlType.DataItem CalendarViewDayItem
+focus: "10" ControlType.DataItem CalendarViewDayItem
+focus: "Hold no day" ControlType.Button Button
+focus: "Pick any day" ControlType.Button CalendarDatePicker
+focus: "15" ControlType.DataItem CalendarViewDayItem
+focus: "15" ControlType.DataItem CalendarViewDayItem
+focus: "Pick a day of the month" ControlType.Button CalendarDatePicker
+focus: "1" ControlType.DataItem CalendarViewDayItem
+focus: "1" ControlType.DataItem CalendarViewDayItem
+focus: "15" ControlType.DataItem CalendarViewDayItem
+focus: "Pick any day" ControlType.Button CalendarDatePicker

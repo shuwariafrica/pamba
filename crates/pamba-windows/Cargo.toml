@@ -14,6 +14,7 @@ readme = "../../README.md"
 pamba.workspace = true
 windows-collections.workspace = true
 windows-core.workspace = true
+windows-future.workspace = true
 windows-reactor.workspace = true
 windows-reference.workspace = true
 windows-threading.workspace = true

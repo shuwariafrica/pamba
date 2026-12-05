@@ -1,0 +1,37 @@
+wait 1500
+front rows
+wait 600
+shot wide
+invoke Middle
+wait 800
+shot middle
+invoke Narrow
+wait 800
+shot narrow
+invoke Swap the orders
+wait 800
+shot narrow-swapped
+invoke Swap the orders
+wait 800
+invoke Unsign Charge
+wait 800
+shot narrow-unsigned
+invoke Unsign Charge
+wait 800
+invoke Drop the first act
+wait 800
+shot narrow-dropped
+invoke Drop the first act
+wait 800
+shot narrow-back
+invoke Draw again
+wait 800
+shot narrow-again
+invoke Middle
+wait 800
+invoke Lengthen Discount
+wait 800
+shot middle-lengthened
+invoke Wide
+wait 800
+shot wide-back

@@ -1,6 +1,7 @@
 use windows_reactor::{Callback, View, WindowPlacement, WindowSize, WindowVisuals};
 
 use crate::appearance::Appearance;
+use crate::clipboard::Uncopied;
 use crate::told::Told;
 
 /// One window as a program's present state has it: what it holds, and what it says of itself.
@@ -25,6 +26,7 @@ pub struct Window {
     pub(crate) appeared: Option<Callback<Appearance>>,
     pub(crate) placed: Option<Callback<WindowPlacement>>,
     pub(crate) told: Option<Callback<Told>>,
+    pub(crate) copied: Option<Callback<Result<(), Uncopied>>>,
 }
 
 impl Window {
@@ -38,6 +40,7 @@ impl Window {
             appeared: None,
             placed: None,
             told: None,
+            copied: None,
         }
     }
 
@@ -100,6 +103,15 @@ impl Window {
     #[must_use]
     pub fn on_told(mut self, told: Callback<Told>) -> Self {
         self.told = Some(told);
+        self
+    }
+
+    /// Tells the program what came of each copy Ctrl+C or Ctrl+Insert made on a border of
+    /// [`copies`](crate::copies): put on the clipboard, or why not. A key that found no copies to
+    /// make tells nothing.
+    #[must_use]
+    pub fn on_copied(mut self, copied: Callback<Result<(), Uncopied>>) -> Self {
+        self.copied = Some(copied);
         self
     }
 }

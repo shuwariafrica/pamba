@@ -5,6 +5,80 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.1
+
+- `pamba_windows::document` shows a document the program holds, by a name of the program's own,
+  inert: no script runs in it, it asks the network for nothing, it goes nowhere, and nothing of the
+  program is within its reach. A view that cannot be held so shows nothing. `pamba_windows::print`
+  sends the document a drawing shows under that name to paper, on the default printer or a printer
+  named as Windows lists it, and answers once with what came of it. A `Print` says how many copies,
+  which pages and which way round; a printer alone is one copy of every page, portrait. Pages
+  asked are printed once each in the document's order, however the runs overlap; a print naming a
+  page past the document's last, as it lays out on the printer's paper, is refused with the
+  document's count of pages before anything goes to paper. The document is printed at its own
+  scale on the printer's default paper, 1 cm in from each edge, without its background colours and
+  images and with no address or date around it, and no window of Windows' is opened. The engine
+  keeps its data in a folder of each launch's own under the user's temporary folder. When the
+  window closes the folder is removed but for what the engine, still closing, holds; that, and the
+  folder of a launch that was killed, the next launch that shows a document removes.
+- `pamba_windows::printers` lists the printers Windows holds, each with its name, whether it is
+  her default, and whether a print to it puts ink on paper, goes elsewhere (a file, a fax) or
+  Windows does not say. `pamba_windows::open_settings(SettingsPage::Printers)` opens Windows'
+  settings for printers, where she adds one, chooses her default and sets each printer's own
+  preferences.
+- `pamba_windows::ui::act_row` draws a row of acts, each its words beside its sign, that keeps in
+  view as many as its width holds and folds the rest into its own menu, by Windows' measure at her
+  font, scale and text size, again whenever any of them changes. `Act::fold_order` says which fold
+  first; acts given none fold from the row's end. `menu` adds the row's own items after the acts
+  it folds. An act's press is handed back as a button's is.
+- `pamba_windows::ui::choice_group` offers a group of choices, each a value of the program's and
+  the words that name it, and tells the program only a choice she made herself, by its value,
+  against the choices shown when she made it. `choosing` holds a choice and refuses a value not
+  offered (`ChoiceNotOffered`).
+- `pamba_windows::copies` gives a border copies of what it holds: Ctrl+C or Ctrl+Insert where the
+  keyboard stands inside it, outside a field she types in, copies its first copy; where she has
+  selected text, it copies her selection. A copy is `Copied::plain` or `Copied::protected`; a
+  protected copy stays out of clipboard history and off her other devices, and text inside a
+  border that holds one cannot be selected.
+- `pamba_windows::copy` takes a `Copied` in place of a `&str`: `copy(&Copied::plain(text))` copies
+  as it did.
+- Asking the keyboard to a place where it already stands, on whatever inside the place holds it,
+  leaves it there. A combo box's list, a date picker's calendar, and a flyout attached to a control
+  of the place stand inside the place while they are open.
+- A date picker's calendar opens with the keyboard on the day the picker holds, else on today,
+  or, where today is not among the days it offers, on the end of them nearer today, whether Enter
+  or a click opened it; before, Windows put the keyboard on the month's name, three Tabs from the
+  days. `DayPicker::today` states the program's today and gives the picker as a `Dated`, which
+  takes only where it stands in its parent, so everything else is set on the picker first; a
+  picker given no today opens on the computer's.
+
+### Fixes to 0.4.0
+
+- A press she cannot have seen no longer moves the keyboard, whatever the control and whether by
+  mouse, finger or pen: it stays where it stood. Before, the control the press fell on took the
+  keyboard though it took nothing else of the press. A finger's or a pen's tap on a check box or a
+  radio button a drawing put where it last touched, within her double-press time, takes nothing,
+  as a mouse's click does; before, it ticked the box or chose the button. A button, a hyperlink, a
+  repeating button or a menu's item so pressed and released hands the press to the program's
+  `unseen` at its release, by every kind of pointer alike.
+- A finger's or a pen's tap on a control a drawing made or moved under it within her double-press
+  time is one she cannot have seen, as a mouse's click there is; before, it was taken as her press.
+  Each kind of pointer rests where it alone was left, so a finger's touch elsewhere leaves the
+  mouse's next click, where it rests unmoved, judged as before the touch.
+- A date picker she presses takes the keyboard, as a button does, so that closing its calendar
+  returns her to it; before, the keyboard went back to whatever she had pressed before, where her
+  next Enter acted again.
+- A press on an item of a menu, which the menu's opening put under her resting pointer within her
+  double-press time, comes to nothing: the item is not chosen, the menu stays open, the keyboard
+  stays where it stood, and her next press after a move is taken. Every menu is alike: a row's,
+  where its folded acts stand, a press's, a thing's own and one in the window's title band. Before,
+  the press chose the item, the second half of a double press that opened the menu included.
+- A panic while `run` runs, in the program's handling or in Pamba's, leaves its place and its first
+  words in the report Windows keeps of the program's end (the keys `Panic1At` and `Panic1Said`),
+  and the whole line with a backtrace in the debugger's output, before the panic hook the program
+  set is called. Before, a program with no hook of its own ended with no word anywhere: Windows
+  gives a program of its own subsystem no standard error.
+
 ## 0.4.0
 
 Pamba is written in Rust. The .NET runtime of 0.1.0 to 0.3.0 is gone, and nothing of its API

@@ -1,0 +1,35 @@
+clipboard: "0712 345 678"
+formats: ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory, CanUploadToCloudClipboard
+clipboard: "0712 345 678"
+clipboard: "3,500.00"
+formats: none
+clipboard: "xy"
+formats: none
+focus: "Today 10:00" ControlType.ListItem ComboBoxItem
+clipboard: "0712 345 678"
+clipboard: ""
+clipboard: ""
+focus: "Note" ControlType.Edit TextBox
+clipboard: ""
+clipboard: ""
+clipboard: "25"
+clipboard: "ab"
+clipboard: "Cash"
+clipboard: "rs"
+focus: "Sale 3,500.00" ControlType.Text TextBlock
+clipboard: "3,500.00"
+formats: none
+selected: "Sale 3,500.00"
+clipboard: "Sale 3,500.00"
+formats: none
+cursor: arrow
+selected: ""
+focus: "Client" ControlType.Button Button
+clipboard: "0712 345 678"
+formats: ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory, CanUploadToCloudClipboard
+selected: "Ticket 42  Amina Said"
+selected: "Ticket 42  Amina Said"
+focus: "Ticket 42  Amina Said" ControlType.Text TextBlock
+clipboard: "42"
+formats: ExcludeClipboardContentFromMonitorProcessing, CanIncludeInClipboardHistory, CanUploadToCloudClipboard
+selected: ""

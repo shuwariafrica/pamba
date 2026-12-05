@@ -26,8 +26,10 @@
 
 pub use windows_reactor::*;
 
+pub use crate::acts::{Act, ActRow, act, act_row};
 pub use crate::appearance::{Accent, Appearance, FillColor};
+pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::contrast::Contrast;
-pub use crate::days::{CalendarDay, DayPicker, Days, NoDay, NotOffered};
+pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
 pub use crate::keys::{Keyed, keyed};
 pub use crate::scroll::{InsetContent, ScrollViewer};

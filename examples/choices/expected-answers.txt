@@ -1,0 +1,9 @@
+focus: "Cash" ControlType.RadioButton RadioButton
+focus: "Card" ControlType.RadioButton RadioButton
+focus: "Card" ControlType.RadioButton RadioButton
+focus: "Card" ControlType.RadioButton RadioButton
+focus: "Card" ControlType.RadioButton RadioButton
+focus: "On account" ControlType.RadioButton RadioButton
+focus: "On account" ControlType.RadioButton RadioButton
+focus: "On account" ControlType.RadioButton RadioButton
+focus: "Cash" ControlType.RadioButton RadioButton
