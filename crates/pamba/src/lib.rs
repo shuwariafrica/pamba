@@ -35,7 +35,8 @@ pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};
 pub use places::{
-    Asked, AskedNotDrawn, Asks, BeginningNotDrawn, FrontNotGiven, GivenTo, GivenTwice, Places, Slip,
+    Asked, AskedNotDrawn, Asks, BeginningNotDrawn, FrontNotGiven, GivenTo, GivenTwice, Giving,
+    Places, Slip,
 };
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};

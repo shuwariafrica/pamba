@@ -106,7 +106,7 @@ impl Hash for dyn Name {
 
 /// A name that is kept. It is compared and hashed as the name inside it, so that a name is found
 /// by a borrow of it, with nothing allocated.
-struct Kept(Box<dyn Name>);
+struct Kept(Rc<dyn Name>);
 
 impl PartialEq for Kept {
     fn eq(&self, other: &Self) -> bool {
@@ -159,6 +159,69 @@ impl<R> Given<R> {
             times: 1,
             twice: None,
             told: None,
+        }
+    }
+}
+
+/// A name a drawing gave a control or a place, with the reference it gave: what a drawer keeps of
+/// a part of its drawing it does not make anew, to give the part's names again in a later drawing
+/// with [`give_again`](Places::give_again), as if the part had been made.
+#[derive(Clone)]
+pub struct Giving<R> {
+    name: Rc<dyn Written>,
+    kind: Kind,
+    at: &'static Location<'static>,
+    reference: R,
+}
+
+impl<R> fmt::Debug for Giving<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        struct Written<'a>(&'a dyn self::Written);
+        impl fmt::Debug for Written<'_> {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.write(formatter)
+            }
+        }
+        formatter
+            .debug_struct("Giving")
+            .field("name", &Written(&*self.name))
+            .field("to", &self.kind.given_to())
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A name being given: the program's own value, or one a [`Giving`] kept.
+enum Source<K> {
+    Owned(K),
+    Shared(Rc<dyn Written>),
+}
+
+impl<K: Hash + Eq + fmt::Debug + 'static> Source<K> {
+    fn borrowed(&self) -> &dyn Name {
+        match self {
+            Self::Owned(name) => name,
+            Self::Shared(name) => &**name,
+        }
+    }
+
+    fn written(&self) -> String {
+        struct Written<'a>(&'a dyn self::Written);
+        impl fmt::Debug for Written<'_> {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.write(formatter)
+            }
+        }
+        match self {
+            Self::Owned(name) => format!("{name:?}"),
+            Self::Shared(name) => format!("{:?}", Written(&**name)),
+        }
+    }
+
+    fn kept(self) -> Rc<dyn Name> {
+        match self {
+            Self::Owned(name) => Rc::new(name),
+            Self::Shared(name) => name,
         }
     }
 }
@@ -606,7 +669,7 @@ impl<R> Places<R> {
         K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
-        self.give(name, Kind::Control, at, new)
+        self.give(Source::Owned(name), Kind::Control, at, new)
     }
 
     /// The reference for the place this drawing calls `name`: the one the drawing before had for
@@ -626,14 +689,80 @@ impl<R> Places<R> {
         K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
-        self.give(name, Kind::Place, at, new)
+        self.give(Source::Owned(name), Kind::Place, at, new)
+    }
+
+    /// As [`named`](Self::named), and what is given, for a drawer to give again with
+    /// [`give_again`](Self::give_again) in a drawing that does not make it anew.
+    pub fn named_giving<K>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> (R, Giving<R>)
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
+        R: Clone,
+    {
+        self.giving(Rc::new(name), Kind::Control, at, new)
+    }
+
+    /// As [`place`](Self::place), and what is given, for a drawer to give again with
+    /// [`give_again`](Self::give_again) in a drawing that does not make it anew.
+    pub fn place_giving<K>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> (R, Giving<R>)
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
+        R: Clone,
+    {
+        self.giving(Rc::new(name), Kind::Place, at, new)
+    }
+
+    /// Gives this drawing what `giving` gave in a drawing before, where the program gave it: the
+    /// name and its reference stand, and the drawing is told of whatever it would be told of had
+    /// the program given the name here, a name given twice among them. Gives the reference the
+    /// name stands for in this drawing.
+    pub fn give_again(&mut self, giving: &Giving<R>) -> R
+    where
+        R: Clone,
+    {
+        self.give::<()>(
+            Source::Shared(Rc::clone(&giving.name)),
+            giving.kind,
+            giving.at,
+            || giving.reference.clone(),
+        )
+    }
+
+    fn giving(
+        &mut self,
+        name: Rc<dyn Written>,
+        kind: Kind,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> (R, Giving<R>)
+    where
+        R: Clone,
+    {
+        let reference = self.give::<()>(Source::Shared(Rc::clone(&name)), kind, at, new);
+        let giving = Giving {
+            name,
+            kind,
+            at,
+            reference: reference.clone(),
+        };
+        (reference, giving)
     }
 
     /// The reference this drawing gives the control or the place called `name`: the drawing
     /// before's, else `new`'s, and `new`'s unkept where this drawing has given it to one already.
     fn give<K>(
         &mut self,
-        name: K,
+        name: Source<K>,
         kind: Kind,
         at: &'static Location<'static>,
         new: impl FnOnce() -> R,
@@ -643,15 +772,14 @@ impl<R> Places<R> {
         R: Clone,
     {
         let drawing = self.drawing;
-        let borrowed: &dyn Name = &name;
-        let Some(held) = self.held.get_mut(borrowed) else {
+        let Some(held) = self.held.get_mut(name.borrowed()) else {
             let reference = new();
             let mut held = Held {
                 control: None,
                 place: None,
             };
             *held.kind(kind) = Some(Given::first(reference.clone(), drawing, at));
-            self.held.insert(Kept(Box::new(name)), held);
+            self.held.insert(Kept(name.kept()), held);
             return reference;
         };
         match held.kind(kind) {
@@ -666,7 +794,7 @@ impl<R> Places<R> {
                     if !goes_on {
                         given.told = Some(self.twice.len());
                         self.twice.push(GivenTwice {
-                            name: format!("{name:?}"),
+                            name: name.written(),
                             to: kind.given_to(),
                             times: 2,
                             first: given.at,
@@ -928,7 +1056,7 @@ impl<A> Asks<A> {
     /// The program asks `what` of the thing called `name`. It is kept behind the asks already
     /// waiting, and replaces none of them.
     pub fn ask<K: Hash + Eq + 'static>(&mut self, name: K, what: A) {
-        self.waiting.push((Kept(Box::new(name)), what));
+        self.waiting.push((Kept(Rc::new(name)), what));
         self.made += 1;
     }
 
