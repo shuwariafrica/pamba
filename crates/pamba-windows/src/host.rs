@@ -18,6 +18,7 @@ use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
 use crate::copies;
+use crate::deck;
 use crate::document;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
@@ -819,16 +820,19 @@ where
             sender: Some(context.sender()),
             news: self.news,
         };
-        let ((((window, asks, mut slips), arrivals), keyed), (prints, documented)) =
-            document::drawing(|| {
-                keys::drawing(|| {
-                    arrive::drawing(|| {
-                        named::drawing(|| (self.view)(self.running.program(), &messages))
+        let (((((window, asks, mut slips), arrivals), keyed), (prints, documented)), fronts) =
+            deck::drawing(|| {
+                document::drawing(|| {
+                    keys::drawing(|| {
+                        arrive::drawing(|| {
+                            named::drawing(|| (self.view)(self.running.program(), &messages))
+                        })
                     })
                 })
             });
         slips.extend(keyed.into_iter().map(Slip::from));
         slips.extend(documented);
+        slips.extend(fronts.into_iter().map(Slip::from));
         self.drawings.set(self.drawings.get().wrapping_add(1));
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
         // press held for it.
@@ -917,6 +921,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         keys::gone();
         window_thread::gone();
         document::gone();
+        deck::gone();
         self.threads.end();
     }
 }
@@ -1007,17 +1012,27 @@ pub fn slips<P, M: 'static>(
             arrive::apart(|| {
                 keys::apart(|| {
                     document::apart(|| {
-                        let (
-                            (((_window, _asks, mut slips), _arrivals), keyed),
-                            (_prints, documented),
-                        ) = document::drawing(|| {
-                            keys::drawing(|| {
-                                arrive::drawing(|| named::drawing(|| view(program, &messages)))
-                            })
-                        });
-                        slips.extend(keyed.into_iter().map(Slip::from));
-                        slips.extend(documented);
-                        slips
+                        deck::apart(|| {
+                            let (
+                                (
+                                    (((_window, _asks, mut slips), _arrivals), keyed),
+                                    (_prints, documented),
+                                ),
+                                fronts,
+                            ) = deck::drawing(|| {
+                                document::drawing(|| {
+                                    keys::drawing(|| {
+                                        arrive::drawing(|| {
+                                            named::drawing(|| view(program, &messages))
+                                        })
+                                    })
+                                })
+                            });
+                            slips.extend(keyed.into_iter().map(Slip::from));
+                            slips.extend(documented);
+                            slips.extend(fronts.into_iter().map(Slip::from));
+                            slips
+                        })
                     })
                 })
             })

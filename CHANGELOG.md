@@ -10,6 +10,15 @@ so. -->
 - Every program's manifest asks Windows' common controls 6, so a program can call Windows' task
   dialog, and Windows' own dialogs and message boxes, `tell`'s among them, take their current
   look.
+- `pamba_windows::ui::deck` keeps parts of a program in the window, each by its key while that
+  key is given, and shows the part in front. A part out of sight keeps its scroll, its fields'
+  text and selection and the keyboard's place in it. When her own input brings a part forward, or
+  the keyboard stood in the part that leaves, the keyboard goes to the last place it held in the
+  part, else to where the part `begins_at`, else to its first stop, and a screen reader hears that
+  one move. A part that news brings forward leaves the keyboard where it is. Of two parts given
+  one key the first keeps it and the second is told as `GivenTwice` to the new `GivenTo::Part`; a
+  front no part has shows nothing and is told as the new `Slip::FrontNotGiven`. A `match` on
+  `GivenTo` takes an arm for `Part`.
 
 ### Fixes to 0.5.0-alpha.1
 

@@ -295,6 +295,11 @@ pub(crate) fn asking() -> Asking {
     }
 }
 
+/// Whether the drawing being made follows an input of hers rather than news.
+pub(crate) fn made_by_her() -> bool {
+    SEEN.with_borrow(|seen| seen.making != Put::News)
+}
+
 /// Whether a drawing is being applied: begun, and not yet standing.
 pub(crate) fn applying() -> bool {
     SEEN.with_borrow(|seen| seen.applying)

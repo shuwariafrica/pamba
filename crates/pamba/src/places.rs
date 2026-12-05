@@ -201,6 +201,8 @@ pub enum GivenTo {
     /// An item of a menu, its submenus' items included: the later ones are left out, with
     /// whatever stands beneath them.
     MenuItem,
+    /// A part of a deck, among its other parts: the later ones are left out.
+    Part,
 }
 
 /// A name one drawing gave to more than one control or place, or a key it gave to more than one
@@ -255,6 +257,7 @@ impl fmt::Display for GivenTwice {
                 ", and the others are drawn",
             ),
             GivenTo::MenuItem => ("key", "items of one menu", ", and the others are left out"),
+            GivenTo::Part => ("key", "parts of one deck", ", and the others are left out"),
         };
         write!(
             formatter,
@@ -271,6 +274,27 @@ impl fmt::Display for GivenTwice {
             )?;
         }
         write!(formatter, ": the first keeps it{others}")
+    }
+}
+
+/// A key a drawing put in front of a deck that none of the deck's parts was given. Nothing of the
+/// deck is shown, rather than a part the program did not name: a tab or a list beside the deck,
+/// drawn from the same data, would name one part while the deck showed another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontNotGiven {
+    /// The key put in front, as the drawer says it.
+    pub front: String,
+    /// Where the drawing made the deck.
+    pub at: &'static Location<'static>,
+}
+
+impl fmt::Display for FrontNotGiven {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "one drawing put the key {} in front of a deck at {}, and none of its parts was given it: nothing of the deck is shown",
+            self.front, self.at
+        )
     }
 }
 
@@ -317,13 +341,22 @@ pub enum Slip {
     /// One name given twice in a drawing: to two controls or two places, or as the key of two
     /// children of one element or two items of one menu.
     GivenTwice(GivenTwice),
+    /// A key put in front of a deck that none of its parts was given.
+    FrontNotGiven(FrontNotGiven),
 }
 
 impl fmt::Display for Slip {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::GivenTwice(twice) => twice.fmt(formatter),
+            Self::FrontNotGiven(front) => front.fmt(formatter),
         }
+    }
+}
+
+impl From<FrontNotGiven> for Slip {
+    fn from(front: FrontNotGiven) -> Self {
+        Self::FrontNotGiven(front)
     }
 }
 

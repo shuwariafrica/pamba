@@ -31,5 +31,6 @@ pub use crate::appearance::{Accent, Appearance, FillColor};
 pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::contrast::Contrast;
 pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
+pub use crate::deck::{Deck, Part, deck};
 pub use crate::keys::{Keyed, keyed};
 pub use crate::scroll::{InsetContent, ScrollViewer};

@@ -36,6 +36,7 @@ mod clock;
 mod contrast;
 mod copies;
 mod days;
+mod deck;
 mod document;
 mod ended;
 mod fill;

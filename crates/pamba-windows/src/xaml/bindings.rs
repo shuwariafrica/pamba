@@ -1455,6 +1455,20 @@ impl FocusManager {
             ))
         })
     }
+    pub fn FindFirstFocusableElement<P0>(searchscope: P0) -> windows_core::Result<DependencyObject>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IFocusManagerStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).FindFirstFocusableElement)(
+                windows_core::Interface::as_raw(this),
+                searchscope.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
     pub fn GetFocusedElementWithRoot<P0>(
         xamlroot: P0,
     ) -> windows_core::Result<windows_core::IInspectable>
@@ -2759,7 +2773,11 @@ pub struct IFocusManagerStatics_Vtbl {
     TryMoveFocusWithOptionsAsync: usize,
     TryMoveFocusWithOptions: usize,
     FindNextElement: usize,
-    FindFirstFocusableElement: usize,
+    pub FindFirstFocusableElement: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     FindLastFocusableElement: usize,
     FindNextElementWithOptions: usize,
     FindNextFocusableElement: usize,
@@ -3838,7 +3856,8 @@ pub struct IUIElement_Vtbl {
     SetIsHitTestVisible: usize,
     pub Visibility:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut Visibility) -> windows_core::HRESULT,
-    SetVisibility: usize,
+    pub SetVisibility:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Visibility) -> windows_core::HRESULT,
     RenderSize: usize,
     UseLayoutRounding: usize,
     SetUseLayoutRounding: usize,
@@ -7310,6 +7329,15 @@ impl UIElement {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetVisibility(&self, value: Visibility) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetVisibility)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
         }
     }
     pub fn ContextFlyout(&self) -> windows_core::Result<FlyoutBase> {

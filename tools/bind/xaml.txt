@@ -124,8 +124,12 @@ Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_Sel
 // element with the state of the input before.
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_OldFocusedElement
 Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
-Microsoft.UI.Xaml.UIElement::get_Visibility
+Microsoft.UI.Xaml.UIElement::{get_Visibility, put_Visibility}
 Microsoft.UI.Xaml.Visibility
+
+// A deck shows its front part by Windows' own Visibility, and stands the keyboard on a part's first stop where the part
+// holds no place of its own.
+Microsoft.UI.Xaml.Input.FocusManager::FindFirstFocusableElement
 
 // What she reads of the control under her resting pointer, which a drawing that changes it brings anew: its words,
 // and the state it shows.

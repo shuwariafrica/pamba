@@ -63,6 +63,7 @@ mod bindings;
 mod agile;
 mod arrival;
 mod calendar;
+pub(crate) mod deck;
 pub(crate) mod fields;
 pub(crate) mod rows;
 pub(crate) mod seen;
@@ -181,6 +182,7 @@ fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
         .map(IInspectable::from);
     if let Some(element) = &element {
         arrival::arrived(element);
+        deck::landed(element);
     }
     // The keyboard can come with no getting raised, so its arrival is heard too.
     fields::heard(element);

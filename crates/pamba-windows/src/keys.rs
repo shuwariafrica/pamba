@@ -69,6 +69,25 @@ pub(crate) fn children(given: &[Key], every: &HashSet<Key>) -> (Vec<Key>, Vec<Tw
     (drawn, told)
 }
 
+/// The parts of a deck, in their order: the first to be given a key keeps it, and each later one
+/// is left out. A deck's front names a part by its key, so a second part of one key is one no
+/// front could show.
+pub(crate) fn first_kept<T>(
+    given: impl IntoIterator<Item = (Key, T)>,
+) -> (Vec<(Key, T)>, Vec<Twice>) {
+    let mut taken = HashSet::new();
+    let mut told = Vec::new();
+    let mut kept = Vec::new();
+    for (key, thing) in given {
+        if taken.insert(key.clone()) {
+            kept.push((key, thing));
+        } else {
+            counted(&mut told, &key);
+        }
+    }
+    (kept, told)
+}
+
 /// The key an item of a menu is given.
 fn key_of(item: &MenuItem) -> &Key {
     match item {
@@ -201,6 +220,14 @@ fn tell(
             }
             drawings.now.insert(run);
         }
+    });
+}
+
+/// Tells the drawing being made of the parts of the deck made at `at` that were given a key twice.
+pub(crate) fn tell_parts(at: &'static Location<'static>, told: Vec<Twice>) {
+    tell(at, GivenTo::Part, told, |key| {
+        key.as_str()
+            .map_or_else(|| format!("{key:?}"), |text| format!("{text:?}"))
     });
 }
 
