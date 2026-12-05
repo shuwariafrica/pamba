@@ -202,23 +202,39 @@ fn tell(
     if told.is_empty() {
         return;
     }
+    let runs: Rc<[(Run, GivenTwice)]> = told
+        .into_iter()
+        .map(|twice| {
+            let telling = GivenTwice {
+                name: name(&twice.key),
+                to,
+                times: twice.times,
+                first: at,
+                again: at,
+            };
+            ((at, to, twice.key), telling)
+        })
+        .collect();
+    if crate::again::kept() {
+        let runs = Rc::clone(&runs);
+        crate::again::keep(move || given(&runs));
+    }
+    given(&runs);
+}
+
+/// Tells the drawing being made of each run of keys given twice that the drawing before did not
+/// give.
+fn given(runs: &[(Run, GivenTwice)]) {
     DRAWINGS.with_borrow_mut(|drawings| {
         if !drawings.making {
             return;
         }
-        for twice in told {
-            let run = (at, to, twice.key);
+        for (run, telling) in runs {
             // One `keyed` called more than once in a drawing tells a key once.
-            if !drawings.before.contains(&run) && !drawings.now.contains(&run) {
-                drawings.told.push(GivenTwice {
-                    name: name(&run.2),
-                    to,
-                    times: twice.times,
-                    first: at,
-                    again: at,
-                });
+            if !drawings.before.contains(run) && !drawings.now.contains(run) {
+                drawings.told.push(telling.clone());
             }
-            drawings.now.insert(run);
+            drawings.now.insert(run.clone());
         }
     });
 }

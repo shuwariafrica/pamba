@@ -21,6 +21,12 @@ so. -->
   Of two parts given one key the first keeps it and the second is told as `GivenTwice` to the new
   `GivenTo::Part`; a front no part has shows nothing and is told as the new `Slip::FrontNotGiven`.
   A `match` on `GivenTo` takes an arm for `Part`.
+- `Part::of` gives a deck's part as an input and a function that draws the part from it. A part
+  out of sight whose input equals the last drawing's is not drawn again: its names, places, keys,
+  copies and documents stand as that drawing gave them, and the program and `slips` are told what
+  drawing it would tell. The part in front is drawn at each drawing, and `slips` draws every part.
+  `Places::named_giving`, `Places::place_giving` and `Places::give_again`, with the new `Giving`,
+  let a drawer give a part's names again without drawing it.
 - `Part::begins_at` and `Window::begins_at` name where the keyboard begins, by the name the
   drawing gives that control with `named` or that place with `place`: the program's foremost act
   in what is in front, or its mark for more. A part's beginning is taken inside that part alone.

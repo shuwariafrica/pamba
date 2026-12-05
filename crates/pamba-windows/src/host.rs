@@ -73,6 +73,24 @@ pub struct Messages<M> {
     news: u64,
 }
 
+impl<M> Messages<M> {
+    /// Messages of a drawing made with no window, whose callbacks send nowhere.
+    pub(crate) fn windowless() -> Self {
+        Self {
+            sender: None,
+            news: 0,
+        }
+    }
+
+    /// The same messages, for a drawing made later from what this one was given.
+    pub(crate) fn again(&self) -> Self {
+        Self {
+            sender: self.sender.clone(),
+            news: self.news,
+        }
+    }
+}
+
 impl<M: 'static> Messages<M> {
     /// A callback that sends what `event` makes of the value it is called with, or nothing in a
     /// drawing made with no window.
@@ -822,19 +840,13 @@ where
             sender: Some(context.sender()),
             news: self.news,
         };
-        let (((((window, asks, mut slips), arrivals), keyed), (prints, documented)), fronts) =
-            deck::drawing(|| {
-                document::drawing(|| {
-                    keys::drawing(|| {
-                        arrive::drawing(|| {
-                            named::drawing(|| (self.view)(self.running.program(), &messages))
-                        })
-                    })
-                })
-            });
-        slips.extend(keyed.into_iter().map(Slip::from));
-        slips.extend(documented);
-        slips.extend(fronts.into_iter().map(Slip::from));
+        let Drawn {
+            made: window,
+            asks,
+            arrivals,
+            prints,
+            slips,
+        } = drawn(|| (self.view)(self.running.program(), &messages));
         self.drawings.set(self.drawings.get().wrapping_add(1));
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
         // press held for it.
@@ -1054,41 +1066,48 @@ fn drawn_slips<P, M: 'static>(
     view: impl FnOnce(&P, &Messages<M>) -> Window,
     ask: impl FnOnce(),
 ) -> Vec<Slip> {
-    let messages = Messages {
-        sender: None,
-        news: 0,
-    };
-    named::apart(|| {
+    let messages = Messages::windowless();
+    apart(|| {
         ask();
-        copies::apart(|| {
-            arrive::apart(|| {
-                keys::apart(|| {
-                    document::apart(|| {
-                        deck::apart(|| {
-                            let (
-                                (
-                                    (((_window, _asks, mut slips), _arrivals), keyed),
-                                    (_prints, documented),
-                                ),
-                                fronts,
-                            ) = deck::drawing(|| {
-                                document::drawing(|| {
-                                    keys::drawing(|| {
-                                        arrive::drawing(|| {
-                                            named::drawing(|| view(program, &messages))
-                                        })
-                                    })
-                                })
-                            });
-                            slips.extend(keyed.into_iter().map(Slip::from));
-                            slips.extend(documented);
-                            slips.extend(fronts.into_iter().map(Slip::from));
-                            slips
-                        })
-                    })
-                })
-            })
-        })
+        drawn(|| view(program, &messages)).slips
+    })
+}
+
+/// What one drawing drew, the asks, arrivals and prints made up to it, and its slips, in the order
+/// they are told.
+pub(crate) struct Drawn<T> {
+    pub(crate) made: T,
+    pub(crate) asks: u64,
+    pub(crate) arrivals: u64,
+    pub(crate) prints: u64,
+    pub(crate) slips: Vec<Slip>,
+}
+
+/// Makes one drawing with `draw`, which gives the window's names, places, keys, copies, documents
+/// and decks.
+pub(crate) fn drawn<T>(draw: impl FnOnce() -> T) -> Drawn<T> {
+    let (((((drawn, asks, mut slips), arrivals), keyed), (prints, documented)), fronts) =
+        deck::drawing(|| {
+            document::drawing(|| keys::drawing(|| arrive::drawing(|| named::drawing(draw))))
+        });
+    slips.extend(keyed.into_iter().map(Slip::from));
+    slips.extend(documented);
+    slips.extend(fronts.into_iter().map(Slip::from));
+    Drawn {
+        made: drawn,
+        asks,
+        arrivals,
+        prints,
+        slips,
+    }
+}
+
+/// Runs `make` with names, places, keys, copies, documents and decks of its own, which no window
+/// stands for; what a window standing on this thread holds is as it was once `make` returns, or
+/// once it unwinds.
+pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
+    named::apart(|| {
+        copies::apart(|| arrive::apart(|| keys::apart(|| document::apart(|| deck::apart(make)))))
     })
 }
 

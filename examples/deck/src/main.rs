@@ -10,7 +10,8 @@
 //! typing a part's number (1 the day, 2 the visit, 3 the receipt, 4 the notes) brings that part
 //! forward as finding it would, with no count moved. Inside
 //! each part, "Next" brings the next part forward from within it; in the day, "Write words" brings
-//! the visit forward and asks the keyboard to its field. Each step, each slip told and
+//! the visit forward and asks the keyboard to its field. The day and the visit are drawn from
+//! their input, which never changes, so out of sight they are kept. Each step, each slip told and
 //! each time the document stands is appended, a line each, to the file the first argument names.
 //! A second argument, "visit" or "receipt", puts that part in front at the first drawing in place
 //! of the day; a third, "navigation", holds the deck in a navigation view's content, whose template
@@ -240,29 +241,82 @@ mod shown {
             .into()
     }
 
+    fn press(messages: &Messages<Message>, name: String, message: Message) -> View {
+        Button::new()
+            .automation_name(name.as_str())
+            .on_click(messages.press(message))
+            .content(name)
+            .into()
+    }
+
+    fn next(messages: &Messages<Message>, front: Front) -> View {
+        press(
+            messages,
+            format!("Next ({})", front.key()),
+            Message::Show(front.next()),
+        )
+    }
+
+    /// The day, drawn from nothing that changes: kept while out of sight.
+    fn day(messages: &Messages<Message>) -> View {
+        let rows: Vec<View> = [
+            next(messages, Front::Day),
+            press(messages, "Write words".to_owned(), Message::WriteWords),
+        ]
+        .into_iter()
+        .chain((1..=40).map(|n| press(messages, format!("Row {n}"), Message::Show(Front::Day))))
+        .collect();
+        ScrollViewer::new()
+            .height(420.0)
+            .automation_name("The day")
+            .content(StackPanel::new().spacing(4.0).children(rows))
+            .into()
+    }
+
+    /// The visit, drawn from nothing that changes: kept while out of sight.
+    fn visit(messages: &Messages<Message>) -> View {
+        StackPanel::new()
+            .spacing(8.0)
+            .children(vec![
+                TextBox::new()
+                    .width(300.0)
+                    .automation_name("Words")
+                    .element_ref(&pamba_windows::named(Spot::Words))
+                    .into(),
+                Button::new()
+                    .automation_name("Mark finished")
+                    .element_ref(&pamba_windows::named(Spot::Mark))
+                    .on_click(messages.press(Message::Show(Front::Day)))
+                    .content("Mark finished")
+                    .into(),
+                press(messages, "Close".to_owned(), Message::Close),
+                next(messages, Front::Visit),
+            ])
+            .into()
+    }
+
     fn view(desk: &Desk, messages: &Messages<Message>) -> Window {
-        let press = |name: String, message: Message| -> View {
-            Button::new()
-                .automation_name(name.as_str())
-                .on_click(messages.press(message))
-                .content(name)
-                .into()
-        };
-        let next = |front: Front| {
-            press(
-                format!("Next ({})", front.key()),
-                Message::Show(front.next()),
-            )
-        };
         let presses = StackPanel::new()
             .orientation(Orientation::Horizontal)
             .spacing(8.0)
             .children(vec![
-                press("Show day".to_owned(), Message::Show(Front::Day)),
-                press("Show visit".to_owned(), Message::Show(Front::Visit)),
-                press("Show receipt".to_owned(), Message::Show(Front::Receipt)),
-                press("Show notes".to_owned(), Message::Show(Front::Notes)),
-                press("Day by news".to_owned(), Message::DayByNews),
+                press(messages, "Show day".to_owned(), Message::Show(Front::Day)),
+                press(
+                    messages,
+                    "Show visit".to_owned(),
+                    Message::Show(Front::Visit),
+                ),
+                press(
+                    messages,
+                    "Show receipt".to_owned(),
+                    Message::Show(Front::Receipt),
+                ),
+                press(
+                    messages,
+                    "Show notes".to_owned(),
+                    Message::Show(Front::Notes),
+                ),
+                press(messages, "Day by news".to_owned(), Message::DayByNews),
                 TextBox::new()
                     .width(200.0)
                     .automation_name("Outside")
@@ -271,34 +325,8 @@ mod shown {
                     )
                     .into(),
             ]);
-        let rows: Vec<View> = [
-            next(Front::Day),
-            press("Write words".to_owned(), Message::WriteWords),
-        ]
-        .into_iter()
-        .chain((1..=40).map(|n| press(format!("Row {n}"), Message::Show(Front::Day))))
-        .collect();
-        let day = ScrollViewer::new()
-            .height(420.0)
-            .automation_name("The day")
-            .content(StackPanel::new().spacing(4.0).children(rows));
-        let visit = StackPanel::new().spacing(8.0).children(vec![
-            TextBox::new()
-                .width(300.0)
-                .automation_name("Words")
-                .element_ref(&pamba_windows::named(Spot::Words))
-                .into(),
-            Button::new()
-                .automation_name("Mark finished")
-                .element_ref(&pamba_windows::named(Spot::Mark))
-                .on_click(messages.press(Message::Show(Front::Day)))
-                .content("Mark finished")
-                .into(),
-            press("Close".to_owned(), Message::Close),
-            next(Front::Visit),
-        ]);
         let receipt = StackPanel::new().spacing(8.0).children(vec![
-            next(Front::Receipt),
+            next(messages, Front::Receipt),
             Border::new()
                 .width(600.0)
                 .height(380.0)
@@ -310,15 +338,21 @@ mod shown {
                 .into(),
         ]);
         let notes = StackPanel::new().spacing(8.0).children(vec![
-            press("Note".to_owned(), Message::Show(Front::Notes)),
-            next(Front::Notes),
+            press(messages, "Note".to_owned(), Message::Show(Front::Notes)),
+            next(messages, Front::Notes),
         ]);
         let parts = deck(
             desk.front.key(),
             [
-                Some(Part::new(Front::Day.key(), day)),
-                desk.visit_open
-                    .then(|| Part::new(Front::Visit.key(), visit).begins_at(Spot::Mark)),
+                Some(Part::of(Front::Day.key(), (), messages, |(), messages| {
+                    day(messages)
+                })),
+                desk.visit_open.then(|| {
+                    Part::of(Front::Visit.key(), (), messages, |(), messages| {
+                        visit(messages)
+                    })
+                    .begins_at(Spot::Mark)
+                }),
                 Some(Part::new(Front::Receipt.key(), receipt).begins_at(Spot::Mark)),
                 Some(Part::new(Front::Notes.key(), notes).begins_at(Spot::Nowhere)),
             ]

@@ -29,8 +29,10 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
-use pamba::{Asked, Places, Slip};
+use pamba::{Asked, Giving, Places, Slip};
 use windows_reactor::ElementRef;
+
+use crate::again;
 
 /// How many times an ask Windows refuses is made again, where the person's own hand has not given
 /// it up first. With [`PAUSE`] it bounds the wait at about a quarter of a second: Windows shows
@@ -415,10 +417,33 @@ pub(crate) fn asked() -> Option<Asked> {
 #[track_caller]
 pub fn named<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
     let at = Location::caller();
+    if again::kept() {
+        return given(NAMED.with_borrow_mut(|named| {
+            named
+                .as_mut()
+                .map(|named| named.places.named_giving(name, at, ElementRef::new))
+        }));
+    }
     NAMED.with_borrow_mut(|named| match named {
         Some(named) => named.places.named(name, at, ElementRef::new),
         None => ElementRef::new(),
     })
+}
+
+/// The reference given, where a window is being drawn, with what gives it again kept for the
+/// part being made.
+fn given(given: Option<(ElementRef, Giving<ElementRef>)>) -> ElementRef {
+    let Some((reference, giving)) = given else {
+        return ElementRef::new();
+    };
+    again::keep(move || {
+        NAMED.with_borrow_mut(|named| {
+            if let Some(named) = named {
+                let _ = named.places.give_again(&giving);
+            }
+        });
+    });
+    reference
 }
 
 /// The reference a place's border carries for the place this drawing calls `name`; one that
@@ -426,6 +451,13 @@ pub fn named<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 #[track_caller]
 pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
     let at = Location::caller();
+    if again::kept() {
+        return given(NAMED.with_borrow_mut(|named| {
+            named
+                .as_mut()
+                .map(|named| named.places.place_giving(name, at, ElementRef::new))
+        }));
+    }
     NAMED.with_borrow_mut(|named| match named {
         Some(named) => named.places.place(name, at, ElementRef::new),
         None => ElementRef::new(),

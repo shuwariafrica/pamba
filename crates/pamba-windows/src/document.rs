@@ -47,6 +47,7 @@ use self::bindings::{
 pub use self::paper::{Copies, PageOrientation, Pages, Print};
 use self::paper::{past, ranges};
 use self::prints::Prints;
+use crate::again;
 use crate::spooler::{self, Sheet, Unread};
 
 #[allow(
@@ -365,11 +366,32 @@ pub struct Document {
 #[track_caller]
 pub fn document<K: Hash + Eq + fmt::Debug + 'static>(name: K, html: Arc<[u8]>) -> Document {
     let at = Location::caller();
-    let slot = DOCUMENTS.with_borrow_mut(|documents| match documents {
-        Some(documents) => documents.places.named(name, at, Rc::default),
-        // No window is being drawn: the document stands for nothing that can be asked.
-        None => Rc::default(),
-    });
+    let slot = if again::kept() {
+        let given = DOCUMENTS.with_borrow_mut(|documents| {
+            documents
+                .as_mut()
+                .map(|documents| documents.places.named_giving(name, at, Rc::default))
+        });
+        match given {
+            Some((slot, giving)) => {
+                again::keep(move || {
+                    DOCUMENTS.with_borrow_mut(|documents| {
+                        if let Some(documents) = documents {
+                            let _ = documents.places.give_again(&giving);
+                        }
+                    });
+                });
+                slot
+            }
+            None => Rc::default(),
+        }
+    } else {
+        DOCUMENTS.with_borrow_mut(|documents| match documents {
+            Some(documents) => documents.places.named(name, at, Rc::default),
+            // No window is being drawn: the document stands for nothing that can be asked.
+            None => Rc::default(),
+        })
+    };
     Document {
         given: Given {
             slot,

@@ -184,6 +184,12 @@ impl<T: Clone + PartialEq + 'static> From<ChoiceGroup<T>> for View {
         };
         // The border holds the place, and the layer finds it by this tag when its keyboard is
         // asked: a pass of Windows' own into the group would land on its first choice.
+        if crate::again::kept() {
+            let reference = reference.clone();
+            crate::again::keep(move || {
+                tag(&reference);
+            });
+        }
         let border = Border::new()
             .element_ref(&reference)
             .automation_id(&*tag(&reference));
