@@ -311,6 +311,38 @@ fn a_package_without_a_file_the_staging_needs_is_refused() {
 }
 
 #[test]
+fn the_manifest_asks_windows_common_controls_6_which_its_own_dialogs_need() {
+    let manifest = marked(APP_MANIFEST);
+    let dependencies: Vec<&str> = manifest
+        .split("<dependentAssembly>")
+        .skip(1)
+        .filter_map(|after| after.split("</dependentAssembly>").next())
+        .collect();
+    let controls: Vec<&&str> = dependencies
+        .iter()
+        .filter(|dependency| dependency.contains("name=\"Microsoft.Windows.Common-Controls\""))
+        .collect();
+    assert_eq!(
+        controls.len(),
+        1,
+        "Common-Controls is not asked once: {dependencies:?}"
+    );
+    for attribute in [
+        "type=\"win32\"",
+        "version=\"6.0.0.0\"",
+        "processorArchitecture=\"*\"",
+        "publicKeyToken=\"6595b64144ccf1df\"",
+        "language=\"*\"",
+    ] {
+        assert!(
+            controls[0].contains(attribute),
+            "Common-Controls is not asked with {attribute}: {}",
+            controls[0]
+        );
+    }
+}
+
+#[test]
 fn the_manifest_carries_the_mark_and_the_linker_is_told_to_embed_it_for_each_toolchain() {
     let manifest = marked(APP_MANIFEST);
     let mark = format!("<description>{SELF_CONTAINED_MARK}</description>");
@@ -321,7 +353,13 @@ fn the_manifest_carries_the_mark_and_the_linker_is_told_to_embed_it_for_each_too
         "the mark is not the first thing inside <assembly>"
     );
     assert_eq!(manifest.matches(&mark).count(), 1);
-    assert_eq!(manifest.replacen(&mark, "", 1), APP_MANIFEST);
+    assert_eq!(manifest.matches(COMMON_CONTROLS).count(), 1);
+    assert_eq!(
+        manifest
+            .replacen(&mark, "", 1)
+            .replacen(COMMON_CONTROLS, "", 1),
+        APP_MANIFEST
+    );
 
     let path = Path::new("out").join("app.manifest");
     assert_eq!(
