@@ -53,6 +53,8 @@ struct Named {
     pause: Rc<dyn Fn()>,
     /// Told how each ask ended.
     ended: Ended,
+    /// How many asks had been made at the last drawing.
+    drawn_asks: u64,
 }
 
 /// How an ask ended.
@@ -96,6 +98,7 @@ pub(crate) fn stands(pause: impl Fn() + 'static, ended: impl Fn(&Asked, Came) + 
             places: Places::with_retries(RETRIES),
             taken: false,
             waits: None,
+            drawn_asks: 0,
             pause: Rc::new(pause),
             ended: Rc::new(ended),
         });
@@ -135,6 +138,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
             places: Places::with_retries(RETRIES),
             taken: false,
             waits: None,
+            drawn_asks: 0,
             pause: Rc::new(|| ()),
             ended: Rc::new(|_: &Asked, _| ()),
         })
@@ -155,12 +159,17 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     });
     // Not borrowed while the program draws: its drawing calls `named` and `place`.
     let drawn = draw();
-    let (asks, told) = NAMED.with_borrow_mut(|named| {
-        named.as_mut().map_or((0, Vec::new()), |named| {
+    let (asks, told, asked) = NAMED.with_borrow_mut(|named| {
+        named.as_mut().map_or((0, Vec::new(), false), |named| {
             let told = named.places.end();
-            (named.places.asks(), told)
+            let asks = named.places.asks();
+            let asked = asks != std::mem::replace(&mut named.drawn_asks, asks);
+            (asks, told, asked)
         })
     });
+    if asked {
+        crate::xaml::ask_coming();
+    }
     (drawn, asks, told)
 }
 

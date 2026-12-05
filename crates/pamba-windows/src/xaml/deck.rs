@@ -149,13 +149,13 @@ pub(crate) fn show(shown: &Shown) {
     // Windows' move off what the drawing took out was held back for this carry: it is let go
     // once the keyboard has landed, or where it does not land, goes on as without the carry.
     let waited = CARRY_WAITS.with_borrow_mut(|waits| waits.remove(&shown.deck));
-    let collapse = move |landed: bool| {
-        for part in &leaving {
-            // Where XAML refuses, the part stays in sight, and nothing else is lost.
-            let _ = part.SetVisibility(Visibility::Collapsed);
-        }
-        if waited {
-            super::ask_ended(landed);
+    let collapse = {
+        let leaving = leaving.clone();
+        move |landed: bool| {
+            put_away(&leaving);
+            if waited {
+                super::ask_ended(landed);
+            }
         }
     };
     let Some((tag, part, begin)) = front else {
@@ -169,9 +169,56 @@ pub(crate) fn show(shown: &Shown) {
         collapse(false);
         return;
     }
+    let carrying = move || carry(&tag, &part, begin.as_ref(), collapse);
+    if !super::ask_waits() {
+        carrying();
+        return;
+    }
+    // A step's ask that waits for this drawing takes the keyboard instead, and the parts that
+    // leave stay in sight until it has, so that Windows never moves it off them by itself. Where
+    // the ask comes to nothing, the deck carries as it would have, unless her own move has taken
+    // the keyboard out of the parts that leave since.
+    super::after_ask(move |arrived| {
+        if arrived || !holds_any(&leaving) {
+            put_away(&leaving);
+        } else {
+            carrying();
+        }
+    });
+}
+
+/// Puts `parts` out of sight. Where XAML refuses, a part stays in sight, and nothing else is lost.
+fn put_away(parts: &[UIElement]) {
+    for part in parts {
+        let _ = part.SetVisibility(Visibility::Collapsed);
+    }
+}
+
+/// Whether the keyboard stands in one of `parts`.
+fn holds_any(parts: &[UIElement]) -> bool {
+    let Some(focused) = root()
+        .and_then(|window| FocusManager::GetFocusedElementWithRoot(&window).ok())
+        .and_then(|focused| focused.cast::<DependencyObject>().ok())
+    else {
+        return false;
+    };
+    parts.iter().any(|part| {
+        part.cast::<DependencyObject>()
+            .is_ok_and(|border| within(&focused, &border))
+    })
+}
+
+/// Takes the keyboard into the part `part` tagged `tag`: to the last place it held there, else
+/// where the part begins, else to its first stop; `collapse` follows once it has landed.
+fn carry(
+    tag: &Rc<str>,
+    part: &UIElement,
+    begin: Option<&Begins>,
+    collapse: impl FnOnce(bool) + 'static,
+) {
     let asking = seen::asking();
     let remembered = LAST
-        .with_borrow(|last| last.get(&tag).and_then(Weak::upgrade))
+        .with_borrow(|last| last.get(tag).and_then(Weak::upgrade))
         .filter(|element| {
             element
                 .cast::<DependencyObject>()
@@ -185,16 +232,16 @@ pub(crate) fn show(shown: &Shown) {
         collapse(true);
         return;
     }
-    let inside = part.clone();
-    let first = move || {
-        let _ = FocusManager::FindFirstFocusableElement(&part)
-            .ok()
-            .and_then(|first| first.cast::<UIElement>().ok())
-            .map(|first| first.Focus(FocusState::Programmatic));
+    let first = {
+        let part = part.clone();
+        move || {
+            let _ = FocusManager::FindFirstFocusableElement(&part)
+                .ok()
+                .and_then(|first| first.cast::<UIElement>().ok())
+                .map(|first| first.Focus(FocusState::Programmatic));
+        }
     };
-    super::begin_at(begin.as_ref(), Some(&inside), asking, first, move || {
-        collapse(true);
-    });
+    super::begin_at(begin, Some(part), asking, first, move || collapse(true));
 }
 
 /// Knows each part the drawing of the deck `shown` gives, and forgets each part, with the

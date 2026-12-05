@@ -16,7 +16,8 @@ so. -->
   `Deck::brought`, moves in a drawing, or the keyboard stood in the part that leaves, the keyboard
   goes to the last place it held in the part in front, else to where the part `begins_at`, else to
   its first stop, and a screen reader hears that one move, a part taken out with the keyboard in
-  it included. News, and her typing in a field outside the deck, leave the keyboard where it is.
+  it included. A step's ask for the keyboard in that drawing wins, and the keyboard goes once, to
+  the place asked. News, and her typing in a field outside the deck, leave the keyboard where it is.
   Of two parts given one key the first keeps it and the second is told as `GivenTwice` to the new
   `GivenTo::Part`; a front no part has shows nothing and is told as the new `Slip::FrontNotGiven`.
   A `match` on `GivenTo` takes an arm for `Part`.

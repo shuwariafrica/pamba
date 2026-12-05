@@ -9,7 +9,8 @@
 //! news", which brings the day forward 1.5 s later as news would; and a field, "Outside", where
 //! typing a part's number (1 the day, 2 the visit, 3 the receipt, 4 the notes) brings that part
 //! forward as finding it would, with no count moved. Inside
-//! each part, "Next" brings the next part forward from within it. Each step, each slip told and
+//! each part, "Next" brings the next part forward from within it; in the day, "Write words" brings
+//! the visit forward and asks the keyboard to its field. Each step, each slip told and
 //! each time the document stands is appended, a line each, to the file the first argument names.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -51,6 +52,8 @@ mod shown {
     enum Spot {
         /// The visit's foremost act.
         Mark,
+        /// The visit's field.
+        Words,
         /// A name no drawing gives.
         Nowhere,
     }
@@ -112,6 +115,9 @@ mod shown {
         Typed(String),
         /// She closed the visit.
         Close,
+        /// She chose to write in the visit from the day: the visit comes forward and the
+        /// keyboard is asked to its field.
+        WriteWords,
         Told(String),
         Shown(Result<(), Unshown>),
     }
@@ -120,6 +126,7 @@ mod shown {
     enum Effect {
         Note(String),
         Later(Front),
+        Focus(Spot),
     }
 
     impl Program for Desk {
@@ -154,6 +161,15 @@ mod shown {
                     self.brought += 1;
                     vec![Effect::Note("visit closed, front day".to_owned())]
                 }
+                Message::WriteWords => {
+                    self.front = Front::Visit;
+                    self.brought += 1;
+                    self.visit_open = true;
+                    vec![
+                        Effect::Note("front visit, asking Words".to_owned()),
+                        Effect::Focus(Spot::Words),
+                    ]
+                }
                 Message::Told(line) => vec![Effect::Note(format!("told: {line}"))],
                 Message::Shown(Ok(())) => vec![Effect::Note("the document stands".to_owned())],
                 Message::Shown(Err(why)) => vec![Effect::Note(format!("not shown: {why}"))],
@@ -185,6 +201,7 @@ mod shown {
                         let _ = writeln!(file, "{line}");
                     }
                 }
+                Effect::Focus(spot) => pamba_windows::focus(spot),
                 Effect::Later(front) => {
                     let messages = messages.clone();
                     std::thread::spawn(move || {
@@ -232,15 +249,23 @@ mod shown {
                     )
                     .into(),
             ]);
-        let rows: Vec<View> = std::iter::once(next(Front::Day))
-            .chain((1..=40).map(|n| press(format!("Row {n}"), Message::Show(Front::Day))))
-            .collect();
+        let rows: Vec<View> = [
+            next(Front::Day),
+            press("Write words".to_owned(), Message::WriteWords),
+        ]
+        .into_iter()
+        .chain((1..=40).map(|n| press(format!("Row {n}"), Message::Show(Front::Day))))
+        .collect();
         let day = ScrollViewer::new()
             .height(420.0)
             .automation_name("The day")
             .content(StackPanel::new().spacing(4.0).children(rows));
         let visit = StackPanel::new().spacing(8.0).children(vec![
-            TextBox::new().width(300.0).automation_name("Words").into(),
+            TextBox::new()
+                .width(300.0)
+                .automation_name("Words")
+                .element_ref(&pamba_windows::named(Spot::Words))
+                .into(),
             Button::new()
                 .automation_name("Mark finished")
                 .element_ref(&pamba_windows::named(Spot::Mark))

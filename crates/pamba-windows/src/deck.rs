@@ -86,7 +86,10 @@ impl Deck {
 /// stood in the part that leaves, and where the program's count of her acts
 /// [moved](Deck::brought) in the drawing. Windows' own move off a control the same drawing takes
 /// out is held back until then, so a part taken out with the keyboard in it is heard once, at the
-/// part that comes forward. Otherwise the keyboard stays where it stands.
+/// part that comes forward. Otherwise the keyboard stays where it stands. A step that asks for the
+/// keyboard at a place with [`focus`](crate::focus) in the drawing that brings a part forward has
+/// its ask win: the keyboard goes once, to the place asked, and the parts that leave stay in sight
+/// until it has; where the ask comes to nothing, the carry is made as above.
 ///
 /// The first part given a key keeps it, and each later part of that key is left out. A key in
 /// front that no part is given shows nothing of the deck. Each is a slip, told to the program

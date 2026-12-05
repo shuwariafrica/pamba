@@ -177,6 +177,8 @@ pub(crate) fn gone() {
     BEGIN.set(None);
     CONTENT_MOVED.set(false);
     drop(LATER.take());
+    ASK_COMING.set(false);
+    drop(AFTER_ASK.take());
     INSIDE.set(None);
     fields::gone();
     typing::gone();
@@ -313,6 +315,11 @@ struct HeldBack {
 
 thread_local! {
     static HELD_BACK: RefCell<Option<HeldBack>> = const { RefCell::new(None) };
+    /// Whether a drawing has followed a step's ask that has not ended yet.
+    static ASK_COMING: Cell<bool> = const { Cell::new(false) };
+    /// What waits for that ask's end: the part of a deck that leaves, put out of sight once the
+    /// ask has taken the keyboard, or the deck's own carry where the ask came to nothing.
+    static AFTER_ASK: RefCell<Vec<AfterAsk>> = const { RefCell::new(Vec::new()) };
     /// Where the window's newest drawing says the keyboard begins.
     static BEGIN: RefCell<Option<Begins>> = const { RefCell::new(None) };
     /// Whether the keyboard has moved into what the window's program drew.
@@ -368,6 +375,25 @@ fn first_showing(getting: &GettingFocusEventArgs) -> bool {
         ask_ended(false);
     }
     true
+}
+
+/// A drawing follows a step's ask, which has not ended yet.
+pub(crate) fn ask_coming() {
+    ASK_COMING.set(true);
+}
+
+/// What waits for a step's ask to end, told whether the ask took the keyboard.
+type AfterAsk = Box<dyn FnOnce(bool)>;
+
+/// Whether a step's ask waits to end.
+pub(crate) fn ask_waits() -> bool {
+    ASK_COMING.get()
+}
+
+/// Gives `after` to be done when the step's ask that waits ends, told whether it took the
+/// keyboard.
+pub(crate) fn after_ask(after: impl FnOnce(bool) + 'static) {
+    AFTER_ASK.with_borrow_mut(|waiting| waiting.push(Box::new(after)));
 }
 
 /// The newest drawing says where the window's keyboard begins, or says nothing of it.
@@ -495,6 +521,11 @@ fn ask_later() {
 /// nothing. An ask made since keeps the move held back for itself, and a keyboard her own move has
 /// taken somewhere is left there.
 pub(crate) fn ask_ended(arrived: bool) {
+    ASK_COMING.set(false);
+    // Not borrowed while it runs: it reaches the keyboard and the root.
+    for after in AFTER_ASK.take() {
+        after(arrived);
+    }
     let Some(held) = HELD_BACK.take() else {
         return;
     };
