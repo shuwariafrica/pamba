@@ -5,6 +5,21 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.2
+
+- Every program's manifest asks Windows' common controls 6, so a program can call Windows' task
+  dialog, and Windows' own dialogs and message boxes, `tell`'s among them, take their current
+  look.
+
+### Fixes to 0.5.0-alpha.1
+
+- `bring_into_view` brings a place into view where the step's drawing also mounts the scrolling
+  area that holds it, as a pane or a day drawn anew. Before, such an ask came to nothing.
+- A step's ask for the keyboard holds where the same drawing takes out the control that held the
+  keyboard. Windows moves the keyboard on from that control as her key would; that move is no
+  longer taken as hers, and the keyboard comes to the place asked. Before, the ask was given up
+  and the keyboard was left on the window's next stop.
+
 ## 0.5.0-alpha.1
 
 - `pamba_windows::document` shows a document the program holds, by a name of the program's own,

@@ -29,6 +29,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "brought"
+version = "0.5.0-alpha.1"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
