@@ -28,7 +28,7 @@ windows-core = "0.101.0"
 windows-collections = "0.101.0"
 windows-reference = "0.101.0"
 windows-future = "0.101.0"
-windows-threading = "0.100.0"
+windows-threading = "0.101.0"
 
 [workspace.lints.rust]
 # Every warning of the compiler's is an error, here and in CI alike.
