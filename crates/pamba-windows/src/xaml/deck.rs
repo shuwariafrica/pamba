@@ -13,7 +13,7 @@ use super::bindings::{
     AutomationProperties, DependencyObject, FocusManager, FocusState, UIElement, Visibility,
     VisualTreeHelper,
 };
-use super::{root, seen, tagged, when_reached};
+use super::{lay_out, root, seen, tagged, when_reached};
 use crate::begins::Begins;
 
 thread_local! {
@@ -25,7 +25,16 @@ thread_local! {
     static PARTS: RefCell<HashSet<Rc<str>>> = RefCell::new(HashSet::new());
     /// By a part's tag, the element that last held the keyboard inside it.
     static LAST: RefCell<HashMap<Rc<str>, Weak<UIElement>>> = RefCell::new(HashMap::new());
+    /// Each deck's drawing whose parts are not all in the window's tree yet, with how many layouts
+    /// it has waited for them.
+    static UNREACHED: RefCell<Vec<(Shown, u8)>> = const { RefCell::new(Vec::new()) };
 }
+
+/// How many layouts a deck's drawing waits for parts not yet in the window's tree: a part inside a
+/// control whose template is applied after the window first takes the keyboard, a navigation view's
+/// content among them, comes in at the layout after. Past it, the parts found are shown and put
+/// away as they stand.
+const LAYOUTS: u8 = 8;
 
 /// The keyboard has landed on `element`: it is the last place the keyboard held in each part it
 /// stands in, however it came there and wherever it goes next.
@@ -111,11 +120,31 @@ fn within(element: &DependencyObject, part: &DependencyObject) -> bool {
 /// keyboard has landed are the others put out of sight, so that Windows never moves the keyboard
 /// on by itself and a screen reader hears one move.
 pub(crate) fn show(shown: &Shown) {
+    reached(shown, 0);
+}
+
+/// Shows `shown` where its parts are in the window's tree, or once they come in, after `waited`
+/// layouts of waiting for them.
+fn reached(shown: &Shown, waited: u8) {
     let Some(window) = root() else {
         let shown = shown.clone();
-        when_reached(move || show(&shown));
+        when_reached(move || reached(&shown, waited));
         return;
     };
+    let given = |shown: &Shown| {
+        shown
+            .parts
+            .iter()
+            .all(|(key, _)| tagged(&part_tag(&shown.deck, key)).is_some())
+    };
+    let found = given(shown) || (lay_out() && given(shown));
+    if !found && waited < LAYOUTS {
+        UNREACHED.with_borrow_mut(|unreached| {
+            unreached.retain(|(waiting, _)| waiting.deck != shown.deck);
+            unreached.push((shown.clone(), waited + 1));
+        });
+        return;
+    }
     let focused = FocusManager::GetFocusedElementWithRoot(&window)
         .ok()
         .and_then(|focused| focused.cast::<DependencyObject>().ok());
@@ -185,6 +214,18 @@ pub(crate) fn show(shown: &Shown) {
             carrying();
         }
     });
+}
+
+/// The window's content has been laid out: each deck's drawing that waited for its parts to come
+/// into the tree is shown again.
+pub(crate) fn laid_out() {
+    if UNREACHED.with_borrow(Vec::is_empty) {
+        return;
+    }
+    // Not borrowed while a drawing is shown: it may wait again.
+    for (shown, waited) in UNREACHED.with_borrow_mut(std::mem::take) {
+        reached(&shown, waited);
+    }
 }
 
 /// Puts `parts` out of sight. Where XAML refuses, a part stays in sight, and nothing else is lost.
@@ -273,6 +314,11 @@ fn forget_dropped(shown: &Shown) {
 pub(crate) fn taken_out(deck: &str) {
     let _ = BROUGHT.try_with(|counts| counts.borrow_mut().remove(deck));
     let _ = CARRY_WAITS.try_with(|waits| waits.borrow_mut().remove(deck));
+    let _ = UNREACHED.try_with(|unreached| {
+        unreached
+            .borrow_mut()
+            .retain(|(waiting, _)| &*waiting.deck != deck);
+    });
     let prefix = format!("{deck}/");
     let _ = PARTS.try_with(|parts| parts.borrow_mut().retain(|tag| !tag.starts_with(&prefix)));
     let _ = LAST.try_with(|last| {
@@ -284,6 +330,7 @@ pub(crate) fn taken_out(deck: &str) {
 pub(crate) fn gone() {
     BROUGHT.with_borrow_mut(HashMap::clear);
     CARRY_WAITS.with_borrow_mut(HashSet::clear);
+    UNREACHED.with_borrow_mut(Vec::clear);
     PARTS.with_borrow_mut(HashSet::clear);
     LAST.with_borrow_mut(HashMap::clear);
 }

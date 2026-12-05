@@ -1339,7 +1339,12 @@ impl Hearing {
         // new root from the next drawing.
         let laid_out = content
             .cast::<FrameworkElement>()
-            .and_then(|content| content.LayoutUpdated(|_, _| seen::laid_out()))
+            .and_then(|content| {
+                content.LayoutUpdated(|_, _| {
+                    seen::laid_out();
+                    deck::laid_out();
+                })
+            })
             .ok();
         Ok(Self {
             content,

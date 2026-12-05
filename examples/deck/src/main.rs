@@ -12,6 +12,9 @@
 //! each part, "Next" brings the next part forward from within it; in the day, "Write words" brings
 //! the visit forward and asks the keyboard to its field. Each step, each slip told and
 //! each time the document stands is appended, a line each, to the file the first argument names.
+//! A second argument, "visit" or "receipt", puts that part in front at the first drawing in place
+//! of the day; a third, "navigation", holds the deck in a navigation view's content, whose template
+//! comes after the window first takes the keyboard.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -36,7 +39,9 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, Orientation, Part, ScrollViewer, StackPanel, TextBox, Thickness, View, deck,
+        Border, Button, NavigationView, NavigationViewBackButtonVisible,
+        NavigationViewPaneDisplayMode, Orientation, Part, ScrollViewer, StackPanel, TextBox,
+        Thickness, View, deck,
     };
     use pamba_windows::{Fault, Messages, Told, Unshown, Window};
 
@@ -102,6 +107,8 @@ mod shown {
         /// Whether the visit is open: "Close" takes it out of the deck.
         visit_open: bool,
         receipt: Arc<[u8]>,
+        /// Whether the deck stands in a navigation view's content.
+        navigation: bool,
     }
 
     #[derive(Clone, Debug)]
@@ -218,6 +225,21 @@ mod shown {
         }
     }
 
+    /// The deck, in a navigation view's content where `navigation`.
+    fn held(navigation: bool, deck: View) -> View {
+        if !navigation {
+            return deck;
+        }
+        NavigationView::new()
+            .pane_display_mode(NavigationViewPaneDisplayMode::LeftMinimal)
+            .is_settings_visible(false)
+            .is_back_button_visible(NavigationViewBackButtonVisible::Collapsed)
+            .is_pane_toggle_button_visible(false)
+            .always_show_header(false)
+            .content(deck)
+            .into()
+    }
+
     fn view(desk: &Desk, messages: &Messages<Message>) -> Window {
         let press = |name: String, message: Message| -> View {
             Button::new()
@@ -304,11 +326,12 @@ mod shown {
             .flatten(),
         )
         .brought(desk.brought);
+        let parts = held(desk.navigation, parts.into());
         Window::new(
             StackPanel::new()
                 .spacing(12.0)
                 .margin(Thickness::uniform(16.0))
-                .children(vec![presses.into(), parts.into()]),
+                .children(vec![presses.into(), parts]),
         )
         .title("Deck")
         .on_told(messages.callback(|told: Told| Message::Told(told.to_string())))
@@ -318,11 +341,18 @@ mod shown {
         let log = std::env::args_os()
             .nth(1)
             .map_or_else(|| PathBuf::from("deck.log"), PathBuf::from);
+        let mut arguments = std::env::args().skip(2);
+        let front = match arguments.next().as_deref() {
+            Some("visit") => Front::Visit,
+            Some("receipt") => Front::Receipt,
+            _ => Front::Day,
+        };
         let desk = Desk {
-            front: Front::Day,
+            front,
             brought: 0,
             visit_open: true,
             receipt: Arc::from(RECEIPT.as_bytes()),
+            navigation: arguments.next().as_deref() == Some("navigation"),
         };
         pamba_windows::run(desk, Vec::new(), Hand { log }, view)
     }
