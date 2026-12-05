@@ -79,6 +79,8 @@ enum Next {
     Now(ElementRef, Asked),
     /// The ask is made again after a pause.
     Pause(Rc<dyn Fn()>),
+    /// The window's content is laid out, and the control asked once more, now.
+    LaidOut(ElementRef, Asked),
 }
 
 thread_local! {
@@ -190,7 +192,7 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
     let asking = crate::xaml::seen::asking();
     let queued = request(&control, move |took| {
         asking.answered();
-        answered(&again, &answering, taken, took);
+        answered(&again, &answering, taken, took, false);
         let then = after.borrow_mut().take();
         if let Some(then) = then {
             then();
@@ -227,8 +229,11 @@ fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
 /// Windows has answered an ask: the control took the keyboard, or it did not. An ask refused
 /// before any control of the window had held the keyboard was made before the window's content
 /// could take it: it is made once more when the content can. An ask refused after that names a
-/// control Windows does not show yet: it is made again after a pause, [`RETRIES`] times at most.
-fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: bool) {
+/// control Windows does not show yet. Where the content was not `laid` out for the ask, it may be
+/// one the drawing mounted with a scrolling area, which holds nothing until laid out: the content
+/// is laid out and the ask made again at once, before any frame shows the keyboard elsewhere.
+/// Refused after that, it is made again after a pause, [`RETRIES`] times at most.
+fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: bool, laid: bool) {
     let mut came = None;
     let next = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
@@ -238,6 +243,9 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
             named.taken = true;
             came = current.then(|| (Rc::clone(&named.ended), Came::Arrived));
             return None;
+        }
+        if taken_when_asked && !laid {
+            return current.then(|| Next::LaidOut(control.clone(), asked.clone()));
         }
         if taken_when_asked {
             let again = named.places.retry_later();
@@ -260,7 +268,11 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
         ended(asked, came);
     }
     match next {
-        Some(Next::Now(control, asked)) => ask_again(&control, asked),
+        Some(Next::Now(control, asked)) => ask_again(&control, asked, false),
+        Some(Next::LaidOut(control, asked)) => {
+            crate::xaml::lay_out();
+            ask_again(&control, asked, true);
+        }
         // Not borrowed while the window is told: it is told through the reactor.
         Some(Next::Pause(pause)) => pause(),
         None => {}
@@ -285,7 +297,7 @@ pub(crate) fn retry() {
     });
     tell(nothing, Came::GivenUp);
     if let Some((control, asked)) = retried {
-        ask_again(&control, asked);
+        ask_again(&control, asked, true);
     }
 }
 
@@ -299,19 +311,20 @@ pub(crate) fn took() {
         named.waits.take()
     });
     if let Some((control, asked)) = waited {
-        ask_again(&control, asked);
+        ask_again(&control, asked, false);
     }
 }
 
 /// Asks `control` once more for the ask `asked`, after the window's content could first take the
-/// keyboard: a refusal now is of a control Windows does not show yet, and is retried.
-fn ask_again(control: &ElementRef, asked: Asked) {
+/// keyboard: a refusal now is of a control Windows does not show yet, and is retried. `laid` says
+/// whether the content has been laid out for this ask.
+fn ask_again(control: &ElementRef, asked: Asked, laid: bool) {
     let again = control.clone();
     let answering = asked.clone();
     let asking = crate::xaml::seen::asking();
     let queued = request(control, move |took| {
         asking.answered();
-        answered(&again, &answering, true, took);
+        answered(&again, &answering, true, took, laid);
     });
     // Not queued, it is never answered: it will not be carried out.
     if !queued {

@@ -709,15 +709,19 @@ fn viewport(element: &UIElement) -> (f64, f64) {
     least
 }
 
+/// Lays the window's content out now. A scrolling area a drawing mounted has no template applied
+/// until then, so nothing it holds is in the tree to be found or to take the keyboard. Gives
+/// whether it was laid out.
+pub(crate) fn lay_out() -> bool {
+    root()
+        .and_then(|root| root.Content().ok())
+        .is_some_and(|content| content.UpdateLayout().is_ok())
+}
+
 /// Brings the element tagged `tag` into view, where the window's content holds one. The rule is
 /// stated for the scrolling area the layer's `ui` draws, XAML's `ScrollViewer`.
 pub(crate) fn bring_into_view(tag: &str) {
-    // A scrolling area the same drawing mounted has no template applied yet, so nothing it holds
-    // is in the tree until the window's content is laid out.
-    let place = tagged(tag).or_else(|| {
-        root()?.Content().ok()?.UpdateLayout().ok()?;
-        tagged(tag)
-    });
+    let place = tagged(tag).or_else(|| lay_out().then(|| tagged(tag)).flatten());
     let Some(place) = place else {
         return;
     };
