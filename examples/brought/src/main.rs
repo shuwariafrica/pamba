@@ -6,8 +6,9 @@
 //! start asks for the place to be brought into view, and so does "Back" after "Away" drew the day
 //! away. A card under the day opens a pane in the day's stead, and its step asks the keyboard onto
 //! the pane's "Mark finished": Enter on the card takes the card out in the drawing that mounts the
-//! pane. "Online" stands where a band's mark would. Each step is appended, a line each, to the
-//! file the first argument names.
+//! pane. "Card asking nowhere" opens the pane and asks the keyboard to a place no drawing gives.
+//! "Online" stands where a band's mark would. Each step is appended, a line each, to the file the
+//! first argument names.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -42,6 +43,8 @@ mod shown {
         Away,
         /// The opened pane's foremost act.
         Next,
+        /// A place no drawing gives.
+        Missing,
     }
 
     struct Day {
@@ -54,6 +57,8 @@ mod shown {
         Away,
         Back,
         Open,
+        /// Opens the pane and asks the keyboard to a place no drawing gives.
+        OpenNowhere,
     }
 
     #[derive(Debug)]
@@ -82,6 +87,13 @@ mod shown {
                 Message::Open => {
                     self.opened = true;
                     vec![Effect::Note("opened"), Effect::Focus(Place::Next)]
+                }
+                Message::OpenNowhere => {
+                    self.opened = true;
+                    vec![
+                        Effect::Note("opened, asking nowhere"),
+                        Effect::Focus(Place::Missing),
+                    ]
                 }
             }
         }
@@ -177,7 +189,11 @@ mod shown {
                 .into();
             StackPanel::new()
                 .spacing(8.0)
-                .children(vec![day, press("Card", Message::Open)])
+                .children(vec![
+                    day,
+                    press("Card", Message::Open),
+                    press("Card asking nowhere", Message::OpenNowhere),
+                ])
                 .into()
         } else {
             TextBlock::new().text("Away from the day").into()

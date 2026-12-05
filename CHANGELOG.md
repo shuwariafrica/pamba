@@ -25,9 +25,10 @@ so. -->
 - `bring_into_view` brings a place into view where the step's drawing also mounts the scrolling
   area that holds it, as a pane or a day drawn anew. Before, such an ask came to nothing.
 - A step's ask for the keyboard holds where the same drawing takes out the control that held the
-  keyboard. Windows moves the keyboard on from that control as her key would; that move is no
-  longer taken as hers, and the keyboard comes to the place asked. Before, the ask was given up
-  and the keyboard was left on the window's next stop.
+  keyboard: the keyboard goes to the place asked, and a screen reader hears that move alone. Where
+  the ask comes to nothing, the keyboard goes where Windows would have taken it from the control
+  taken out, else to the window's first stop. Before, the ask was given up and the keyboard was
+  left on the window's next stop.
 
 ## 0.5.0-alpha.1
 

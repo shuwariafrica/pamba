@@ -163,6 +163,8 @@ pub(crate) fn gone() {
     let held = HELD.with_borrow_mut(Option::take);
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(held);
+    // A held-back move holds a native element strongly: it goes before the window does.
+    drop(HELD_BACK.take());
     fields::gone();
     typing::gone();
     seen::gone();
@@ -236,6 +238,32 @@ pub(crate) fn when_reached(work: impl FnOnce() + 'static) {
 /// since the keyboard can move before the root is learnt.
 fn leaving(losing: Option<&LosingFocusEventArgs>) {
     let Some(losing) = losing else { return };
+    // While a drawing is applied and its step's ask for the keyboard waits, Windows' own move off
+    // what the drawing takes out is held back: the ask brings the keyboard where the step asked,
+    // and a screen reader hears that move alone. Where the ask comes to nothing, the keyboard goes
+    // where Windows would have taken it ([`ask_ended`]).
+    if seen::applying() && crate::named::asked().is_some() {
+        if losing.TryCancel().unwrap_or(false) {
+            let element = |element: windows_core::Result<DependencyObject>| {
+                element
+                    .ok()
+                    .and_then(|element| element.cast::<UIElement>().ok())
+            };
+            let from = element(losing.OldFocusedElement());
+            let to = element(losing.NewFocusedElement()).and_then(|to| to.downgrade().ok());
+            // XAML may raise the leaving more than once for one removal, the later without a
+            // target: the first holder and the last target Windows named are kept.
+            HELD_BACK.with_borrow_mut(|held| {
+                let held = held.get_or_insert(HeldBack {
+                    from: None,
+                    to: None,
+                });
+                held.from = held.from.take().or(from);
+                held.to = to.or_else(|| held.to.take());
+            });
+        }
+        return;
+    }
     let from = losing.OldFocusedElement().ok();
     let to = losing.NewFocusedElement().ok();
     let Some(content) = [to.as_ref(), from.as_ref()]
@@ -259,6 +287,79 @@ fn leaving(losing: Option<&LosingFocusEventArgs>) {
         // Where XAML will not cancel this leaving, the keyboard moves as it would have.
         let _ = losing.TryCancel();
     }
+}
+
+/// A drawing's move held back for a waiting ask: what held the keyboard as the drawing took it
+/// out, and where Windows was taking the keyboard.
+struct HeldBack {
+    /// Held strongly until the ask ends: the drawing has let go of it, and XAML still names it as
+    /// what holds the keyboard.
+    from: Option<UIElement>,
+    to: Option<Weak<UIElement>>,
+}
+
+thread_local! {
+    static HELD_BACK: RefCell<Option<HeldBack>> = const { RefCell::new(None) };
+}
+
+/// The ask a held-back move waited for has ended: arrived, where the keyboard is where the step
+/// asked; or given up, where it goes where Windows would have taken it, else to the window's first
+/// stop, so that it never rests on nothing. An ask made since keeps the move held back for itself,
+/// and a keyboard her own move has taken somewhere is left there.
+pub(crate) fn ask_ended(arrived: bool) {
+    let Some(held) = HELD_BACK.take() else {
+        return;
+    };
+    if arrived {
+        return;
+    }
+    if crate::named::asked().is_some() {
+        HELD_BACK.set(Some(held));
+        return;
+    }
+    let Some(window) = root() else { return };
+    let Some(content) = window.Content().ok() else {
+        return;
+    };
+    // XAML still names the holder the drawing took out as focused, since its leaving was held
+    // back: the keyboard holds nothing while that is so.
+    let focused = FocusManager::GetFocusedElementWithRoot(&window)
+        .ok()
+        .and_then(|focused| focused.cast::<DependencyObject>().ok());
+    let holds_nothing = focused.is_none_or(|focused| {
+        held.from
+            .as_ref()
+            .and_then(|from| from.cast::<DependencyObject>().ok())
+            .zip(content.cast::<DependencyObject>().ok())
+            .is_some_and(|(from, content)| from == focused && !still_drawn(&from, &content))
+    });
+    if !holds_nothing {
+        return;
+    }
+    let _asking = seen::asking();
+    let took = held
+        .to
+        .and_then(|to| to.upgrade())
+        .is_some_and(|to| to.Focus(FocusState::Programmatic).unwrap_or(false));
+    if !took {
+        let _ = FocusManager::FindFirstFocusableElement(&content)
+            .ok()
+            .and_then(|first| first.cast::<UIElement>().ok())
+            .map(|first| first.Focus(FocusState::Programmatic));
+    }
+}
+
+/// Whether `element` still stands in the window `content` is drawn in: both reach the same top of
+/// the visual tree, which an element taken out of it no longer does.
+fn still_drawn(element: &DependencyObject, content: &DependencyObject) -> bool {
+    let top = |element: &DependencyObject| {
+        let mut at = element.clone();
+        while let Ok(parent) = VisualTreeHelper::GetParent(&at) {
+            at = parent;
+        }
+        at
+    };
+    top(element) == top(content)
 }
 
 /// The root of what the program drew in the window an element stands in.

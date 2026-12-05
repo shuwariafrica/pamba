@@ -104,8 +104,12 @@ pub(crate) fn stands(pause: impl Fn() + 'static, ended: impl Fn(&Asked, Came) + 
 
 /// Tells `asked`'s end, outside any borrow: whoever is told reaches back into the names.
 fn tell(ended: Option<(Ended, Asked)>, came: Came) {
+    let given_up = matches!(came, Came::GivenUp) && ended.is_some();
     if let Some((ended, asked)) = ended {
         ended(&asked, came);
+    }
+    if given_up {
+        crate::xaml::ask_ended(false);
     }
 }
 
@@ -265,7 +269,9 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
         None
     });
     if let Some((ended, came)) = came {
+        let arrived = matches!(came, Came::Arrived);
         ended(asked, came);
+        crate::xaml::ask_ended(arrived);
     }
     match next {
         Some(Next::Now(control, asked)) => ask_again(&control, asked, false),
