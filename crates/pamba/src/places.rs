@@ -435,6 +435,54 @@ impl fmt::Display for BeginningNotDrawn {
     }
 }
 
+/// A value a drawing gave that the platform takes no such value for: outside the range its
+/// property takes, or refused by the platform when written. It is not drawn, and the property
+/// keeps what it held before, its default where nothing was given to it.
+///
+/// ```
+/// use pamba::Refused;
+///
+/// let refused = Refused {
+///     element: "Grid".to_owned(),
+///     property: "Width".to_owned(),
+///     value: "-8".to_owned(),
+///     why: "it must be finite and at least 0, or NaN for Auto".to_owned(),
+///     at: "Border.Content / Grid".to_owned(),
+/// };
+/// assert_eq!(
+///     refused.to_string(),
+///     "the drawing gave Grid Width -8 (at Border.Content / Grid), which is not drawn: it must be finite and at least 0, or NaN for Auto"
+/// );
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// What the value was given to: an element's kind, such as `Grid`, or `Window`.
+    pub element: String,
+    /// The property, such as `Width`.
+    pub property: String,
+    /// The value as given, such as `-8`.
+    pub value: String,
+    /// The platform's reason, as a clause.
+    pub why: String,
+    /// Where in the drawing the element stands, from the drawing's root; empty where the platform
+    /// told it while writing the drawing, which knows the element and not its place.
+    pub at: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the drawing gave {} {} {}",
+            self.element, self.property, self.value
+        )?;
+        if !self.at.is_empty() {
+            write!(formatter, " (at {})", self.at)?;
+        }
+        write!(formatter, ", which is not drawn: {}", self.why)
+    }
+}
+
 /// A slip in a program's drawing, which the places found and did not let end the program.
 ///
 /// A drawer gets these from [`Places::end`] and tells its program of each once the drawing
@@ -484,6 +532,8 @@ pub enum Slip {
     AskedNotDrawn(AskedNotDrawn),
     /// A beginning by a name that nothing drawn where it may begin holds, when it was taken.
     BeginningNotDrawn(BeginningNotDrawn),
+    /// A value the platform takes no such value for, not drawn.
+    Refused(Refused),
 }
 
 impl fmt::Display for Slip {
@@ -493,6 +543,7 @@ impl fmt::Display for Slip {
             Self::FrontNotGiven(front) => front.fmt(formatter),
             Self::AskedNotDrawn(missed) => missed.fmt(formatter),
             Self::BeginningNotDrawn(missed) => missed.fmt(formatter),
+            Self::Refused(refused) => refused.fmt(formatter),
         }
     }
 }
@@ -506,6 +557,12 @@ impl From<FrontNotGiven> for Slip {
 impl From<BeginningNotDrawn> for Slip {
     fn from(missed: BeginningNotDrawn) -> Self {
         Self::BeginningNotDrawn(missed)
+    }
+}
+
+impl From<Refused> for Slip {
+    fn from(refused: Refused) -> Self {
+        Self::Refused(refused)
     }
 }
 

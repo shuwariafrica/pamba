@@ -1503,7 +1503,7 @@ pub(crate) fn clicked() -> Paired<Control> {
 /// a click's. Where the queue refuses, the work never runs, and what waits on it stays as it is:
 /// a press stays released, and the wait for a frame ends only at a frame drawn, both of which err
 /// to early.
-fn put(work: impl Fn() + Send + Sync + 'static) {
+pub(crate) fn put(work: impl Fn() + Send + Sync + 'static) {
     let handler = DispatcherQueueHandler::new(move || {
         work();
         Ok(())

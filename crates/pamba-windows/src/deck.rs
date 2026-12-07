@@ -340,6 +340,7 @@ fn drawn(at: &'static Location<'static>, nth: Option<u32>, front: &str, part: Pa
             None => of.view(),
         },
     };
+    crate::refusal::inside(|| format!("Deck part {:?}", part.key), &view);
     Placed {
         key: part.key,
         view,

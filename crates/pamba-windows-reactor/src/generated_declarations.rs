@@ -1814,28 +1814,24 @@ macro_rules! attached_methods {
             self
         }
         pub fn grid_row(mut self, grid_row: i32) -> Self {
-            assert!(grid_row >= 0, "GridRow requires non_negative");
             self.0 = self
                 .0
                 .property(PropertyId::GridRow, PropertyValue::I32(grid_row));
             self
         }
         pub fn grid_column(mut self, grid_column: i32) -> Self {
-            assert!(grid_column >= 0, "GridColumn requires non_negative");
             self.0 = self
                 .0
                 .property(PropertyId::GridColumn, PropertyValue::I32(grid_column));
             self
         }
         pub fn grid_row_span(mut self, grid_row_span: i32) -> Self {
-            assert!(grid_row_span > 0, "GridRowSpan requires positive");
             self.0 = self
                 .0
                 .property(PropertyId::GridRowSpan, PropertyValue::I32(grid_row_span));
             self
         }
         pub fn grid_column_span(mut self, grid_column_span: i32) -> Self {
-            assert!(grid_column_span > 0, "GridColumnSpan requires positive");
             self.0 = self.0.property(
                 PropertyId::GridColumnSpan,
                 PropertyValue::I32(grid_column_span),
@@ -2036,10 +2032,6 @@ impl TextBlock {
         self
     }
     pub fn font_size(mut self, font_size: f64) -> Self {
-        assert!(
-            font_size.is_finite() && font_size > 0.0,
-            "TextBlock.FontSize requires finite_positive"
-        );
         self.0 = self
             .0
             .property(PropertyId::FontSize, PropertyValue::F64(font_size));
@@ -2067,10 +2059,6 @@ impl TextBlock {
         self
     }
     pub fn line_height(mut self, line_height: f64) -> Self {
-        assert!(
-            line_height.is_finite() && line_height >= 0.0,
-            "TextBlock.LineHeight requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::LineHeight, PropertyValue::F64(line_height));
@@ -2085,10 +2073,6 @@ impl TextBlock {
     }
     pub fn padding(mut self, padding: impl Into<Thickness>) -> Self {
         let padding = padding.into();
-        assert!(
-            padding.is_finite_non_negative(),
-            "TextBlock.Padding requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::Padding, PropertyValue::Thickness(padding));
@@ -2114,7 +2098,6 @@ impl TextBlock {
         self
     }
     pub fn max_lines(mut self, max_lines: i32) -> Self {
-        assert!(max_lines >= 0, "TextBlock.MaxLines requires non_negative");
         self.0 = self
             .0
             .property(PropertyId::MaxLines, PropertyValue::I32(max_lines));
@@ -2202,10 +2185,6 @@ impl TextBox {
     }
     pub fn border_thickness(mut self, border_thickness: impl Into<Thickness>) -> Self {
         let border_thickness = border_thickness.into();
-        assert!(
-            border_thickness.is_finite_non_negative(),
-            "TextBox.BorderThickness requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::BorderThickness,
             PropertyValue::Thickness(border_thickness),
@@ -2214,10 +2193,6 @@ impl TextBox {
     }
     pub fn padding(mut self, padding: impl Into<Thickness>) -> Self {
         let padding = padding.into();
-        assert!(
-            padding.is_finite_non_negative(),
-            "TextBox.Padding requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::Padding, PropertyValue::Thickness(padding));
@@ -2225,10 +2200,6 @@ impl TextBox {
     }
     pub fn corner_radius(mut self, corner_radius: impl Into<CornerRadius>) -> Self {
         let corner_radius = corner_radius.into();
-        assert!(
-            corner_radius.is_finite_non_negative(),
-            "TextBox.CornerRadius requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::CornerRadius,
             PropertyValue::CornerRadius(corner_radius),
@@ -2241,7 +2212,7 @@ impl TextBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TextBox::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -2280,10 +2251,6 @@ impl Button {
     }
     pub fn padding(mut self, padding: impl Into<Thickness>) -> Self {
         let padding = padding.into();
-        assert!(
-            padding.is_finite_non_negative(),
-            "Button.Padding requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::Padding, PropertyValue::Thickness(padding));
@@ -2342,7 +2309,7 @@ impl Button {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Button::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -2392,7 +2359,7 @@ impl CheckBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = CheckBox::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -2465,10 +2432,6 @@ impl Border {
     }
     pub fn border_thickness(mut self, border_thickness: impl Into<Thickness>) -> Self {
         let border_thickness = border_thickness.into();
-        assert!(
-            border_thickness.is_finite_non_negative(),
-            "Border.BorderThickness requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::BorderThickness,
             PropertyValue::Thickness(border_thickness),
@@ -2477,10 +2440,6 @@ impl Border {
     }
     pub fn corner_radius(mut self, corner_radius: impl Into<CornerRadius>) -> Self {
         let corner_radius = corner_radius.into();
-        assert!(
-            corner_radius.is_finite_non_negative(),
-            "Border.CornerRadius requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::CornerRadius,
             PropertyValue::CornerRadius(corner_radius),
@@ -2489,10 +2448,6 @@ impl Border {
     }
     pub fn padding(mut self, padding: impl Into<Thickness>) -> Self {
         let padding = padding.into();
-        assert!(
-            padding.is_finite_non_negative(),
-            "Border.Padding requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::Padding, PropertyValue::Thickness(padding));
@@ -2527,12 +2482,6 @@ impl Border {
     /// even during a transition.
     pub fn scale(mut self, x: f64, y: f64) -> Self {
         let scale = [x, y];
-        assert!(
-            scale
-                .iter()
-                .all(|value| (*value as f32).is_finite() && *value >= 0.0),
-            "Border.Scale requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::Scale, PropertyValue::Vector2(scale));
@@ -2547,10 +2496,6 @@ impl Border {
     }
     pub fn translation(mut self, x: f64, y: f64) -> Self {
         let translation = [x, y];
-        assert!(
-            translation.iter().all(|value| (*value as f32).is_finite()),
-            "Border.Translation requires finite"
-        );
         self.0 = self
             .0
             .property(PropertyId::Translation, PropertyValue::Vector2(translation));
@@ -2595,7 +2540,7 @@ impl Border {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Border::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -2798,7 +2743,7 @@ impl Grid {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Grid::new().children([TreeNode::new("node", "Node")]);
     /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
@@ -2868,7 +2813,7 @@ impl StackPanel {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = StackPanel::new().children([TreeNode::new("node", "Node")]);
     /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
@@ -2926,7 +2871,7 @@ impl Canvas {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Canvas::new().children([keyed("text", TextBlock::new().text("Text"))]);
     /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
@@ -2984,7 +2929,7 @@ impl ScrollViewer {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ScrollViewer::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3022,7 +2967,7 @@ impl Viewbox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Viewbox::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3097,7 +3042,7 @@ impl TitleBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TitleBar::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3110,7 +3055,7 @@ impl TitleBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TitleBar::new().left_header(TreeNode::new("node", "Node"));
     /// ```
     pub fn left_header(mut self, content: impl Into<View>) -> Self {
@@ -3123,7 +3068,7 @@ impl TitleBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TitleBar::new().right_header(TreeNode::new("node", "Node"));
     /// ```
     pub fn right_header(mut self, content: impl Into<View>) -> Self {
@@ -3192,10 +3137,6 @@ impl Slider {
         self
     }
     pub fn step_frequency(mut self, step_frequency: f64) -> Self {
-        assert!(
-            step_frequency.is_finite() && step_frequency > 0.0,
-            "Slider.StepFrequency requires finite_positive"
-        );
         self.0 = self.0.property(
             PropertyId::StepFrequency,
             PropertyValue::F64(step_frequency),
@@ -3208,7 +3149,7 @@ impl Slider {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Slider::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -3254,7 +3195,7 @@ impl TreeView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TreeView::new().nodes([TextBlock::new().text("Text")]);
     /// ```
     pub fn nodes(mut self, children: impl IntoIterator<Item = TreeNode>) -> Self {
@@ -3308,7 +3249,7 @@ impl TreeNode {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TreeNode::new("key", "Text").content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3321,7 +3262,7 @@ impl TreeNode {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TreeNode::new("key", "Text").children([TextBlock::new().text("Text")]);
     /// ```
     pub fn children(mut self, children: impl IntoIterator<Item = Self>) -> Self {
@@ -3382,7 +3323,7 @@ impl ListView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ListView::new().items([TextBlock::new().text("Text")]);
     /// ```
     pub fn items(mut self, children: impl IntoIterator<Item = DataItem>) -> Self {
@@ -3440,7 +3381,7 @@ impl DataItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = DataItem::new("key", "Text").content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3467,7 +3408,7 @@ impl HyperlinkButton {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = HyperlinkButton::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3519,7 +3460,7 @@ impl RepeatButton {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = RepeatButton::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3607,20 +3548,12 @@ impl VariableSizedWrapGrid {
         self
     }
     pub fn item_width(mut self, item_width: f64) -> Self {
-        assert!(
-            item_width.is_finite() && item_width > 0.0,
-            "VariableSizedWrapGrid.ItemWidth requires finite_positive"
-        );
         self.0 = self
             .0
             .property(PropertyId::ItemWidth, PropertyValue::F64(item_width));
         self
     }
     pub fn item_height(mut self, item_height: f64) -> Self {
-        assert!(
-            item_height.is_finite() && item_height > 0.0,
-            "VariableSizedWrapGrid.ItemHeight requires finite_positive"
-        );
         self.0 = self
             .0
             .property(PropertyId::ItemHeight, PropertyValue::F64(item_height));
@@ -3630,7 +3563,7 @@ impl VariableSizedWrapGrid {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = VariableSizedWrapGrid::new().children([TreeNode::new("node", "Node")]);
     /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
@@ -3713,7 +3646,7 @@ impl AutoSuggestBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = AutoSuggestBox::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -3784,7 +3717,7 @@ impl PasswordBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = PasswordBox::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -3840,10 +3773,6 @@ impl NumberBox {
         self
     }
     pub fn small_change(mut self, small_change: f64) -> Self {
-        assert!(
-            small_change.is_finite(),
-            "NumberBox.SmallChange requires finite"
-        );
         self.0 = self
             .0
             .property(PropertyId::SmallChange, PropertyValue::F64(small_change));
@@ -3865,7 +3794,7 @@ impl NumberBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NumberBox::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -3960,10 +3889,6 @@ impl NavigationView {
         self
     }
     pub fn open_pane_length(mut self, open_pane_length: f64) -> Self {
-        assert!(
-            open_pane_length.is_finite() && open_pane_length >= 0.0,
-            "NavigationView.OpenPaneLength requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::OpenPaneLength,
             PropertyValue::F64(open_pane_length),
@@ -3981,7 +3906,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -3994,7 +3919,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -4007,7 +3932,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().pane_custom_content(TreeNode::new("node", "Node"));
     /// ```
     pub fn pane_custom_content(mut self, content: impl Into<View>) -> Self {
@@ -4020,7 +3945,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().pane_header(TreeNode::new("node", "Node"));
     /// ```
     pub fn pane_header(mut self, content: impl Into<View>) -> Self {
@@ -4033,7 +3958,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().pane_footer(TreeNode::new("node", "Node"));
     /// ```
     pub fn pane_footer(mut self, content: impl Into<View>) -> Self {
@@ -4046,7 +3971,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().menu_items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn menu_items(mut self, children: impl IntoViews) -> Self {
@@ -4075,7 +4000,7 @@ impl NavigationView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationView::new().footer_menu_items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn footer_menu_items(mut self, children: impl IntoViews) -> Self {
@@ -4185,7 +4110,7 @@ impl NavigationViewItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationViewItem::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -4198,7 +4123,7 @@ impl NavigationViewItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = NavigationViewItem::new().menu_items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn menu_items(mut self, children: impl IntoViews) -> Self {
@@ -4272,7 +4197,7 @@ impl SplitView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = SplitView::new().pane(TreeNode::new("node", "Node"));
     /// ```
     pub fn pane(mut self, content: impl Into<View>) -> Self {
@@ -4285,7 +4210,7 @@ impl SplitView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = SplitView::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -4391,7 +4316,7 @@ impl ToggleSwitch {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ToggleSwitch::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -4404,7 +4329,7 @@ impl ToggleSwitch {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ToggleSwitch::new().on_content(TreeNode::new("node", "Node"));
     /// ```
     pub fn on_content(mut self, content: impl Into<View>) -> Self {
@@ -4417,7 +4342,7 @@ impl ToggleSwitch {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ToggleSwitch::new().off_content(TreeNode::new("node", "Node"));
     /// ```
     pub fn off_content(mut self, content: impl Into<View>) -> Self {
@@ -4467,7 +4392,7 @@ impl ToggleButton {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ToggleButton::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -4527,7 +4452,7 @@ impl RadioButton {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = RadioButton::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -4590,7 +4515,7 @@ impl RadioButtons {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = RadioButtons::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -4789,10 +4714,6 @@ impl ScrollView {
         self
     }
     pub fn horizontal_anchor_ratio(mut self, horizontal_anchor_ratio: f64) -> Self {
-        assert!(
-            horizontal_anchor_ratio.is_nan() || (0.0..=1.0).contains(&horizontal_anchor_ratio),
-            "ScrollView.HorizontalAnchorRatio requires NaN or between 0 and 1"
-        );
         self.0 = self.0.property(
             PropertyId::HorizontalAnchorRatio,
             PropertyValue::F64(horizontal_anchor_ratio),
@@ -4800,10 +4721,6 @@ impl ScrollView {
         self
     }
     pub fn vertical_anchor_ratio(mut self, vertical_anchor_ratio: f64) -> Self {
-        assert!(
-            vertical_anchor_ratio.is_nan() || (0.0..=1.0).contains(&vertical_anchor_ratio),
-            "ScrollView.VerticalAnchorRatio requires NaN or between 0 and 1"
-        );
         self.0 = self.0.property(
             PropertyId::VerticalAnchorRatio,
             PropertyValue::F64(vertical_anchor_ratio),
@@ -4835,7 +4752,7 @@ impl ScrollView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ScrollView::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -4969,7 +4886,7 @@ impl ListBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ListBox::new().items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
@@ -5036,10 +4953,6 @@ impl Rectangle {
         self
     }
     pub fn stroke_thickness(mut self, stroke_thickness: f64) -> Self {
-        assert!(
-            stroke_thickness.is_finite() && stroke_thickness >= 0.0,
-            "Rectangle.StrokeThickness requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::StrokeThickness,
             PropertyValue::F64(stroke_thickness),
@@ -5047,20 +4960,12 @@ impl Rectangle {
         self
     }
     pub fn radius_x(mut self, radius_x: f64) -> Self {
-        assert!(
-            radius_x.is_finite() && radius_x >= 0.0,
-            "Rectangle.RadiusX requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::RadiusX, PropertyValue::F64(radius_x));
         self
     }
     pub fn radius_y(mut self, radius_y: f64) -> Self {
-        assert!(
-            radius_y.is_finite() && radius_y >= 0.0,
-            "Rectangle.RadiusY requires finite_non_negative"
-        );
         self.0 = self
             .0
             .property(PropertyId::RadiusY, PropertyValue::F64(radius_y));
@@ -5098,10 +5003,6 @@ impl Ellipse {
         self
     }
     pub fn stroke_thickness(mut self, stroke_thickness: f64) -> Self {
-        assert!(
-            stroke_thickness.is_finite() && stroke_thickness >= 0.0,
-            "Ellipse.StrokeThickness requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::StrokeThickness,
             PropertyValue::F64(stroke_thickness),
@@ -5134,10 +5035,6 @@ impl Line {
         self
     }
     pub fn stroke_thickness(mut self, stroke_thickness: f64) -> Self {
-        assert!(
-            stroke_thickness.is_finite() && stroke_thickness >= 0.0,
-            "Line.StrokeThickness requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::StrokeThickness,
             PropertyValue::F64(stroke_thickness),
@@ -5145,22 +5042,18 @@ impl Line {
         self
     }
     pub fn x1(mut self, x1: f64) -> Self {
-        assert!(x1.is_finite(), "Line.X1 requires finite");
         self.0 = self.0.property(PropertyId::X1, PropertyValue::F64(x1));
         self
     }
     pub fn y1(mut self, y1: f64) -> Self {
-        assert!(y1.is_finite(), "Line.Y1 requires finite");
         self.0 = self.0.property(PropertyId::Y1, PropertyValue::F64(y1));
         self
     }
     pub fn x2(mut self, x2: f64) -> Self {
-        assert!(x2.is_finite(), "Line.X2 requires finite");
         self.0 = self.0.property(PropertyId::X2, PropertyValue::F64(x2));
         self
     }
     pub fn y2(mut self, y2: f64) -> Self {
-        assert!(y2.is_finite(), "Line.Y2 requires finite");
         self.0 = self.0.property(PropertyId::Y2, PropertyValue::F64(y2));
         self
     }
@@ -5241,10 +5134,6 @@ impl FontIcon {
         self
     }
     pub fn font_size(mut self, font_size: f64) -> Self {
-        assert!(
-            font_size.is_finite() && font_size > 0.0,
-            "FontIcon.FontSize requires finite_positive"
-        );
         self.0 = self
             .0
             .property(PropertyId::FontSize, PropertyValue::F64(font_size));
@@ -5346,7 +5235,7 @@ impl ListBoxItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ListBoxItem::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -5455,7 +5344,7 @@ impl Expander {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Expander::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -5468,7 +5357,7 @@ impl Expander {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Expander::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -5541,7 +5430,7 @@ impl ComboBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ComboBox::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -5597,7 +5486,7 @@ impl Pivot {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = Pivot::new().items([keyed("text", TextBlock::new().text("Text"))]);
     /// ```
     pub fn items(mut self, children: impl IntoIterator<Item = PivotItem>) -> Self {
@@ -5651,7 +5540,7 @@ impl PivotItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = PivotItem::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -5690,7 +5579,7 @@ impl FlipView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = FlipView::new().items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
@@ -5748,7 +5637,7 @@ impl SelectorBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = SelectorBar::new().items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
@@ -5865,7 +5754,7 @@ impl TabView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TabView::new().tab_items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn tab_items(mut self, children: impl IntoViews) -> Self {
@@ -5964,7 +5853,7 @@ impl TabViewItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TabViewItem::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -6078,7 +5967,7 @@ impl DropDownButton {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = DropDownButton::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -6117,7 +6006,7 @@ impl CommandBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = CommandBar::new().primary_commands([TreeNode::new("node", "Node")]);
     /// ```
     pub fn primary_commands(mut self, children: impl IntoViews) -> Self {
@@ -6146,7 +6035,7 @@ impl CommandBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = CommandBar::new().secondary_commands([TreeNode::new("node", "Node")]);
     /// ```
     pub fn secondary_commands(mut self, children: impl IntoViews) -> Self {
@@ -6256,7 +6145,7 @@ impl MenuBar {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = MenuBar::new().items([keyed("text", TextBlock::new().text("Text"))]);
     /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
@@ -6321,7 +6210,7 @@ impl SplitButton {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = SplitButton::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -6443,7 +6332,7 @@ impl DatePicker {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = DatePicker::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -6479,10 +6368,6 @@ impl TimePicker {
         Self(declaration)
     }
     pub fn minute_increment(mut self, minute_increment: i32) -> Self {
-        assert!(
-            (0..=59).contains(&minute_increment),
-            "TimePicker.MinuteIncrement requires zero_to_fifty_nine"
-        );
         self.0 = self.0.property(
             PropertyId::MinuteIncrement,
             PropertyValue::I32(minute_increment),
@@ -6501,7 +6386,7 @@ impl TimePicker {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = TimePicker::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -6581,7 +6466,7 @@ impl CalendarDatePicker {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = CalendarDatePicker::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -6671,7 +6556,7 @@ impl ContentDialog {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ContentDialog::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -6754,7 +6639,7 @@ impl ListViewItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = ListViewItem::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -6814,7 +6699,7 @@ impl GridView {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = GridView::new().items([TreeNode::new("node", "Node")]);
     /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
@@ -6887,7 +6772,7 @@ impl GridViewItem {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = GridViewItem::new().content(TreeNode::new("node", "Node"));
     /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
@@ -6929,7 +6814,7 @@ impl RelativePanel {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = RelativePanel::new().children([keyed("text", TextBlock::new().text("Text"))]);
     /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
@@ -6991,7 +6876,7 @@ impl RichEditBox {
     /// Rejects values outside this relation's generated type contract.
     ///
     /// ```compile_fail
-    /// use windows_reactor::*;
+    /// use pamba_windows_reactor::*;
     /// let _ = RichEditBox::new().header(TreeNode::new("node", "Node"));
     /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
@@ -7046,10 +6931,6 @@ impl RichTextBlock {
         self
     }
     pub fn font_size(mut self, font_size: f64) -> Self {
-        assert!(
-            font_size.is_finite() && font_size > 0.0,
-            "RichTextBlock.FontSize requires finite_positive"
-        );
         self.0 = self
             .0
             .property(PropertyId::FontSize, PropertyValue::F64(font_size));
@@ -7127,10 +7008,6 @@ impl SystemBackdropElement {
     }
     pub fn corner_radius(mut self, corner_radius: impl Into<CornerRadius>) -> Self {
         let corner_radius = corner_radius.into();
-        assert!(
-            corner_radius.is_finite_non_negative(),
-            "SystemBackdropElement.CornerRadius requires finite_non_negative"
-        );
         self.0 = self.0.property(
             PropertyId::CornerRadius,
             PropertyValue::CornerRadius(corner_radius),

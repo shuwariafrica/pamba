@@ -1,91 +1,6 @@
 use super::*;
 
 #[test]
-fn backdrop_corners_require_finite_non_negative_values() {
-    for value in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(
-            std::panic::catch_unwind(|| SystemBackdropElement::new().corner_radius(value)).is_err()
-        );
-    }
-}
-
-#[test]
-fn button_padding_requires_finite_non_negative_values() {
-    for value in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        for padding in [
-            Thickness::new(value, 0.0, 0.0, 0.0),
-            Thickness::new(0.0, value, 0.0, 0.0),
-            Thickness::new(0.0, 0.0, value, 0.0),
-            Thickness::new(0.0, 0.0, 0.0, value),
-        ] {
-            assert!(std::panic::catch_unwind(|| Button::new().padding(padding)).is_err());
-        }
-    }
-    Button::new().padding(0.0);
-}
-
-#[test]
-fn text_box_padding_and_corners_require_finite_non_negative_values() {
-    for value in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(std::panic::catch_unwind(|| TextBox::new().padding(value)).is_err());
-        assert!(
-            std::panic::catch_unwind(|| TextBox::new().corner_radius(CornerRadius::uniform(value)))
-                .is_err()
-        );
-    }
-    TextBox::new()
-        .padding(0.0)
-        .corner_radius(CornerRadius::uniform(0.0));
-}
-
-#[test]
-fn scale_requires_non_negative_finite_native_factors() {
-    for value in [
-        -1.0,
-        -f64::MIN_POSITIVE,
-        f64::NAN,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::MAX,
-    ] {
-        assert!(std::panic::catch_unwind(|| Border::new().scale(value, 1.0)).is_err());
-        assert!(std::panic::catch_unwind(|| Border::new().scale(1.0, value)).is_err());
-    }
-    Border::new().scale(0.0, 1.0);
-    Border::new().scale(1.0, 0.0);
-    Border::new().scale(0.25, 2.0);
-    Border::new().scale(f64::from(f32::MAX), 1.0);
-}
-
-#[test]
-fn font_icon_font_size_requires_finite_positive_values() {
-    for value in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(std::panic::catch_unwind(|| FontIcon::new().font_size(value)).is_err());
-    }
-    FontIcon::new().font_size(16.0);
-}
-
-#[test]
-fn text_block_line_height_requires_finite_non_negative_values() {
-    for value in [-1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(std::panic::catch_unwind(|| TextBlock::new().line_height(value)).is_err());
-    }
-    for value in [0.0, 0.5, 24.0] {
-        TextBlock::new().line_height(value);
-    }
-}
-
-#[test]
-fn number_box_small_change_requires_finite_values() {
-    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert!(std::panic::catch_unwind(|| NumberBox::new().small_change(value)).is_err());
-    }
-    for value in [-0.5, 0.0, 0.25, 2.0] {
-        NumberBox::new().small_change(value);
-    }
-}
-
-#[test]
 fn usize_keys_preserve_their_integer_value() {
     assert_eq!(Key::from(7usize), Key::from(7u64));
 }
@@ -224,24 +139,6 @@ fn shared_value_builders_cover_the_public_family() {
 
 #[test]
 fn shared_value_validation_rejects_invalid_inputs() {
-    for (x, y) in [
-        (f64::NAN, 0.0),
-        (0.0, f64::INFINITY),
-        (f64::MAX, 0.0),
-        (0.0, -f64::MAX),
-    ] {
-        assert!(std::panic::catch_unwind(|| Border::new().translation(x, y)).is_err());
-        assert!(
-            std::panic::catch_unwind(|| validate_property(
-                ObjectType::Border,
-                &Property {
-                    id: PropertyId::Translation,
-                    value: PropertyValue::Vector2([x, y]),
-                }
-            ))
-            .is_err()
-        );
-    }
     assert!(HyperlinkButton::new().navigate_uri("not a uri").is_err());
     assert!(BitmapIcon::new().uri_source("").is_err());
     assert!(
@@ -250,29 +147,6 @@ fn shared_value_validation_rejects_invalid_inputs() {
         })
         .is_err()
     );
-    assert!(
-        std::panic::catch_unwind(|| {
-            ResourceOverrides::new().set("Bad", Thickness::uniform(f64::NAN));
-        })
-        .is_err()
-    );
-}
-
-#[test]
-fn scroll_anchor_ratios_enforce_native_boundaries() {
-    for ratio in [f64::NEG_INFINITY, -0.01, 1.01, f64::INFINITY] {
-        assert!(
-            std::panic::catch_unwind(|| ScrollView::new().horizontal_anchor_ratio(ratio)).is_err()
-        );
-        assert!(
-            std::panic::catch_unwind(|| ScrollView::new().vertical_anchor_ratio(ratio)).is_err()
-        );
-    }
-    for ratio in [0.0, 0.5, 1.0, f64::NAN] {
-        ScrollView::new()
-            .horizontal_anchor_ratio(ratio)
-            .vertical_anchor_ratio(ratio);
-    }
 }
 
 #[test]
@@ -289,41 +163,4 @@ fn unchanged_nan_properties_are_not_changes() {
         .clone()
     };
     assert_eq!(declare().as_slice(), declare().as_slice());
-}
-
-#[test]
-fn grid_placement_builders_enforce_native_boundaries() {
-    assert!(std::panic::catch_unwind(|| Button::new().grid_row(-1)).is_err());
-    assert!(std::panic::catch_unwind(|| Button::new().grid_column(-1)).is_err());
-    assert!(std::panic::catch_unwind(|| Button::new().grid_row_span(-1)).is_err());
-    assert!(std::panic::catch_unwind(|| Button::new().grid_row_span(0)).is_err());
-    assert!(std::panic::catch_unwind(|| Button::new().grid_column_span(-1)).is_err());
-    assert!(std::panic::catch_unwind(|| Button::new().grid_column_span(0)).is_err());
-
-    Button::new()
-        .grid_row(0)
-        .grid_row(1)
-        .grid_column(0)
-        .grid_column(1)
-        .grid_row_span(1)
-        .grid_column_span(1);
-}
-
-#[test]
-fn grid_length_builders_enforce_native_boundaries() {
-    for value in [-1.0, f64::NAN, f64::INFINITY] {
-        assert!(std::panic::catch_unwind(|| GridLength::Pixel(value)).is_err());
-        assert!(std::panic::catch_unwind(|| GridLength::Star(value)).is_err());
-        assert!(std::panic::catch_unwind(|| GridLength::Auto.min(value)).is_err());
-        assert!(std::panic::catch_unwind(|| GridLength::Auto.max(value)).is_err());
-    }
-    assert!(std::panic::catch_unwind(|| GridLength::Auto.max(1.0).min(2.0)).is_err());
-    assert!(std::panic::catch_unwind(|| GridLength::Auto.min(2.0).max(1.0)).is_err());
-
-    Grid::new().rows([
-        GridLength::Auto,
-        GridLength::STAR,
-        GridLength::Pixel(0.0).min(0.0).max(1.0),
-        GridLength::Star(2.0),
-    ]);
 }

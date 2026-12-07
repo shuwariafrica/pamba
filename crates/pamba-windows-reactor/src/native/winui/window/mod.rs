@@ -16,6 +16,9 @@ pub struct NativeWindow {
     size_changed: Option<windows_core::EventRevoker>,
     placement_changed: Option<windows_core::EventRevoker>,
     visuals: WindowVisuals,
+    // Pamba: the values outside their range the visuals last declared held, so that each is told
+    // once while it stands.
+    declared_outside: Vec<(&'static str, String, Range)>,
 }
 
 pub(super) struct NativeWindowState {
@@ -112,6 +115,7 @@ impl Clone for NativeWindow {
             closed: None,
             published_title: self.published_title.clone(),
             published_visuals: self.published_visuals,
+            declared_outside: self.declared_outside.clone(),
             size_changed: None,
             placement_changed: None,
             visuals: self.visuals.clone(),
@@ -141,7 +145,12 @@ impl NativeWindow {
             self.published_title = title.map(str::to_owned);
         }
 
-        if let Some(visuals) = visuals {
+        // Pamba: a value outside its range is left unset, and told when first declared.
+        let applied = visuals.map(|declared| {
+            let told = std::mem::replace(&mut self.declared_outside, declared.outside());
+            declared.applied(&told)
+        });
+        if let Some(visuals) = applied.as_ref() {
             if initial
                 && let Some(position) = visuals
                     .initial_placement
@@ -511,6 +520,8 @@ impl WinUiAdapter {
         root_object: ObjectId,
         policy: &WindowPolicy,
     ) -> Result<NativeWindow, WinUiError> {
+        // Pamba: a value outside its range is left unset and told, not applied.
+        let policy = &policy.applied();
         if self
             .live_windows()
             .iter()
@@ -573,6 +584,7 @@ impl WinUiAdapter {
             published_visuals: false,
             size_changed: None,
             placement_changed: None,
+            declared_outside: Vec::new(),
             visuals: WindowVisuals {
                 client_size: policy.client_size,
                 constraints: policy

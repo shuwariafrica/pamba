@@ -36,7 +36,7 @@ pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};
 pub use places::{
     Asked, AskedNotDrawn, Asks, BeginningNotDrawn, FrontNotGiven, GivenTo, GivenTwice, Giving,
-    Places, Slip,
+    Places, Refused, Slip,
 };
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};

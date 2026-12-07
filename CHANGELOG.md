@@ -7,6 +7,21 @@ so. -->
 
 ## 0.5.0-alpha.2
 
+- A value a drawing gives outside the range its property takes, or one WinUI refuses as it is
+  written, no longer ends the program. It is not drawn, the property keeps what it held, and the
+  program is told once, through `Window::on_told`, as the new `Slip::Refused`, which names the
+  element, the property, the value, why, and where in the drawing it stands where that is known.
+  Among such values: a size or a least size below zero or not finite, a most size below zero or
+  not a number (a size of NaN stays Auto), padding, borders and corners below zero or not finite,
+  a font size not above zero, a grid row or column below zero or a span below one, a grid length
+  below zero or whose least passes its most, and a window's client size, constraints or placement
+  outside theirs. `slips` and `slips_asking` give each such value a drawing declares, a deck's
+  parts out of sight included; the view a component of the program's own draws when it is shown
+  is not read.
+- `pamba_windows::ui` is `pamba-windows-reactor`: `windows-reactor` 0.101.0 as Pamba carries it,
+  its setters recording what they are given and its writes leaving unwritten what lies outside a
+  range or what WinUI refuses, in place of panicking. A program that also depends on
+  `windows-reactor` itself holds that crate's types apart from these.
 - `act_row` carries more of what a row holds. `Act::foremost(true)` draws an act as Windows'
   accent press, folded after every other act of the row. `Act::open(open)`, given to an act that
   opens a form, makes it a toggle to a screen reader and marks it, while its form stands open,

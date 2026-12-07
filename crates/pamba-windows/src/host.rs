@@ -968,6 +968,7 @@ where
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
     let _kept = crate::ended::keep();
+    windows_reactor::on_refused(crate::refusal::heard);
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,
@@ -986,7 +987,9 @@ where
 
 /// The slips of one drawing of `view` over `program`, made on the calling thread with no window
 /// and no WinUI: what a case calls over every state a program can be in, to show that none draws
-/// so. Where a window of the program stands on the thread, its names, its asks and the keys its
+/// so. Among them is each value the drawing declares outside the range its property takes, as a
+/// [`Slip::Refused`](pamba::Slip::Refused) that says where it stands; a value WinUI refuses
+/// inside such a range is told only by the window that writes it. Where a window of the program stands on the thread, its names, its asks and the keys its
 /// drawings gave twice are left as they were. The drawing's callbacks send nowhere, and the
 /// callback its window gives
 /// [`on_told`](Window::on_told) is not called.
@@ -1069,7 +1072,10 @@ fn drawn_slips<P, M: 'static>(
     let messages = Messages::windowless();
     apart(|| {
         ask();
-        drawn(|| view(program, &messages)).slips
+        crate::refusal::read(|| {
+            let drawn = drawn(|| view(program, &messages));
+            (drawn.made, drawn.slips)
+        })
     })
 }
 
@@ -1117,12 +1123,14 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
-    use pamba::{GivenTo, Slip};
+    use pamba::{GivenTo, Refused, Slip};
     use windows_reactor::{
-        Button, Callback, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel, TextBlock, View,
+        Border, Button, Callback, Grid, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel,
+        TextBlock, Thickness, View, WindowVisuals,
     };
 
     use super::{Messages, slips};
+    use crate::deck::{Part, deck};
     use crate::document::document;
     use crate::keys::{self, keyed};
     use crate::named::{self, named};
@@ -1188,6 +1196,61 @@ mod tests {
             (twice.first.line(), twice.again.line()),
             (at_first, at_again),
             "the places told are not the drawing's"
+        );
+    }
+
+    #[test]
+    fn a_value_outside_its_range_is_a_slip_that_says_where_it_stands() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(
+                StackPanel::new()
+                    .children((TextBlock::new().text("Total"), Grid::new().width(-8.0))),
+            )
+        });
+        assert_eq!(
+            slipped,
+            [Slip::Refused(Refused {
+                element: "Grid".to_owned(),
+                property: "Width".to_owned(),
+                value: "-8".to_owned(),
+                why: "it must be finite and at least 0, or NaN for Auto".to_owned(),
+                at: "StackPanel.Children[1] / Grid".to_owned(),
+            })]
+        );
+    }
+
+    #[test]
+    fn a_value_outside_its_range_in_a_deck_part_out_of_sight_is_a_slip() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(deck(
+                "day",
+                [
+                    Part::new("day", TextBlock::new().text("Today")),
+                    Part::new("visit", Border::new().padding(Thickness::uniform(-4.0))),
+                ],
+            ))
+        });
+        let [Slip::Refused(refused)] = slipped.as_slice() else {
+            panic!("one value lay outside its range, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(
+            (refused.property.as_str(), refused.at.as_str()),
+            ("Padding", "Deck part \"visit\" / Border")
+        );
+    }
+
+    #[test]
+    fn a_window_size_outside_its_range_is_a_slip() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(TextBlock::new().text("Ready"))
+                .visuals(WindowVisuals::new().client_size(f64::NAN, 600.0))
+        });
+        let [Slip::Refused(refused)] = slipped.as_slice() else {
+            panic!("one window value lay outside its range: {slipped:?}");
+        };
+        assert_eq!(
+            (refused.element.as_str(), refused.property.as_str()),
+            ("Window", "ClientSize")
         );
     }
 

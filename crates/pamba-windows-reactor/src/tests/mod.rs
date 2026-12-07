@@ -2,6 +2,7 @@ use super::*;
 
 mod declarations;
 mod reference;
+mod refused;
 mod selection;
 
 #[track_caller]

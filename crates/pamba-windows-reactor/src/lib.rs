@@ -1,4 +1,4 @@
-#![doc = include_str!("../readme.md")]
+#![doc = include_str!("../README.md")]
 // Its bindings and its dependencies are Windows' alone; elsewhere the crate is empty.
 #![cfg(windows)]
 
@@ -10,6 +10,8 @@ mod ir;
 mod native;
 mod reconcile;
 mod reference;
+// Pamba's addition: values outside their range, and values WinUI refuses.
+mod refused;
 mod sealed {
     pub trait PayloadCallback<T> {}
     pub trait Sealed {}
@@ -40,6 +42,7 @@ use native::*;
 pub use native::{App, ScreenPoint, WindowTitleBarHeight};
 use reconcile::*;
 pub use reference::*;
+pub use refused::*;
 pub use window::*;
 pub use windows_time::{DateTime, TimeSpan};
 

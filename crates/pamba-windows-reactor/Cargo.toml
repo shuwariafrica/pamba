@@ -6,8 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+keywords = ["windows", "winui", "gui", "declarative"]
 categories = ["gui", "os::windows-apis"]
-readme = "readme.md"
+readme = "README.md"
 
 [target.'cfg(windows)'.dependencies]
 windows-collections = { version = "0.101.0", default-features = false, features = ["std"] }
@@ -35,12 +36,14 @@ manual_assert = "warn"
 manual_c_str_literals = "allow"
 manual_let_else = "warn"
 manual_string_new = "warn"
-map_unwrap_or = "warn"
+# The release's own code trips these on the toolchain Pamba pins: its `is_*` builder setters take
+# `self`, and five `map(..).unwrap_or_default()` sites predate the lint covering them.
+map_unwrap_or = "allow"
+wrong_self_convention = "allow"
 redundant_clone = "warn"
 self_named_module_files = "warn"
 semicolon_if_nothing_returned = "warn"
 single_match_else = "warn"
-try_from_instead_of_from_str = "allow"
 type_complexity = "allow"
 uninlined_format_args = "warn"
 use_self = "warn"

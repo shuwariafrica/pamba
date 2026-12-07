@@ -117,6 +117,18 @@ impl WinUiAdapter {
             )
             .filter(|(id, _)| is_implicit_transition(*id))
         {
+            // Pamba: a value outside its range is not written, and is told.
+            if let Some(value) = value
+                && let Some((range, told)) = outside(self.kind(object)?, id, value)
+            {
+                refused_in_drawing(
+                    self.kind(object)?,
+                    format!("{id:?}"),
+                    told,
+                    Refusal::Range(range),
+                );
+                continue;
+            }
             let Some(Handle::Generated(handle)) = self.handles.get(&object) else {
                 return Err(WinUiError::InvalidObject(object));
             };
@@ -567,6 +579,13 @@ pub(super) fn set_properties(
         )
         .filter(|(id, _)| !is_implicit_transition(*id));
     for (property, value) in properties {
+        // Pamba: a value outside its range is not written, and is told.
+        if let Some(value) = value
+            && let Some((range, told)) = outside(kind, property, value)
+        {
+            refused_in_drawing(kind, format!("{property:?}"), told, Refusal::Range(range));
+            continue;
+        }
         // Reactor's write raises the event that reports it; drop it and record the native value
         // the write produced instead.
         let feedback = reporting_event(kind, property);
@@ -594,6 +613,19 @@ pub(super) fn set_properties(
         }
         if let Some(event) = feedback {
             event_queue.feedback.borrow_mut().release(object, event);
+        }
+        // Pamba: a value WinUI refuses is left as the property held it, and told.
+        if let (Err(WinUiError::Native(error)), Some(value)) = (&result, value) {
+            refused_in_drawing(
+                kind,
+                format!("{property:?}"),
+                told(value),
+                Refusal::Windows {
+                    code: error.code().0,
+                    message: error.message(),
+                },
+            );
+            continue;
         }
         result?;
         if let Some(event) = feedback {

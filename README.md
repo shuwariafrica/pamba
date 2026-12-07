@@ -2,6 +2,8 @@
 
 *Pamba* (Swahili: to decorate, to adorn) is the loop a native program runs on, written in Rust.
 
+> **Status:** pre-release and under active development. The API is not yet stable.
+
 A program is state that answers each message by changing and by returning the side effects it wants, as data. It
 names no platform, no thread and no clock, so the same program runs under any platform's window, and each of its
 rules is tested with a function call and a comparison.

@@ -10,14 +10,14 @@ pub enum AnyElement {}
 /// A declaration reference whose type limits control-specific integration APIs.
 ///
 /// ```compile_fail
-/// use windows_reactor::{ElementRef, Grid, Image};
+/// use pamba_windows_reactor::{ElementRef, Grid, Image};
 ///
 /// let image = ElementRef::<Image>::new();
 /// let _ = Grid::new().element_ref(&image);
 /// ```
 ///
 /// ```compile_fail
-/// use windows_reactor::ReferenceElement;
+/// use pamba_windows_reactor::ReferenceElement;
 ///
 /// struct CustomElement;
 ///

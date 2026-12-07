@@ -37,6 +37,16 @@ impl WinUiAdapter {
             }
         }
         for (key, value) in resources.values() {
+            // Pamba: a value outside its range is left as the key held it, and told.
+            if let Some(told) = resource_outside(value) {
+                refused_in_drawing(
+                    self.kind(object)?,
+                    format!("Resources[{key:?}]"),
+                    told,
+                    Refusal::Range(Range::FiniteNonNegative),
+                );
+                continue;
+            }
             let key = windows_reference::IReference::from(key);
             let value: IInspectable = match value {
                 ResourceValue::Color(value) => solid_color_brush(*value)?.into(),

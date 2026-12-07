@@ -313,24 +313,16 @@ impl ResourceOverrides {
 
     /// Adds or replaces a resource value.
     ///
+    /// A thickness or radius that is negative or not finite is not applied, and is told through
+    /// [`on_refused`].
+    ///
     /// # Panics
     ///
-    /// Panics if the key is empty, or if a thickness or radius is negative or non-finite.
+    /// Panics if the key is empty.
     pub fn set(mut self, key: impl Into<String>, value: impl Into<ResourceValue>) -> Self {
         let key = key.into();
         assert!(!key.is_empty(), "resource override key must not be empty");
         let value = value.into();
-        match &value {
-            ResourceValue::Color(_) => {}
-            ResourceValue::Thickness(value) => assert!(
-                value.is_finite_non_negative(),
-                "resource override thickness must be finite and non-negative"
-            ),
-            ResourceValue::CornerRadius(value) => assert!(
-                value.is_finite_non_negative(),
-                "resource override corner radius must be finite and non-negative"
-            ),
-        }
         Rc::make_mut(&mut self.0).insert(key, value);
         self
     }
@@ -347,9 +339,9 @@ impl ResourceOverrides {
 /// ```compile_fail,E0277
 /// struct CustomCallback;
 ///
-/// impl windows_reactor::IntoPayloadCallback<u32> for CustomCallback {
-///     fn into_payload_callback(self) -> windows_reactor::Callback<u32> {
-///         windows_reactor::Callback::new(|_| {})
+/// impl pamba_windows_reactor::IntoPayloadCallback<u32> for CustomCallback {
+///     fn into_payload_callback(self) -> pamba_windows_reactor::Callback<u32> {
+///         pamba_windows_reactor::Callback::new(|_| {})
 ///     }
 /// }
 /// ```
@@ -383,9 +375,9 @@ impl<T> IntoPayloadCallback<T> for Callback<T> {
 /// ```compile_fail,E0277
 /// struct CustomCallback;
 ///
-/// impl windows_reactor::IntoUnitCallback for CustomCallback {
-///     fn into_unit_callback(self) -> windows_reactor::Callback<()> {
-///         windows_reactor::Callback::new(|_| {})
+/// impl pamba_windows_reactor::IntoUnitCallback for CustomCallback {
+///     fn into_unit_callback(self) -> pamba_windows_reactor::Callback<()> {
+///         pamba_windows_reactor::Callback::new(|_| {})
 ///     }
 /// }
 /// ```
@@ -1000,32 +992,22 @@ impl GridLength {
     }
 
     pub const fn Pixel(value: f64) -> Self {
-        assert_grid_length(value);
         Self::new(GridLengthSize::Pixel(value))
     }
 
     pub const fn Star(value: f64) -> Self {
-        assert_grid_length(value);
         Self::new(GridLengthSize::Star(value))
     }
 
     pub fn min(mut self, value: f64) -> Self {
-        assert_grid_length(value);
-        assert!(self.max.is_none_or(|max| value <= max));
         self.min = Some(value);
         self
     }
 
     pub fn max(mut self, value: f64) -> Self {
-        assert_grid_length(value);
-        assert!(self.min.is_none_or(|min| min <= value));
         self.max = Some(value);
         self
     }
-}
-
-const fn assert_grid_length(value: f64) {
-    assert!(value.is_finite() && value >= 0.0);
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -1624,7 +1606,7 @@ pub(crate) struct Event {
 /// A lazily materialized keyed source for a virtualizing declaration.
 ///
 /// ```
-/// use windows_reactor::{ItemsRepeater, Key, TextBlock, VirtualSource, View};
+/// use pamba_windows_reactor::{ItemsRepeater, Key, TextBlock, VirtualSource, View};
 ///
 /// let source = VirtualSource::new(
 ///     7,
@@ -2420,7 +2402,7 @@ pub fn keyed(key: impl Into<Key>, visual: impl Into<View>) -> KeyedView {
 /// must convert to one of these forms rather than implement this trait:
 ///
 /// ```
-/// use windows_reactor::{StackPanel, TextBlock, View};
+/// use pamba_windows_reactor::{StackPanel, TextBlock, View};
 ///
 /// let labels = ["First", "Second"];
 /// let children: Vec<View> = labels
@@ -2433,8 +2415,8 @@ pub fn keyed(key: impl Into<Key>, visual: impl Into<View>) -> KeyedView {
 /// ```compile_fail,E0277
 /// struct CustomViews;
 ///
-/// impl windows_reactor::IntoViews for CustomViews {
-///     fn into_visuals(self) -> Vec<windows_reactor::View> {
+/// impl pamba_windows_reactor::IntoViews for CustomViews {
+///     fn into_visuals(self) -> Vec<pamba_windows_reactor::View> {
 ///         Vec::new()
 ///     }
 /// }

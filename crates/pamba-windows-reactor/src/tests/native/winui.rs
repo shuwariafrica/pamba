@@ -332,7 +332,7 @@ fn placement_coordinates_round_trip_negative_monitors_and_taskbar_offsets() {
 }
 
 #[test]
-fn initial_placement_rejects_invalid_extents_but_accepts_negative_positions() {
+fn initial_placement_leaves_invalid_extents_unset_but_keeps_negative_positions() {
     let placement = WindowPlacement {
         x: -1200,
         y: -600,
@@ -360,10 +360,11 @@ fn initial_placement_rejects_invalid_extents_but_accepts_negative_positions() {
             ..placement
         },
     ] {
-        assert!(
-            std::panic::catch_unwind(|| WindowVisuals::new().initial_placement(invalid)).is_err()
-        );
+        let visuals = WindowVisuals::new().initial_placement(invalid);
+        assert_eq!(visuals.applied(&[]).initial_placement, None);
+        assert_eq!(refused_visuals(&visuals).len(), 1);
     }
+    assert_eq!(visuals.applied(&[]).initial_placement, Some(placement));
 }
 
 #[test]
@@ -807,20 +808,19 @@ fn policy_preserves_requested_window_state() {
 }
 
 #[test]
-fn policy_rejects_invalid_window_sizes() {
+fn policy_leaves_invalid_window_sizes_unset() {
     for (width, height) in [
         (0.0, 1.0),
         (1.0, -1.0),
         (f64::NAN, 1.0),
         (1.0, f64::INFINITY),
     ] {
-        assert!(
-            std::panic::catch_unwind(|| WindowPolicy::new().client_size(width, height)).is_err()
-        );
-        assert!(
-            std::panic::catch_unwind(|| { WindowPolicy::new().minimum_client_size(width, height) })
-                .is_err()
-        );
+        let policy = WindowPolicy::new()
+            .client_size(width, height)
+            .minimum_client_size(width, height)
+            .applied();
+        assert_eq!(policy.client_size, None);
+        assert_eq!(policy.minimum_client_size, None);
     }
 }
 

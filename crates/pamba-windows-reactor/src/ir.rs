@@ -512,10 +512,9 @@ pub(crate) fn validate_property(kind: ObjectType, property: &Property) {
         | (ValueType::StringList, PropertyValue::StringList(_))
         | (ValueType::SystemBackdrop, PropertyValue::SystemBackdrop(_))
         | (ValueType::ThemeTransitions, PropertyValue::ThemeTransitions(_))
-        | (ValueType::Thickness, PropertyValue::Thickness(_)) => true,
-        (ValueType::Vector2, PropertyValue::Vector2(value)) => {
-            value.iter().all(|value| (*value as f32).is_finite())
-        }
+        | (ValueType::Thickness, PropertyValue::Thickness(_))
+        // Pamba: a vector's range is the range table's, which leaves one outside it unwritten.
+        | (ValueType::Vector2, PropertyValue::Vector2(_)) => true,
         (
             ValueType::Enum {
                 kind: expected,
