@@ -667,6 +667,11 @@ struct Shown {
     slot: Rc<Slot>,
     html: Arc<[u8]>,
     control: ElementRef<WebView2>,
+    /// The automation identifier the control is drawn with, by which its web view is found.
+    tag: Rc<str>,
+    /// The control's web view, once its engine has started: closed when the document leaves the
+    /// drawing.
+    engine: Rc<RefCell<Option<crate::xaml::WebView>>>,
     /// How often the engine has been asked for: once, and once more for each time a document that
     /// could not be shown was given other bytes.
     attempt: u64,
@@ -1118,11 +1123,14 @@ impl Component for Shown {
 
     fn create(input: &Self::Input, context: &ComponentContext<'_, Self>) -> Self {
         let (reports, reported) = channel();
+        let number = NEXT.replace(NEXT.get() + 1);
         let shown = Self {
-            number: NEXT.replace(NEXT.get() + 1),
+            number,
             slot: Rc::clone(&input.slot),
             html: Arc::clone(&input.html),
             control: ElementRef::new(),
+            tag: Rc::from(format!("pamba-document-{number}")),
+            engine: Rc::default(),
             attempt: 0,
             core: None,
             held: None,
@@ -1169,6 +1177,12 @@ impl Component for Shown {
         let told = context.input().told.clone();
         match message {
             Event::Core(Ok(core)) => {
+                // The control stands in the window once its engine has started; the window's
+                // content is walked once its root is known.
+                let (engine, tag) = (Rc::clone(&self.engine), Rc::clone(&self.tag));
+                crate::xaml::when_reached(move || {
+                    *engine.borrow_mut() = crate::xaml::WebView::tagged(&tag);
+                });
                 let given = self.inert(&core).map_err(|error| refused(&error)).and_then(
                     |(held, listened)| {
                         self.core = Some(core);
@@ -1219,7 +1233,9 @@ impl Component for Shown {
                 None
             },
         );
-        let control = WebView2::new().element_ref(&self.control);
+        let control = WebView2::new()
+            .element_ref(&self.control)
+            .automation_id(&*self.tag);
         match &input.name {
             Some(name) => control.automation_name(name).into(),
             None => control.into(),
@@ -1247,6 +1263,9 @@ impl Drop for Shown {
         }
         // The task that waits for the engine's next report is let go.
         let _ = self.reports.send(Report::Gone);
+        if let Some(engine) = self.engine.borrow_mut().take() {
+            engine.close();
+        }
     }
 }
 

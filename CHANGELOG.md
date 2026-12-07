@@ -7,6 +7,7 @@ so. -->
 
 ## 0.5.0-alpha.2
 
+- A document that leaves the drawing closes its web view and the engine behind it.
 - Every program's manifest asks Windows' common controls 6, so a program can call Windows' task
   dialog, and Windows' own dialogs and message boxes, `tell`'s among them, take their current
   look.

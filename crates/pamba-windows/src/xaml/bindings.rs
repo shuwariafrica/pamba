@@ -5002,6 +5002,32 @@ pub struct IVisualTreeHelperStatics_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IWebView2,
+    IWebView2_Vtbl,
+    0x2b2c76c2_997c_5069_a8f0_9b84cd7e624b,
+    b"Microsoft.UI.Xaml.Controls.IWebView2"
+);
+#[repr(C)]
+pub struct IWebView2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    CoreWebView2: usize,
+    EnsureCoreWebView2Async: usize,
+    ExecuteScriptAsync: usize,
+    Source: usize,
+    SetSource: usize,
+    CanGoForward: usize,
+    SetCanGoForward: usize,
+    CanGoBack: usize,
+    SetCanGoBack: usize,
+    DefaultBackgroundColor: usize,
+    SetDefaultBackgroundColor: usize,
+    Reload: usize,
+    GoForward: usize,
+    GoBack: usize,
+    NavigateToString: usize,
+    pub Close: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IXamlRoot,
     IXamlRoot_Vtbl,
     0x60cb215a_ad15_520a_8b01_4416824f0441,
@@ -7922,6 +7948,37 @@ impl windows_core::RuntimeName for VisualTreeHelper {
 }
 unsafe impl Send for VisualTreeHelper {}
 unsafe impl Sync for VisualTreeHelper {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WebView2(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    WebView2,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(WebView2, FrameworkElement, UIElement, DependencyObject);
+impl WebView2 {
+    pub fn Close(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Close)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for WebView2 {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IWebView2>();
+}
+unsafe impl windows_core::Interface for WebView2 {
+    type Vtable = <IWebView2 as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IWebView2 as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for WebView2 {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.WebView2";
+}
+unsafe impl Send for WebView2 {}
+unsafe impl Sync for WebView2 {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XamlRoot(windows_core::IUnknown);

@@ -206,3 +206,7 @@ Windows.Foundation.Collections.IVector
 // A window's first move of the keyboard, held back where the program has asked for a place or said where the window
 // begins, so that the first focus a screen reader hears is that place's.
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::TryCancel
+
+// A document's web view, closed when the document leaves the drawing: an engine left open past its control's removal
+// leaves the next document's view without its window.
+Microsoft.UI.Xaml.Controls.WebView2::Close

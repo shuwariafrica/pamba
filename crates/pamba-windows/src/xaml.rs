@@ -762,6 +762,23 @@ fn walk_from<T>(
     None
 }
 
+/// A document's web view in the window, found by the automation identifier its drawing gave it.
+pub(crate) struct WebView(bindings::WebView2);
+
+impl WebView {
+    /// The web view of the window's content that holds the automation identifier `tag`.
+    pub(crate) fn tagged(tag: &str) -> Option<Self> {
+        tagged(tag)?.cast::<bindings::WebView2>().ok().map(Self)
+    }
+
+    /// Closes the web view and its engine. Once its control has left the drawing, an engine left
+    /// open keeps the next web view of the process from the window it is drawn in.
+    pub(crate) fn close(&self) {
+        // Nothing is left to tell of a document that has left the drawing.
+        let _ = self.0.Close();
+    }
+}
+
 /// The element of the window's content that holds the automation identifier `tag`.
 fn tagged(tag: &str) -> Option<UIElement> {
     walk(|element| {
