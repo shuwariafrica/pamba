@@ -44,11 +44,13 @@ use self::bindings::{
     CoreWebView2WebResourceRequestSourceKinds, CoreWebView2WebResourceRequestedEventArgs,
     CryptographicBuffer, IRandomAccessStream, InMemoryRandomAccessStream, PdfDocument,
 };
+pub use self::hosting::{EngineWindow, Hosting, HostingStep, Stage};
 pub use self::paper::{Copies, PageOrientation, Pages, Print};
 use self::paper::{past, ranges};
 use self::prints::Prints;
 use crate::again;
 use crate::spooler::{self, Sheet, Unread};
+use crate::told::Told;
 
 #[allow(
     clippy::all,
@@ -67,6 +69,7 @@ use crate::spooler::{self, Sheet, Unread};
 #[rustfmt::skip]
 mod bindings;
 mod folder;
+mod hosting;
 mod paper;
 mod prints;
 
@@ -549,6 +552,8 @@ enum Report {
     Counted(u64, Result<u32, i32>),
     /// The engine says what came of the print in hand: its status, or Windows' code.
     Printed(Result<CoreWebView2PrintStatus, i32>),
+    /// One of the engine's processes failed, of the engine's kind.
+    Failed(i32),
     /// The document has left the drawing.
     Gone,
 }
@@ -676,6 +681,8 @@ struct Shown {
     /// could not be shown was given other bytes.
     attempt: u64,
     core: Option<CoreWebView2>,
+    /// The engine's browser process, once the engine has told it.
+    process: Option<u32>,
     held: Option<Arc<Held>>,
     /// The engine's events while they are listened to.
     listened: Vec<EventRevoker>,
@@ -817,6 +824,7 @@ impl Shown {
         listened.push(core.ProcessFailed(move |_, failed| {
             failures.hold(failed.ok().and_then(|failed| {
                 let kind = failed.ProcessFailedKind()?;
+                let _ = failures.reports.send(Report::Failed(kind.0));
                 // The engine starts its lesser processes again by itself.
                 if kind == CoreWebView2ProcessFailedKind::BrowserProcessExited
                     || kind == CoreWebView2ProcessFailedKind::RenderProcessExited
@@ -866,7 +874,9 @@ impl Shown {
         *held.stream.lock().unwrap_or_else(PoisonError::into_inner) = Some(stream);
         held.sent.store(true, Ordering::SeqCst);
         core.Navigate(&HSTRING::from(ADDRESS))
-            .map_err(|error| refused(&error))
+            .map_err(|error| refused(&error))?;
+        hosting(self.number, HostingStep::Sent);
+        Ok(())
     }
 
     /// Starts the print whose turn it is, and each after it that cannot be started.
@@ -1049,6 +1059,8 @@ impl Shown {
                 if !ours {
                     return;
                 }
+                hosting(self.number, HostingStep::Arrived { loaded, status });
+                placed(self.number, &self.tag, self.process, Stage::Arrived);
                 if loaded {
                     if let Some(told) = told {
                         told.call(Ok(()));
@@ -1066,6 +1078,7 @@ impl Shown {
                     self.stop(Unshown::Refused(code), told);
                 }
             }
+            Report::Failed(kind) => hosting(self.number, HostingStep::Failed { kind }),
             Report::Stopped => {
                 if self.cannot.is_none() {
                     self.stop(Unshown::Stopped, told);
@@ -1117,6 +1130,37 @@ impl Shown {
     }
 }
 
+/// Tells the program a step of hosting the document view numbered `view`.
+fn hosting(view: u64, step: HostingStep) {
+    crate::told::now(Told::Hosting(Hosting { view, step }));
+}
+
+/// Tells the program, once the window's content is known, where the view tagged `tag` stands and
+/// every window the engine's browser process `process` owns, at `stage`.
+fn placed(view: u64, tag: &Rc<str>, process: Option<u32>, stage: Stage) {
+    let tag = Rc::clone(tag);
+    crate::xaml::when_reached(move || {
+        if let Some((left, top, width, height)) =
+            crate::xaml::WebView::tagged(&tag).and_then(|view| view.bounds())
+        {
+            hosting(
+                view,
+                HostingStep::Laid {
+                    at: stage,
+                    left,
+                    top,
+                    width,
+                    height,
+                },
+            );
+        }
+        if let Some(process) = process {
+            let windows = hosting::engine_windows(process, crate::beside::window());
+            hosting(view, HostingStep::Windows { at: stage, windows });
+        }
+    });
+}
+
 impl Component for Shown {
     type Input = Given;
     type Message = Event;
@@ -1133,6 +1177,7 @@ impl Component for Shown {
             engine: Rc::default(),
             attempt: 0,
             core: None,
+            process: None,
             held: None,
             listened: Vec::new(),
             given: 0,
@@ -1177,6 +1222,14 @@ impl Component for Shown {
         let told = context.input().told.clone();
         match message {
             Event::Core(Ok(core)) => {
+                self.process = core.BrowserProcessId().ok();
+                hosting(
+                    self.number,
+                    HostingStep::Given {
+                        process: self.process,
+                    },
+                );
+                placed(self.number, &self.tag, self.process, Stage::Given);
                 // The control stands in the window once its engine has started; the window's
                 // content is walked once its root is known.
                 let (engine, tag) = (Rc::clone(&self.engine), Rc::clone(&self.tag));
@@ -1195,7 +1248,15 @@ impl Component for Shown {
                     self.stop(why, told.as_ref());
                 }
             }
-            Event::Core(Err(why)) => self.stop(why, told.as_ref()),
+            Event::Core(Err(why)) => {
+                let code = match &why {
+                    Unshown::NoEngine(code) => *code,
+                    Unshown::Refused(code) => Some(*code),
+                    _ => None,
+                };
+                hosting(self.number, HostingStep::Refused { code });
+                self.stop(why, told.as_ref());
+            }
             Event::Reported(Report::Gone) => {}
             Event::Reported(report) => {
                 Self::wait(&self.reported, context);
@@ -1210,7 +1271,7 @@ impl Component for Shown {
             // A document that cannot be held inert is not shown at all.
             return Border::new().into();
         }
-        let (control, told) = (self.control.clone(), context.sender());
+        let (control, told, number) = (self.control.clone(), context.sender(), self.number);
         // The reactor runs this once the control stands in the window, and again for each attempt.
         context.use_effect(
             "pamba-windows: a document's engine",
@@ -1218,6 +1279,16 @@ impl Component for Shown {
             move || {
                 let answered = told.clone();
                 ready_the_engine();
+                hosting(
+                    number,
+                    HostingStep::Asked {
+                        folder: LAUNCH
+                            .get()
+                            .and_then(Option::as_ref)
+                            .map(|launch| launch.folder().to_path_buf()),
+                        window: crate::beside::window().map_or(0, |window| window as usize),
+                    },
+                );
                 let asked = control.request_core_web_view2(move |core| {
                     let core = match core {
                         Ok(core) => core
@@ -1265,6 +1336,7 @@ impl Drop for Shown {
         let _ = self.reports.send(Report::Gone);
         if let Some(engine) = self.engine.borrow_mut().take() {
             engine.close();
+            hosting(self.number, HostingStep::Closed);
         }
     }
 }

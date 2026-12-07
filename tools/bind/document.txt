@@ -6,7 +6,7 @@
 
 // The core: where it is sent, what it is told to refuse, what it reports, its printing, and its laying out of a
 // document to count its pages.
-Microsoft.Web.WebView2.Core.CoreWebView2::{get_Settings, Navigate, add_NavigationStarting, remove_NavigationStarting, add_FrameNavigationStarting, remove_FrameNavigationStarting, add_NavigationCompleted, remove_NavigationCompleted, add_NewWindowRequested, remove_NewWindowRequested, add_PermissionRequested, remove_PermissionRequested, add_ProcessFailed, remove_ProcessFailed, add_WebResourceRequested, remove_WebResourceRequested, get_Environment, add_DownloadStarting, remove_DownloadStarting, PrintAsync, PrintToPdfStreamAsync, add_LaunchingExternalUriScheme, remove_LaunchingExternalUriScheme}
+Microsoft.Web.WebView2.Core.CoreWebView2::{get_Settings, get_BrowserProcessId, Navigate, add_NavigationStarting, remove_NavigationStarting, add_FrameNavigationStarting, remove_FrameNavigationStarting, add_NavigationCompleted, remove_NavigationCompleted, add_NewWindowRequested, remove_NewWindowRequested, add_PermissionRequested, remove_PermissionRequested, add_ProcessFailed, remove_ProcessFailed, add_WebResourceRequested, remove_WebResourceRequested, get_Environment, add_DownloadStarting, remove_DownloadStarting, PrintAsync, PrintToPdfStreamAsync, add_LaunchingExternalUriScheme, remove_LaunchingExternalUriScheme}
 // Every request the view makes, of every kind of source, is answered by its handler: the manual interface's form,
 // which the class does not give its own method.
 Microsoft.Web.WebView2.Core.ICoreWebView2_Manual

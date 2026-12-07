@@ -771,6 +771,44 @@ impl WebView {
         tagged(tag)?.cast::<bindings::WebView2>().ok().map(Self)
     }
 
+    /// Where the web view stands on the window's content, in effective pixels: its left and top
+    /// edges, its width and its height.
+    pub(crate) fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let content = root()?.Content().ok()?;
+        let sized = self.0.cast::<FrameworkElement>().ok()?;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a size on the screen is far inside an `f32`'s range"
+        )]
+        let (width, height) = (
+            sized.ActualWidth().ok()? as f32,
+            sized.ActualHeight().ok()? as f32,
+        );
+        let own = Rect {
+            X: 0.0,
+            Y: 0.0,
+            Width: width,
+            Height: height,
+        };
+        let placed = self
+            .0
+            .cast::<UIElement>()
+            .ok()?
+            .TransformToVisual(&content)
+            .and_then(|transform| transform.TransformBounds(own))
+            .ok()?;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a place in effective pixels is far inside an `i32`'s range"
+        )]
+        Some((
+            placed.X.round() as i32,
+            placed.Y.round() as i32,
+            placed.Width.round() as i32,
+            placed.Height.round() as i32,
+        ))
+    }
+
     /// Closes the web view and its engine. Once its control has left the drawing, an engine left
     /// open keeps the next web view of the process from the window it is drawn in.
     pub(crate) fn close(&self) {

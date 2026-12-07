@@ -7,6 +7,7 @@ use pamba::{Lost, Slip};
 
 use windows_reactor::Callback;
 
+use crate::document::Hosting;
 use crate::hold::Held;
 use crate::unfilled::Unfilled;
 
@@ -57,6 +58,8 @@ pub enum Told {
     Held(Held),
     /// Keys the person typed that did not arrive where she typed them.
     Lost(Unarrived),
+    /// A step of hosting a document view.
+    Hosting(Hosting),
 }
 
 /// Keys the person typed that did not arrive: typed after her press and before the keyboard came
@@ -95,6 +98,7 @@ impl fmt::Display for Told {
             Self::Slip(slip) => slip.fmt(formatter),
             Self::Held(held) => held.fmt(formatter),
             Self::Lost(lost) => lost.fmt(formatter),
+            Self::Hosting(hosting) => hosting.fmt(formatter),
         }
     }
 }

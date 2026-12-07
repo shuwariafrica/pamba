@@ -66,7 +66,8 @@ pub use beside::{Behind, WindowHandle};
 pub use clipboard::{Copied, Uncopied, copy};
 pub use copies::copies;
 pub use document::{
-    Copies, Document, PageOrientation, Pages, Print, Printer, Unprinted, Unshown, document, print,
+    Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
+    Stage, Unprinted, Unshown, document, print,
 };
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};

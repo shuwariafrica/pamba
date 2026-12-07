@@ -7,6 +7,13 @@ so. -->
 
 ## 0.5.0-alpha.2
 
+- A document view tells each step of how Windows hosts it, as the new `Told::Hosting`: its engine
+  asked for, with the engine's data folder and the program window's handle; given, with its
+  browser process, or refused, with Windows' code; the document sent and its journey's end; where
+  the view stands and every window the engine's browser process owns, when the engine is given and
+  when the journey ends; a failure of any of the engine's processes; and its close. Each line
+  names the view by its number in the launch, so a view that shows nothing leaves in the log where
+  its hosting went another way.
 - A document that leaves the drawing closes its web view and the engine behind it.
 - Every program's manifest asks Windows' common controls 6, so a program can call Windows' task
   dialog, and Windows' own dialogs and message boxes, `tell`'s among them, take their current
