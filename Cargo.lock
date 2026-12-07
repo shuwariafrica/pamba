@@ -198,10 +198,10 @@ name = "pamba-windows"
 version = "0.5.0-alpha.1"
 dependencies = [
  "pamba",
+ "pamba-windows-reactor",
  "windows-collections",
  "windows-core",
  "windows-future",
- "windows-reactor",
  "windows-reference",
  "windows-threading 0.100.0",
 ]
@@ -211,6 +211,19 @@ name = "pamba-windows-build"
 version = "0.5.0-alpha.1"
 dependencies = [
  "sha2",
+]
+
+[[package]]
+name = "pamba-windows-reactor"
+version = "0.5.0-alpha.1"
+dependencies = [
+ "windows-collections",
+ "windows-core",
+ "windows-future",
+ "windows-reference",
+ "windows-threading 0.101.0",
+ "windows-time",
+ "windows-window",
 ]
 
 [[package]]
@@ -408,21 +421,6 @@ name = "windows-metadata"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b06b04dbee535e647455a4c3c13084db6bccd737b0ba53c2a4909c979f80cc6a"
-
-[[package]]
-name = "windows-reactor"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f2d755c3d2a33804af666bfb59ba478d57d6c0bffbcc20d8aa7d179af143dde"
-dependencies = [
- "windows-collections",
- "windows-core",
- "windows-future",
- "windows-reference",
- "windows-threading 0.101.0",
- "windows-time",
- "windows-window",
-]
 
 [[package]]
 name = "windows-reference"
