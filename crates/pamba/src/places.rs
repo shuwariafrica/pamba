@@ -266,12 +266,19 @@ pub enum GivenTo {
     MenuItem,
     /// A part of a deck, among its other parts: the later ones are left out.
     Part,
+    /// An act of a row of acts, its menu's acts included, known by its words: the later ones are
+    /// left out.
+    Act,
+    /// The foremost mark, given to more than one act of one row: the later ones are drawn plain.
+    Foremost,
 }
 
-/// A name one drawing gave to more than one control or place, or a key it gave to more than one
-/// child of an element or item of a menu.
+/// A name one drawing gave to more than one control or place, a key it gave to more than one
+/// child of an element or item of a menu, words it gave to more than one act of a row, or the
+/// foremost mark it gave to more than one act of a row.
 ///
-/// The first of them keeps the name or the key, and nothing asked of a name reaches the others.
+/// The first of them keeps the name, the key, the words or the mark, and nothing asked of a name
+/// reaches the others.
 /// A drawer gets one of these from [`Places::end`], or makes one for a key, and tells its
 /// program, since the program's drawing is what gave it twice.
 ///
@@ -321,6 +328,12 @@ impl fmt::Display for GivenTwice {
             ),
             GivenTo::MenuItem => ("key", "items of one menu", ", and the others are left out"),
             GivenTo::Part => ("key", "parts of one deck", ", and the others are left out"),
+            GivenTo::Act => ("words", "acts of one row", ", and the others are left out"),
+            GivenTo::Foremost => (
+                "mark",
+                "acts of one row",
+                ", and the others are drawn plain",
+            ),
         };
         write!(
             formatter,

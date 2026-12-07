@@ -7,6 +7,23 @@ so. -->
 
 ## 0.5.0-alpha.2
 
+- `act_row` carries more of what a row holds. `Act::foremost(true)` draws an act as Windows'
+  accent press, folded after every other act of the row. `Act::open(open)`, given to an act that
+  opens a form, makes it a toggle to a screen reader and marks it, while its form stands open,
+  with the bar Windows draws beneath the item in use of a row of peers; it keeps its own fill, and
+  in the row's menu it is checked. A press of it does not change it: it shows open once a drawing
+  says so. `Act::automation_name` names an act to a screen reader apart from its words.
+  `Act::element_ref` gives an act a place: the keyboard asked of it stands on the act, and on the
+  row's menu mark while the row has folded the act or the act is in the menu. `ActRow::menu_mark`
+  gives the mark a place of its own.
+- `ActRow::menu` takes `RowItem`s: an act, `separator()`, and `submenu(words, acts)`, which shows
+  Windows' chevron. A line is drawn only between two items the menu shows. An act's sign is a
+  `Sign`: one of Windows' named signs (`From<Symbol>`) or `Sign::glyph`, one glyph of Windows' icon
+  font. A row written for 0.5.0-alpha.1 changes in two places: its menu's acts are given as
+  `act(..).into()`, and a sign given as an `Icon` is given as a `Symbol` or a `Sign::glyph`.
+- Two acts of a row, its menus included, given the same words, or two marked foremost, are told
+  as `GivenTwice` to the new `GivenTo::Act` and `GivenTo::Foremost`: the first keeps them, and the
+  later acts are left out or drawn plain. A `match` on `GivenTo` takes arms for both.
 - A document view tells each step of how Windows hosts it, as the new `Told::Hosting`: its engine
   asked for, with the engine's data folder and the program window's handle; given, with its
   browser process, or refused, with Windows' code; the document sent and its journey's end; where

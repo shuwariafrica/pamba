@@ -247,6 +247,23 @@ pub(crate) fn tell_parts(at: &'static Location<'static>, told: Vec<Twice>) {
     });
 }
 
+/// Tells the drawing being made of the acts of the row made at `at` that were given words twice.
+pub(crate) fn tell_acts(at: &'static Location<'static>, told: Vec<Twice>) {
+    tell(at, GivenTo::Act, told, |key| {
+        key.as_str()
+            .map_or_else(|| format!("{key:?}"), |text| format!("{text:?}"))
+    });
+}
+
+/// Tells the drawing being made that the row made at `at` marked `times` acts foremost.
+pub(crate) fn tell_foremost(at: &'static Location<'static>, times: u32) {
+    let told = vec![Twice {
+        key: Key::from("foremost"),
+        times,
+    }];
+    tell(at, GivenTo::Foremost, told, |_| "foremost".to_owned());
+}
+
 mod sealed {
     use std::panic::Location;
 

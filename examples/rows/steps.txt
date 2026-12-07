@@ -35,3 +35,87 @@ shot middle-lengthened
 invoke Wide
 wait 800
 shot wide-back
+invoke Wide
+wait 1000
+invoke Ask Discount
+wait 800
+focus
+invoke Ask the mark
+wait 800
+focus
+key Enter
+wait 1200
+shot wide-menu
+key Escape
+wait 400
+invoke Drop Void
+wait 800
+invoke Ask the mark
+wait 600
+key Enter
+wait 1200
+shot wide-menu-copy-alone
+key Escape
+wait 400
+invoke Drop Void
+wait 800
+invoke Narrow
+wait 1200
+invoke Ask Discount
+wait 800
+focus
+key Enter
+wait 1200
+shot narrow-menu-given
+key Escape
+wait 400
+invoke Drop Void
+wait 800
+invoke Ask the mark
+wait 600
+key Enter
+wait 1200
+shot narrow-menu-copy-alone
+key Escape
+wait 400
+invoke Drop Void
+wait 800
+invoke Wide
+wait 1200
+click Add a note
+wait 800
+focus
+shot wide-open
+click Add a note
+wait 800
+shot wide-closed
+invoke Repeat acts
+wait 1000
+shot wide-repeated
+invoke Repeat acts
+wait 800
+click Split payment
+wait 800
+toggled Split payment
+shot wide-split-pressed
+click Keep for later
+wait 800
+toggled Keep for later
+click Add a note
+wait 800
+toggled Add a note
+invoke Narrowest
+wait 1200
+invoke Ask the mark
+wait 600
+key Enter
+wait 1200
+shot narrowest-menu-open
+toggled Add a note
+key Escape
+wait 400
+invoke Wide
+wait 1200
+shot wide-open-again
+click Add a note
+wait 800

@@ -1,10 +1,16 @@
 //! A row of acts that folds into its menu by Windows' measure.
 //!
-//! A pane of a width the program sets holds a row of five acts with an item of its own. The presses
-//! beneath the pane set its width, and change what the row's fold reads: the acts' fold orders, one act's
-//! words, the first act there or not, and Charge's sign; "Draw again" draws it all as it was. Each
-//! act pressed, and each change, is appended a line each to the file the first argument names; an
-//! act's press she cannot have seen is written `unseen` and taken nothing of.
+//! A pane of a width the program sets holds a row of eight acts: Charge foremost, "Add a note",
+//! whose press opens and closes its form, "Keep for later", whose press tells the program nothing,
+//! Discount with a place and a name of its own, and "Split payment", whose form the program never
+//! opens. The row's menu holds Void, a line and a Copy
+//! menu, and its mark has a place; Void can be dropped from it. The presses beneath the pane set
+//! its width, change what the row's fold reads (the acts' fold orders, one act's words, the first
+//! act there or not, Charge's sign), give Refund twice and mark Print foremost too, and ask the
+//! keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was. Each act
+//! pressed, each ask, each change and each thing the layer tells is appended a line each to the
+//! file the first argument names; an act's press she cannot have seen is written `unseen` and
+//! taken nothing of.
 //!
 //! On a signed-in Windows desktop, start it with the path of a log, then run the presses example's
 //! `facts.ps1` hand with `steps.txt` beside this crate's manifest: its pictures show the row at
@@ -30,13 +36,15 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, StackPanel, Symbol, ThemeBrush, Thickness, View, WindowPlacement,
-        WindowVisuals, act, act_row,
+        Border, Button, Callback, StackPanel, Symbol, ThemeBrush, Thickness, View, WindowPlacement,
+        WindowVisuals, act, act_row, separator, submenu,
     };
-    use pamba_windows::{Fault, Messages, Window};
+    use pamba_windows::{Fault, Messages, Told, Window};
 
     struct Rows {
         width: f64,
+        /// Whether the note's form stands open.
+        note_open: bool,
         /// The changes made to the row, each until pressed again.
         changed: Vec<Change>,
     }
@@ -57,11 +65,30 @@ mod shown {
         DropFirst,
         /// Charge has no sign.
         Unsign,
+        /// Refund is given twice, and Print is marked foremost too.
+        Twice,
+        /// Void is not in the row's menu, which holds a line and Copy alone.
+        DropVoid,
+    }
+
+    /// The places the program asks the keyboard of.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    enum Place {
+        Discount,
+        Mark,
+    }
+
+    enum Effect {
+        Note(String),
+        Focus(Place),
     }
 
     #[derive(Clone, Debug)]
     enum Message {
         Act(&'static str),
+        Note,
+        Ask(Place),
+        Told(Told),
         Unseen(&'static str),
         Width(f64),
         Toggle(Change),
@@ -70,13 +97,21 @@ mod shown {
 
     impl Program for Rows {
         type Message = Message;
-        type Effect = String;
+        type Effect = Effect;
         type Subscription = Never;
         type Moment = ();
 
-        fn update(&mut self, message: Message, _now: &()) -> Vec<String> {
+        fn update(&mut self, message: Message, _now: &()) -> Vec<Effect> {
             let note = match message {
                 Message::Act(words) => format!("pressed {words}"),
+                Message::Note => {
+                    self.note_open = !self.note_open;
+                    format!("pressed Add a note: open {}", self.note_open)
+                }
+                Message::Ask(place) => {
+                    return vec![Effect::Note(format!("ask {place:?}")), Effect::Focus(place)];
+                }
+                Message::Told(told) => format!("told: {told:?}"),
                 Message::Unseen(words) => format!("unseen {words}"),
                 Message::Width(width) => {
                     self.width = width;
@@ -92,7 +127,7 @@ mod shown {
                 }
                 Message::DrawAgain => "drawn again as it was".to_owned(),
             };
-            vec![note]
+            vec![Effect::Note(note)]
         }
     }
 
@@ -107,6 +142,7 @@ mod shown {
         fn unseen(&self, press: Message) -> Option<Message> {
             match press {
                 Message::Act(words) => Some(Message::Unseen(words)),
+                Message::Note => Some(Message::Unseen("Add a note")),
                 _ => None,
             }
         }
@@ -127,8 +163,11 @@ mod shown {
     impl Performer<Rows> for Hand {
         fn moment(&mut self) {}
 
-        fn perform(&mut self, note: String, _messages: &Sender<Message>) {
-            self.note(&note);
+        fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
+            match effect {
+                Effect::Note(note) => self.note(&note),
+                Effect::Focus(place) => pamba_windows::focus(place),
+            }
         }
 
         fn subscribe(&mut self, subscription: &Never, _messages: Sender<Message>) -> Running {
@@ -142,7 +181,7 @@ mod shown {
         } else {
             (1, 2)
         };
-        let charge = act("Charge", messages.press(Message::Act("Charge")));
+        let charge = act("Charge", messages.press(Message::Act("Charge"))).foremost(true);
         let charge = if rows.has(Change::Unsign) {
             charge
         } else {
@@ -153,18 +192,59 @@ mod shown {
         } else {
             "Discount"
         };
-        let acts = [
+        let twice = rows.has(Change::Twice);
+        let mut acts = vec![
             charge,
+            act("Add a note", messages.press(Message::Note))
+                .sign(Symbol::Edit)
+                .open(rows.note_open),
+            // Its press tells the program nothing, so no drawing follows it.
+            act("Keep for later", Callback::new(|()| {}))
+                .sign(Symbol::Save)
+                .open(false),
             act("Refund", messages.press(Message::Act("Refund"))).fold_order(refund),
             act("Print", messages.press(Message::Act("Print")))
                 .sign(Symbol::Print)
-                .fold_order(print),
-            act(discount, messages.press(Message::Act("Discount"))),
-            act("Edit", messages.press(Message::Act("Edit"))).sign(Symbol::Edit),
+                .fold_order(print)
+                .foremost(twice),
+            act(discount, messages.press(Message::Act("Discount")))
+                .sign(pamba_windows::ui::Sign::glyph('\u{E8EC}'))
+                .automation_name("Discount, Sale")
+                .element_ref(&pamba_windows::named(Place::Discount)),
+            act("Hold sale", messages.press(Message::Act("Hold sale"))).sign(Symbol::Pause),
+            // Its form is never opened here: a press of it is handed back and the act stays closed.
+            act(
+                "Split payment",
+                messages.press(Message::Act("Split payment")),
+            )
+            .sign(Symbol::Switch)
+            .open(false),
         ];
+        if twice {
+            acts.push(act("Refund", messages.press(Message::Act("Refund again"))));
+        }
         let skip = usize::from(rows.has(Change::DropFirst));
+        let void = act("Void", messages.press(Message::Act("Void"))).sign(Symbol::Cancel);
+        let void = (!rows.has(Change::DropVoid)).then(|| void.into());
         act_row(acts.into_iter().skip(skip))
-            .menu([act("Void", messages.press(Message::Act("Void"))).sign(Symbol::Cancel)])
+            .menu(
+                void.into_iter().chain([
+                    separator(),
+                    submenu(
+                        "Copy",
+                        [
+                            act(
+                                "Client's phone number",
+                                messages.press(Message::Act("Copy phone")),
+                            ),
+                            act("Sale's number", messages.press(Message::Act("Copy number"))),
+                        ],
+                    )
+                    .sign(Symbol::Copy)
+                    .into(),
+                ]),
+            )
+            .menu_mark(&pamba_windows::named(Place::Mark))
             .automation_name("Sale")
             .into()
     }
@@ -186,6 +266,7 @@ mod shown {
             press("Wide", Message::Width(900.0), messages),
             press("Middle", Message::Width(500.0), messages),
             press("Narrow", Message::Width(300.0), messages),
+            press("Narrowest", Message::Width(200.0), messages),
             press(
                 "Swap the orders",
                 Message::Toggle(Change::Reorder),
@@ -202,12 +283,17 @@ mod shown {
                 messages,
             ),
             press("Unsign Charge", Message::Toggle(Change::Unsign), messages),
+            press("Repeat acts", Message::Toggle(Change::Twice), messages),
+            press("Drop Void", Message::Toggle(Change::DropVoid), messages),
+            press("Ask Discount", Message::Ask(Place::Discount), messages),
+            press("Ask the mark", Message::Ask(Place::Mark), messages),
             press("Draw again", Message::DrawAgain, messages),
         ));
         let content = Border::new()
             .padding(Thickness::uniform(16.0))
             .content(StackPanel::new().spacing(24.0).children((pane, presses)));
         Window::new(content)
+            .on_told(messages.callback(Message::Told))
             .title("Rows")
             .visuals(WindowVisuals::new().initial_placement(WindowPlacement {
                 x: 40,
@@ -226,6 +312,7 @@ mod shown {
         hand.note("rows starts: 900 wide");
         let rows = Rows {
             width: 900.0,
+            note_open: false,
             changed: Vec::new(),
         };
         pamba_windows::run(rows, Vec::new(), hand, view)

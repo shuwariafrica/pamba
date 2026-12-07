@@ -63,12 +63,12 @@ use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 #[rustfmt::skip]
 mod bindings;
 
+pub(crate) mod act_row;
 mod agile;
 mod arrival;
 mod calendar;
 pub(crate) mod deck;
 pub(crate) mod fields;
-pub(crate) mod rows;
 pub(crate) mod seen;
 pub(crate) mod typing;
 

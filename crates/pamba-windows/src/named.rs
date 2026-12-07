@@ -122,6 +122,7 @@ fn tell(ended: Option<(Ended, Asked)>, came: Came) {
 pub(crate) fn gone() {
     NAMED.with_borrow_mut(|named| *named = None);
     crate::choice::gone();
+    crate::acts::gone();
 }
 
 /// Runs `make` with names of its own, which no window stands for and no ask of which is carried
@@ -153,6 +154,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
 /// of the drawing that are news.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     crate::choice::drawing();
+    crate::acts::drawing();
     crate::copies::drawing();
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
@@ -225,13 +227,18 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
 }
 
 /// Asks `control` for the keyboard, and gives `answer` whether it took it. The keyboard asked of a
-/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]), and
-/// so is an ask of a place where the keyboard already stands, which leaves it there; any other ask
-/// is the reactor's, whose answer may come later, more than once, or never. Gives whether the ask
-/// was made.
+/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]), as
+/// is the keyboard asked of an act's place or a row's menu mark ([`crate::xaml::act_row::focus`]),
+/// and so is an ask of a place where the keyboard already stands, which leaves it there; any other
+/// ask is the reactor's, whose answer may come later, more than once, or never. Gives whether the
+/// ask was made.
 pub(crate) fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
     if let Some(tag) = crate::choice::tag_of(control) {
         answer(crate::xaml::focus_choice(&tag));
+        return true;
+    }
+    if let Some((row, target)) = crate::acts::route_of(control) {
+        answer(crate::xaml::act_row::focus(&row, &target));
         return true;
     }
     if crate::arrive::tag_of(control).is_some_and(|tag| crate::xaml::keyboard_within(&tag)) {
