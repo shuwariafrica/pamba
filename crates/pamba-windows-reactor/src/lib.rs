@@ -7,6 +7,8 @@ mod component;
 mod declaration;
 mod generated;
 mod ir;
+// Pamba's addition: controls a person reaches that have no name a screen reader can say.
+mod nameless;
 mod native;
 mod reconcile;
 mod reference;
@@ -38,6 +40,7 @@ pub use component::*;
 pub use declaration::*;
 use generated::*;
 use ir::*;
+pub use nameless::*;
 use native::*;
 pub use native::{App, ScreenPoint, WindowTitleBarHeight};
 use reconcile::*;

@@ -91,6 +91,18 @@ impl fmt::Debug for FactLine {
 
 impl From<FactLine> for View {
     fn from(line: FactLine) -> Self {
+        if crate::refusal::reading() {
+            let given = &line.given;
+            let parts: Vec<View> = [given.lead.clone(), given.fact.clone().into()]
+                .into_iter()
+                .chain(given.fixed.iter().cloned())
+                .collect();
+            crate::refusal::inside(
+                || "Fact line".to_owned(),
+                &Grid::new().children(parts).into(),
+                true,
+            );
+        }
         Self::component::<Shown>(line.given)
     }
 }

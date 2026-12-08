@@ -8,7 +8,8 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use windows_reactor::{
-    Border, Callback, Component, ComponentContext, ElementRef, Key, Symbol, View, ViewContext,
+    AppBarButton, Border, Callback, CommandBar, Component, ComponentContext, ElementRef, Key,
+    Symbol, View, ViewContext,
 };
 
 use crate::keys::{self, Twice};
@@ -403,6 +404,9 @@ impl From<ActRow> for View {
         if foremost > 1 {
             keys::tell_foremost(row.at, foremost);
         }
+        if crate::refusal::reading() {
+            crate::refusal::inside(|| "Act row".to_owned(), &read(&acts), true);
+        }
         let tag = routes(&acts, &menu, row.mark.as_ref());
         let shown = Self::component::<Shown>(Given {
             tag,
@@ -416,6 +420,24 @@ impl From<ActRow> for View {
             None => shown,
         }
     }
+}
+
+/// The bar Windows draws of `acts`, each by the name a screen reader says for it, for a reading
+/// of the drawing: the row draws its own bar once it is applied. The menu's items stand in a menu
+/// closed until she opens it.
+fn read(acts: &[Act]) -> View {
+    let commands: Vec<View> = acts
+        .iter()
+        .map(|act| {
+            let command = AppBarButton::new().label(&*act.words);
+            // The row writes an empty name, which Windows takes as none.
+            match act.name.as_deref().filter(|name| !name.is_empty()) {
+                Some(name) => command.automation_name(name).into(),
+                None => command.into(),
+            }
+        })
+        .collect();
+    CommandBar::new().primary_commands(commands).into()
 }
 
 /// What the keyboard asked of an act's place stands on.

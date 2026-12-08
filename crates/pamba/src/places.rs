@@ -39,6 +39,15 @@ impl<K: Hash + Eq + fmt::Debug + 'static> Written for K {
     }
 }
 
+/// A kept name, written as its `Debug` writes it.
+struct Shown<'a>(&'a dyn Written);
+
+impl fmt::Debug for Shown<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.write(formatter)
+    }
+}
+
 /// The name a program asked a place by, kept for whoever is told how the ask ended.
 ///
 /// It is the program's own value, read back in its own type with [`name`](Self::name), and its
@@ -131,6 +140,8 @@ impl Borrow<dyn Name> for Kept {
 
 /// What the drawings give one name: a control, a place, or both.
 struct Held<R> {
+    /// The name, to be written where a slip says which control or place it is about.
+    name: Rc<dyn Written>,
     control: Option<Given<R>>,
     place: Option<Given<R>>,
 }
@@ -176,15 +187,9 @@ pub struct Giving<R> {
 
 impl<R> fmt::Debug for Giving<R> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        struct Written<'a>(&'a dyn self::Written);
-        impl fmt::Debug for Written<'_> {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0.write(formatter)
-            }
-        }
         formatter
             .debug_struct("Giving")
-            .field("name", &Written(&*self.name))
+            .field("name", &Shown(&*self.name))
             .field("to", &self.kind.given_to())
             .field("at", &self.at)
             .finish_non_exhaustive()
@@ -206,19 +211,13 @@ impl<K: Hash + Eq + fmt::Debug + 'static> Source<K> {
     }
 
     fn written(&self) -> String {
-        struct Written<'a>(&'a dyn self::Written);
-        impl fmt::Debug for Written<'_> {
-            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0.write(formatter)
-            }
-        }
         match self {
             Self::Owned(name) => format!("{name:?}"),
-            Self::Shared(name) => format!("{:?}", Written(&**name)),
+            Self::Shared(name) => format!("{:?}", Shown(&**name)),
         }
     }
 
-    fn kept(self) -> Rc<dyn Name> {
+    fn kept(self) -> Rc<dyn Written> {
         match self {
             Self::Owned(name) => Rc::new(name),
             Self::Shared(name) => name,
@@ -483,6 +482,62 @@ impl fmt::Display for Refused {
     }
 }
 
+/// A control drawn with no name a screen reader can say, where a person reaches it: one she acts
+/// on or reads as an item, or one that takes the keyboard, standing in sight or scrolled out of it,
+/// enabled or not. A screen reader says only its kind, as "button" or "edit", and she cannot tell
+/// what it is for. A name made only of spaces, or only of the private-use characters an icon font
+/// draws its glyphs with, is no name.
+///
+/// ```
+/// use pamba::{Nameless, Within};
+///
+/// let nameless = Nameless {
+///     control: "TextBox".to_owned(),
+///     at: "Border.Content / TextBox".to_owned(),
+///     within: Some(Within::Said("Count the drawer".to_owned())),
+/// };
+/// assert_eq!(
+///     nameless.to_string(),
+///     "the drawing draws a TextBox inside \"Count the drawer\" (at Border.Content / TextBox) with no name a screen reader can say: she hears only its kind"
+/// );
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nameless {
+    /// The control's kind, such as `TextBox`, and the name the program gave it, as its `Debug`
+    /// writes it, where it gave one: `TextBox Amount`.
+    pub control: String,
+    /// Where in the drawing the control stands, from the drawing's root.
+    pub at: String,
+    /// The nearest control or region around it that has a name; none where nothing around it has.
+    pub within: Option<Within>,
+}
+
+/// What the control a [`Nameless`] is about stands within: the nearest control or region around it
+/// that has a name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Within {
+    /// The name a screen reader says for it.
+    Said(String),
+    /// The name the program gave it, as its `Debug` writes it, where a screen reader says none.
+    Named(String),
+}
+
+impl fmt::Display for Nameless {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "the drawing draws a {}", self.control)?;
+        match &self.within {
+            Some(Within::Said(said)) => write!(formatter, " inside {said:?}")?,
+            Some(Within::Named(named)) => write!(formatter, " inside the control named {named}")?,
+            None => {}
+        }
+        write!(
+            formatter,
+            " (at {}) with no name a screen reader can say: she hears only its kind",
+            self.at
+        )
+    }
+}
+
 /// A slip in a program's drawing, which the places found and did not let end the program.
 ///
 /// A drawer gets these from [`Places::end`] and tells its program of each once the drawing
@@ -534,6 +589,8 @@ pub enum Slip {
     BeginningNotDrawn(BeginningNotDrawn),
     /// A value the platform takes no such value for, not drawn.
     Refused(Refused),
+    /// A control a person reaches drawn with no name a screen reader can say.
+    Nameless(Nameless),
 }
 
 impl fmt::Display for Slip {
@@ -544,6 +601,7 @@ impl fmt::Display for Slip {
             Self::AskedNotDrawn(missed) => missed.fmt(formatter),
             Self::BeginningNotDrawn(missed) => missed.fmt(formatter),
             Self::Refused(refused) => refused.fmt(formatter),
+            Self::Nameless(nameless) => nameless.fmt(formatter),
         }
     }
 }
@@ -563,6 +621,12 @@ impl From<BeginningNotDrawn> for Slip {
 impl From<Refused> for Slip {
     fn from(refused: Refused) -> Self {
         Self::Refused(refused)
+    }
+}
+
+impl From<Nameless> for Slip {
+    fn from(nameless: Nameless) -> Self {
+        Self::Nameless(nameless)
     }
 }
 
@@ -844,12 +908,14 @@ impl<R> Places<R> {
         let drawing = self.drawing;
         let Some(held) = self.held.get_mut(name.borrowed()) else {
             let reference = new();
+            let name = name.kept();
             let mut held = Held {
+                name: Rc::clone(&name),
                 control: None,
                 place: None,
             };
             *held.kind(kind) = Some(Given::first(reference.clone(), drawing, at));
-            self.held.insert(Kept(name.kept()), held);
+            self.held.insert(Kept(name), held);
             return reference;
         };
         match held.kind(kind) {
@@ -994,6 +1060,39 @@ impl<R> Places<R> {
     {
         let name: &dyn Name = name;
         self.held.get(name).and_then(Held::asked)
+    }
+
+    /// The name, as its `Debug` writes it, that the newest drawing gives the control whose
+    /// reference `is` picks; none where it gives that control no name. A drawer reading its
+    /// drawing for slips says by it which of the program's controls a slip is about.
+    ///
+    /// ```
+    /// use std::panic::Location;
+    ///
+    /// use pamba::Places;
+    ///
+    /// #[derive(Debug, PartialEq, Eq, Hash)]
+    /// enum Place {
+    ///     Amount,
+    /// }
+    ///
+    /// let mut places = Places::new();
+    /// places.begin();
+    /// let _ = places.named(Place::Amount, Location::caller(), || 7);
+    /// assert!(places.end().is_empty());
+    /// assert_eq!(places.name_of(|control| *control == 7).as_deref(), Some("Amount"));
+    /// assert_eq!(places.name_of(|control| *control == 8), None);
+    /// ```
+    #[must_use]
+    pub fn name_of(&self, is: impl Fn(&R) -> bool) -> Option<String> {
+        self.held
+            .values()
+            .find(|held| {
+                held.control
+                    .as_ref()
+                    .is_some_and(|given| given.drawn == self.drawing && is(&given.reference))
+            })
+            .map(|held| format!("{:?}", Shown(&*held.name)))
     }
 
     /// Takes the newest ask, once the drawing that follows it stands, and gives the reference

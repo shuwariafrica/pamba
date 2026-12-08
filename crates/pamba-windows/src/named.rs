@@ -462,6 +462,17 @@ pub(crate) fn marked(mark: &str) -> Option<(ElementRef, Holds)> {
     })
 }
 
+/// The program's name, as its `Debug` writes it, for the control the newest drawing gives the mark
+/// `mark`, where it gives one.
+pub(crate) fn name_of(mark: &str) -> Option<String> {
+    NAMED.with_borrow(|named| {
+        named
+            .as_ref()?
+            .places
+            .name_of(|holder| holder.mark.as_deref() == Some(mark))
+    })
+}
+
 /// Whether an ask is yet to be carried out: waiting for its drawing, for the window's content to
 /// take the keyboard, or for Windows' answer.
 pub(crate) fn pending() -> bool {

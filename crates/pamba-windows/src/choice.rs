@@ -179,6 +179,13 @@ impl<T> fmt::Debug for ChoiceGroup<T> {
 impl<T: Clone + PartialEq + 'static> From<ChoiceGroup<T>> for View {
     fn from(group: ChoiceGroup<T>) -> Self {
         let empty = group.given.values.is_empty();
+        if crate::refusal::reading() && !empty {
+            let read = named(
+                RadioButtons::new().items_source(group.given.words.iter().cloned()),
+                &group.given,
+            );
+            crate::refusal::inside(|| "Choice group".to_owned(), &read, true);
+        }
         let Some(reference) = group.reference else {
             return if empty {
                 Border::new().into()
@@ -354,14 +361,22 @@ impl<T: Clone + PartialEq + 'static> Component for Shown<T> {
         // The callback is the same one until the items change, so Windows' group keeps its
         // handler, and a report it raised before a drawing still arrives, told against the items
         // it was raised against.
-        let group = RadioButtons::new()
-            .items_source(input.words.iter().cloned())
-            .selected_index(input.held)
-            .on_selection_changed(self.reports.clone());
-        match &input.name {
-            Some(name) => group.automation_name(&**name).into(),
-            None => group.into(),
-        }
+        named(
+            RadioButtons::new()
+                .items_source(input.words.iter().cloned())
+                .selected_index(input.held)
+                .on_selection_changed(self.reports.clone()),
+            input,
+        )
+    }
+}
+
+/// `group` with the name a screen reader says for the group drawn of `given`, and its choices,
+/// each by its words: what a reading of a drawing reads in place of the component's own view.
+fn named<T>(group: RadioButtons, given: &Given<T>) -> View {
+    match &given.name {
+        Some(name) => group.automation_name(&**name).into(),
+        None => group.into(),
     }
 }
 
