@@ -44,6 +44,12 @@ const APP_MANIFEST: &str = include_str!("../assets/app.manifest");
 // `windows-reactor` looks for this text in the executable's manifest to load the runtime from
 // beside the executable.
 const SELF_CONTAINED_MARK: &str = "windows-reactor-self-contained";
+// Windows' common controls 6: comctl32 5, which Windows loads for an executable that names none,
+// has no task dialog, so a program that calls TaskDialogIndirect would not start, and Windows'
+// own dialogs and message boxes keep their oldest look.
+const COMMON_CONTROLS: &str = "<dependency><dependentAssembly><assemblyIdentity type=\"win32\" \
+    name=\"Microsoft.Windows.Common-Controls\" version=\"6.0.0.0\" processorArchitecture=\"*\" \
+    publicKeyToken=\"6595b64144ccf1df\" language=\"*\"></assemblyIdentity></dependentAssembly></dependency>";
 
 const WEBVIEW2_CORE_DLL: &str = "Microsoft.Web.WebView2.Core.dll";
 const MSIX_FILES: [&str; 2] = ["Microsoft.WindowsAppRuntime.dll", "Microsoft.ui.xaml.dll"];
@@ -614,7 +620,8 @@ fn copy_entry(from: &Path, to: &Path) -> Result<(), Unstaged> {
     }
 }
 
-/// The carried manifest with the self-contained mark as the first child of its `<assembly>`.
+/// The carried manifest with the self-contained mark as the first child of its `<assembly>` and
+/// Windows' common controls 6 asked after it.
 fn marked(manifest: &str) -> String {
     let opening = manifest
         .find("<assembly")
@@ -623,7 +630,7 @@ fn marked(manifest: &str) -> String {
         unreachable!("the carried app.manifest opens an <assembly> element")
     };
     let (head, tail) = manifest.split_at(opening);
-    format!("{head}<description>{SELF_CONTAINED_MARK}</description>{tail}")
+    format!("{head}<description>{SELF_CONTAINED_MARK}</description>{COMMON_CONTROLS}{tail}")
 }
 
 /// Cargo's directives telling the executable's linker to embed the manifest at `manifest`.

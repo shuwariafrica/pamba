@@ -295,6 +295,11 @@ pub(crate) fn asking() -> Asking {
     }
 }
 
+/// Whether a drawing is being applied: begun, and not yet standing.
+pub(crate) fn applying() -> bool {
+    SEEN.with_borrow(|seen| seen.applying)
+}
+
 /// A drawing is being made: until it stands, a move away from what it disabled or collapsed is
 /// the drawing's maker's. The layout XAML holds is still the one she sees, so what stands at a
 /// resting place not read since she came to rest is read now, before the drawing can change it.

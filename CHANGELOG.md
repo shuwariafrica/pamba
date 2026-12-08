@@ -5,6 +5,95 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.2
+
+- A value a drawing gives outside the range its property takes, or one WinUI refuses as it is
+  written, no longer ends the program. It is not drawn, the property keeps what it held, and the
+  program is told once, through `Window::on_told`, as the new `Slip::Refused`, which names the
+  element, the property, the value, why, and where in the drawing it stands where that is known.
+  Among such values: a size or a least size below zero or not finite, a most size below zero or
+  not a number (a size of NaN stays Auto), padding, borders and corners below zero or not finite,
+  a font size not above zero, a grid row or column below zero or a span below one, a grid length
+  below zero or whose least passes its most, and a window's client size, constraints or placement
+  outside theirs. `slips` and `slips_asking` give each such value a drawing declares, a deck's
+  parts out of sight included; the view a component of the program's own draws when it is shown
+  is not read.
+- `pamba_windows::ui` is `pamba-windows-reactor`: `windows-reactor` 0.101.0 as Pamba carries it,
+  its setters recording what they are given and its writes leaving unwritten what lies outside a
+  range or what WinUI refuses, in place of panicking. A program that also depends on
+  `windows-reactor` itself holds that crate's types apart from these.
+- `act_row` carries more of what a row holds. `Act::foremost(true)` draws an act as Windows'
+  accent press, folded after every other act of the row. `Act::open(open)`, given to an act that
+  opens a form, makes it a toggle to a screen reader and marks it, while its form stands open,
+  with the bar Windows draws beneath the item in use of a row of peers; it keeps its own fill, and
+  in the row's menu it is checked. A press of it does not change it: it shows open once a drawing
+  says so. `Act::automation_name` names an act to a screen reader apart from its words.
+  `Act::element_ref` gives an act a place: the keyboard asked of it stands on the act, and on the
+  row's menu mark while the row has folded the act or the act is in the menu. `ActRow::menu_mark`
+  gives the mark a place of its own.
+- `ActRow::menu` takes `RowItem`s: an act, `separator()`, and `submenu(words, acts)`, which shows
+  Windows' chevron. A line is drawn only between two items the menu shows. An act's sign is a
+  `Sign`: one of Windows' named signs (`From<Symbol>`) or `Sign::glyph`, one glyph of Windows' icon
+  font. A row written for 0.5.0-alpha.1 changes in two places: its menu's acts are given as
+  `act(..).into()`, and a sign given as an `Icon` is given as a `Symbol` or a `Sign::glyph`.
+- Two acts of a row, its menus included, given the same words, or two marked foremost, are told
+  as `GivenTwice` to the new `GivenTo::Act` and `GivenTo::Foremost`: the first keeps them, and the
+  later acts are left out or drawn plain. A `match` on `GivenTo` takes arms for both.
+- A document view tells each step of how Windows hosts it, as the new `Told::Hosting`: its engine
+  asked for, with the engine's data folder and the program window's handle; given, with its
+  browser process, or refused, with Windows' code; the document sent and its journey's end; where
+  the view stands and every window the engine's browser process owns, when the engine is given and
+  when the journey ends; a failure of any of the engine's processes; and its close. Each line
+  names the view by its number in the launch, so a view that shows nothing leaves in the log where
+  its hosting went another way.
+- A document that leaves the drawing closes its web view and the engine behind it.
+- Every program's manifest asks Windows' common controls 6, so a program can call Windows' task
+  dialog, and Windows' own dialogs and message boxes, `tell`'s among them, take their current
+  look.
+- `pamba_windows::ui::deck` keeps parts of a program in the window, each by its key while that
+  key is given, and shows the part in front. A part out of sight keeps its scroll, its fields'
+  text and selection and the keyboard's place in it. Where the program's count of her acts,
+  `Deck::brought`, moves in a drawing, or the keyboard stood in the part that leaves, the keyboard
+  goes to the last place it held in the part in front, else to where the part `begins_at`, else to
+  its first stop, and a screen reader hears that one move, a part taken out with the keyboard in
+  it included. A step's ask for the keyboard in that drawing wins, and the keyboard goes once, to
+  the place asked. News, and her typing in a field outside the deck, leave the keyboard where it is.
+  Of two parts given one key the first keeps it and the second is told as `GivenTwice` to the new
+  `GivenTo::Part`; a front no part has shows nothing and is told as the new `Slip::FrontNotGiven`.
+  A `match` on `GivenTo` takes an arm for `Part`.
+- `Part::of` gives a deck's part as an input and a function that draws the part from it. A part
+  out of sight whose input equals the last drawing's is not drawn again: its names, places, keys,
+  copies and documents stand as that drawing gave them, and the program and `slips` are told what
+  drawing it would tell. The part in front is drawn at each drawing, and `slips` draws every part.
+  `Places::named_giving`, `Places::place_giving` and `Places::give_again`, with the new `Giving`,
+  let a drawer give a part's names again without drawing it.
+- `Part::begins_at` and `Window::begins_at` name where the keyboard begins, by the name the
+  drawing gives that control with `named` or that place with `place`: the program's foremost act
+  in what is in front, or its mark for more. A part's beginning is taken inside that part alone.
+  The window's is taken when it first shows with no step's ask waiting, and when a step's ask
+  comes to nothing in a drawing that took out the control holding the keyboard; where the window's
+  is not drawn either, the keyboard goes to the stop after that control, else to the window's
+  first stop. A beginning whose name nothing drawn where it may begin holds is told, as it is
+  taken, as the new `Slip::BeginningNotDrawn`, and the keyboard goes as without one.
+- A step's ask for a place that the drawing following it gives to no control and no place is
+  told to the program once, as the new `Slip::AskedNotDrawn`, with where the step asked.
+  `pamba_windows::slips_asking` gives the slips of the drawing that follows an ask, with no
+  window, for a case that walks a program's steps. `Places::ask_at` takes where the ask was
+  made, as `Places::named` does; `Places::ask` and `pamba_windows::focus` take their caller's.
+  `Places::reference` gives the reference the newest drawing has for a name.
+- A window that first shows with a step's ask for the keyboard waiting, or with its beginning
+  stated, gives the keyboard there first: a screen reader no longer hears Windows' first stop
+  before it.
+
+### Fixes to 0.5.0-alpha.1
+
+- `bring_into_view` brings a place into view where the step's drawing also mounts the scrolling
+  area that holds it, as a pane or a day drawn anew. Before, such an ask came to nothing.
+- A step's ask for the keyboard holds where the same drawing takes out the control that held the
+  keyboard: the keyboard goes to the place asked, and a screen reader hears that move alone; where
+  the ask comes to nothing, it goes as `Window::begins_at` says. Before, the ask was given up and
+  the keyboard was left on the window's next stop.
+
 ## 0.5.0-alpha.1
 
 - `pamba_windows::document` shows a document the program holds, by a name of the program's own,

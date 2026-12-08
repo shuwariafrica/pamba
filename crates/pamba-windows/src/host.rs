@@ -1,7 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Debug};
+use std::hash::Hash;
 use std::num::NonZeroUsize;
+use std::panic::Location;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,6 +20,7 @@ use crate::arrive;
 use crate::beside::{self, WindowHandle};
 use crate::clock;
 use crate::copies;
+use crate::deck;
 use crate::document;
 use crate::fill::{self, Checked, LaidOut, Sequence};
 use crate::keys;
@@ -68,6 +71,24 @@ pub struct Messages<M> {
     sender: Option<LocalSender<Event<M>>>,
     /// How many turns had taken news from the loop's mailbox when this drawing was made.
     news: u64,
+}
+
+impl<M> Messages<M> {
+    /// Messages of a drawing made with no window, whose callbacks send nowhere.
+    pub(crate) fn windowless() -> Self {
+        Self {
+            sender: None,
+            news: 0,
+        }
+    }
+
+    /// The same messages, for a drawing made later from what this one was given.
+    pub(crate) fn again(&self) -> Self {
+        Self {
+            sender: self.sender.clone(),
+            news: self.news,
+        }
+    }
 }
 
 impl<M: 'static> Messages<M> {
@@ -819,16 +840,13 @@ where
             sender: Some(context.sender()),
             news: self.news,
         };
-        let ((((window, asks, mut slips), arrivals), keyed), (prints, documented)) =
-            document::drawing(|| {
-                keys::drawing(|| {
-                    arrive::drawing(|| {
-                        named::drawing(|| (self.view)(self.running.program(), &messages))
-                    })
-                })
-            });
-        slips.extend(keyed.into_iter().map(Slip::from));
-        slips.extend(documented);
+        let Drawn {
+            made: window,
+            asks,
+            arrivals,
+            prints,
+            slips,
+        } = drawn(|| (self.view)(self.running.program(), &messages));
         self.drawings.set(self.drawings.get().wrapping_add(1));
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
         // press held for it.
@@ -866,6 +884,8 @@ where
         // what else decides how Windows draws and tells the program of the two as one fact.
         copies::told_by(window.copied);
         self.told.replace(window.told);
+        crate::told::hold(self.told.borrow().clone());
+        crate::xaml::begins_at(window.begin);
         // A program's callback sends a message, and the reactor is inside this drawing's call
         // while the view runs: a slip is told once the drawing stands.
         if !slips.is_empty() {
@@ -917,6 +937,8 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         keys::gone();
         window_thread::gone();
         document::gone();
+        deck::gone();
+        crate::told::hold(None);
         self.threads.end();
     }
 }
@@ -946,6 +968,7 @@ where
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
     let _kept = crate::ended::keep();
+    windows_reactor::on_refused(crate::refusal::heard);
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,
@@ -964,7 +987,9 @@ where
 
 /// The slips of one drawing of `view` over `program`, made on the calling thread with no window
 /// and no WinUI: what a case calls over every state a program can be in, to show that none draws
-/// so. Where a window of the program stands on the thread, its names, its asks and the keys its
+/// so. Among them is each value the drawing declares outside the range its property takes, as a
+/// [`Slip::Refused`](pamba::Slip::Refused) that says where it stands; a value WinUI refuses
+/// inside such a range is told only by the window that writes it. Where a window of the program stands on the thread, its names, its asks and the keys its
 /// drawings gave twice are left as they were. The drawing's callbacks send nowhere, and the
 /// callback its window gives
 /// [`on_told`](Window::on_told) is not called.
@@ -998,30 +1023,97 @@ pub fn slips<P, M: 'static>(
     program: &P,
     view: impl FnOnce(&P, &Messages<M>) -> Window,
 ) -> Vec<Slip> {
-    let messages = Messages {
-        sender: None,
-        news: 0,
-    };
-    named::apart(|| {
-        copies::apart(|| {
-            arrive::apart(|| {
-                keys::apart(|| {
-                    document::apart(|| {
-                        let (
-                            (((_window, _asks, mut slips), _arrivals), keyed),
-                            (_prints, documented),
-                        ) = document::drawing(|| {
-                            keys::drawing(|| {
-                                arrive::drawing(|| named::drawing(|| view(program, &messages)))
-                            })
-                        });
-                        slips.extend(keyed.into_iter().map(Slip::from));
-                        slips.extend(documented);
-                        slips
-                    })
-                })
-            })
+    drawn_slips(program, view, || ())
+}
+
+/// The slips of the drawing of `view` over `program` that follows a step's ask for the keyboard
+/// at the place called `asked`, made as [`slips`] makes them: among them, where the drawing gives
+/// that name to no control and no place, an [`AskedNotDrawn`](pamba::AskedNotDrawn) that says
+/// where the case asked. What a case calls for each step a program's walk takes that asks for the
+/// keyboard, with the drawing that step leads to.
+///
+/// ```
+/// use pamba::Slip;
+/// use pamba_windows::ui::{Border, Button, StackPanel};
+/// use pamba_windows::{Messages, Window, named, place, slips_asking};
+///
+/// fn view(_: &(), _: &Messages<()>) -> Window {
+///     let pay = Button::new().content("Pay").element_ref(&named("pay"));
+///     let till = place("till", Border::new());
+///     Window::new(StackPanel::new().children([pay.into(), till.into()]))
+/// }
+///
+/// // A control and a place each hold an ask.
+/// assert_eq!(slips_asking(&(), "pay", view), []);
+/// assert_eq!(slips_asking(&(), "till", view), []);
+/// let told = slips_asking(&(), "receipt", view);
+/// let [Slip::AskedNotDrawn(missed)] = told.as_slice() else {
+///     unreachable!("the drawing gives \"receipt\" to nothing");
+/// };
+/// assert_eq!(missed.name, "\"receipt\"");
+/// ```
+#[track_caller]
+pub fn slips_asking<P, M: 'static, K: Hash + Eq + Debug + 'static>(
+    program: &P,
+    asked: K,
+    view: impl FnOnce(&P, &Messages<M>) -> Window,
+) -> Vec<Slip> {
+    let at = Location::caller();
+    drawn_slips(program, view, move || named::ask_at(asked, at))
+}
+
+/// One drawing's slips, made apart from any window on the thread, after `ask` has made whatever
+/// ask the drawing follows.
+fn drawn_slips<P, M: 'static>(
+    program: &P,
+    view: impl FnOnce(&P, &Messages<M>) -> Window,
+    ask: impl FnOnce(),
+) -> Vec<Slip> {
+    let messages = Messages::windowless();
+    apart(|| {
+        ask();
+        crate::refusal::read(|| {
+            let drawn = drawn(|| view(program, &messages));
+            (drawn.made, drawn.slips)
         })
+    })
+}
+
+/// What one drawing drew, the asks, arrivals and prints made up to it, and its slips, in the order
+/// they are told.
+pub(crate) struct Drawn<T> {
+    pub(crate) made: T,
+    pub(crate) asks: u64,
+    pub(crate) arrivals: u64,
+    pub(crate) prints: u64,
+    pub(crate) slips: Vec<Slip>,
+}
+
+/// Makes one drawing with `draw`, which gives the window's names, places, keys, copies, documents
+/// and decks.
+pub(crate) fn drawn<T>(draw: impl FnOnce() -> T) -> Drawn<T> {
+    let (((((drawn, asks, mut slips), arrivals), keyed), (prints, documented)), fronts) =
+        deck::drawing(|| {
+            document::drawing(|| keys::drawing(|| arrive::drawing(|| named::drawing(draw))))
+        });
+    slips.extend(keyed.into_iter().map(Slip::from));
+    slips.extend(documented);
+    slips.extend(fronts.into_iter().map(Slip::from));
+    Drawn {
+        made: drawn,
+        asks,
+        arrivals,
+        prints,
+        slips,
+    }
+}
+
+/// Runs `make` with names, places, keys, copies, documents and decks of its own, which no window
+/// stands for; what a window standing on this thread holds is as it was once `make` returns, or
+/// once it unwinds.
+pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
+    named::apart(|| {
+        copies::apart(|| arrive::apart(|| keys::apart(|| document::apart(|| deck::apart(make)))))
     })
 }
 
@@ -1031,12 +1123,14 @@ mod tests {
     use std::rc::Rc;
     use std::sync::Arc;
 
-    use pamba::{GivenTo, Slip};
+    use pamba::{GivenTo, Refused, Slip};
     use windows_reactor::{
-        Button, Callback, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel, TextBlock, View,
+        Border, Button, Callback, Grid, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel,
+        TextBlock, Thickness, View, WindowVisuals,
     };
 
     use super::{Messages, slips};
+    use crate::deck::{Part, deck};
     use crate::document::document;
     use crate::keys::{self, keyed};
     use crate::named::{self, named};
@@ -1102,6 +1196,61 @@ mod tests {
             (twice.first.line(), twice.again.line()),
             (at_first, at_again),
             "the places told are not the drawing's"
+        );
+    }
+
+    #[test]
+    fn a_value_outside_its_range_is_a_slip_that_says_where_it_stands() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(
+                StackPanel::new()
+                    .children((TextBlock::new().text("Total"), Grid::new().width(-8.0))),
+            )
+        });
+        assert_eq!(
+            slipped,
+            [Slip::Refused(Refused {
+                element: "Grid".to_owned(),
+                property: "Width".to_owned(),
+                value: "-8".to_owned(),
+                why: "it must be finite and at least 0, or NaN for Auto".to_owned(),
+                at: "StackPanel.Children[1] / Grid".to_owned(),
+            })]
+        );
+    }
+
+    #[test]
+    fn a_value_outside_its_range_in_a_deck_part_out_of_sight_is_a_slip() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(deck(
+                "day",
+                [
+                    Part::new("day", TextBlock::new().text("Today")),
+                    Part::new("visit", Border::new().padding(Thickness::uniform(-4.0))),
+                ],
+            ))
+        });
+        let [Slip::Refused(refused)] = slipped.as_slice() else {
+            panic!("one value lay outside its range, and nothing else slipped: {slipped:?}");
+        };
+        assert_eq!(
+            (refused.property.as_str(), refused.at.as_str()),
+            ("Padding", "Deck part \"visit\" / Border")
+        );
+    }
+
+    #[test]
+    fn a_window_size_outside_its_range_is_a_slip() {
+        let slipped = slips(&(), |(), _: &Messages<()>| {
+            Window::new(TextBlock::new().text("Ready"))
+                .visuals(WindowVisuals::new().client_size(f64::NAN, 600.0))
+        });
+        let [Slip::Refused(refused)] = slipped.as_slice() else {
+            panic!("one window value lay outside its range: {slipped:?}");
+        };
+        assert_eq!(
+            (refused.element.as_str(), refused.property.as_str()),
+            ("Window", "ClientSize")
         );
     }
 

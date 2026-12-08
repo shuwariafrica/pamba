@@ -34,6 +34,16 @@ impl CoreWebView2 {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn BrowserProcessId(&self) -> windows_core::Result<u32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).BrowserProcessId)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
     pub fn NavigationStarting<F>(
         &self,
         handler: F,
@@ -1556,7 +1566,8 @@ pub struct ICoreWebView2_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     Source: usize,
-    BrowserProcessId: usize,
+    pub BrowserProcessId:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut u32) -> windows_core::HRESULT,
     CanGoBack: usize,
     CanGoForward: usize,
     DocumentTitle: usize,

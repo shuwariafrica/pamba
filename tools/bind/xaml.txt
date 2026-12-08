@@ -124,8 +124,12 @@ Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_Sel
 // element with the state of the input before.
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_OldFocusedElement
 Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
-Microsoft.UI.Xaml.UIElement::get_Visibility
+Microsoft.UI.Xaml.UIElement::{get_Visibility, put_Visibility}
 Microsoft.UI.Xaml.Visibility
+
+// A deck shows its front part by Windows' own Visibility, and stands the keyboard on a part's first stop where the part
+// holds no place of its own.
+Microsoft.UI.Xaml.Input.FocusManager::FindFirstFocusableElement
 
 // What she reads of the control under her resting pointer, which a drawing that changes it brings anew: its words,
 // and the state it shows.
@@ -198,3 +202,34 @@ Microsoft.UI.Xaml.Controls.CalendarViewDayItem::get_Date
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::TrySetNewFocusedElement
 Windows.Foundation.DateTime
 Windows.Foundation.Collections.IVector
+
+// A window's first move of the keyboard, held back where the program has asked for a place or said where the window
+// begins, so that the first focus a screen reader hears is that place's.
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::TryCancel
+
+// A document's web view, closed when the document leaves the drawing: an engine left open past its control's removal
+// leaves the next document's view without its window.
+Microsoft.UI.Xaml.Controls.WebView2::Close
+
+// A row of acts the layer builds and writes itself, inside a border the drawing gives it: Windows' CommandBar and
+// what it holds, since the reactor makes no toggle press, no element container for a press in Windows' accent, and no
+// act with a menu of its own. Its signs, its open acts' marks and their colours are read from XAML.
+Microsoft.UI.Xaml.Controls.CommandBar::{CreateInstance, get_SecondaryCommands}
+Microsoft.UI.Xaml.Controls.AppBarButton::{CreateInstance, put_Label, put_Icon, put_Flyout, get_IsInOverflow}
+Microsoft.UI.Xaml.Controls.AppBarToggleButton::{CreateInstance, put_Label, put_Icon, put_DynamicOverflowOrder, get_IsInOverflow}
+Microsoft.UI.Xaml.Controls.AppBarElementContainer::{CreateInstance, put_DynamicOverflowOrder, get_IsInOverflow}
+Microsoft.UI.Xaml.Controls.AppBarSeparator::CreateInstance
+Microsoft.UI.Xaml.Controls.Button::CreateInstance
+Microsoft.UI.Xaml.Controls.ContentControl::{put_Content, get_Content}
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
+Microsoft.UI.Xaml.Controls.Primitives.ToggleButton::put_IsChecked
+Microsoft.UI.Xaml.Controls.SymbolIcon::CreateInstanceWithSymbol
+Microsoft.UI.Xaml.Controls.MenuFlyout::{CreateInstance, get_Items}
+Microsoft.UI.Xaml.Controls.MenuFlyoutItem::{CreateInstance, put_Text, put_Icon, add_Click, remove_Click}
+Microsoft.UI.Xaml.Controls.Border::{put_Child, get_Child}
+Microsoft.UI.Xaml.Controls.Control::put_IsEnabled
+Microsoft.UI.Xaml.Markup.XamlReader::Load
+Microsoft.UI.Xaml.Automation.AutomationProperties::SetName
+Microsoft.UI.Xaml.FrameworkElement::{get_Name, put_VerticalAlignment}
+Microsoft.UI.Xaml.Controls.Panel::get_Children
+Microsoft.UI.Xaml.Controls.UIElementCollection

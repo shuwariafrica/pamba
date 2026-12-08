@@ -1,6 +1,11 @@
+use std::fmt::Debug;
+use std::hash::Hash;
+use std::panic::Location;
+
 use windows_reactor::{Callback, View, WindowPlacement, WindowSize, WindowVisuals};
 
 use crate::appearance::Appearance;
+use crate::begins::Begins;
 use crate::clipboard::Uncopied;
 use crate::told::Told;
 
@@ -20,6 +25,7 @@ use crate::told::Told;
 #[derive(Debug)]
 pub struct Window {
     pub(crate) content: View,
+    pub(crate) begin: Option<Begins>,
     pub(crate) title: Option<String>,
     pub(crate) visuals: Option<WindowVisuals>,
     pub(crate) sized: Option<Callback<WindowSize>>,
@@ -34,6 +40,7 @@ impl Window {
     pub fn new(content: impl Into<View>) -> Self {
         Self {
             content: content.into(),
+            begin: None,
             title: None,
             visuals: None,
             sized: None,
@@ -42,6 +49,21 @@ impl Window {
             told: None,
             copied: None,
         }
+    }
+
+    /// Where the keyboard begins: the program's foremost act in what is in front, or its mark
+    /// for more, by the name its drawing gives that control with [`named`](crate::named) or that
+    /// place with [`place`](crate::place), as each drawing has it. The keyboard goes there when
+    /// the window first shows with no step's ask waiting, and when a step's ask comes to nothing
+    /// in a drawing that took out the control holding the keyboard. Where the drawing gives the
+    /// name to nothing, the keyboard goes on to the stop after that control, else to the window's
+    /// first stop, and the program is told, at that moment, of a
+    /// [`BeginningNotDrawn`](pamba::BeginningNotDrawn).
+    #[track_caller]
+    #[must_use]
+    pub fn begins_at<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
+        self.begin = Some(Begins::new(name, Location::caller()));
+        self
     }
 
     /// What the title bar, the taskbar and a screen reader call the window.

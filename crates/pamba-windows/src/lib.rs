@@ -26,9 +26,11 @@
 #![deny(unsafe_code)]
 
 mod acts;
+mod again;
 mod ahead;
 mod appearance;
 mod arrive;
+mod begins;
 mod beside;
 mod choice;
 mod clipboard;
@@ -36,6 +38,7 @@ mod clock;
 mod contrast;
 mod copies;
 mod days;
+mod deck;
 mod document;
 mod ended;
 mod fill;
@@ -46,6 +49,7 @@ mod keys;
 mod named;
 mod press;
 mod printers;
+mod refusal;
 mod scroll;
 mod spooler;
 mod tell;
@@ -63,10 +67,11 @@ pub use beside::{Behind, WindowHandle};
 pub use clipboard::{Copied, Uncopied, copy};
 pub use copies::copies;
 pub use document::{
-    Copies, Document, PageOrientation, Pages, Print, Printer, Unprinted, Unshown, document, print,
+    Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
+    Stage, Unprinted, Unshown, document, print,
 };
 pub use hold::Held;
-pub use host::{Fault, Messages, run, slips};
+pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{focus, named};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;

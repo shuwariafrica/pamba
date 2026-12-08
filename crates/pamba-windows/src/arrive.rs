@@ -13,9 +13,10 @@ use std::hash::Hash;
 use std::panic::Location;
 use std::rc::Rc;
 
-use pamba::{Asks, Places};
+use pamba::{Asks, Giving, Places};
 use windows_reactor::{Border, ElementRef, View};
 
+use crate::again;
 use crate::named;
 use crate::xaml;
 
@@ -70,6 +71,19 @@ impl Arrivals {
     ) -> Rc<str> {
         let last = &mut self.last;
         self.tags.named(name, at, || {
+            *last += 1;
+            Rc::from(format!("pamba.place.{last}"))
+        })
+    }
+
+    /// As [`tag`](Self::tag), with what gives the tag again.
+    fn tag_giving<K: Hash + Eq + Debug + 'static>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+    ) -> (Rc<str>, Giving<Rc<str>>) {
+        let last = &mut self.last;
+        self.tags.named_giving(name, at, || {
             *last += 1;
             Rc::from(format!("pamba.place.{last}"))
         })
@@ -244,9 +258,24 @@ pub(crate) fn tag_of(reference: &ElementRef) -> Option<Rc<str>> {
 pub fn place<K: Hash + Eq + Debug + Clone + 'static>(name: K, content: impl Into<View>) -> Border {
     let reference = named::place(name.clone());
     let at = Location::caller();
+    let kept = again::kept();
     let tag = ARRIVALS.with_borrow_mut(|arrivals| {
         arrivals.as_mut().map(|arrivals| {
-            let tag = arrivals.tag(name, at);
+            let tag = if kept {
+                let (tag, giving) = arrivals.tag_giving(name, at);
+                let reference = reference.clone();
+                again::keep(move || {
+                    ARRIVALS.with_borrow_mut(|arrivals| {
+                        if let Some(arrivals) = arrivals {
+                            let tag = arrivals.tags.give_again(&giving);
+                            arrivals.placed.push((reference.clone(), tag));
+                        }
+                    });
+                });
+                tag
+            } else {
+                arrivals.tag(name, at)
+            };
             arrivals.placed.push((reference.clone(), Rc::clone(&tag)));
             tag
         })

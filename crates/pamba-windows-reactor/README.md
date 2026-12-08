@@ -1,0 +1,61 @@
+# pamba-windows-reactor
+
+> **Status:** pre-release and under active development. The API is not yet stable.
+
+[`windows-reactor`](https://crates.io/crates/windows-reactor) 0.101.0, Microsoft's declarative
+WinUI 3 library, as [Pamba](https://github.com/shuwariafrica/pamba)'s Windows layer carries it.
+A program on Pamba takes it through `pamba_windows::ui`; it is not meant to be depended on apart
+from Pamba.
+
+`windows-reactor` 0.101.0 ends the process on a value outside the range its property takes: its
+setters panic on many such values, and a value WinUI refuses as it is written is unwrapped where
+the drawing is applied. A size a program computes that goes below zero, or is not a number, at
+one window's width ends the day of the person using that program. In this crate such a value is
+recorded as given, is not written, and leaves the property as it held; it is told through
+`on_refused`, and `refused` and `refused_visuals` read a declaration for every such value before
+it is drawn.
+
+## How it differs from windows-reactor 0.101.0
+
+- `Cargo.toml` is Pamba's: the package's name, version and licence are the workspace's, its
+  dependencies are Windows' alone, and its lints are the release's with `map_unwrap_or` and
+  `wrong_self_convention` allowed, which the release's own code trips on Pamba's toolchain. This
+  readme and `LICENSE` stand for the release's `readme.md` and licence files.
+- `src/refused.rs` is added: the ranges a declared number must lie in (WinUI's own, from
+  Microsoft's pages and from what WinUI was seen to refuse, and the reactor's own), `Refused`,
+  `Refusal`, `Range`, `on_refused`, `refused` and `refused_visuals`. `src/lib.rs` declares it,
+  and makes the crate empty off Windows.
+- `src/generated_declarations.rs`: the 37 setters that asserted a range record their value.
+- `src/declaration.rs`: `GridLength::Pixel`, `Star`, `min` and `max`, and
+  `ResourceOverrides::set` for a thickness or a radius, record their value.
+- `src/window.rs`: `WindowVisuals::client_size`, `initial_placement` and `constraints`, and
+  `WindowPolicy::client_size` and `minimum_client_size`, record their value; `applied` gives the
+  copy a window applies, telling only the values outside their range not told before, each
+  compared as it is told, so that a size of NaN is not told again.
+- `src/ir.rs`: `validate_property` leaves a vector's range to the ranges.
+- `src/native/winui/objects.rs`: `set_properties` and `set_transition_properties` skip and tell a
+  value outside its range, and a write WinUI refuses.
+- `src/native/winui/style.rs`: a resource outside its range is skipped and told.
+- `src/native/winui/window/mod.rs`: a window applies its visuals and its policy as `applied`
+  gives them, keeping the values outside their range it told last, so that each is told once
+  while it stands.
+- The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
+- `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
+  holds a case per range.
+
+Everything else is the release as published.
+
+## When it ends
+
+It is kept in step with each release of `windows-reactor` Pamba takes, as the same changes at the
+same places. It is retired once `windows-reactor` itself neither panics on such a value in its
+setters nor ends the process where WinUI refuses a value it writes, telling it through a hook or
+by fallible setters instead, and Pamba then takes `windows-reactor` again. The request to
+`windows-reactor` for both is
+[microsoft/windows-rs#5551](https://github.com/microsoft/windows-rs/issues/5551).
+
+## Licence
+
+`windows-reactor` is offered under the MIT licence or the Apache License 2.0, at the user's
+choice. This crate takes it under the Apache License 2.0 and is offered under that licence alone:
+see `LICENSE`, which keeps Microsoft's copyright notice.

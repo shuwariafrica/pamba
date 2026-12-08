@@ -29,8 +29,10 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
 
-use pamba::{Asked, Places, Slip};
+use pamba::{Asked, Giving, Places, Slip};
 use windows_reactor::ElementRef;
+
+use crate::again;
 
 /// How many times an ask Windows refuses is made again, where the person's own hand has not given
 /// it up first. With [`PAUSE`] it bounds the wait at about a quarter of a second: Windows shows
@@ -53,6 +55,8 @@ struct Named {
     pause: Rc<dyn Fn()>,
     /// Told how each ask ended.
     ended: Ended,
+    /// How many asks had been made at the last drawing.
+    drawn_asks: u64,
 }
 
 /// How an ask ended.
@@ -79,6 +83,8 @@ enum Next {
     Now(ElementRef, Asked),
     /// The ask is made again after a pause.
     Pause(Rc<dyn Fn()>),
+    /// The window's content is laid out, and the control asked once more, now.
+    LaidOut(ElementRef, Asked),
 }
 
 thread_local! {
@@ -94,6 +100,7 @@ pub(crate) fn stands(pause: impl Fn() + 'static, ended: impl Fn(&Asked, Came) + 
             places: Places::with_retries(RETRIES),
             taken: false,
             waits: None,
+            drawn_asks: 0,
             pause: Rc::new(pause),
             ended: Rc::new(ended),
         });
@@ -102,8 +109,12 @@ pub(crate) fn stands(pause: impl Fn() + 'static, ended: impl Fn(&Asked, Came) + 
 
 /// Tells `asked`'s end, outside any borrow: whoever is told reaches back into the names.
 fn tell(ended: Option<(Ended, Asked)>, came: Came) {
+    let given_up = matches!(came, Came::GivenUp) && ended.is_some();
     if let Some((ended, asked)) = ended {
         ended(&asked, came);
+    }
+    if given_up {
+        crate::xaml::ask_ended(false);
     }
 }
 
@@ -111,6 +122,7 @@ fn tell(ended: Option<(Ended, Asked)>, came: Came) {
 pub(crate) fn gone() {
     NAMED.with_borrow_mut(|named| *named = None);
     crate::choice::gone();
+    crate::acts::gone();
 }
 
 /// Runs `make` with names of its own, which no window stands for and no ask of which is carried
@@ -129,6 +141,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
             places: Places::with_retries(RETRIES),
             taken: false,
             waits: None,
+            drawn_asks: 0,
             pause: Rc::new(|| ()),
             ended: Rc::new(|_: &Asked, _| ()),
         })
@@ -141,6 +154,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
 /// of the drawing that are news.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     crate::choice::drawing();
+    crate::acts::drawing();
     crate::copies::drawing();
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
@@ -149,12 +163,17 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     });
     // Not borrowed while the program draws: its drawing calls `named` and `place`.
     let drawn = draw();
-    let (asks, told) = NAMED.with_borrow_mut(|named| {
-        named.as_mut().map_or((0, Vec::new()), |named| {
+    let (asks, told, asked) = NAMED.with_borrow_mut(|named| {
+        named.as_mut().map_or((0, Vec::new(), false), |named| {
             let told = named.places.end();
-            (named.places.asks(), told)
+            let asks = named.places.asks();
+            let asked = asks != std::mem::replace(&mut named.drawn_asks, asks);
+            (asks, told, asked)
         })
     });
+    if asked {
+        crate::xaml::ask_coming();
+    }
     (drawn, asks, told)
 }
 
@@ -190,7 +209,7 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
     let asking = crate::xaml::seen::asking();
     let queued = request(&control, move |took| {
         asking.answered();
-        answered(&again, &answering, taken, took);
+        answered(&again, &answering, taken, took, false);
         let then = after.borrow_mut().take();
         if let Some(then) = then {
             then();
@@ -208,13 +227,18 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
 }
 
 /// Asks `control` for the keyboard, and gives `answer` whether it took it. The keyboard asked of a
-/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]), and
-/// so is an ask of a place where the keyboard already stands, which leaves it there; any other ask
-/// is the reactor's, whose answer may come later, more than once, or never. Gives whether the ask
-/// was made.
-fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
+/// choice group's place is given by the layer itself, at once ([`crate::xaml::focus_choice`]), as
+/// is the keyboard asked of an act's place or a row's menu mark ([`crate::xaml::act_row::focus`]),
+/// and so is an ask of a place where the keyboard already stands, which leaves it there; any other
+/// ask is the reactor's, whose answer may come later, more than once, or never. Gives whether the
+/// ask was made.
+pub(crate) fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
     if let Some(tag) = crate::choice::tag_of(control) {
         answer(crate::xaml::focus_choice(&tag));
+        return true;
+    }
+    if let Some((row, target)) = crate::acts::route_of(control) {
+        answer(crate::xaml::act_row::focus(&row, &target));
         return true;
     }
     if crate::arrive::tag_of(control).is_some_and(|tag| crate::xaml::keyboard_within(&tag)) {
@@ -227,8 +251,11 @@ fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> bool {
 /// Windows has answered an ask: the control took the keyboard, or it did not. An ask refused
 /// before any control of the window had held the keyboard was made before the window's content
 /// could take it: it is made once more when the content can. An ask refused after that names a
-/// control Windows does not show yet: it is made again after a pause, [`RETRIES`] times at most.
-fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: bool) {
+/// control Windows does not show yet. Where the content was not `laid` out for the ask, it may be
+/// one the drawing mounted with a scrolling area, which holds nothing until laid out: the content
+/// is laid out and the ask made again at once, before any frame shows the keyboard elsewhere.
+/// Refused after that, it is made again after a pause, [`RETRIES`] times at most.
+fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: bool, laid: bool) {
     let mut came = None;
     let next = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
@@ -238,6 +265,9 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
             named.taken = true;
             came = current.then(|| (Rc::clone(&named.ended), Came::Arrived));
             return None;
+        }
+        if taken_when_asked && !laid {
+            return current.then(|| Next::LaidOut(control.clone(), asked.clone()));
         }
         if taken_when_asked {
             let again = named.places.retry_later();
@@ -257,10 +287,16 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
         None
     });
     if let Some((ended, came)) = came {
+        let arrived = matches!(came, Came::Arrived);
         ended(asked, came);
+        crate::xaml::ask_ended(arrived);
     }
     match next {
-        Some(Next::Now(control, asked)) => ask_again(&control, asked),
+        Some(Next::Now(control, asked)) => ask_again(&control, asked, false),
+        Some(Next::LaidOut(control, asked)) => {
+            crate::xaml::lay_out();
+            ask_again(&control, asked, true);
+        }
         // Not borrowed while the window is told: it is told through the reactor.
         Some(Next::Pause(pause)) => pause(),
         None => {}
@@ -285,7 +321,7 @@ pub(crate) fn retry() {
     });
     tell(nothing, Came::GivenUp);
     if let Some((control, asked)) = retried {
-        ask_again(&control, asked);
+        ask_again(&control, asked, true);
     }
 }
 
@@ -299,19 +335,20 @@ pub(crate) fn took() {
         named.waits.take()
     });
     if let Some((control, asked)) = waited {
-        ask_again(&control, asked);
+        ask_again(&control, asked, false);
     }
 }
 
 /// Asks `control` once more for the ask `asked`, after the window's content could first take the
-/// keyboard: a refusal now is of a control Windows does not show yet, and is retried.
-fn ask_again(control: &ElementRef, asked: Asked) {
+/// keyboard: a refusal now is of a control Windows does not show yet, and is retried. `laid` says
+/// whether the content has been laid out for this ask.
+fn ask_again(control: &ElementRef, asked: Asked, laid: bool) {
     let again = control.clone();
     let answering = asked.clone();
     let asking = crate::xaml::seen::asking();
     let queued = request(control, move |took| {
         asking.answered();
-        answered(&again, &answering, true, took);
+        answered(&again, &answering, true, took, laid);
     });
     // Not queued, it is never answered: it will not be carried out.
     if !queued {
@@ -330,6 +367,21 @@ pub(crate) fn by_hand() -> Option<Asked> {
 /// How many asks have been made.
 pub(crate) fn asks() -> u64 {
     NAMED.with_borrow(|named| named.as_ref().map_or(0, |named| named.places.asks()))
+}
+
+/// The reference the newest drawing has for `name`: its control's, else its place's.
+pub(crate) fn reference<K: Hash + Eq + 'static>(name: &K) -> Option<ElementRef> {
+    NAMED.with_borrow(|named| named.as_ref()?.places.reference(name))
+}
+
+/// Whether an ask is yet to be carried out: waiting for its drawing, for the window's content to
+/// take the keyboard, or for Windows' answer.
+pub(crate) fn pending() -> bool {
+    NAMED.with_borrow(|named| {
+        named.as_ref().is_some_and(|named| {
+            named.waits.is_some() || named.places.is_asked() || named.places.taken().is_some()
+        })
+    })
 }
 
 /// The name of the ask that waits for the drawing that follows it.
@@ -372,10 +424,33 @@ pub(crate) fn asked() -> Option<Asked> {
 #[track_caller]
 pub fn named<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
     let at = Location::caller();
+    if again::kept() {
+        return given(NAMED.with_borrow_mut(|named| {
+            named
+                .as_mut()
+                .map(|named| named.places.named_giving(name, at, ElementRef::new))
+        }));
+    }
     NAMED.with_borrow_mut(|named| match named {
         Some(named) => named.places.named(name, at, ElementRef::new),
         None => ElementRef::new(),
     })
+}
+
+/// The reference given, where a window is being drawn, with what gives it again kept for the
+/// part being made.
+fn given(given: Option<(ElementRef, Giving<ElementRef>)>) -> ElementRef {
+    let Some((reference, giving)) = given else {
+        return ElementRef::new();
+    };
+    again::keep(move || {
+        NAMED.with_borrow_mut(|named| {
+            if let Some(named) = named {
+                let _ = named.places.give_again(&giving);
+            }
+        });
+    });
+    reference
 }
 
 /// The reference a place's border carries for the place this drawing calls `name`; one that
@@ -383,6 +458,13 @@ pub fn named<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 #[track_caller]
 pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
     let at = Location::caller();
+    if again::kept() {
+        return given(NAMED.with_borrow_mut(|named| {
+            named
+                .as_mut()
+                .map(|named| named.places.place_giving(name, at, ElementRef::new))
+        }));
+    }
     NAMED.with_borrow_mut(|named| match named {
         Some(named) => named.places.place(name, at, ElementRef::new),
         None => ElementRef::new(),
@@ -442,9 +524,12 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// directly, by `ElementRef::request_focus_result`, is one the layer cannot tell from the person's
 /// own, so Enter after it within her double-press time presses what it brought under her hand.
 ///
-/// The keyboard stays where it is where no window of the program stands on this thread, where the
-/// drawing gives the name to nothing, where a place holds nothing that takes the keyboard, and
-/// where nothing asked can take it within that time.
+/// The keyboard stays where it is where no window of the program stands on this thread, where a
+/// place holds nothing that takes the keyboard, and where nothing asked can take it within that
+/// time. Where the drawing that follows gives the name to nothing, the program is told of it as a
+/// slip, [`AskedNotDrawn`](pamba::AskedNotDrawn), and the keyboard stays where it is; where that
+/// drawing also took out the control that held the keyboard, the keyboard goes where the window
+/// [begins](crate::Window::begins_at).
 ///
 /// ```no_run
 /// use pamba_windows::ui::CalendarDatePicker;
@@ -460,7 +545,13 @@ pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
 /// // Where the program's effect is performed: the keyboard goes to the day's control.
 /// pamba_windows::focus(Place::Expiry);
 /// ```
+#[track_caller]
 pub fn focus<K: Hash + Eq + Debug + 'static>(name: K) {
+    ask_at(name, Location::caller());
+}
+
+/// The program asks at `at` for the keyboard at the place called `name`.
+pub(crate) fn ask_at<K: Hash + Eq + Debug + 'static>(name: K, at: &'static Location<'static>) {
     let replaced = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
         let before = named
@@ -469,7 +560,7 @@ pub fn focus<K: Hash + Eq + Debug + 'static>(name: K) {
             .or(named.places.taken())
             .cloned()
             .map(|before| (Rc::clone(&named.ended), before));
-        named.places.ask(name);
+        named.places.ask_at(name, at);
         named.waits = None;
         before
     });

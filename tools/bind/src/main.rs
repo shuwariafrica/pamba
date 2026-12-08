@@ -7,7 +7,7 @@
 //! name and the path of each of its metadata files:
 //!
 //! ```text
-//! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.UI.Text.winmd
+//! cargo run -p bind -- xaml <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.UI.Text.winmd <dir>/Microsoft.Web.WebView2.Core.winmd
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
@@ -94,6 +94,11 @@ const SETS: &[Set] = &[
             (
                 "Microsoft.UI.Text.winmd",
                 "2e9d476901d20502eea82c84dc68c34a370aa7c962bb8b79651343009742b47b",
+            ),
+            // The web view's core, which the web view control's own interface names.
+            (
+                "Microsoft.Web.WebView2.Core.winmd",
+                "f78ad0cc0b72fd111d680cc0bce215d6bd2a332c9f37a5f9b3726289d92241d6",
             ),
         ],
         filter: "xaml.txt",

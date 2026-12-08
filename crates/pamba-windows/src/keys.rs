@@ -69,6 +69,25 @@ pub(crate) fn children(given: &[Key], every: &HashSet<Key>) -> (Vec<Key>, Vec<Tw
     (drawn, told)
 }
 
+/// The parts of a deck, in their order: the first to be given a key keeps it, and each later one
+/// is left out. A deck's front names a part by its key, so a second part of one key is one no
+/// front could show.
+pub(crate) fn first_kept<T>(
+    given: impl IntoIterator<Item = (Key, T)>,
+) -> (Vec<(Key, T)>, Vec<Twice>) {
+    let mut taken = HashSet::new();
+    let mut told = Vec::new();
+    let mut kept = Vec::new();
+    for (key, thing) in given {
+        if taken.insert(key.clone()) {
+            kept.push((key, thing));
+        } else {
+            counted(&mut told, &key);
+        }
+    }
+    (kept, told)
+}
+
 /// The key an item of a menu is given.
 fn key_of(item: &MenuItem) -> &Key {
     match item {
@@ -183,25 +202,66 @@ fn tell(
     if told.is_empty() {
         return;
     }
+    let runs: Rc<[(Run, GivenTwice)]> = told
+        .into_iter()
+        .map(|twice| {
+            let telling = GivenTwice {
+                name: name(&twice.key),
+                to,
+                times: twice.times,
+                first: at,
+                again: at,
+            };
+            ((at, to, twice.key), telling)
+        })
+        .collect();
+    if crate::again::kept() {
+        let runs = Rc::clone(&runs);
+        crate::again::keep(move || given(&runs));
+    }
+    given(&runs);
+}
+
+/// Tells the drawing being made of each run of keys given twice that the drawing before did not
+/// give.
+fn given(runs: &[(Run, GivenTwice)]) {
     DRAWINGS.with_borrow_mut(|drawings| {
         if !drawings.making {
             return;
         }
-        for twice in told {
-            let run = (at, to, twice.key);
+        for (run, telling) in runs {
             // One `keyed` called more than once in a drawing tells a key once.
-            if !drawings.before.contains(&run) && !drawings.now.contains(&run) {
-                drawings.told.push(GivenTwice {
-                    name: name(&run.2),
-                    to,
-                    times: twice.times,
-                    first: at,
-                    again: at,
-                });
+            if !drawings.before.contains(run) && !drawings.now.contains(run) {
+                drawings.told.push(telling.clone());
             }
-            drawings.now.insert(run);
+            drawings.now.insert(run.clone());
         }
     });
+}
+
+/// Tells the drawing being made of the parts of the deck made at `at` that were given a key twice.
+pub(crate) fn tell_parts(at: &'static Location<'static>, told: Vec<Twice>) {
+    tell(at, GivenTo::Part, told, |key| {
+        key.as_str()
+            .map_or_else(|| format!("{key:?}"), |text| format!("{text:?}"))
+    });
+}
+
+/// Tells the drawing being made of the acts of the row made at `at` that were given words twice.
+pub(crate) fn tell_acts(at: &'static Location<'static>, told: Vec<Twice>) {
+    tell(at, GivenTo::Act, told, |key| {
+        key.as_str()
+            .map_or_else(|| format!("{key:?}"), |text| format!("{text:?}"))
+    });
+}
+
+/// Tells the drawing being made that the row made at `at` marked `times` acts foremost.
+pub(crate) fn tell_foremost(at: &'static Location<'static>, times: u32) {
+    let told = vec![Twice {
+        key: Key::from("foremost"),
+        times,
+    }];
+    tell(at, GivenTo::Foremost, told, |_| "foremost".to_owned());
 }
 
 mod sealed {

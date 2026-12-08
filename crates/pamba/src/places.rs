@@ -106,7 +106,7 @@ impl Hash for dyn Name {
 
 /// A name that is kept. It is compared and hashed as the name inside it, so that a name is found
 /// by a borrow of it, with nothing allocated.
-struct Kept(Box<dyn Name>);
+struct Kept(Rc<dyn Name>);
 
 impl PartialEq for Kept {
     fn eq(&self, other: &Self) -> bool {
@@ -163,6 +163,69 @@ impl<R> Given<R> {
     }
 }
 
+/// A name a drawing gave a control or a place, with the reference it gave: what a drawer keeps of
+/// a part of its drawing it does not make anew, to give the part's names again in a later drawing
+/// with [`give_again`](Places::give_again), as if the part had been made.
+#[derive(Clone)]
+pub struct Giving<R> {
+    name: Rc<dyn Written>,
+    kind: Kind,
+    at: &'static Location<'static>,
+    reference: R,
+}
+
+impl<R> fmt::Debug for Giving<R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        struct Written<'a>(&'a dyn self::Written);
+        impl fmt::Debug for Written<'_> {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.write(formatter)
+            }
+        }
+        formatter
+            .debug_struct("Giving")
+            .field("name", &Written(&*self.name))
+            .field("to", &self.kind.given_to())
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A name being given: the program's own value, or one a [`Giving`] kept.
+enum Source<K> {
+    Owned(K),
+    Shared(Rc<dyn Written>),
+}
+
+impl<K: Hash + Eq + fmt::Debug + 'static> Source<K> {
+    fn borrowed(&self) -> &dyn Name {
+        match self {
+            Self::Owned(name) => name,
+            Self::Shared(name) => &**name,
+        }
+    }
+
+    fn written(&self) -> String {
+        struct Written<'a>(&'a dyn self::Written);
+        impl fmt::Debug for Written<'_> {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                self.0.write(formatter)
+            }
+        }
+        match self {
+            Self::Owned(name) => format!("{name:?}"),
+            Self::Shared(name) => format!("{:?}", Written(&**name)),
+        }
+    }
+
+    fn kept(self) -> Rc<dyn Name> {
+        match self {
+            Self::Owned(name) => Rc::new(name),
+            Self::Shared(name) => name,
+        }
+    }
+}
+
 /// What `Places` keeps a name for.
 #[derive(Clone, Copy)]
 enum Kind {
@@ -201,12 +264,21 @@ pub enum GivenTo {
     /// An item of a menu, its submenus' items included: the later ones are left out, with
     /// whatever stands beneath them.
     MenuItem,
+    /// A part of a deck, among its other parts: the later ones are left out.
+    Part,
+    /// An act of a row of acts, its menu's acts included, known by its words: the later ones are
+    /// left out.
+    Act,
+    /// The foremost mark, given to more than one act of one row: the later ones are drawn plain.
+    Foremost,
 }
 
-/// A name one drawing gave to more than one control or place, or a key it gave to more than one
-/// child of an element or item of a menu.
+/// A name one drawing gave to more than one control or place, a key it gave to more than one
+/// child of an element or item of a menu, words it gave to more than one act of a row, or the
+/// foremost mark it gave to more than one act of a row.
 ///
-/// The first of them keeps the name or the key, and nothing asked of a name reaches the others.
+/// The first of them keeps the name, the key, the words or the mark, and nothing asked of a name
+/// reaches the others.
 /// A drawer gets one of these from [`Places::end`], or makes one for a key, and tells its
 /// program, since the program's drawing is what gave it twice.
 ///
@@ -255,6 +327,13 @@ impl fmt::Display for GivenTwice {
                 ", and the others are drawn",
             ),
             GivenTo::MenuItem => ("key", "items of one menu", ", and the others are left out"),
+            GivenTo::Part => ("key", "parts of one deck", ", and the others are left out"),
+            GivenTo::Act => ("words", "acts of one row", ", and the others are left out"),
+            GivenTo::Foremost => (
+                "mark",
+                "acts of one row",
+                ", and the others are drawn plain",
+            ),
         };
         write!(
             formatter,
@@ -271,6 +350,136 @@ impl fmt::Display for GivenTwice {
             )?;
         }
         write!(formatter, ": the first keeps it{others}")
+    }
+}
+
+/// A key a drawing put in front of a deck that none of the deck's parts was given. Nothing of the
+/// deck is shown, rather than a part the program did not name: a tab or a list beside the deck,
+/// drawn from the same data, would name one part while the deck showed another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrontNotGiven {
+    /// The key put in front, as the drawer says it.
+    pub front: String,
+    /// Where the drawing made the deck.
+    pub at: &'static Location<'static>,
+}
+
+impl fmt::Display for FrontNotGiven {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "one drawing put the key {} in front of a deck at {}, and none of its parts was given it: nothing of the deck is shown",
+            self.front, self.at
+        )
+    }
+}
+
+/// A place a step asked for that the drawing following the ask gave to no control and no place:
+/// the ask comes to nothing. The drawer still does what it does for an ask that comes to nothing,
+/// and the program is told, since its step asked for what its drawing does not draw.
+///
+/// ```
+/// use std::panic::Location;
+///
+/// use pamba::{Places, Slip};
+///
+/// let mut places = Places::new();
+/// let asked = Location::caller();
+/// places.ask_at("receipt", asked);
+/// places.begin();
+/// let _ = places.named("pay", Location::caller(), || "the press that pays");
+/// let told = places.end();
+/// let [Slip::AskedNotDrawn(missed)] = told.as_slice() else {
+///     unreachable!("the ask's name was given to nothing");
+/// };
+/// assert_eq!((missed.name.as_str(), missed.at), ("\"receipt\"", asked));
+/// assert_eq!(places.take_asked(), None);
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedNotDrawn {
+    /// The name asked for, as its `Debug` writes it.
+    pub name: String,
+    /// Where the program asked for it.
+    pub at: &'static Location<'static>,
+}
+
+impl fmt::Display for AskedNotDrawn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a step asked at {} for {}, and the drawing that followed gave that name to no control and no place: the ask came to nothing",
+            self.at, self.name
+        )
+    }
+}
+
+/// A beginning a window or a part of one was given by a name, taken at a moment when no drawing
+/// gives that name where it may begin: to no control and no place, or, for a part, to none inside
+/// that part. The keyboard goes where it goes without a beginning, and the program is told, since
+/// its drawing names a beginning it does not draw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BeginningNotDrawn {
+    /// The name the beginning was given, as its `Debug` writes it.
+    pub name: String,
+    /// Where the program's drawing gave it.
+    pub at: &'static Location<'static>,
+}
+
+impl fmt::Display for BeginningNotDrawn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the beginning given at {} names {}, which nothing drawn where it may begin holds: the keyboard went where it goes without one",
+            self.at, self.name
+        )
+    }
+}
+
+/// A value a drawing gave that the platform takes no such value for: outside the range its
+/// property takes, or refused by the platform when written. It is not drawn, and the property
+/// keeps what it held before, its default where nothing was given to it.
+///
+/// ```
+/// use pamba::Refused;
+///
+/// let refused = Refused {
+///     element: "Grid".to_owned(),
+///     property: "Width".to_owned(),
+///     value: "-8".to_owned(),
+///     why: "it must be finite and at least 0, or NaN for Auto".to_owned(),
+///     at: "Border.Content / Grid".to_owned(),
+/// };
+/// assert_eq!(
+///     refused.to_string(),
+///     "the drawing gave Grid Width -8 (at Border.Content / Grid), which is not drawn: it must be finite and at least 0, or NaN for Auto"
+/// );
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    /// What the value was given to: an element's kind, such as `Grid`, or `Window`.
+    pub element: String,
+    /// The property, such as `Width`.
+    pub property: String,
+    /// The value as given, such as `-8`.
+    pub value: String,
+    /// The platform's reason, as a clause.
+    pub why: String,
+    /// Where in the drawing the element stands, from the drawing's root; empty where the platform
+    /// told it while writing the drawing, which knows the element and not its place.
+    pub at: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the drawing gave {} {} {}",
+            self.element, self.property, self.value
+        )?;
+        if !self.at.is_empty() {
+            write!(formatter, " (at {})", self.at)?;
+        }
+        write!(formatter, ", which is not drawn: {}", self.why)
     }
 }
 
@@ -317,13 +526,49 @@ pub enum Slip {
     /// One name given twice in a drawing: to two controls or two places, or as the key of two
     /// children of one element or two items of one menu.
     GivenTwice(GivenTwice),
+    /// A key put in front of a deck that none of its parts was given.
+    FrontNotGiven(FrontNotGiven),
+    /// A place a step asked for that the drawing following the ask gave to nothing.
+    AskedNotDrawn(AskedNotDrawn),
+    /// A beginning by a name that nothing drawn where it may begin holds, when it was taken.
+    BeginningNotDrawn(BeginningNotDrawn),
+    /// A value the platform takes no such value for, not drawn.
+    Refused(Refused),
 }
 
 impl fmt::Display for Slip {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::GivenTwice(twice) => twice.fmt(formatter),
+            Self::FrontNotGiven(front) => front.fmt(formatter),
+            Self::AskedNotDrawn(missed) => missed.fmt(formatter),
+            Self::BeginningNotDrawn(missed) => missed.fmt(formatter),
+            Self::Refused(refused) => refused.fmt(formatter),
         }
+    }
+}
+
+impl From<FrontNotGiven> for Slip {
+    fn from(front: FrontNotGiven) -> Self {
+        Self::FrontNotGiven(front)
+    }
+}
+
+impl From<BeginningNotDrawn> for Slip {
+    fn from(missed: BeginningNotDrawn) -> Self {
+        Self::BeginningNotDrawn(missed)
+    }
+}
+
+impl From<Refused> for Slip {
+    fn from(refused: Refused) -> Self {
+        Self::Refused(refused)
+    }
+}
+
+impl From<AskedNotDrawn> for Slip {
+    fn from(missed: AskedNotDrawn) -> Self {
+        Self::AskedNotDrawn(missed)
     }
 }
 
@@ -424,6 +669,9 @@ pub struct Places<R> {
     /// The drawing being made, or the last one made.
     drawing: u64,
     asked: Option<Asked>,
+    /// Where the program made the waiting ask, and whether a drawing has judged it yet.
+    asked_at: &'static Location<'static>,
+    judged: bool,
     asks: u64,
     /// How many times an ask the platform cannot carry out yet is retried.
     retries: u8,
@@ -458,6 +706,8 @@ impl<R> Places<R> {
             held: HashMap::new(),
             drawing: 0,
             asked: None,
+            asked_at: Location::caller(),
+            judged: true,
             asks: 0,
             retries: times,
             taken: None,
@@ -489,7 +739,7 @@ impl<R> Places<R> {
         K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
-        self.give(name, Kind::Control, at, new)
+        self.give(Source::Owned(name), Kind::Control, at, new)
     }
 
     /// The reference for the place this drawing calls `name`: the one the drawing before had for
@@ -509,14 +759,80 @@ impl<R> Places<R> {
         K: Hash + Eq + fmt::Debug + 'static,
         R: Clone,
     {
-        self.give(name, Kind::Place, at, new)
+        self.give(Source::Owned(name), Kind::Place, at, new)
+    }
+
+    /// As [`named`](Self::named), and what is given, for a drawer to give again with
+    /// [`give_again`](Self::give_again) in a drawing that does not make it anew.
+    pub fn named_giving<K>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> (R, Giving<R>)
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
+        R: Clone,
+    {
+        self.giving(Rc::new(name), Kind::Control, at, new)
+    }
+
+    /// As [`place`](Self::place), and what is given, for a drawer to give again with
+    /// [`give_again`](Self::give_again) in a drawing that does not make it anew.
+    pub fn place_giving<K>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> (R, Giving<R>)
+    where
+        K: Hash + Eq + fmt::Debug + 'static,
+        R: Clone,
+    {
+        self.giving(Rc::new(name), Kind::Place, at, new)
+    }
+
+    /// Gives this drawing what `giving` gave in a drawing before, where the program gave it: the
+    /// name and its reference stand, and the drawing is told of whatever it would be told of had
+    /// the program given the name here, a name given twice among them. Gives the reference the
+    /// name stands for in this drawing.
+    pub fn give_again(&mut self, giving: &Giving<R>) -> R
+    where
+        R: Clone,
+    {
+        self.give::<()>(
+            Source::Shared(Rc::clone(&giving.name)),
+            giving.kind,
+            giving.at,
+            || giving.reference.clone(),
+        )
+    }
+
+    fn giving(
+        &mut self,
+        name: Rc<dyn Written>,
+        kind: Kind,
+        at: &'static Location<'static>,
+        new: impl FnOnce() -> R,
+    ) -> (R, Giving<R>)
+    where
+        R: Clone,
+    {
+        let reference = self.give::<()>(Source::Shared(Rc::clone(&name)), kind, at, new);
+        let giving = Giving {
+            name,
+            kind,
+            at,
+            reference: reference.clone(),
+        };
+        (reference, giving)
     }
 
     /// The reference this drawing gives the control or the place called `name`: the drawing
     /// before's, else `new`'s, and `new`'s unkept where this drawing has given it to one already.
     fn give<K>(
         &mut self,
-        name: K,
+        name: Source<K>,
         kind: Kind,
         at: &'static Location<'static>,
         new: impl FnOnce() -> R,
@@ -526,15 +842,14 @@ impl<R> Places<R> {
         R: Clone,
     {
         let drawing = self.drawing;
-        let borrowed: &dyn Name = &name;
-        let Some(held) = self.held.get_mut(borrowed) else {
+        let Some(held) = self.held.get_mut(name.borrowed()) else {
             let reference = new();
             let mut held = Held {
                 control: None,
                 place: None,
             };
             *held.kind(kind) = Some(Given::first(reference.clone(), drawing, at));
-            self.held.insert(Kept(Box::new(name)), held);
+            self.held.insert(Kept(name.kept()), held);
             return reference;
         };
         match held.kind(kind) {
@@ -549,7 +864,7 @@ impl<R> Places<R> {
                     if !goes_on {
                         given.told = Some(self.twice.len());
                         self.twice.push(GivenTwice {
-                            name: format!("{name:?}"),
+                            name: name.written(),
                             to: kind.given_to(),
                             times: 2,
                             first: given.at,
@@ -579,9 +894,10 @@ impl<R> Places<R> {
     /// The drawing is made: of each name's control and place, the one it did not give is dropped
     /// with its reference, and a name it gave to neither is dropped.
     ///
-    /// Gives this drawing's slips. Today those are the names it gave to more than one control,
-    /// or to more than one place, and the drawing before did not: one for each name and kind,
-    /// at the first drawing of a run of drawings that do so. A drawer tells its program of each.
+    /// Gives this drawing's slips: the names it gave to more than one control, or to more than
+    /// one place, and the drawing before did not, one for each name and kind at the first drawing
+    /// of a run of drawings that do so; and the waiting ask, where this is the first drawing to
+    /// follow it and it gave the ask's name to nothing. A drawer tells its program of each.
     #[must_use = "a slip in the drawing is the program's to be told of"]
     pub fn end(&mut self) -> Vec<Slip> {
         let drawing = self.drawing;
@@ -590,16 +906,39 @@ impl<R> Places<R> {
             held.place.take_if(|given| given.drawn != drawing);
             held.control.is_some() || held.place.is_some()
         });
-        std::mem::take(&mut self.twice)
+        let mut slips: Vec<Slip> = std::mem::take(&mut self.twice)
             .into_iter()
             .map(Slip::GivenTwice)
-            .collect()
+            .collect();
+        if !std::mem::replace(&mut self.judged, true)
+            && let Some(asked) = &self.asked
+            && !self.held.contains_key(asked.found())
+        {
+            slips.push(Slip::AskedNotDrawn(AskedNotDrawn {
+                name: format!("{asked:?}"),
+                at: self.asked_at,
+            }));
+        }
+        slips
     }
 
-    /// The program asks for the place called `name`. It replaces an ask not yet taken, and ends
-    /// the retrying of the ask before it.
+    /// The program asks for the place called `name`, here. It replaces an ask not yet taken, and
+    /// ends the retrying of the ask before it.
+    #[track_caller]
     pub fn ask<K: Hash + Eq + fmt::Debug + 'static>(&mut self, name: K) {
+        self.ask_at(name, Location::caller());
+    }
+
+    /// The program asks for the place called `name` at `at`, which a drawer takes from its own
+    /// caller, as for [`named`](Self::named).
+    pub fn ask_at<K: Hash + Eq + fmt::Debug + 'static>(
+        &mut self,
+        name: K,
+        at: &'static Location<'static>,
+    ) {
         self.asked = Some(Asked(Rc::new(name)));
+        self.asked_at = at;
+        self.judged = false;
         self.asks += 1;
         self.taken = None;
     }
@@ -628,6 +967,33 @@ impl<R> Places<R> {
     #[must_use]
     pub fn is_asked(&self) -> bool {
         self.asked.is_some()
+    }
+
+    /// The reference the newest drawing has for `name`: its control's, else its place's; none
+    /// where that drawing gave the name to nothing. What a drawer takes a name to, where the name
+    /// is not an ask's.
+    ///
+    /// ```
+    /// use std::panic::Location;
+    ///
+    /// use pamba::Places;
+    ///
+    /// let mut places = Places::new();
+    /// places.begin();
+    /// let till = places.place("till", Location::caller(), || "the border");
+    /// let pay = places.named("pay", Location::caller(), || "the press");
+    /// assert!(places.end().is_empty());
+    /// assert_eq!(places.reference(&"pay"), Some(pay));
+    /// assert_eq!(places.reference(&"till"), Some(till));
+    /// assert_eq!(places.reference(&"receipt"), None);
+    /// ```
+    #[must_use]
+    pub fn reference<K: Hash + Eq + 'static>(&self, name: &K) -> Option<R>
+    where
+        R: Clone,
+    {
+        let name: &dyn Name = name;
+        self.held.get(name).and_then(Held::asked)
     }
 
     /// Takes the newest ask, once the drawing that follows it stands, and gives the reference
@@ -760,7 +1126,7 @@ impl<A> Asks<A> {
     /// The program asks `what` of the thing called `name`. It is kept behind the asks already
     /// waiting, and replaces none of them.
     pub fn ask<K: Hash + Eq + 'static>(&mut self, name: K, what: A) {
-        self.waiting.push((Kept(Box::new(name)), what));
+        self.waiting.push((Kept(Rc::new(name)), what));
         self.made += 1;
     }
 

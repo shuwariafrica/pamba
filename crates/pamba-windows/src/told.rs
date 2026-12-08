@@ -1,9 +1,13 @@
 //! What the layer tells a program of its window.
 
+use std::cell::RefCell;
 use std::fmt;
 
 use pamba::{Lost, Slip};
 
+use windows_reactor::Callback;
+
+use crate::document::Hosting;
 use crate::hold::Held;
 use crate::unfilled::Unfilled;
 
@@ -54,6 +58,8 @@ pub enum Told {
     Held(Held),
     /// Keys the person typed that did not arrive where she typed them.
     Lost(Unarrived),
+    /// A step of hosting a document view.
+    Hosting(Hosting),
 }
 
 /// Keys the person typed that did not arrive: typed after her press and before the keyboard came
@@ -92,6 +98,7 @@ impl fmt::Display for Told {
             Self::Slip(slip) => slip.fmt(formatter),
             Self::Held(held) => held.fmt(formatter),
             Self::Lost(lost) => lost.fmt(formatter),
+            Self::Hosting(hosting) => hosting.fmt(formatter),
         }
     }
 }
@@ -111,5 +118,24 @@ impl From<Held> for Told {
 impl From<Slip> for Told {
     fn from(slip: Slip) -> Self {
         Self::Slip(slip)
+    }
+}
+
+thread_local! {
+    /// What the newest drawing of the thread's window gave to be told through.
+    static NOW: RefCell<Option<Callback<Told>>> = const { RefCell::new(None) };
+}
+
+/// The newest drawing of the thread's window gives `told` to be told through, or nothing.
+pub(crate) fn hold(told: Option<Callback<Told>>) {
+    NOW.set(told);
+}
+
+/// Tells the program `told` at once, outside a drawing, where its window gave a callback.
+pub(crate) fn now(told: Told) {
+    // Not borrowed while the program is told: its callback may draw.
+    let callback = NOW.with_borrow(Clone::clone);
+    if let Some(callback) = callback {
+        callback.call(told);
     }
 }

@@ -34,7 +34,10 @@ mod run;
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};
-pub use places::{Asked, Asks, GivenTo, GivenTwice, Places, Slip};
+pub use places::{
+    Asked, AskedNotDrawn, Asks, BeginningNotDrawn, FrontNotGiven, GivenTo, GivenTwice, Giving,
+    Places, Refused, Slip,
+};
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};
 pub use run::{Loop, ROOM, Turn};

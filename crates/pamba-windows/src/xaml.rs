@@ -25,6 +25,9 @@ use std::cell::{Cell, RefCell};
 use std::thread::LocalKey;
 
 use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref, Weak};
+use windows_reactor::ElementRef;
+
+use crate::begins::Begins;
 
 use self::agile::boxed;
 use self::bindings::{
@@ -33,10 +36,10 @@ use self::bindings::{
     CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
     DispatcherQueueHandler, DispatcherQueuePriority, FlyoutBase, FocusManager,
     FocusManagerGotFocusEventArgs, FocusState, FrameworkElement, FrameworkElementAutomationPeer,
-    KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs, PasswordBox, PointerEventHandler,
-    PointerRoutedEventArgs, Popup, RadioButtons, Rect, RichEditBox, RichTextBlock, RoutedEvent,
-    RoutedEventArgs, ScrollView, ScrollViewer, TextBlock, TextBox, TypedEventHandler, UIElement,
-    VisualTreeHelper, XamlRoot,
+    GettingFocusEventArgs, KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs, PasswordBox,
+    PointerEventHandler, PointerRoutedEventArgs, Popup, RadioButtons, Rect, RichEditBox,
+    RichTextBlock, RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TextBlock, TextBox,
+    TypedEventHandler, UIElement, VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
 use crate::copies::Struck;
@@ -60,11 +63,12 @@ use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 #[rustfmt::skip]
 mod bindings;
 
+pub(crate) mod act_row;
 mod agile;
 mod arrival;
 mod calendar;
+pub(crate) mod deck;
 pub(crate) mod fields;
-pub(crate) mod rows;
 pub(crate) mod seen;
 pub(crate) mod typing;
 
@@ -124,6 +128,12 @@ pub(crate) fn stands(reached: fn()) {
     let keeping = FocusManager::LosingFocus(|_, losing| leaving(losing.as_ref())).ok();
     // Raised on this thread as the keyboard moves, before the input that follows the move.
     let getting = FocusManager::GettingFocus(|_, getting| {
+        if getting.as_ref().is_some_and(first_showing) {
+            return;
+        }
+        if let Some(getting) = getting.as_ref() {
+            kept_inside(getting);
+        }
         // First, so that what follows hears the element the keyboard now gets.
         if let Some(getting) = getting.as_ref() {
             calendar::getting(getting);
@@ -162,6 +172,14 @@ pub(crate) fn gone() {
     let held = HELD.with_borrow_mut(Option::take);
     // Dropped outside the borrow: removing the handler calls into XAML.
     drop(held);
+    // A held-back move holds a native element strongly: it goes before the window does.
+    drop(HELD_BACK.take());
+    BEGIN.set(None);
+    CONTENT_MOVED.set(false);
+    drop(LATER.take());
+    ASK_COMING.set(false);
+    drop(AFTER_ASK.take());
+    INSIDE.set(None);
     fields::gone();
     typing::gone();
     seen::gone();
@@ -181,6 +199,7 @@ fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
         .map(IInspectable::from);
     if let Some(element) = &element {
         arrival::arrived(element);
+        deck::landed(element);
     }
     // The keyboard can come with no getting raised, so its arrival is heard too.
     fields::heard(element);
@@ -234,6 +253,32 @@ pub(crate) fn when_reached(work: impl FnOnce() + 'static) {
 /// since the keyboard can move before the root is learnt.
 fn leaving(losing: Option<&LosingFocusEventArgs>) {
     let Some(losing) = losing else { return };
+    // While a drawing is applied and its step's ask for the keyboard waits, Windows' own move off
+    // what the drawing takes out is held back: the ask brings the keyboard where the step asked,
+    // and a screen reader hears that move alone. Where the ask comes to nothing, the keyboard goes
+    // where the window begins, else where Windows would have taken it ([`ask_ended`]).
+    if seen::applying() && (crate::named::asked().is_some() || deck::carry_waits()) {
+        if losing.TryCancel().unwrap_or(false) {
+            let element = |element: windows_core::Result<DependencyObject>| {
+                element
+                    .ok()
+                    .and_then(|element| element.cast::<UIElement>().ok())
+            };
+            let from = element(losing.OldFocusedElement());
+            let to = element(losing.NewFocusedElement()).and_then(|to| to.downgrade().ok());
+            // XAML may raise the leaving more than once for one removal, the later without a
+            // target: the first holder and the last target Windows named are kept.
+            HELD_BACK.with_borrow_mut(|held| {
+                let held = held.get_or_insert(HeldBack {
+                    from: None,
+                    to: None,
+                });
+                held.from = held.from.take().or(from);
+                held.to = to.or_else(|| held.to.take());
+            });
+        }
+        return;
+    }
     let from = losing.OldFocusedElement().ok();
     let to = losing.NewFocusedElement().ok();
     let Some(content) = [to.as_ref(), from.as_ref()]
@@ -257,6 +302,287 @@ fn leaving(losing: Option<&LosingFocusEventArgs>) {
         // Where XAML will not cancel this leaving, the keyboard moves as it would have.
         let _ = losing.TryCancel();
     }
+}
+
+/// A drawing's move held back for a waiting ask: what held the keyboard as the drawing took it
+/// out, and where Windows was taking the keyboard.
+struct HeldBack {
+    /// Held strongly until the ask ends: the drawing has let go of it, and XAML still names it as
+    /// what holds the keyboard.
+    from: Option<UIElement>,
+    to: Option<Weak<UIElement>>,
+}
+
+thread_local! {
+    static HELD_BACK: RefCell<Option<HeldBack>> = const { RefCell::new(None) };
+    /// Whether a drawing has followed a step's ask that has not ended yet.
+    static ASK_COMING: Cell<bool> = const { Cell::new(false) };
+    /// What waits for that ask's end: the part of a deck that leaves, put out of sight once the
+    /// ask has taken the keyboard, or the deck's own carry where the ask came to nothing.
+    static AFTER_ASK: RefCell<Vec<AfterAsk>> = const { RefCell::new(Vec::new()) };
+    /// Where the window's newest drawing says the keyboard begins.
+    static BEGIN: RefCell<Option<Begins>> = const { RefCell::new(None) };
+    /// Whether the keyboard has moved into what the window's program drew.
+    static CONTENT_MOVED: Cell<bool> = const { Cell::new(false) };
+    /// The part a part's beginning is asked for inside, and the beginning.
+    static INSIDE: RefCell<Option<(Weak<UIElement>, Begins)>> = const { RefCell::new(None) };
+    /// Beginnings asked again at the dispatcher's next turn, once the reactor holds what they name.
+    static LATER: RefCell<Vec<(Beginning, ElementRef)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The window's first move of the keyboard, to Windows' own first stop, is held back where the
+/// program has asked for a place or the drawing says where the window begins: the ask, else the
+/// beginning, takes the keyboard, and a screen reader hears that move first. Where neither lands,
+/// the keyboard goes where Windows was taking it ([`ask_ended`]). Gives whether it was held back.
+fn first_showing(getting: &GettingFocusEventArgs) -> bool {
+    if CONTENT_MOVED.get() {
+        return false;
+    }
+    let Some(to) = getting.NewFocusedElement().ok() else {
+        return false;
+    };
+    // Windows gives its own chrome above the content the keyboard first, and that move cannot be
+    // refused: the first move that counts is the first into what the program drew.
+    let Some(content) = content_of(&to) else {
+        return false;
+    };
+    if place(Some(&to), &content) != Place::Drawn {
+        return false;
+    }
+    CONTENT_MOVED.set(true);
+    let asked = crate::named::pending();
+    if !asked && BEGIN.with_borrow(Option::is_none) {
+        return false;
+    }
+    let Some(to) = to.cast::<UIElement>().ok() else {
+        return false;
+    };
+    let Ok(window) = to.XamlRoot() else {
+        return false;
+    };
+    if !getting.TryCancel().unwrap_or(false) {
+        return false;
+    }
+    HELD_BACK.set(Some(HeldBack {
+        from: None,
+        to: to.downgrade().ok(),
+    }));
+    learnt(window);
+    if asked {
+        // The ask that waited for the window's content to take the keyboard is made now.
+        crate::named::took();
+    } else {
+        ask_ended(false);
+    }
+    true
+}
+
+/// A drawing follows a step's ask, which has not ended yet.
+pub(crate) fn ask_coming() {
+    ASK_COMING.set(true);
+}
+
+/// What waits for a step's ask to end, told whether the ask took the keyboard.
+type AfterAsk = Box<dyn FnOnce(bool)>;
+
+/// Whether a step's ask waits to end.
+pub(crate) fn ask_waits() -> bool {
+    ASK_COMING.get()
+}
+
+/// Gives `after` to be done when the step's ask that waits ends, told whether it took the
+/// keyboard.
+pub(crate) fn after_ask(after: impl FnOnce(bool) + 'static) {
+    AFTER_ASK.with_borrow_mut(|waiting| waiting.push(Box::new(after)));
+}
+
+/// The newest drawing says where the window's keyboard begins, or says nothing of it.
+pub(crate) fn begins_at(begin: Option<Begins>) {
+    BEGIN.set(begin);
+}
+
+/// Takes the keyboard to the beginning `begin` names, else by `otherwise`, under `asking`; `after`
+/// follows once the keyboard has landed either way. Where the beginning is a part's, `inside` is
+/// the part, and a name the drawing gives outside it counts as given to nothing. A name given to
+/// nothing is told to the program as it is taken. The reactor answers the ask later, more than
+/// once or never: what follows waits for the answer, and takes it once.
+pub(crate) fn begin_at(
+    begin: Option<&Begins>,
+    inside: Option<&UIElement>,
+    asking: seen::Asking,
+    otherwise: impl FnOnce() + 'static,
+    after: impl FnOnce() + 'static,
+) {
+    let beginning = Beginning {
+        asking,
+        otherwise: Box::new(otherwise),
+        after: Box::new(after),
+        again: true,
+    };
+    let Some(begin) = begin else {
+        beginning.end(false);
+        return;
+    };
+    let Some(reference) = begin.reference() else {
+        begin.not_drawn();
+        beginning.end(false);
+        return;
+    };
+    if let Some(part) = inside.and_then(|part| part.downgrade().ok()) {
+        INSIDE.set(Some((part, begin.clone())));
+    }
+    beginning.ask(&reference);
+}
+
+/// A beginning being asked for: what follows it, and whether it may be asked once more.
+struct Beginning {
+    asking: seen::Asking,
+    otherwise: Box<dyn FnOnce()>,
+    after: Box<dyn FnOnce()>,
+    again: bool,
+}
+
+impl Beginning {
+    /// Asks the control or the place `begin` refers to for the keyboard. A control the same
+    /// drawing mounted may not be held by the reactor yet, and is asked again at the dispatcher's
+    /// next turn; one not yet laid out refuses, and is asked again once the content is laid out.
+    fn ask(self, begin: &ElementRef) {
+        let pending = std::rc::Rc::new(RefCell::new(Some((self, begin.clone()))));
+        let answered = std::rc::Rc::clone(&pending);
+        let queued = crate::named::request(begin, move |took| {
+            let Some((mut beginning, begin)) = answered.borrow_mut().take() else {
+                return;
+            };
+            if took {
+                beginning.end(true);
+            } else if std::mem::replace(&mut beginning.again, false) {
+                lay_out();
+                beginning.ask(&begin);
+            } else {
+                beginning.end(false);
+            }
+        });
+        if !queued && let Some((mut beginning, begin)) = pending.borrow_mut().take() {
+            if std::mem::replace(&mut beginning.again, false) {
+                LATER.with_borrow_mut(|later| later.push((beginning, begin)));
+                put(ask_later);
+            } else {
+                beginning.end(false);
+            }
+        }
+    }
+
+    fn end(self, landed: bool) {
+        INSIDE.set(None);
+        if !landed {
+            (self.otherwise)();
+        }
+        drop(self.asking);
+        (self.after)();
+    }
+}
+
+/// While a part's beginning is asked for, the keyboard is kept inside the part: a move to the
+/// control of its name drawn outside the part goes instead to the part's first stop, and the
+/// program is told, as of a name given to nothing.
+fn kept_inside(getting: &GettingFocusEventArgs) {
+    let Some((part, begin)) = INSIDE.with_borrow(Clone::clone) else {
+        return;
+    };
+    let (Some(part), Ok(to)) = (part.upgrade(), getting.NewFocusedElement()) else {
+        return;
+    };
+    let Ok(border) = part.cast::<DependencyObject>() else {
+        return;
+    };
+    if to == border || beneath(&to, &border) {
+        return;
+    }
+    INSIDE.set(None);
+    begin.not_drawn();
+    if let Some(first) = FocusManager::FindFirstFocusableElement(&part)
+        .ok()
+        .and_then(|first| first.cast::<DependencyObject>().ok())
+    {
+        let _ = getting.TrySetNewFocusedElement(&first);
+    }
+}
+
+/// The dispatcher's next turn: each beginning put off is asked again.
+fn ask_later() {
+    for (beginning, begin) in LATER.take() {
+        beginning.ask(&begin);
+    }
+}
+
+/// The ask a held-back move waited for has ended: arrived, where the keyboard is where the step
+/// asked; or given up, where it goes where the newest drawing says the window begins, else where
+/// Windows would have taken it, else to the window's first stop, so that it never rests on
+/// nothing. An ask made since keeps the move held back for itself, and a keyboard her own move has
+/// taken somewhere is left there.
+pub(crate) fn ask_ended(arrived: bool) {
+    ASK_COMING.set(false);
+    // Not borrowed while it runs: it reaches the keyboard and the root.
+    for after in AFTER_ASK.take() {
+        after(arrived);
+    }
+    let Some(held) = HELD_BACK.take() else {
+        return;
+    };
+    if arrived {
+        return;
+    }
+    if crate::named::asked().is_some() {
+        HELD_BACK.set(Some(held));
+        return;
+    }
+    let Some(window) = root() else { return };
+    let Some(content) = window.Content().ok() else {
+        return;
+    };
+    // XAML still names the holder the drawing took out as focused, since its leaving was held
+    // back: the keyboard holds nothing while that is so.
+    let focused = FocusManager::GetFocusedElementWithRoot(&window)
+        .ok()
+        .and_then(|focused| focused.cast::<DependencyObject>().ok());
+    let holds_nothing = focused.is_none_or(|focused| {
+        held.from
+            .as_ref()
+            .and_then(|from| from.cast::<DependencyObject>().ok())
+            .zip(content.cast::<DependencyObject>().ok())
+            .is_some_and(|(from, content)| from == focused && !still_drawn(&from, &content))
+    });
+    if !holds_nothing {
+        return;
+    }
+    let asking = seen::asking();
+    let to = held.to;
+    let onward = move || {
+        let took = to
+            .and_then(|to| to.upgrade())
+            .is_some_and(|to| to.Focus(FocusState::Programmatic).unwrap_or(false));
+        if !took {
+            let _ = FocusManager::FindFirstFocusableElement(&content)
+                .ok()
+                .and_then(|first| first.cast::<UIElement>().ok())
+                .map(|first| first.Focus(FocusState::Programmatic));
+        }
+    };
+    let begin = BEGIN.with_borrow(Clone::clone);
+    begin_at(begin.as_ref(), None, asking, onward, || {});
+}
+
+/// Whether `element` still stands in the window `content` is drawn in: both reach the same top of
+/// the visual tree, which an element taken out of it no longer does.
+fn still_drawn(element: &DependencyObject, content: &DependencyObject) -> bool {
+    let top = |element: &DependencyObject| {
+        let mut at = element.clone();
+        while let Ok(parent) = VisualTreeHelper::GetParent(&at) {
+            at = parent;
+        }
+        at
+    };
+    top(element) == top(content)
 }
 
 /// The root of what the program drew in the window an element stands in.
@@ -434,6 +760,61 @@ fn walk_from<T>(
         );
     }
     None
+}
+
+/// A document's web view in the window, found by the automation identifier its drawing gave it.
+pub(crate) struct WebView(bindings::WebView2);
+
+impl WebView {
+    /// The web view of the window's content that holds the automation identifier `tag`.
+    pub(crate) fn tagged(tag: &str) -> Option<Self> {
+        tagged(tag)?.cast::<bindings::WebView2>().ok().map(Self)
+    }
+
+    /// Where the web view stands on the window's content, in effective pixels: its left and top
+    /// edges, its width and its height.
+    pub(crate) fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let content = root()?.Content().ok()?;
+        let sized = self.0.cast::<FrameworkElement>().ok()?;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a size on the screen is far inside an `f32`'s range"
+        )]
+        let (width, height) = (
+            sized.ActualWidth().ok()? as f32,
+            sized.ActualHeight().ok()? as f32,
+        );
+        let own = Rect {
+            X: 0.0,
+            Y: 0.0,
+            Width: width,
+            Height: height,
+        };
+        let placed = self
+            .0
+            .cast::<UIElement>()
+            .ok()?
+            .TransformToVisual(&content)
+            .and_then(|transform| transform.TransformBounds(own))
+            .ok()?;
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a place in effective pixels is far inside an `i32`'s range"
+        )]
+        Some((
+            placed.X.round() as i32,
+            placed.Y.round() as i32,
+            placed.Width.round() as i32,
+            placed.Height.round() as i32,
+        ))
+    }
+
+    /// Closes the web view and its engine. Once its control has left the drawing, an engine left
+    /// open keeps the next web view of the process from the window it is drawn in.
+    pub(crate) fn close(&self) {
+        // Nothing is left to tell of a document that has left the drawing.
+        let _ = self.0.Close();
+    }
 }
 
 /// The element of the window's content that holds the automation identifier `tag`.
@@ -709,10 +1090,20 @@ fn viewport(element: &UIElement) -> (f64, f64) {
     least
 }
 
+/// Lays the window's content out now. A scrolling area a drawing mounted has no template applied
+/// until then, so nothing it holds is in the tree to be found or to take the keyboard. Gives
+/// whether it was laid out.
+pub(crate) fn lay_out() -> bool {
+    root()
+        .and_then(|root| root.Content().ok())
+        .is_some_and(|content| content.UpdateLayout().is_ok())
+}
+
 /// Brings the element tagged `tag` into view, where the window's content holds one. The rule is
 /// stated for the scrolling area the layer's `ui` draws, XAML's `ScrollViewer`.
 pub(crate) fn bring_into_view(tag: &str) {
-    let Some(place) = tagged(tag) else {
+    let place = tagged(tag).or_else(|| lay_out().then(|| tagged(tag)).flatten());
+    let Some(place) = place else {
         return;
     };
     // A place the drawing shows for the first time is in the tree but not yet laid out when the
@@ -1003,7 +1394,12 @@ impl Hearing {
         // new root from the next drawing.
         let laid_out = content
             .cast::<FrameworkElement>()
-            .and_then(|content| content.LayoutUpdated(|_, _| seen::laid_out()))
+            .and_then(|content| {
+                content.LayoutUpdated(|_, _| {
+                    seen::laid_out();
+                    deck::laid_out();
+                })
+            })
             .ok();
         Ok(Self {
             content,
@@ -1107,7 +1503,7 @@ pub(crate) fn clicked() -> Paired<Control> {
 /// a click's. Where the queue refuses, the work never runs, and what waits on it stays as it is:
 /// a press stays released, and the wait for a frame ends only at a frame drawn, both of which err
 /// to early.
-fn put(work: impl Fn() + Send + Sync + 'static) {
+pub(crate) fn put(work: impl Fn() + Send + Sync + 'static) {
     let handler = DispatcherQueueHandler::new(move || {
         work();
         Ok(())

@@ -355,15 +355,23 @@ pub(crate) fn moved(at: At) {
 
 /// The keyboard is getting a control: where a key of hers moved it, that is her own move.
 pub(super) fn getting(getting: &GettingFocusEventArgs) {
-    let hers = getting
-        .FocusState()
-        .is_ok_and(|state| state != FocusState::Programmatic && state != FocusState::Unfocused)
-        && getting
-            .InputDevice()
-            .is_ok_and(|device| device == FocusInputDeviceKind::Keyboard);
-    if hers {
+    let (Ok(state), Ok(device)) = (getting.FocusState(), getting.InputDevice()) else {
+        return;
+    };
+    if by_her_key(state, device, super::seen::applying()) {
         moved(clock::key_made());
     }
+}
+
+/// Whether the keyboard came by a key of hers. While a drawing is being applied it did not: where
+/// the drawing takes out what holds the keyboard, Windows moves it on with the state that control
+/// held, as her key would (`Control.cpp` 418-433 at `microsoft-ui-xaml` 7cc6dcc), and that move
+/// is the drawing's.
+fn by_her_key(state: FocusState, device: FocusInputDeviceKind, applying: bool) -> bool {
+    state != FocusState::Programmatic
+        && state != FocusState::Unfocused
+        && device == FocusInputDeviceKind::Keyboard
+        && !applying
 }
 
 /// The keyboard is getting an element.
@@ -516,9 +524,10 @@ impl Typing {
 
 #[cfg(test)]
 mod tests {
-    use super::{ENTER, SPACE, Typing, presses};
+    use super::{ENTER, SPACE, Typing, by_her_key, presses};
     use crate::ahead::{Struck, Window};
     use crate::press::At;
+    use crate::xaml::bindings::{FocusInputDeviceKind, FocusState};
 
     const SEVEN: i32 = 0x37;
     const MADE: At = At(10);
@@ -535,6 +544,41 @@ mod tests {
             window.struck(MADE, *struck);
         }
         window
+    }
+
+    #[test]
+    fn a_key_of_hers_that_moves_the_keyboard_is_her_move() {
+        for state in [FocusState::Keyboard, FocusState::Pointer] {
+            assert!(by_her_key(state, FocusInputDeviceKind::Keyboard, false));
+        }
+    }
+
+    #[test]
+    fn the_move_on_from_what_a_drawing_takes_out_is_not_hers() {
+        assert!(!by_her_key(
+            FocusState::Keyboard,
+            FocusInputDeviceKind::Keyboard,
+            true
+        ));
+    }
+
+    #[test]
+    fn a_move_from_code_or_by_another_device_is_not_a_key_of_hers() {
+        assert!(!by_her_key(
+            FocusState::Programmatic,
+            FocusInputDeviceKind::Keyboard,
+            false
+        ));
+        assert!(!by_her_key(
+            FocusState::Unfocused,
+            FocusInputDeviceKind::Keyboard,
+            false
+        ));
+        assert!(!by_her_key(
+            FocusState::Keyboard,
+            FocusInputDeviceKind::Mouse,
+            false
+        ));
     }
 
     #[test]

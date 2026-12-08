@@ -320,6 +320,16 @@ pub fn copies(content: impl Into<View>, copies: impl IntoIterator<Item = Copied>
     if copies.is_empty() {
         return border;
     }
+    if crate::again::kept() {
+        let copies = Rc::clone(&copies);
+        crate::again::keep(move || {
+            TABLE.with_borrow_mut(|table| {
+                if let Some(table) = table {
+                    table.tag(Rc::clone(&copies));
+                }
+            });
+        });
+    }
     match TABLE.with_borrow_mut(|table| table.as_mut().map(|table| table.tag(copies))) {
         Some(tag) => border.automation_id(&*tag),
         None => border,
