@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/arrive", "examples/brought", "examples/choices", "examples/copies", "examples/counter", "examples/days", "examples/deck", "examples/document", "examples/ended", "examples/fill", "examples/forward", "examples/inside", "examples/keep", "examples/lines", "examples/presses", "examples/reach", "examples/receipts", "examples/removal", "examples/rows", "examples/switch", "examples/tones", "tools/bind"]
 
 [workspace.package]
-version = "0.5.0-alpha.2"
+version = "0.5.0-alpha.3"
 edition = "2024"
 # The release rust-toolchain.toml names, raised with it; or a lower one the crates build on, which
 # the checks build them on and a raise leaves as it is.
@@ -16,11 +16,11 @@ keywords = ["gui", "loop", "effects", "elm", "native"]
 categories = ["gui"]
 
 [workspace.dependencies]
-pamba = { path = "crates/pamba", version = "0.5.0-alpha.2" }
-pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.2" }
-pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.2" }
-pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.2" }
-windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.2" }
+pamba = { path = "crates/pamba", version = "0.5.0-alpha.3" }
+pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.3" }
+pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.3" }
+pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.3" }
+windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.3" }
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
 # and names that release's runtime crates, which the reactor takes already: the six move together.
 windows-bindgen = "0.101.0"
