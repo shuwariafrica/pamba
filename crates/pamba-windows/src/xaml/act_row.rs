@@ -392,9 +392,9 @@ fn patch(
     }
 }
 
-/// A press's handler hands it to the program, found by the row's tag and the act's words at the
-/// press, and sets a toggle, which Windows flips at its press, back to the open state the program
-/// last drew: a press need not be followed by a drawing.
+/// A press's handler hands it to the program, found by the row's tag and the act's words, and sets
+/// a toggle, which Windows flips at its press, back to the open state the program last drew: a
+/// press need not be followed by a drawing.
 fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::Result<()> {
     let (tag, words) = (tag.to_string(), words.to_string());
     // The element lives as long as the row, and the handler with it.
@@ -403,23 +403,28 @@ fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::
 }
 
 fn pressed(tag: &str, words: &str, sender: Option<&IInspectable>) {
-    let (press, open) = ROWS.with_borrow(|rows| {
-        rows.get(tag).map_or((None, None), |held| {
-            (
-                held.presses.get(words).cloned(),
-                held.open.get(words).copied(),
-            )
-        })
-    });
+    let open =
+        ROWS.with_borrow(|rows| rows.get(tag).and_then(|held| held.open.get(words).copied()));
     if let (Some(open), Some(toggle)) = (
         open,
         sender.and_then(|sender| sender.cast::<ToggleButton>().ok()),
     ) {
         let _ = toggle.SetIsChecked(Some(open));
     }
-    if let Some(press) = press {
-        press.call(());
-    }
+    // At the dispatcher's next turn, as the reactor runs a control's click: XAML raises the click
+    // before the root hears the pointer's release or the key's own going down, and a press run
+    // inside it is paired with an older key or none, by whose instant her own press reads as a
+    // move after it and gives up the press's ask.
+    let (tag, words) = (tag.to_owned(), words.to_owned());
+    super::put(move || {
+        let press = ROWS.with_borrow(|rows| {
+            rows.get(tag.as_str())
+                .and_then(|held| held.presses.get(words.as_str()).cloned())
+        });
+        if let Some(press) = press {
+            press.call(());
+        }
+    });
 }
 
 /// The element an act of the row is drawn with.

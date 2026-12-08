@@ -223,7 +223,10 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
         named.as_mut().map_or((0, Vec::new(), false), |named| {
             let told = named.places.end();
             let asks = named.places.asks();
-            let asked = asks != std::mem::replace(&mut named.drawn_asks, asks);
+            // An ask given up since it was made, by her own move, has ended: no drawing follows
+            // it, and what the drawing takes out of the keyboard's way lands by its own rule.
+            let asked =
+                asks != std::mem::replace(&mut named.drawn_asks, asks) && named.places.is_asked();
             (asks, told, asked)
         })
     });
@@ -790,4 +793,39 @@ pub(crate) fn ask_at<K: Hash + Eq + Debug + 'static>(name: K, at: &'static Locat
         before
     });
     tell(replaced, Came::GivenUp);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::Location;
+
+    use super::{ask_at, by_hand, drawing, gone, stands};
+
+    #[derive(Debug, PartialEq, Eq, Hash)]
+    struct Form;
+
+    #[test]
+    fn a_drawing_after_an_ask_waits_for_it() {
+        stands(|| (), |_, _| ());
+        ask_at(Form, Location::caller());
+        let _ = drawing(|| ());
+        assert!(
+            crate::xaml::ask_waits(),
+            "the drawing after the ask did not wait for it"
+        );
+        gone();
+    }
+
+    #[test]
+    fn a_drawing_after_an_ask_given_up_by_her_move_waits_for_nothing() {
+        stands(|| (), |_, _| ());
+        ask_at(Form, Location::caller());
+        assert!(by_hand().is_some(), "her move gave up no ask");
+        let _ = drawing(|| ());
+        assert!(
+            !crate::xaml::ask_waits(),
+            "the drawing waited for an ask her move had given up"
+        );
+        gone();
+    }
 }

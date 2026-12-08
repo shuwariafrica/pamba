@@ -41,6 +41,11 @@ so. -->
   keyboard on nothing.
 - A window that first shows with a beginning nothing drawn holds gives the keyboard where Windows
   was taking it, else its first stop. It left the keyboard on nothing.
+- A press of an act of a row of acts, by the pointer, Enter or Space, keeps the ask its step
+  makes. After a key of hers on another control, a pointer's press on an act gave the ask up, and
+  the keyboard stayed on the control the drawing took out.
+- A step's ask that her own move gives up before its drawing stands no longer keeps the keyboard
+  on a control that drawing takes out: it lands as it would after a drawing that followed no ask.
 
 ## 0.5.0-alpha.2
 
