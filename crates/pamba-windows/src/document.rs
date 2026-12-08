@@ -666,6 +666,36 @@ fn unstarted(error: IntegrationError) -> Unshown {
     }
 }
 
+/// Where a view's ask for its engine stands. The reactor answers an ask after the view has left
+/// the drawing too, so the answer reads this to know whether a view is left to take it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// Not asked.
+    Unasked,
+    /// Asked, with no answer yet.
+    Waiting,
+    /// Answered and not yet taken by the view: given where an engine came.
+    Answered { given: bool },
+    /// Answered and taken by the view, whose step told the answer.
+    Taken { given: bool },
+    /// The view has left the drawing.
+    Left,
+}
+
+/// The step that ends the hosting of a view that leaves the drawing with its ask at `ask`, having
+/// closed its engine where `closed`. None where nothing was asked, or where the view's last step,
+/// a refusal, already ended it.
+fn closing(ask: Ask, closed: bool) -> Option<HostingStep> {
+    if closed {
+        return Some(HostingStep::Closed);
+    }
+    match ask {
+        Ask::Waiting | Ask::Answered { given: false } => Some(HostingStep::Dropped),
+        Ask::Answered { given: true } | Ask::Taken { given: true } => Some(HostingStep::Unclosed),
+        Ask::Unasked | Ask::Taken { given: false } | Ask::Left => None,
+    }
+}
+
 /// A document in a drawing: the engine's control, and the document's own small state.
 struct Shown {
     number: u64,
@@ -680,6 +710,8 @@ struct Shown {
     /// How often the engine has been asked for: once, and once more for each time a document that
     /// could not be shown was given other bytes.
     attempt: u64,
+    /// Where the latest ask for the engine stands, shared with its answer.
+    ask: Rc<Cell<Ask>>,
     core: Option<CoreWebView2>,
     /// The engine's browser process, once the engine has told it.
     process: Option<u32>,
@@ -1176,6 +1208,7 @@ impl Component for Shown {
             tag: Rc::from(format!("pamba-document-{number}")),
             engine: Rc::default(),
             attempt: 0,
+            ask: Rc::new(Cell::new(Ask::Unasked)),
             core: None,
             process: None,
             held: None,
@@ -1222,6 +1255,7 @@ impl Component for Shown {
         let told = context.input().told.clone();
         match message {
             Event::Core(Ok(core)) => {
+                self.ask.set(Ask::Taken { given: true });
                 self.process = core.BrowserProcessId().ok();
                 hosting(
                     self.number,
@@ -1249,6 +1283,7 @@ impl Component for Shown {
                 }
             }
             Event::Core(Err(why)) => {
+                self.ask.set(Ask::Taken { given: false });
                 let code = match &why {
                     Unshown::NoEngine(code) => *code,
                     Unshown::Refused(code) => Some(*code),
@@ -1272,12 +1307,14 @@ impl Component for Shown {
             return Border::new().into();
         }
         let (control, told, number) = (self.control.clone(), context.sender(), self.number);
+        let ask = Rc::clone(&self.ask);
         // The reactor runs this once the control stands in the window, and again for each attempt.
         context.use_effect(
             "pamba-windows: a document's engine",
             self.attempt,
             move || {
                 let answered = told.clone();
+                ask.set(Ask::Waiting);
                 ready_the_engine();
                 hosting(
                     number,
@@ -1289,6 +1326,7 @@ impl Component for Shown {
                         window: crate::beside::window().map_or(0, |window| window as usize),
                     },
                 );
+                let waiting = Rc::clone(&ask);
                 let asked = control.request_core_web_view2(move |core| {
                     let core = match core {
                         Ok(core) => core
@@ -1296,9 +1334,16 @@ impl Component for Shown {
                             .map_err(|error| Unshown::Refused(error.code().0)),
                         Err(error) => Err(unstarted(error)),
                     };
+                    let given = core.is_ok();
+                    if waiting.get() == Ask::Left {
+                        hosting(number, HostingStep::Late { given });
+                        return;
+                    }
+                    waiting.set(Ask::Answered { given });
                     let _ = answered.send(Event::Core(core));
                 });
                 if !asked {
+                    ask.set(Ask::Answered { given: false });
                     let _ = told.send(Event::Core(Err(Unshown::NoEngine(None))));
                 }
                 None
@@ -1334,9 +1379,13 @@ impl Drop for Shown {
         }
         // The task that waits for the engine's next report is let go.
         let _ = self.reports.send(Report::Gone);
-        if let Some(engine) = self.engine.borrow_mut().take() {
+        let ask = self.ask.replace(Ask::Left);
+        let engine = self.engine.borrow_mut().take();
+        if let Some(engine) = &engine {
             engine.close();
-            hosting(self.number, HostingStep::Closed);
+        }
+        if let Some(step) = closing(ask, engine.is_some()) {
+            hosting(self.number, step);
         }
     }
 }
@@ -1346,7 +1395,33 @@ mod tests {
     use windows_reactor::IntegrationError;
 
     use super::bindings::CoreWebView2PrintStatus;
-    use super::{E_FAIL, Unprinted, Unshown, outcome, unstarted};
+    use super::{Ask, E_FAIL, HostingStep, Unprinted, Unshown, closing, outcome, unstarted};
+
+    #[test]
+    fn a_view_that_asked_for_its_engine_ends_its_hosting_with_one_step() {
+        let asks = [
+            Ask::Unasked,
+            Ask::Waiting,
+            Ask::Answered { given: false },
+            Ask::Answered { given: true },
+            Ask::Taken { given: false },
+            Ask::Taken { given: true },
+        ];
+        assert_eq!(
+            asks.map(|ask| closing(ask, false)),
+            [
+                None,
+                Some(HostingStep::Dropped),
+                Some(HostingStep::Dropped),
+                Some(HostingStep::Unclosed),
+                None,
+                Some(HostingStep::Unclosed),
+            ]
+        );
+        for ask in asks {
+            assert_eq!(closing(ask, true), Some(HostingStep::Closed), "{ask:?}");
+        }
+    }
 
     #[test]
     fn a_print_is_answered_by_the_status_the_engine_gives() {

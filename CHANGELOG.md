@@ -23,6 +23,11 @@ so. -->
 - A row of acts whose drawing makes anew the act holding the keyboard keeps the keyboard on the act
   the drawing gives that act's name, else the act of its words, else the act now in its place, else
   the one before, with one move a screen reader hears.
+- A document view that leaves the drawing tells how it left wherever its engine stood, so every
+  view whose engine was asked for and not refused has a closing line: `HostingStep::Closed` where
+  it closed its engine, the new `Dropped` where it left before its engine was given, and the new
+  `Unclosed` where its engine was given but its web view was not found to close. An answer to its
+  ask that comes after it left is told as the new `Late`, saying whether an engine was given.
 
 ## 0.5.0-alpha.2
 

@@ -87,6 +87,17 @@ pub enum HostingStep {
     },
     /// The view left the drawing and closed its engine.
     Closed,
+    /// The view left the drawing before its engine was given.
+    Dropped,
+    /// The view left the drawing with its engine given but its web view, through which the
+    /// engine is closed, not found: Pamba did not close the engine.
+    Unclosed,
+    /// The answer to the view's ask for its engine came after the view had left the drawing,
+    /// with nothing left to close an engine it gives.
+    Late {
+        /// Whether the answer gave an engine.
+        given: bool,
+    },
 }
 
 /// The step at which a view's place and its engine's windows were read.
@@ -213,6 +224,17 @@ impl fmt::Display for HostingStep {
             }
             Self::Failed { kind } => write!(formatter, "an engine process failed, kind {kind}"),
             Self::Closed => formatter.write_str("closed"),
+            Self::Dropped => formatter.write_str("left the drawing before its engine was given"),
+            Self::Unclosed => formatter.write_str(
+                "left the drawing with its engine given and its web view not found, so the engine \
+                 was not closed",
+            ),
+            Self::Late { given: true } => formatter.write_str(
+                "engine given after the view left the drawing, with no view to close it",
+            ),
+            Self::Late { given: false } => {
+                formatter.write_str("engine not given, answered after the view left the drawing")
+            }
         }
     }
 }
@@ -381,6 +403,28 @@ mod tests {
         assert_eq!(
             none.to_string(),
             "when the engine was given the engine's process owned no window"
+        );
+    }
+
+    #[test]
+    fn a_view_that_leaves_unclosed_says_where_its_engine_stood() {
+        let lines = [
+            HostingStep::Dropped,
+            HostingStep::Unclosed,
+            HostingStep::Late { given: true },
+            HostingStep::Late { given: false },
+        ]
+        .map(|step| Hosting { view: 1, step }.to_string());
+        assert_eq!(
+            lines,
+            [
+                "document view 1: left the drawing before its engine was given",
+                "document view 1: left the drawing with its engine given and its web view not \
+                 found, so the engine was not closed",
+                "document view 1: engine given after the view left the drawing, with no view to \
+                 close it",
+                "document view 1: engine not given, answered after the view left the drawing",
+            ]
         );
     }
 
