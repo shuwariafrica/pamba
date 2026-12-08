@@ -216,7 +216,8 @@ Microsoft.UI.Xaml.Controls.WebView2::Close
 
 // A row of acts the layer builds and writes itself, inside a border the drawing gives it: Windows' CommandBar and
 // what it holds, since the reactor makes no toggle press, no element container for a press in Windows' accent, and no
-// act with a menu of its own. Its signs, its open acts' marks and their colours are read from XAML.
+// act with a menu of its own. Its signs, its open acts' marks and their colours are read from XAML. The bar stands at
+// the row's leading edge.
 Microsoft.UI.Xaml.Controls.CommandBar::{CreateInstance, get_SecondaryCommands}
 Microsoft.UI.Xaml.Controls.AppBarButton::{CreateInstance, put_Label, put_Icon, put_Flyout, get_IsInOverflow}
 Microsoft.UI.Xaml.Controls.AppBarToggleButton::{CreateInstance, put_Label, put_Icon, put_DynamicOverflowOrder, get_IsInOverflow}
@@ -233,7 +234,8 @@ Microsoft.UI.Xaml.Controls.Border::{put_Child, get_Child}
 Microsoft.UI.Xaml.Controls.Control::put_IsEnabled
 Microsoft.UI.Xaml.Markup.XamlReader::Load
 Microsoft.UI.Xaml.Automation.AutomationProperties::SetName
-Microsoft.UI.Xaml.FrameworkElement::{get_Name, put_VerticalAlignment}
+Microsoft.UI.Xaml.FrameworkElement::{get_Name, put_VerticalAlignment, put_HorizontalAlignment}
+Microsoft.UI.Xaml.HorizontalAlignment
 Microsoft.UI.Xaml.Controls.Panel::get_Children
 Microsoft.UI.Xaml.Controls.UIElementCollection
 

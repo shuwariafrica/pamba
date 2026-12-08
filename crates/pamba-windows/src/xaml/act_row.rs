@@ -15,8 +15,9 @@ use super::bindings::{
     AppBarButton, AppBarElementContainer, AppBarSeparator, AppBarToggleButton,
     AutomationProperties, Border, ButtonBase, CommandBar, CommandBarDefaultLabelPosition,
     ContentControl, Control, DependencyObject, FocusManager, FocusState, FrameworkElement,
-    ICommandBarElement, IconElement, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, Panel,
-    ToggleButton, UIElement, VerticalAlignment, Visibility, VisualTreeHelper, XamlReader,
+    HorizontalAlignment, ICommandBarElement, IconElement, MenuFlyout, MenuFlyoutItem,
+    MenuFlyoutItemBase, Panel, ToggleButton, UIElement, VerticalAlignment, Visibility,
+    VisualTreeHelper, XamlReader,
 };
 use super::{lay_out, onward, root, seen, tagged, when_reached};
 use crate::acts::{Act, Given, Item, Sign, SignValue, Submenu, Target};
@@ -325,6 +326,11 @@ fn land(
 fn made_bar(tag: &Rc<str>, border: &Border) -> windows_core::Result<CommandBar> {
     let bar = CommandBar::new()?;
     bar.SetDefaultLabelPosition(CommandBarDefaultLabelPosition::Right)?;
+    // Stretched, the bar keeps its acts at its trailing edge, its template's first column taking
+    // the room left. At the leading edge it is laid out as wide as its acts and still folds them
+    // by the width its border offers, since alignment acts only as the bar is arranged.
+    bar.cast::<FrameworkElement>()?
+        .SetHorizontalAlignment(HorizontalAlignment::Left)?;
     border.SetChild(&bar)?;
     let watched = tag.to_string();
     // The row lives as long as its border, and the handler with it.

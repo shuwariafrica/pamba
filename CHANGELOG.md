@@ -33,6 +33,8 @@ so. -->
   the lead and the fixed parts have their widths, and beneath the lead, wrapping, where it does
   not. It moves without being made anew, so the keyboard stays where it was and a screen reader
   reads the parts in the same order.
+- A row of acts starts its acts at its leading edge, as the rest of a pane lays out, where it
+  kept them at its trailing edge; it still folds them by the width it is given.
 
 ## 0.5.0-alpha.2
 

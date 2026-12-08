@@ -1,6 +1,7 @@
 //! A row of acts that folds into its menu by Windows' measure.
 //!
-//! A pane of a width the program sets holds a row of eight acts: Charge foremost, "Add a note",
+//! A pane of a width the program sets holds a heading, "Ways in", where the pane begins, and
+//! beneath it a row of eight acts, which start there too: Charge foremost, "Add a note",
 //! whose press opens and closes its form, "Keep for later", whose press tells the program nothing,
 //! Discount with a place and a name of its own, and "Split payment", whose form the program never
 //! opens. The row's menu holds Void, a line and a Copy
@@ -36,8 +37,8 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, Callback, StackPanel, Symbol, ThemeBrush, Thickness, View, WindowPlacement,
-        WindowVisuals, act, act_row, separator, submenu,
+        Border, Button, Callback, StackPanel, Symbol, TextBlock, ThemeBrush, Thickness, View,
+        WindowPlacement, WindowVisuals, act, act_row, separator, submenu,
     };
     use pamba_windows::{Fault, Messages, Told, Window};
 
@@ -261,7 +262,11 @@ mod shown {
         let pane = Border::new()
             .width(rows.width)
             .background(ThemeBrush::SolidBackground)
-            .content(row(rows, messages));
+            .content(
+                StackPanel::new()
+                    .spacing(8.0)
+                    .children((TextBlock::new().text("Ways in"), row(rows, messages))),
+            );
         let presses = StackPanel::new().spacing(8.0).children((
             press("Wide", Message::Width(900.0), messages),
             press("Middle", Message::Width(500.0), messages),

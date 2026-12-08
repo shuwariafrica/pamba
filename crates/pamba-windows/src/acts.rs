@@ -206,10 +206,10 @@ impl Submenu {
     }
 }
 
-/// A row of acts, each its words beside its sign, in the order given. The row keeps as many acts
-/// in view as its width holds and folds the rest into its own menu, by Windows' measure, again at
-/// each change of its width, her scale or her text size; the menu holds the folded acts in their
-/// order, then the row's own items. Her keyboard stops once at the row and moves among its acts by
+/// A row of acts, each its words beside its sign, in the order given from the row's leading edge.
+/// The row keeps as many acts in view as its width holds and folds the rest into its own menu, by
+/// Windows' measure, again at each change of its width, her scale or her text size; the menu holds
+/// the folded acts in their order, then the row's own items. Her keyboard stops once at the row and moves among its acts by
 /// arrow, as Windows' row has it. A press of an act is handed back as a button's is.
 ///
 /// An act is known by its words, in the row and its menus alike: an act given words that an
