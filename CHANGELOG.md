@@ -39,6 +39,8 @@ so. -->
   refuses while its row is first laid out, is asked again after a pause, as an ask is, until it
   lands or her own move takes the keyboard elsewhere. A window that began at such an act left the
   keyboard on nothing.
+- A window that first shows with a beginning nothing drawn holds gives the keyboard where Windows
+  was taking it, else its first stop. It left the keyboard on nothing.
 
 ## 0.5.0-alpha.2
 

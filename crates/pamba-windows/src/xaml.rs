@@ -511,7 +511,10 @@ fn first_showing(getting: &GettingFocusEventArgs) -> bool {
         // The ask that waited for the window's content to take the keyboard is made now.
         crate::named::took();
     } else {
-        ask_ended(false);
+        // At the dispatcher's next turn: a beginning that holds nothing ends at once, and Windows
+        // refuses every move of the keyboard made inside its getting (0x802B0020), which would
+        // leave it resting on nothing.
+        put(|| ask_ended(false));
     }
     true
 }

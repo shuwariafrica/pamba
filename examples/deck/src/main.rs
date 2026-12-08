@@ -16,7 +16,8 @@
 //! A fifth part, the pay part, is a row of acts drawn anew at each drawing that begins at its act
 //! "Take payment"; "Show pay" and the number 5 bring it forward. A second argument, "visit",
 //! "receipt" or "pay", puts that part in front at the first drawing in place of the day, and "pay"
-//! also makes the window begin at "Take payment"; a third, "navigation", holds the deck in a
+//! also makes the window begin at "Take payment"; "nowhere" keeps the day in front and makes the
+//! window begin at a name no drawing gives; a third, "navigation", holds the deck in a
 //! navigation view's content, whose template comes after the window first takes the keyboard.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -117,8 +118,8 @@ mod shown {
         receipt: Arc<[u8]>,
         /// Whether the deck stands in a navigation view's content.
         navigation: bool,
-        /// Whether the window begins at the pay part's act.
-        begins_at_pay: bool,
+        /// Where the window begins, where the drawing says.
+        begins: Option<Spot>,
     }
 
     #[derive(Clone, Debug)]
@@ -388,10 +389,9 @@ mod shown {
         )
         .title("Deck")
         .on_told(messages.callback(|told: Told| Message::Told(told.to_string())));
-        if desk.begins_at_pay {
-            window.begins_at(Spot::Pay)
-        } else {
-            window
+        match desk.begins {
+            Some(spot) => window.begins_at(spot),
+            None => window,
         }
     }
 
@@ -400,11 +400,17 @@ mod shown {
             .nth(1)
             .map_or_else(|| PathBuf::from("deck.log"), PathBuf::from);
         let mut arguments = std::env::args().skip(2);
-        let front = match arguments.next().as_deref() {
+        let first = arguments.next();
+        let front = match first.as_deref() {
             Some("visit") => Front::Visit,
             Some("receipt") => Front::Receipt,
             Some("pay") => Front::Pay,
             _ => Front::Day,
+        };
+        let begins = match first.as_deref() {
+            Some("pay") => Some(Spot::Pay),
+            Some("nowhere") => Some(Spot::Nowhere),
+            _ => None,
         };
         let desk = Desk {
             front,
@@ -412,7 +418,7 @@ mod shown {
             visit_open: true,
             receipt: Arc::from(RECEIPT.as_bytes()),
             navigation: arguments.next().as_deref() == Some("navigation"),
-            begins_at_pay: front == Front::Pay,
+            begins,
         };
         pamba_windows::run(desk, Vec::new(), Hand { log }, view)
     }
