@@ -46,6 +46,7 @@ mod hold;
 mod host;
 mod keep;
 mod keys;
+mod lines;
 mod named;
 mod press;
 mod printers;

@@ -71,6 +71,7 @@ mod arrival;
 mod calendar;
 pub(crate) mod deck;
 pub(crate) mod fields;
+pub(crate) mod lines;
 pub(crate) mod seen;
 pub(crate) mod typing;
 

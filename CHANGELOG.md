@@ -28,6 +28,11 @@ so. -->
   it closed its engine, the new `Dropped` where it left before its engine was given, and the new
   `Unclosed` where its engine was given but its web view was not found to close. An answer to its
   ask that comes after it left is told as the new `Late`, saying whether an engine was given.
+- `fact_line(lead, fact, fixed)` draws a line whose fact is never cut: the fact stands beside its
+  lead, on one line, where Windows measures that it fits at her font, scale and text size once
+  the lead and the fixed parts have their widths, and beneath the lead, wrapping, where it does
+  not. It moves without being made anew, so the keyboard stays where it was and a screen reader
+  reads the parts in the same order.
 
 ## 0.5.0-alpha.2
 

@@ -236,3 +236,12 @@ Microsoft.UI.Xaml.Automation.AutomationProperties::SetName
 Microsoft.UI.Xaml.FrameworkElement::{get_Name, put_VerticalAlignment}
 Microsoft.UI.Xaml.Controls.Panel::get_Children
 Microsoft.UI.Xaml.Controls.UIElementCollection
+
+// A line's fact: Windows' measure of the fact's words unbounded, against what the line leaves it once its other
+// parts have their widths, read again whenever the line's size changes.
+Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged}
+Microsoft.UI.Xaml.SizeChangedEventHandler
+Microsoft.UI.Xaml.SizeChangedEventArgs::{}
+Microsoft.UI.Xaml.UIElement::{Measure, get_DesiredSize, InvalidateMeasure}
+Microsoft.UI.Xaml.Controls.Grid::get_ColumnSpacing
+Windows.Foundation.Size
