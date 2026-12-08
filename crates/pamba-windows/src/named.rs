@@ -37,7 +37,7 @@ use crate::again;
 /// How many times an ask Windows refuses is made again, where the person's own hand has not given
 /// it up first. With [`PAUSE`] it bounds the wait at about a quarter of a second: Windows shows
 /// what was opened within a frame or two, and a slow computer takes several.
-const RETRIES: u8 = 6;
+pub(crate) const RETRIES: u8 = 6;
 
 /// How long after Windows refuses an ask it is made again: two or three frames, in which a press or
 /// a key of the person's gives it up.
@@ -359,9 +359,10 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
     }
 }
 
-/// The pause after a refused ask is over: the ask is made again, of the control the newest
-/// drawing gives its name, else the place.
+/// The pause after a refused ask or beginning is over: the beginning that waits is asked again,
+/// and the ask is made again, of the control the newest drawing gives its name, else the place.
 pub(crate) fn retry() {
+    crate::xaml::beginning_paused();
     let mut nothing = None;
     let retried = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
@@ -417,7 +418,16 @@ fn ask_again(control: &ElementRef, asked: Asked, laid: bool) {
 /// keyboard. The ask that waits for its drawing, and one that was to be made again, are given up,
 /// since she has gone on from where the step left her. Gives the name of the newest given up.
 pub(crate) fn by_hand() -> Option<Asked> {
+    crate::xaml::beginning_by_hand();
     NAMED.with_borrow_mut(|named| named.as_mut()?.places.give_up())
+}
+
+/// Asks the window to call [`retry`] after a [`PAUSE`], where a window stands on this thread.
+pub(crate) fn pause() {
+    let pause = NAMED.with_borrow(|named| named.as_ref().map(|named| Rc::clone(&named.pause)));
+    if let Some(pause) = pause {
+        pause();
+    }
 }
 
 /// How many asks have been made.

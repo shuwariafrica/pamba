@@ -35,6 +35,10 @@ so. -->
   reads the parts in the same order.
 - A row of acts starts its acts at its leading edge, as the rest of a pane lays out, where it
   kept them at its trailing edge; it still folds them by the width it is given.
+- A window's or a part's beginning that Windows refuses at first, as an act of a row of acts
+  refuses while its row is first laid out, is asked again after a pause, as an ask is, until it
+  lands or her own move takes the keyboard elsewhere. A window that began at such an act left the
+  keyboard on nothing.
 
 ## 0.5.0-alpha.2
 

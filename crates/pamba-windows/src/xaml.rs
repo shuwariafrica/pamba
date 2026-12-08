@@ -465,6 +465,8 @@ thread_local! {
     static INSIDE: RefCell<Option<(Weak<UIElement>, Begins)>> = const { RefCell::new(None) };
     /// Beginnings asked again at the dispatcher's next turn, once the reactor holds what they name.
     static LATER: RefCell<Vec<(Beginning, ElementRef)>> = const { RefCell::new(Vec::new()) };
+    /// The beginning Windows refused, waiting for the pause after which it is asked again.
+    static WAITING: RefCell<Option<(Beginning, ElementRef)>> = const { RefCell::new(None) };
 }
 
 /// The window's first move of the keyboard, to Windows' own first stop, is held back where the
@@ -555,6 +557,7 @@ pub(crate) fn begin_at(
         otherwise: Box::new(otherwise),
         after: Box::new(after),
         again: true,
+        left: crate::named::RETRIES,
     };
     let Some(begin) = begin else {
         beginning.end(false);
@@ -571,18 +574,22 @@ pub(crate) fn begin_at(
     beginning.ask(&reference);
 }
 
-/// A beginning being asked for: what follows it, and whether it may be asked once more.
+/// A beginning being asked for: what follows it, whether it may be asked once more at once, and
+/// how many times more after a pause.
 struct Beginning {
     asking: seen::Asking,
     otherwise: Box<dyn FnOnce()>,
     after: Box<dyn FnOnce()>,
     again: bool,
+    left: u8,
 }
 
 impl Beginning {
     /// Asks the control or the place `begin` refers to for the keyboard. A control the same
     /// drawing mounted may not be held by the reactor yet, and is asked again at the dispatcher's
     /// next turn; one not yet laid out refuses, and is asked again once the content is laid out.
+    /// Refused after that, as an act of a row whose bar was just made is until the bar lays it out,
+    /// it is asked again after a pause, as an ask is ([`crate::named::RETRIES`] times at most).
     fn ask(self, begin: &ElementRef) {
         let pending = Rc::new(RefCell::new(Some((self, begin.clone()))));
         let answered = Rc::clone(&pending);
@@ -595,6 +602,9 @@ impl Beginning {
             } else if std::mem::replace(&mut beginning.again, false) {
                 lay_out();
                 beginning.ask(&begin);
+            } else if let Some(left) = beginning.left.checked_sub(1) {
+                beginning.left = left;
+                beginning.wait(begin);
             } else {
                 beginning.end(false);
             }
@@ -609,13 +619,51 @@ impl Beginning {
         }
     }
 
+    /// Waits for the pause after which `begin` is asked again. A beginning that waited before is
+    /// replaced: the newer drawing says where the keyboard begins, and the older moves nothing.
+    fn wait(self, begin: ElementRef) {
+        let replaced = WAITING.replace(Some((self, begin)));
+        crate::named::pause();
+        if let Some((replaced, _)) = replaced {
+            replaced.quit();
+        }
+    }
+
     fn end(self, landed: bool) {
         INSIDE.set(None);
+        let Self {
+            asking,
+            otherwise,
+            after,
+            ..
+        } = self;
         if !landed {
-            (self.otherwise)();
+            otherwise();
         }
-        drop(self.asking);
-        (self.after)();
+        drop(asking);
+        after();
+    }
+
+    /// What follows the beginning, with the keyboard left where it is.
+    fn quit(self) {
+        let Self { asking, after, .. } = self;
+        drop(asking);
+        after();
+    }
+}
+
+/// The pause after a refused beginning is over: the beginning that waits is asked again.
+pub(crate) fn beginning_paused() {
+    if let Some((beginning, begin)) = WAITING.take() {
+        beginning.ask(&begin);
+    }
+}
+
+/// The person has moved on by her own hand: a beginning that waits is given up, and the keyboard
+/// stays where she took it.
+pub(crate) fn beginning_by_hand() {
+    if let Some((beginning, _)) = WAITING.take() {
+        beginning.end(true);
     }
 }
 
@@ -815,6 +863,7 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
                 otherwise: Box::new(next),
                 after: Box::new(|| {}),
                 again: true,
+                left: crate::named::RETRIES,
             }
             .ask(&reference),
             None => next(),
