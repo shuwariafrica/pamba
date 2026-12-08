@@ -338,9 +338,9 @@ pub struct Document {
 /// take. It is loaded again only when `html` changes: a program that keeps the same `Arc` from
 /// one drawing to the next is compared by the pointer alone.
 ///
-/// The name is the program's own, as for [`named`](crate::named), and is kept as `named` keeps
-/// one: where a drawing gives it to more than one document, the first keeps it and a print of the
-/// name reaches that one, and the program is told of the others as `named` tells.
+/// The name is the program's own, as for [`named`](crate::Nameable::named), and is kept as `named`
+/// keeps one: where a drawing gives it to more than one document, the first keeps it and a print of
+/// the name reaches that one, and the program is told of the others as `named` tells.
 ///
 /// ```no_run
 /// use std::sync::Arc;

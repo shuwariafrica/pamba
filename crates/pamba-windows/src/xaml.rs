@@ -22,6 +22,7 @@
 //! text it made unselectable a weak reference.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::thread::LocalKey;
 
 use windows_core::{EventRevoker, HSTRING, IInspectable, IUnknown, Interface as _, Ref, Weak};
@@ -39,11 +40,12 @@ use self::bindings::{
     GettingFocusEventArgs, KeyEventHandler, KeyRoutedEventArgs, LosingFocusEventArgs, PasswordBox,
     PointerEventHandler, PointerRoutedEventArgs, Popup, RadioButtons, Rect, RichEditBox,
     RichTextBlock, RoutedEvent, RoutedEventArgs, ScrollView, ScrollViewer, TextBlock, TextBox,
-    TypedEventHandler, UIElement, VisualTreeHelper, XamlRoot,
+    TypedEventHandler, UIElement, Visibility, VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
 use crate::copies::Struck;
 use crate::keep::{self, Moved, Place};
+use crate::press::Put;
 use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
 
 #[allow(
@@ -253,11 +255,16 @@ pub(crate) fn when_reached(work: impl FnOnce() + 'static) {
 /// since the keyboard can move before the root is learnt.
 fn leaving(losing: Option<&LosingFocusEventArgs>) {
     let Some(losing) = losing else { return };
-    // While a drawing is applied and its step's ask for the keyboard waits, Windows' own move off
-    // what the drawing takes out is held back: the ask brings the keyboard where the step asked,
-    // and a screen reader hears that move alone. Where the ask comes to nothing, the keyboard goes
-    // where the window begins, else where Windows would have taken it ([`ask_ended`]).
-    if seen::applying() && (crate::named::asked().is_some() || deck::carry_waits()) {
+    // While a row makes its acts anew, Windows' move off one it replaces is held back, and the
+    // row lands the keyboard itself, unless a step's ask waits to.
+    if act_row::patching() && !ASK_COMING.get() {
+        let _ = losing.TryCancel();
+        return;
+    }
+    // While a drawing is applied, Windows' own move off what it takes out is held back: a step's
+    // ask, else a deck's carry, else the rule for what the drawing took out ([`drawing_stood`])
+    // brings the keyboard where it goes, and a screen reader hears that move alone.
+    if seen::applying() || act_row::patching() {
         if losing.TryCancel().unwrap_or(false) {
             let element = |element: windows_core::Result<DependencyObject>| {
                 element
@@ -313,6 +320,135 @@ struct HeldBack {
     to: Option<Weak<UIElement>>,
 }
 
+/// Where in a deck part the control holding the keyboard stands: the part's tag, and the place
+/// of each element on the way down from the part to the control among its parent's children.
+struct Spot {
+    part: Rc<str>,
+    path: Vec<i32>,
+}
+
+/// What held the keyboard as a drawing began: the mark of the layer's that names it, and where it
+/// stood in a deck part.
+#[derive(Default)]
+struct Began {
+    mark: Option<String>,
+    spot: Option<Spot>,
+}
+
+thread_local! {
+    /// What held the keyboard as the drawing being applied began.
+    static BEGAN: RefCell<Began> = RefCell::new(Began::default());
+}
+
+/// A drawing begins: what holds the keyboard is read now, before the drawing changes the window,
+/// for a drawing that takes the holder out. By the time Windows tells of the holder's leaving, the
+/// drawing has taken it from its parent's children, and a list it stood in has closed with its
+/// control. Costs the holder's depth, and in a deck part the places before it among its parent's
+/// children at each step.
+pub(crate) fn drawing_begins() {
+    let began = root()
+        .and_then(|window| {
+            let focused = FocusManager::GetFocusedElementWithRoot(&window)
+                .ok()?
+                .cast::<DependencyObject>()
+                .ok()?;
+            Some(Began {
+                mark: mark_of(&window, &focused),
+                spot: spot_of(focused),
+            })
+        })
+        .unwrap_or_default();
+    BEGAN.set(began);
+}
+
+/// The first mark of the layer's met walking up from `holder` that the drawing standing now gives a
+/// control, where that mark holds the holder: from a list's item to the list that opened it.
+fn mark_of(window: &XamlRoot, holder: &DependencyObject) -> Option<String> {
+    let popups = open_popups(window);
+    let start = holder.clone();
+    let found = climb(start, &popups, |element| {
+        let id = AutomationProperties::GetAutomationId(element)
+            .ok()?
+            .to_string_lossy();
+        let (_, holds) = crate::named::marked(&id)?;
+        Some((holds == crate::named::Holds::Own || element == holder).then_some(id))
+    });
+    match found {
+        Climbed::Found(mark) => mark,
+        Climbed::Outside | Climbed::Flyout => None,
+    }
+}
+
+/// Where `holder` stands in the innermost deck part it stands in, if any. The climb to a part reads
+/// one identifier a step, and the places among siblings are read only where a part is found.
+fn spot_of(holder: DependencyObject) -> Option<Spot> {
+    let mut chain = vec![holder];
+    let part = loop {
+        let at = chain.last()?;
+        if let Some(part) = deck::part_tag_of(at) {
+            break part;
+        }
+        let parent = VisualTreeHelper::GetParent(at).ok()?;
+        chain.push(parent);
+    };
+    let path = chain
+        .windows(2)
+        .rev()
+        .map(|pair| {
+            let [child, parent] = pair else { return None };
+            let count = VisualTreeHelper::GetChildrenCount(parent).ok()?;
+            (0..count).find(|&index| {
+                VisualTreeHelper::GetChild(parent, index).is_ok_and(|found| found == *child)
+            })
+        })
+        .collect::<Option<Vec<i32>>>()?;
+    Some(Spot { part, path })
+}
+
+/// Which of `stops`, each by its place in the part and in the part's tree order, the keyboard goes
+/// to from a holder that stood at `spot` and was taken out: the first at or after it, where
+/// `after`, else the last before it. A place compares by its path down the tree, so a stop that
+/// holds the spot comes before it.
+fn nearest(stops: &[Vec<i32>], spot: &[i32], after: bool) -> Option<usize> {
+    if after {
+        stops.iter().position(|stop| stop.as_slice() >= spot)
+    } else {
+        stops.iter().rposition(|stop| stop.as_slice() < spot)
+    }
+}
+
+/// The stops of the deck part tagged `part`, each with its place, in the tree's order: the
+/// controls that are Tab stops, take input and are shown.
+fn stops_in(part: &str) -> Vec<(Vec<i32>, UIElement)> {
+    let Some(top) = tagged(part).and_then(|part| part.cast::<DependencyObject>().ok()) else {
+        return Vec::new();
+    };
+    let mut stops = Vec::new();
+    let mut ahead = vec![(top, Vec::new())];
+    while let Some((element, path)) = ahead.pop() {
+        let stop = element.cast::<XamlControl>().ok().filter(|control| {
+            control.IsTabStop().unwrap_or(false)
+                && control.IsEnabled().unwrap_or(false)
+                && control
+                    .cast::<UIElement>()
+                    .and_then(|element| element.Visibility())
+                    .is_ok_and(|shown| shown == Visibility::Visible)
+        });
+        if let Some(stop) = stop.and_then(|stop| stop.cast::<UIElement>().ok()) {
+            stops.push((path.clone(), stop));
+        }
+        let count = VisualTreeHelper::GetChildrenCount(&element).unwrap_or(0);
+        // Pushed last child first, so that the first child is the next taken.
+        for index in (0..count).rev() {
+            if let Ok(child) = VisualTreeHelper::GetChild(&element, index) {
+                let mut down = path.clone();
+                down.push(index);
+                ahead.push((child, down));
+            }
+        }
+    }
+    stops
+}
 thread_local! {
     static HELD_BACK: RefCell<Option<HeldBack>> = const { RefCell::new(None) };
     /// Whether a drawing has followed a step's ask that has not ended yet.
@@ -447,8 +583,8 @@ impl Beginning {
     /// drawing mounted may not be held by the reactor yet, and is asked again at the dispatcher's
     /// next turn; one not yet laid out refuses, and is asked again once the content is laid out.
     fn ask(self, begin: &ElementRef) {
-        let pending = std::rc::Rc::new(RefCell::new(Some((self, begin.clone()))));
-        let answered = std::rc::Rc::clone(&pending);
+        let pending = Rc::new(RefCell::new(Some((self, begin.clone()))));
+        let answered = Rc::clone(&pending);
         let queued = crate::named::request(begin, move |took| {
             let Some((mut beginning, begin)) = answered.borrow_mut().take() else {
                 return;
@@ -540,24 +676,32 @@ pub(crate) fn ask_ended(arrived: bool) {
     let Some(content) = window.Content().ok() else {
         return;
     };
-    // XAML still names the holder the drawing took out as focused, since its leaving was held
-    // back: the keyboard holds nothing while that is so.
-    let focused = FocusManager::GetFocusedElementWithRoot(&window)
-        .ok()
-        .and_then(|focused| focused.cast::<DependencyObject>().ok());
-    let holds_nothing = focused.is_none_or(|focused| {
-        held.from
-            .as_ref()
-            .and_then(|from| from.cast::<DependencyObject>().ok())
-            .zip(content.cast::<DependencyObject>().ok())
-            .is_some_and(|(from, content)| from == focused && !still_drawn(&from, &content))
-    });
-    if !holds_nothing {
+    if !holds_nothing(&window, &content, held.from.as_ref()) {
         return;
     }
     let asking = seen::asking();
-    let to = held.to;
-    let onward = move || {
+    let onward = onward(held.to, content);
+    let begin = BEGIN.with_borrow(Clone::clone);
+    begin_at(begin.as_ref(), None, asking, onward, || {});
+}
+
+/// Whether the keyboard holds nothing in the window: XAML names nothing as focused, or still names
+/// `from`, the holder a drawing took out, since its leaving was held back.
+fn holds_nothing(window: &XamlRoot, content: &UIElement, from: Option<&UIElement>) -> bool {
+    let focused = FocusManager::GetFocusedElementWithRoot(window)
+        .ok()
+        .and_then(|focused| focused.cast::<DependencyObject>().ok());
+    focused.is_none_or(|focused| {
+        from.and_then(|from| from.cast::<DependencyObject>().ok())
+            .zip(content.cast::<DependencyObject>().ok())
+            .is_some_and(|(from, content)| from == focused && !still_drawn(&from, &content))
+    })
+}
+
+/// Windows' own move: to where it was taking the keyboard, else to the window's first stop, so
+/// that the keyboard never rests on nothing.
+fn onward(to: Option<Weak<UIElement>>, content: UIElement) -> impl FnOnce() + 'static {
+    move || {
         let took = to
             .and_then(|to| to.upgrade())
             .is_some_and(|to| to.Focus(FocusState::Programmatic).unwrap_or(false));
@@ -567,9 +711,166 @@ pub(crate) fn ask_ended(arrived: bool) {
                 .and_then(|first| first.cast::<UIElement>().ok())
                 .map(|first| first.Focus(FocusState::Programmatic));
         }
+    }
+}
+
+/// Where the keyboard goes when a drawing takes out what holds it and nothing else asks for it, in
+/// the order each is tried, each where the newest drawing holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Landing {
+    /// The control the drawing gives the name the holder had.
+    Named,
+    /// Where the window begins.
+    WindowBegins,
+    /// Where the part in front of the holder's deck begins, else its first stop.
+    FrontPart,
+    /// The first stop after the holder in the part it stood in that still stands there.
+    NextInPart,
+    /// The nearest stop before the holder in the part it stood in that still stands there.
+    PreviousInPart,
+    /// Where the part the holder stood in begins, else its first stop.
+    HolderPart,
+    /// Where Windows was taking it.
+    Windows,
+}
+
+/// The landings tried, in order, for a holder the keyboard came to as `put` says: one the program
+/// put it on goes where the program begins her again; one she brought it to herself stays in the
+/// part she works in.
+fn landings(put: Option<Put>) -> &'static [Landing] {
+    match put {
+        Some(Put::Her) => &[
+            Landing::Named,
+            Landing::NextInPart,
+            Landing::PreviousInPart,
+            Landing::HolderPart,
+            Landing::WindowBegins,
+            Landing::Windows,
+        ],
+        Some(Put::Step | Put::News) | None => &[
+            Landing::Named,
+            Landing::WindowBegins,
+            Landing::FrontPart,
+            Landing::Windows,
+        ],
+    }
+}
+
+/// What a drawing took out of what held the keyboard, for its landings.
+struct Left {
+    content: UIElement,
+    from: Option<UIElement>,
+    to: Option<Weak<UIElement>>,
+    began: Began,
+}
+
+/// A drawing stands. Where it took out what held the keyboard, and no step's ask or deck's carry
+/// waits to take the keyboard, the keyboard lands by the [`landings`] for how it came there:
+/// Windows' move off the holder was held back while the drawing was applied, so a screen reader
+/// hears this move alone.
+pub(crate) fn drawing_stood() {
+    if ASK_COMING.get() || deck::carry_waits() {
+        return;
+    }
+    let Some(held) = HELD_BACK.take() else {
+        return;
     };
-    let begin = BEGIN.with_borrow(Clone::clone);
-    begin_at(begin.as_ref(), None, asking, onward, || {});
+    let Some(window) = root() else { return };
+    let Some(content) = window.Content().ok() else {
+        return;
+    };
+    if !holds_nothing(&window, &content, held.from.as_ref()) {
+        return;
+    }
+    let left = Rc::new(Left {
+        content,
+        from: held.from,
+        to: held.to,
+        began: BEGAN.take(),
+    });
+    land(&left, landings(seen::keyboard_put()));
+}
+
+/// Tries the first of `landings`, and the rest in order where it does not land.
+fn land(left: &Rc<Left>, landings: &'static [Landing]) {
+    let Some((landing, rest)) = landings.split_first() else {
+        return;
+    };
+    let next = {
+        let left = Rc::clone(left);
+        move || land(&left, rest)
+    };
+    let holder_part = || left.from.as_ref().and_then(deck::part_of);
+    match landing {
+        Landing::Named => match left
+            .began
+            .mark
+            .as_deref()
+            .and_then(crate::named::marked)
+            .map(|(reference, _)| reference)
+        {
+            Some(reference) => Beginning {
+                asking: seen::asking(),
+                otherwise: Box::new(next),
+                after: Box::new(|| {}),
+                again: true,
+            }
+            .ask(&reference),
+            None => next(),
+        },
+        Landing::WindowBegins => {
+            let begin = BEGIN.with_borrow(Clone::clone);
+            match begin {
+                Some(begin) => begin_at(Some(&begin), None, seen::asking(), next, || {}),
+                None => next(),
+            }
+        }
+        Landing::FrontPart => {
+            let part = holder_part().map(|(tag, _)| tag);
+            match deck::front(part.as_deref()) {
+                Some(front) => part_begins(&front, next),
+                None => next(),
+            }
+        }
+        Landing::NextInPart | Landing::PreviousInPart => {
+            let took = left.began.spot.as_ref().is_some_and(|spot| {
+                let stops = stops_in(&spot.part);
+                let places: Vec<Vec<i32>> = stops.iter().map(|(place, _)| place.clone()).collect();
+                let asking = seen::asking();
+                let took = nearest(&places, &spot.path, *landing == Landing::NextInPart)
+                    .and_then(|at| stops.get(at))
+                    .is_some_and(|(_, stop)| stop.Focus(FocusState::Programmatic).unwrap_or(false));
+                drop(asking);
+                took
+            });
+            if !took {
+                next();
+            }
+        }
+        Landing::HolderPart => match holder_part() {
+            Some(part) => part_begins(&part, next),
+            None => next(),
+        },
+        Landing::Windows => onward(left.to.clone(), left.content.clone())(),
+    }
+}
+
+/// Takes the keyboard to where the part `part` begins, else to its first stop, else by `otherwise`.
+fn part_begins((tag, part): &(Rc<str>, UIElement), otherwise: impl FnOnce() + 'static) {
+    let begin = deck::beginning_of(tag);
+    let first = {
+        let part = part.clone();
+        move || {
+            let took = FocusManager::FindFirstFocusableElement(&part)
+                .ok()
+                .and_then(|first| first.cast::<UIElement>().ok())
+                .is_some_and(|first| first.Focus(FocusState::Programmatic).unwrap_or(false));
+            if !took {
+                otherwise();
+            }
+        }
+    };
+    begin_at(begin.as_ref(), Some(part), seen::asking(), first, || {});
 }
 
 /// Whether `element` still stands in the window `content` is drawn in: both reach the same top of
@@ -1591,4 +1892,74 @@ pub(crate) fn counts() -> Counts {
 /// ran first.
 pub(crate) fn news_counts() -> Counts {
     Wait::News.get().counts()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Landing, Put, landings, nearest};
+
+    #[test]
+    fn a_holder_taken_out_lands_on_the_first_stop_at_its_place_else_the_last_before_it() {
+        // Card 1, card 2 and card 4 of a list, card 3 having stood at [0, 2] and gone; a
+        // control holding the list stands before them all.
+        let stops = [vec![], vec![0, 0], vec![0, 1], vec![0, 2], vec![1]];
+        let spot = [0, 2];
+        assert_eq!(
+            nearest(&stops, &spot, true),
+            Some(3),
+            "the stop now at its place"
+        );
+        assert_eq!(
+            nearest(&stops, &spot, false),
+            Some(2),
+            "the last stop before it"
+        );
+        assert_eq!(
+            nearest(&stops[..3], &spot, true),
+            None,
+            "nothing stands at or after the last stop's place"
+        );
+        assert_eq!(
+            nearest(&[vec![0, 2, 1]], &[0, 2], true),
+            Some(0),
+            "a stop inside what stands at its place comes at or after it"
+        );
+        assert_eq!(
+            nearest(&[vec![0]], &[0, 2], false),
+            Some(0),
+            "a stop holding its place comes before it"
+        );
+    }
+
+    #[test]
+    fn a_holder_the_program_put_the_keyboard_on_lands_on_its_name_else_where_the_program_begins() {
+        let program = [
+            Landing::Named,
+            Landing::WindowBegins,
+            Landing::FrontPart,
+            Landing::Windows,
+        ];
+        assert_eq!(landings(Some(Put::Step)), program);
+        assert_eq!(landings(Some(Put::News)), program);
+        assert_eq!(
+            landings(None),
+            program,
+            "a keyboard no move of which was heard is where the window put it"
+        );
+    }
+
+    #[test]
+    fn a_holder_she_brought_the_keyboard_to_lands_on_its_name_else_in_the_part_she_works_in() {
+        assert_eq!(
+            landings(Some(Put::Her)),
+            [
+                Landing::Named,
+                Landing::NextInPart,
+                Landing::PreviousInPart,
+                Landing::HolderPart,
+                Landing::WindowBegins,
+                Landing::Windows,
+            ]
+        );
+    }
 }

@@ -295,6 +295,11 @@ pub(crate) fn asking() -> Asking {
     }
 }
 
+/// What put the keyboard where it stands, where a move of it has been heard.
+pub(crate) fn keyboard_put() -> Option<Put> {
+    SEEN.with_borrow(|seen| seen.keyboard.map(|came| came.by))
+}
+
 /// Whether a drawing is being applied: begun, and not yet standing.
 pub(crate) fn applying() -> bool {
     SEEN.with_borrow(|seen| seen.applying)

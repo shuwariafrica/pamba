@@ -124,6 +124,9 @@ Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_Sel
 // element with the state of the input before.
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_OldFocusedElement
 Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
+// A drawing that takes out what she brought the keyboard to sends it to the stop after it in her part, read while
+// the holder still stands there.
+Microsoft.UI.Xaml.Controls.Control::get_IsTabStop
 Microsoft.UI.Xaml.UIElement::{get_Visibility, put_Visibility}
 Microsoft.UI.Xaml.Visibility
 

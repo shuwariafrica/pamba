@@ -836,6 +836,7 @@ where
         // stands: in between, XAML moves the keyboard on from what the drawing disabled or
         // collapsed.
         xaml::seen::drawing();
+        xaml::drawing_begins();
         let messages = Messages {
             sender: Some(context.sender()),
             news: self.news,
@@ -849,13 +850,14 @@ where
         } = drawn(|| (self.view)(self.running.program(), &messages));
         self.drawings.set(self.drawings.get().wrapping_add(1));
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
-        // press held for it.
+        // press held for it, and the keyboard lands off what the drawing took out.
         context.use_effect(
             "pamba-windows: the fields a drawing took out",
             self.drawings.get(),
             || {
                 xaml::fields::drawn();
                 xaml::seen::drawn();
+                xaml::drawing_stood();
                 None
             },
         );
@@ -996,7 +998,7 @@ where
 ///
 /// ```
 /// use pamba_windows::ui::{Button, StackPanel};
-/// use pamba_windows::{Messages, Window, named, slips};
+/// use pamba_windows::{Messages, Nameable as _, Window, slips};
 ///
 /// #[derive(Clone, Copy)]
 /// enum Basket {
@@ -1005,12 +1007,12 @@ where
 /// }
 ///
 /// fn view(basket: &Basket, _: &Messages<()>) -> Window {
-///     let pay = Button::new().content("Pay").element_ref(&named("pay"));
+///     let pay = Button::new().content("Pay").named("pay");
 ///     match basket {
 ///         Basket::Empty => Window::new(pay),
 ///         Basket::Full => {
-///             let clear = Button::new().content("Clear").element_ref(&named("clear"));
-///             Window::new(StackPanel::new().children([pay.into(), clear.into()]))
+///             let clear = Button::new().content("Clear").named("clear");
+///             Window::new(StackPanel::new().children([pay, clear]))
 ///         }
 ///     }
 /// }
@@ -1035,12 +1037,12 @@ pub fn slips<P, M: 'static>(
 /// ```
 /// use pamba::Slip;
 /// use pamba_windows::ui::{Border, Button, StackPanel};
-/// use pamba_windows::{Messages, Window, named, place, slips_asking};
+/// use pamba_windows::{Messages, Nameable as _, Window, place, slips_asking};
 ///
 /// fn view(_: &(), _: &Messages<()>) -> Window {
-///     let pay = Button::new().content("Pay").element_ref(&named("pay"));
+///     let pay = Button::new().content("Pay").named("pay");
 ///     let till = place("till", Border::new());
-///     Window::new(StackPanel::new().children([pay.into(), till.into()]))
+///     Window::new(StackPanel::new().children([pay, till.into()]))
 /// }
 ///
 /// // A control and a place each hold an ask.
@@ -1126,33 +1128,35 @@ mod tests {
     use pamba::{GivenTo, Refused, Slip};
     use windows_reactor::{
         Border, Button, Callback, Grid, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel,
-        TextBlock, Thickness, View, WindowVisuals,
+        TextBlock, TextBox, Thickness, View, WindowVisuals,
     };
 
     use super::{Messages, slips};
     use crate::deck::{Part, deck};
     use crate::document::document;
     use crate::keys::{self, keyed};
-    use crate::named::{self, named};
+    use crate::named::{self, Nameable as _};
     use crate::told::Told;
     use crate::window::Window;
 
-    fn buttons(references: &[windows_reactor::ElementRef]) -> Window {
-        let buttons: Vec<View> = references
-            .iter()
-            .map(|reference| Button::new().content("Pay").element_ref(reference).into())
-            .collect();
+    fn buttons(buttons: Vec<View>) -> Window {
         Window::new(StackPanel::new().children(buttons))
+    }
+
+    /// A press called `name`.
+    #[track_caller]
+    fn press(name: &'static str) -> View {
+        Button::new().content("Pay").named(name)
     }
 
     #[test]
     fn a_name_given_to_two_buttons_is_told_at_the_lines_that_gave_it() {
         let lines = Cell::new((0, 0));
         let slipped = slips(&(), |(), _: &Messages<()>| {
-            let (first, at_first) = (named("pay"), line!());
-            let (again, at_again) = (named("pay"), line!());
+            let (first, at_first) = (press("pay"), line!());
+            let (again, at_again) = (press("pay"), line!());
             lines.set((at_first, at_again));
-            buttons(&[first, again])
+            buttons(vec![first, again])
         });
         let [Slip::GivenTwice(twice)] = slipped.as_slice() else {
             panic!("one name was given twice, and nothing else slipped: {slipped:?}");
@@ -1257,7 +1261,7 @@ mod tests {
     #[test]
     fn a_drawing_that_gives_each_name_once_slips_on_nothing() {
         let slipped = slips(&(), |(), _: &Messages<()>| {
-            buttons(&[named("pay"), named("clear")])
+            buttons(vec![press("pay"), press("clear")])
         });
         assert_eq!(slipped, []);
     }
@@ -1268,8 +1272,8 @@ mod tests {
             Window::new(
                 Button::new()
                     .content("Pay")
-                    .element_ref(&named("pay"))
-                    .on_click(messages.press(())),
+                    .on_click(messages.press(()))
+                    .named("pay"),
             )
         });
         assert_eq!(slipped, []);
@@ -1280,7 +1284,7 @@ mod tests {
         let called = Rc::new(Cell::new(0_u32));
         let calls = Rc::clone(&called);
         let slipped = slips(&(), |(), _: &Messages<()>| {
-            buttons(&[named("pay"), named("pay")]).on_told(Callback::new(move |_: Told| {
+            buttons(vec![press("pay"), press("pay")]).on_told(Callback::new(move |_: Told| {
                 calls.set(calls.get() + 1);
             }))
         });
@@ -1291,17 +1295,21 @@ mod tests {
     #[test]
     fn a_drawing_with_no_window_leaves_the_standing_window_s_names_and_asks() {
         named::stands(|| (), |_, _| ());
-        let (kept, asks, _) = named::drawing(|| named("pay"));
+        let pay = || {
+            let _ = press("pay");
+            named::reference(&"pay")
+        };
+        let (kept, asks, _) = named::drawing(pay);
         named::focus("pay");
         let slipped = slips(&(), |(), _: &Messages<()>| {
             named::focus("clear");
-            buttons(&[named("pay"), named("pay"), named("clear")])
+            buttons(vec![press("pay"), press("pay"), press("clear")])
         });
         assert_eq!(slipped.len(), 1, "the drawing's slips: {slipped:?}");
-        let (again, asks_after, slipped) = named::drawing(|| named("pay"));
+        let (again, asks_after, slipped) = named::drawing(pay);
         named::gone();
         assert!(
-            again == kept,
+            again.is_some() && again == kept,
             "the standing window's name lost its reference"
         );
         assert_eq!(
@@ -1313,6 +1321,88 @@ mod tests {
             slipped,
             [],
             "the standing window was told of another drawing's slips"
+        );
+    }
+
+    /// The mark the layer gave the control called `name` in the newest drawing, read back by the
+    /// reference that name holds.
+    fn mark_of(name: &'static str, marks: u64) -> Option<(String, named::Holds)> {
+        let reference = named::reference(&name)?;
+        (1..=marks).find_map(|number| {
+            let mark = format!("pamba.named.{number}");
+            named::marked(&mark)
+                .filter(|(marked, _)| *marked == reference)
+                .map(|(_, holds)| (mark, holds))
+        })
+    }
+
+    #[test]
+    fn a_name_keeps_its_mark_from_drawing_to_drawing_and_the_mark_finds_the_newest_control() {
+        named::stands(|| (), |_, _| ());
+        let draw = || {
+            let _ = TextBox::new().named("phone");
+            let _ = Border::new().named("summary");
+            (mark_of("phone", 8), mark_of("summary", 8))
+        };
+        let (first, _, _) = named::drawing(draw);
+        let (again, _, _) = named::drawing(draw);
+        named::gone();
+        let (Some((phone, phone_holds)), Some((summary, summary_holds))) = first else {
+            panic!("a named control holds no mark: {first:?}");
+        };
+        assert_ne!(phone, summary, "two names share one mark");
+        assert_eq!(
+            again,
+            (
+                Some((phone, named::Holds::Own)),
+                Some((summary, named::Holds::Content))
+            ),
+            "a name's mark changed from one drawing to the next, or no longer finds its control"
+        );
+        assert_eq!(
+            (phone_holds, summary_holds),
+            (named::Holds::Own, named::Holds::Content),
+            "a field's mark holds what its template draws, a border's only itself"
+        );
+    }
+
+    #[test]
+    fn a_mark_finds_nothing_once_a_drawing_gives_its_name_to_no_control() {
+        named::stands(|| (), |_, _| ());
+        let (given, _, _) = named::drawing(|| {
+            let _ = press("pay");
+            mark_of("pay", 4)
+        });
+        let ((), _, _) = named::drawing(|| ());
+        let Some((mark, _)) = given else {
+            named::gone();
+            panic!("a named control holds no mark");
+        };
+        let found = named::marked(&mark);
+        named::gone();
+        assert!(
+            found.is_none(),
+            "a drawing that gives the name to nothing still finds a control by its mark"
+        );
+    }
+
+    #[test]
+    fn a_second_control_given_a_name_carries_a_mark_of_its_own() {
+        named::stands(|| (), |_, _| ());
+        let (marks, _, _) = named::drawing(|| {
+            let _ = press("pay");
+            let _ = press("pay");
+            let kept = named::reference(&"pay");
+            (1..=4)
+                .filter_map(|number| named::marked(&format!("pamba.named.{number}")))
+                .map(|(reference, _)| Some(reference) == kept)
+                .collect::<Vec<_>>()
+        });
+        named::gone();
+        assert_eq!(
+            marks,
+            [true, false],
+            "the second control's mark finds the name's control, which the first keeps"
         );
     }
 

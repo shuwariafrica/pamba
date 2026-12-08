@@ -68,7 +68,7 @@ mod shown {
         StackPanel, TextBlock, TextBox, Thickness, TitleBar, View, WindowPlacement, WindowVisuals,
         keyed,
     };
-    use pamba_windows::{Fault, Messages, Told, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Told, Window};
 
     /// How long after its press a later ask is made.
     const ASK_AFTER: Duration = Duration::from_secs(2);
@@ -331,9 +331,7 @@ mod shown {
                 .into(),
             StackPanel::new()
                 .children(vec![
-                    field("The named field")
-                        .element_ref(&pamba_windows::named(Name::Shared))
-                        .into(),
+                    field("The named field").named(Name::Shared),
                     pamba_windows::place(Name::Shared, field("The field in the place")).into(),
                 ])
                 .into(),
@@ -392,16 +390,8 @@ mod shown {
                 Message::Ask(Name::GivenTwice),
                 messages,
             ));
-            places.push(
-                field("The first given the name")
-                    .element_ref(&pamba_windows::named(Name::GivenTwice))
-                    .into(),
-            );
-            places.push(
-                field("The second given the name")
-                    .element_ref(&pamba_windows::named(Name::GivenTwice))
-                    .into(),
-            );
+            places.push(field("The first given the name").named(Name::GivenTwice));
+            places.push(field("The second given the name").named(Name::GivenTwice));
         }
         if names == Names::KeyedTwice {
             let (edit, rows) = keyed_twice(messages);

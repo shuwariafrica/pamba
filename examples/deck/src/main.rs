@@ -44,7 +44,7 @@ mod shown {
         NavigationViewPaneDisplayMode, Orientation, Part, ScrollViewer, StackPanel, TextBox,
         Thickness, View, deck,
     };
-    use pamba_windows::{Fault, Messages, Told, Unshown, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Told, Unshown, Window};
 
     const RECEIPT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
         <title>Receipt 0042</title></head><body><h1>Receipt 0042</h1>\
@@ -281,14 +281,12 @@ mod shown {
                 TextBox::new()
                     .width(300.0)
                     .automation_name("Words")
-                    .element_ref(&pamba_windows::named(Spot::Words))
-                    .into(),
+                    .named(Spot::Words),
                 Button::new()
                     .automation_name("Mark finished")
-                    .element_ref(&pamba_windows::named(Spot::Mark))
                     .on_click(messages.press(Message::Show(Front::Day)))
                     .content("Mark finished")
-                    .into(),
+                    .named(Spot::Mark),
                 press(messages, "Close".to_owned(), Message::Close),
                 next(messages, Front::Visit),
             ])

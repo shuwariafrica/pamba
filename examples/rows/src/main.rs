@@ -210,7 +210,7 @@ mod shown {
             act(discount, messages.press(Message::Act("Discount")))
                 .sign(pamba_windows::ui::Sign::glyph('\u{E8EC}'))
                 .automation_name("Discount, Sale")
-                .element_ref(&pamba_windows::named(Place::Discount)),
+                .named(Place::Discount),
             act("Hold sale", messages.press(Message::Act("Hold sale"))).sign(Symbol::Pause),
             // Its form is never opened here: a press of it is handed back and the act stays closed.
             act(
@@ -244,7 +244,7 @@ mod shown {
                     .into(),
                 ]),
             )
-            .menu_mark(&pamba_windows::named(Place::Mark))
+            .menu_mark(Place::Mark)
             .automation_name("Sale")
             .into()
     }

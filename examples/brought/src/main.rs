@@ -36,7 +36,7 @@ mod shown {
         Border, Button, Grid, Orientation, ScrollViewer, StackPanel, TextBlock, Thickness,
         VerticalAlignment, View,
     };
-    use pamba_windows::{Fault, Messages, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Window};
 
     const HOUR: f64 = 80.0;
 
@@ -166,9 +166,8 @@ mod shown {
                 Button::new()
                     .automation_name("Away")
                     .on_click(messages.message(Message::Away))
-                    .element_ref(&pamba_windows::named(Place::Away))
                     .content("Away")
-                    .into(),
+                    .named(Place::Away),
                 press("Back", Message::Back),
                 press("Online", Message::Back),
             ]);
@@ -179,8 +178,8 @@ mod shown {
                 .content(
                     Button::new()
                         .automation_name("Mark finished")
-                        .element_ref(&pamba_windows::named(Place::Next))
-                        .content("Mark finished"),
+                        .content("Mark finished")
+                        .named(Place::Next),
                 )
                 .into()
         } else if day.shown {
@@ -212,9 +211,8 @@ mod shown {
                     Button::new()
                         .automation_name("Card")
                         .on_click(messages.message(Message::Open))
-                        .element_ref(&pamba_windows::named(Place::Card))
                         .content("Card")
-                        .into(),
+                        .named(Place::Card),
                     press("Card asking nowhere", Message::OpenNowhere),
                     press(
                         "Card asking nowhere, beginning nowhere",

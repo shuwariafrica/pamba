@@ -51,14 +51,16 @@ impl Window {
         }
     }
 
-    /// Where the keyboard begins: the program's foremost act in what is in front, or its mark
-    /// for more, by the name its drawing gives that control with [`named`](crate::named) or that
-    /// place with [`place`](crate::place), as each drawing has it. The keyboard goes there when
-    /// the window first shows with no step's ask waiting, and when a step's ask comes to nothing
-    /// in a drawing that took out the control holding the keyboard. Where the drawing gives the
-    /// name to nothing, the keyboard goes on to the stop after that control, else to the window's
-    /// first stop, and the program is told, at that moment, of a
-    /// [`BeginningNotDrawn`](pamba::BeginningNotDrawn).
+    /// Where the keyboard begins: the program's foremost act in what is in front, or its mark for
+    /// more, by the name its drawing gives that control with [`named`](crate::Nameable::named) or
+    /// that place with [`place`](crate::place), as each drawing has it. The keyboard goes there
+    /// when the window first shows with no step's ask waiting; when a step's ask comes to nothing
+    /// in a drawing that took out the control holding the keyboard; and when a drawing with no ask
+    /// waiting takes out that control and gives its name to no other, where the program put the
+    /// keyboard on it, or where she brought the keyboard there herself and the part of a deck she
+    /// worked in no longer begins her anywhere. Where the drawing gives the name to nothing, the
+    /// keyboard goes on to the stop after that control, else to the window's first stop, and the
+    /// program is told, at that moment, of a [`BeginningNotDrawn`](pamba::BeginningNotDrawn).
     #[track_caller]
     #[must_use]
     pub fn begins_at<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {

@@ -245,7 +245,7 @@ mod shown {
     fn group(choices: &Choices, messages: &Messages<Message>) -> (View, String) {
         let group = choice_group(offered(choices.offer))
             .automation_name("Payment")
-            .element_ref(&pamba_windows::named(Place::Payment))
+            .named(Place::Payment)
             .on_chosen(messages.callback(Message::Chosen));
         match group.choosing(choices.held) {
             Ok(group) => (group.into(), format!("Held: {:?}", choices.held)),

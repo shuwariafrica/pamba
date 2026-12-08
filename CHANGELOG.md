@@ -5,6 +5,25 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.3
+
+- A control is named by `control.named(name)`, a method of the new sealed trait `Nameable`, which
+  every kind that takes a reference implements; it replaces `named(name)` and `element_ref`. It
+  is the last call of the control's chain and gives back a `View`. The control's automation
+  identifier is Pamba's: one written before is replaced. An act, a row, a row's menu mark and a
+  choice group take their names by `Act::named`, `ActRow::named`, `ActRow::menu_mark` and
+  `ChoiceGroup::named` in place of their `element_ref`.
+- A drawing that takes out the control holding the keyboard, ask or none, no longer leaves Windows
+  to move the keyboard to the window's first stop. Where the drawing gives the control's name to a
+  control again, the keyboard stays on that one. Otherwise, where the program put the keyboard there
+  and she has not moved it since, it goes where the window begins, else where the front part of a
+  deck begins; where she brought it there herself, it goes to the next stop of her part of a deck
+  that still stands, else the one before, else where her part begins, else where the window begins.
+  Windows moves it only where none of these is drawn, and a screen reader hears one move.
+- A row of acts whose drawing makes anew the act holding the keyboard keeps the keyboard on the act
+  the drawing gives that act's name, else the act of its words, else the act now in its place, else
+  the one before, with one move a screen reader hears.
+
 ## 0.5.0-alpha.2
 
 - A value a drawing gives outside the range its property takes, or one WinUI refuses as it is

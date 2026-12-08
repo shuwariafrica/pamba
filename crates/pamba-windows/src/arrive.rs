@@ -229,12 +229,12 @@ pub(crate) fn tag_of(reference: &ElementRef) -> Option<Rc<str>> {
 /// first control inside the place that takes it, and stays where it is where it already stands on
 /// anything inside the place.
 ///
-/// The name is the program's own, as [`named`](crate::named) takes one. A drawing gives one name
-/// to one place, and may give the same name to a control inside or outside it, which `focus` then
-/// asks instead. The border draws nothing - no padding, no thickness, no background - and is
-/// placed as any border is, in a grid's row or with a margin. It holds the place in its automation
-/// identifier and in its reference, so giving it another of either undoes the place; no screen
-/// reader is shown it, since a border has no automation peer.
+/// The name is the program's own, as [`named`](crate::Nameable::named) takes one. A drawing gives
+/// one name to one place, and may give the same name to a control inside or outside it, which
+/// `focus` then asks instead. The border draws nothing - no padding, no thickness, no background -
+/// and is placed as any border is, in a grid's row or with a margin. It holds the place in its
+/// automation identifier and in its reference, so giving it another of either undoes the place; no
+/// screen reader is shown it, since a border has no automation peer.
 ///
 /// The name is asked to be `Clone`, as `named`'s is not, since a place keeps it for two things:
 /// its automation identifier, by which the border is found to bring it into view and to learn

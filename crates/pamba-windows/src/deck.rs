@@ -125,9 +125,9 @@ impl Part {
         }
     }
 
-    /// Where the keyboard begins when the part comes to the front holding no place of its own:
-    /// the program's foremost act in it, or its mark for more, by the name its drawing gives
-    /// that control with [`named`](crate::named) or that place with [`place`](crate::place).
+    /// Where the keyboard begins when the part comes to the front holding no place of its own: the
+    /// program's foremost act in it, or its mark for more, by the name its drawing gives that
+    /// control with [`named`](crate::Nameable::named) or that place with [`place`](crate::place).
     /// Where the drawing gives the name to nothing inside the part, the keyboard begins on the
     /// part's first stop and the program is told, at that moment, of a
     /// [`BeginningNotDrawn`](pamba::BeginningNotDrawn).
@@ -500,7 +500,7 @@ mod tests {
 
     use super::{Deck, Part, deck, drawing};
     use crate::host::{apart, drawn};
-    use crate::{Messages, Window, keys, named, slips};
+    use crate::{Messages, Nameable as _, Window, keys, named, slips};
 
     thread_local! {
         /// How many times this thread's cases have drawn the visit.
@@ -521,14 +521,8 @@ mod tests {
         VISITS.set(VISITS.get() + 1);
         StackPanel::new()
             .children(vec![
-                Button::new()
-                    .content(words.to_string())
-                    .element_ref(&named(Spot::Words))
-                    .into(),
-                Button::new()
-                    .content("Mark finished")
-                    .element_ref(&named(Spot::Mark))
-                    .into(),
+                Button::new().content(words.to_string()).named(Spot::Words),
+                Button::new().content("Mark finished").named(Spot::Mark),
             ])
             .into()
     }
@@ -607,12 +601,10 @@ mod tests {
         );
         let press = Button::new().content("Outside");
         let press = match outside {
-            Some(name) => press.element_ref(&named(name)),
-            None => press,
+            Some(name) => press.named(name),
+            None => press.into(),
         };
-        StackPanel::new()
-            .children(vec![deck.into(), press.into()])
-            .into()
+        StackPanel::new().children(vec![deck.into(), press]).into()
     }
 
     #[test]

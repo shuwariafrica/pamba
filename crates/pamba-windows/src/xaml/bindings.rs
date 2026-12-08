@@ -1530,6 +1530,17 @@ impl Control {
             .map(|| result__)
         }
     }
+    pub fn IsTabStop(&self) -> windows_core::Result<bool> {
+        let this = &windows_core::Interface::cast::<IUIElement>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IsTabStop)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
 }
 impl windows_core::RuntimeType for Control {
     const SIGNATURE: windows_core::imp::ConstBuffer =
@@ -4905,7 +4916,8 @@ pub struct IUIElement_Vtbl {
     SetXYFocusUp: usize,
     XYFocusDown: usize,
     SetXYFocusDown: usize,
-    IsTabStop: usize,
+    pub IsTabStop:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     SetIsTabStop: usize,
     TabIndex: usize,
     SetTabIndex: usize,

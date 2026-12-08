@@ -72,7 +72,7 @@ pub use document::{
 };
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};
-pub use named::{focus, named};
+pub use named::{Nameable, focus};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;
 pub use told::{Told, Unarrived};
