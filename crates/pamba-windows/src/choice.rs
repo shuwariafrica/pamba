@@ -8,7 +8,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::fmt;
+use std::fmt::{self, Debug};
+use std::hash::Hash;
+use std::panic::Location;
 use std::rc::Rc;
 
 use windows_reactor::{
@@ -26,7 +28,7 @@ use windows_reactor::{
 /// offered twice is one choice, named by the words first given with it. A group offering nothing
 /// draws nothing, and the keyboard does not stop at it.
 ///
-/// Its place is the reference given by [`element_ref`](Self::element_ref). The keyboard asked of
+/// Its place is the name given by [`named`](Self::named). The keyboard asked of
 /// that place with [`focus`](crate::focus) goes to the choice held, else to the first. Where it
 /// already stands in the group, it stays where it is and nothing is chosen.
 ///
@@ -50,7 +52,7 @@ use windows_reactor::{
 ///     let offered = [(Payment::Cash, "Cash"), (Payment::Card, "Card"), (Payment::Account, "On account")];
 ///     let group = choice_group(offered)
 ///         .automation_name("Payment")
-///         .element_ref(&pamba_windows::named(Place::Payment))
+///         .named(Place::Payment)
 ///         .on_chosen(messages.callback(|payment| payment));
 ///     match group.choosing(held) {
 ///         Ok(group) => group.into(),
@@ -147,10 +149,12 @@ impl<T: Clone + PartialEq + 'static> ChoiceGroup<T> {
         self
     }
 
-    /// Gives the group the place `reference` is the reference of.
+    /// The group as the one this drawing calls `name`, as
+    /// [`Nameable::named`](crate::Nameable::named) names a control.
     #[must_use]
-    pub fn element_ref(mut self, reference: &ElementRef) -> Self {
-        self.reference = Some(reference.clone());
+    #[track_caller]
+    pub fn named<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
+        self.reference = Some(crate::named::component(name, Location::caller()));
         self
     }
 

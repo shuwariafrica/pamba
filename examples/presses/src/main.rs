@@ -112,7 +112,7 @@ mod shown {
         StackPanel, SwapChainPanel, SwapChainPanelEvent, TextBlock, TextBox, Thickness, View,
         VirtualKey, WindowPlacement, WindowVisuals, keyed,
     };
-    use pamba_windows::{Fault, Messages, Told, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Told, Window};
 
     use crate::bindings::{DispatcherQueue, DispatcherQueueHandler, DispatcherQueuePriority};
 
@@ -1362,11 +1362,11 @@ mod shown {
                             .width(200.0)
                             .automation_name("Till figure")
                             .text(figure)
-                            .element_ref(&pamba_windows::named(Place::TillFigure))
                             .on_text_changed(
                                 messages
                                     .callback(|text: Rc<str>| Message::TypedTill(text.to_string())),
-                            ),
+                            )
+                            .named(Place::TillFigure),
                     )
                     .into(),
             );

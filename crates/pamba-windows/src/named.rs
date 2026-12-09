@@ -30,21 +30,26 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use pamba::{Asked, Giving, Places, Slip};
-use windows_reactor::ElementRef;
+use windows_reactor::{ElementRef, View};
 
 use crate::again;
 
 /// How many times an ask Windows refuses is made again, where the person's own hand has not given
 /// it up first. With [`PAUSE`] it bounds the wait at about a quarter of a second: Windows shows
 /// what was opened within a frame or two, and a slow computer takes several.
-const RETRIES: u8 = 6;
+pub(crate) const RETRIES: u8 = 6;
 
 /// How long after Windows refuses an ask it is made again: two or three frames, in which a press or
 /// a key of the person's gives it up.
 pub(crate) const PAUSE: Duration = Duration::from_millis(40);
 
 struct Named {
-    places: Places<ElementRef>,
+    places: Places<Holder>,
+    /// The number of the last mark made.
+    last: u64,
+    /// Each mark the drawing being made, or the last one made, gives a control, with the
+    /// control's reference and what of it the mark holds.
+    marked: Vec<Marked>,
     /// Whether a control of the window has held the keyboard yet. Until one has, the window's
     /// content may not be on the screen, and no control of it can take the keyboard.
     taken: bool,
@@ -57,6 +62,70 @@ struct Named {
     ended: Ended,
     /// How many asks had been made at the last drawing.
     drawn_asks: u64,
+}
+
+/// What a name stands for: the reference of its control or its place, and the mark the layer
+/// gives a control in its automation identifier, the same for a name from drawing to drawing. A
+/// place's border carries the place's own.
+#[derive(Clone)]
+struct Holder {
+    reference: ElementRef,
+    mark: Option<Rc<str>>,
+}
+
+impl Holder {
+    /// A control's: a reference, and a mark the layer makes, unlike anything a program writes and
+    /// telling nothing of the name, since any process on the desktop reads it.
+    fn control(last: &mut u64) -> Self {
+        *last += 1;
+        Self {
+            reference: ElementRef::new(),
+            mark: Some(Rc::from(format!("pamba.named.{last}"))),
+        }
+    }
+
+    /// A place's, or a component's of the layer's own, which carries a tag of its own.
+    fn unmarked() -> Self {
+        Self {
+            reference: ElementRef::new(),
+            mark: None,
+        }
+    }
+}
+
+pub(crate) use sealed::Holds;
+
+/// A mark a drawing gives a control.
+struct Marked {
+    mark: Rc<str>,
+    reference: ElementRef,
+    holds: Holds,
+}
+
+impl Named {
+    fn new(pause: Rc<dyn Fn()>, ended: Ended) -> Self {
+        Self {
+            places: Places::with_retries(RETRIES),
+            last: 0,
+            marked: Vec::new(),
+            taken: false,
+            waits: None,
+            drawn_asks: 0,
+            pause,
+            ended,
+        }
+    }
+
+    /// The drawing being made gives `holder` to a control that `holds` what its mark says.
+    fn marks(&mut self, holder: &Holder, holds: Holds) {
+        if let Some(mark) = &holder.mark {
+            self.marked.push(Marked {
+                mark: Rc::clone(mark),
+                reference: holder.reference.clone(),
+                holds,
+            });
+        }
+    }
 }
 
 /// How an ask ended.
@@ -96,14 +165,7 @@ thread_local! {
 /// `ended` is told how each ask ended.
 pub(crate) fn stands(pause: impl Fn() + 'static, ended: impl Fn(&Asked, Came) + 'static) {
     NAMED.with_borrow_mut(|named| {
-        *named = Some(Named {
-            places: Places::with_retries(RETRIES),
-            taken: false,
-            waits: None,
-            drawn_asks: 0,
-            pause: Rc::new(pause),
-            ended: Rc::new(ended),
-        });
+        *named = Some(Named::new(Rc::new(pause), Rc::new(ended)));
     });
 }
 
@@ -137,14 +199,7 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
         }
     }
     let _restore = Restore(NAMED.with_borrow_mut(|named| {
-        named.replace(Named {
-            places: Places::with_retries(RETRIES),
-            taken: false,
-            waits: None,
-            drawn_asks: 0,
-            pause: Rc::new(|| ()),
-            ended: Rc::new(|_: &Asked, _| ()),
-        })
+        named.replace(Named::new(Rc::new(|| ()), Rc::new(|_: &Asked, _| ())))
     }));
     make()
 }
@@ -159,6 +214,7 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     NAMED.with_borrow_mut(|named| {
         if let Some(named) = named {
             named.places.begin();
+            named.marked.clear();
         }
     });
     // Not borrowed while the program draws: its drawing calls `named` and `place`.
@@ -167,7 +223,10 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
         named.as_mut().map_or((0, Vec::new(), false), |named| {
             let told = named.places.end();
             let asks = named.places.asks();
-            let asked = asks != std::mem::replace(&mut named.drawn_asks, asks);
+            // An ask given up since it was made, by her own move, has ended: no drawing follows
+            // it, and what the drawing takes out of the keyboard's way lands by its own rule.
+            let asked =
+                asks != std::mem::replace(&mut named.drawn_asks, asks) && named.places.is_asked();
             (asks, told, asked)
         })
     });
@@ -185,7 +244,7 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
     let asked = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
         let asked = named.places.asked().cloned();
-        let Some(control) = named.places.take_asked() else {
+        let Some(control) = named.places.take_asked().map(|holder| holder.reference) else {
             // The drawing gave the name to nothing: the ask came to nothing.
             nothing = asked.map(|asked| (Rc::clone(&named.ended), asked));
             return None;
@@ -303,14 +362,15 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
     }
 }
 
-/// The pause after a refused ask is over: the ask is made again, of the control the newest
-/// drawing gives its name, else the place.
+/// The pause after a refused ask or beginning is over: the beginning that waits is asked again,
+/// and the ask is made again, of the control the newest drawing gives its name, else the place.
 pub(crate) fn retry() {
+    crate::xaml::beginning_paused();
     let mut nothing = None;
     let retried = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
         let asked = named.places.taken().cloned()?;
-        let Some(control) = named.places.take_retry() else {
+        let Some(control) = named.places.take_retry().map(|holder| holder.reference) else {
             // The newest drawing gives the name to nothing: the ask came to nothing.
             if named.places.taken().is_none() {
                 nothing = Some((Rc::clone(&named.ended), asked));
@@ -361,7 +421,16 @@ fn ask_again(control: &ElementRef, asked: Asked, laid: bool) {
 /// keyboard. The ask that waits for its drawing, and one that was to be made again, are given up,
 /// since she has gone on from where the step left her. Gives the name of the newest given up.
 pub(crate) fn by_hand() -> Option<Asked> {
+    crate::xaml::beginning_by_hand();
     NAMED.with_borrow_mut(|named| named.as_mut()?.places.give_up())
+}
+
+/// Asks the window to call [`retry`] after a [`PAUSE`], where a window stands on this thread.
+pub(crate) fn pause() {
+    let pause = NAMED.with_borrow(|named| named.as_ref().map(|named| Rc::clone(&named.pause)));
+    if let Some(pause) = pause {
+        pause();
+    }
 }
 
 /// How many asks have been made.
@@ -371,7 +440,26 @@ pub(crate) fn asks() -> u64 {
 
 /// The reference the newest drawing has for `name`: its control's, else its place's.
 pub(crate) fn reference<K: Hash + Eq + 'static>(name: &K) -> Option<ElementRef> {
-    NAMED.with_borrow(|named| named.as_ref()?.places.reference(name))
+    NAMED.with_borrow(|named| {
+        named
+            .as_ref()?
+            .places
+            .reference(name)
+            .map(|holder| holder.reference)
+    })
+}
+
+/// The reference of the control the newest drawing gives the mark `mark`, where it gives one, and
+/// what of the control the mark holds.
+pub(crate) fn marked(mark: &str) -> Option<(ElementRef, Holds)> {
+    NAMED.with_borrow(|named| {
+        named
+            .as_ref()?
+            .marked
+            .iter()
+            .find(|marked| *marked.mark == *mark)
+            .map(|marked| (marked.reference.clone(), marked.holds))
+    })
 }
 
 /// Whether an ask is yet to be carried out: waiting for its drawing, for the window's content to
@@ -389,68 +477,81 @@ pub(crate) fn asked() -> Option<Asked> {
     NAMED.with_borrow(|named| named.as_ref()?.places.asked().cloned())
 }
 
-/// A reference for the control this drawing calls `name`, to give the control with
-/// `element_ref`.
-///
-/// The name is the program's own: any value that can be compared and hashed, such as a case of an
-/// enum of the places its logic speaks of. The control keeps the name for as long as each drawing
-/// gives it. Where one drawing gives a name to more than one control, the first in the drawing's
-/// order keeps it and an ask of the name reaches it; each later one has a reference of its own,
-/// which no ask reaches. The drawing's end tells of it once, through the window's
-/// [`on_told`](crate::Window::on_told), and [`slips`](crate::slips) reads it in a case with no
-/// window. The place told is the line of the program's code that called this, so a function of
-/// the program's that calls it for the drawing is `#[track_caller]`, for the place told to be the
-/// drawing's. The same name may also be given to a [`place`](crate::place), and [`focus`] then
-/// asks the control.
-///
-/// Called while no window of the program is being drawn, it gives a reference that stands for no
-/// control.
-///
-/// ```no_run
-/// use pamba_windows::ui::Button;
-///
-/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// enum Place {
-///     Pay,
-/// }
-///
-/// // In the drawing: the press the keyboard is asked to stand at.
-/// let pay = Button::new().content("Pay").element_ref(&pamba_windows::named(Place::Pay));
-///
-/// // Where the program's effect is performed.
-/// pamba_windows::focus(Place::Pay);
-/// ```
-#[must_use]
-#[track_caller]
-pub fn named<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
-    let at = Location::caller();
-    if again::kept() {
-        return given(NAMED.with_borrow_mut(|named| {
-            named
-                .as_mut()
-                .map(|named| named.places.named_giving(name, at, ElementRef::new))
-        }));
+/// `control` as the control this drawing calls `name`, named where the program's code says `at`.
+fn named_at<K: Hash + Eq + Debug + 'static, C: Nameable>(
+    name: K,
+    control: C,
+    at: &'static Location<'static>,
+) -> View {
+    let holder = if again::kept() {
+        given(
+            NAMED.with_borrow_mut(|named| {
+                named.as_mut().map(|named| {
+                    let last = &mut named.last;
+                    let given = named
+                        .places
+                        .named_giving(name, at, || Holder::control(last));
+                    named.marks(&given.0, C::HOLDS);
+                    given
+                })
+            }),
+            C::HOLDS,
+        )
+    } else {
+        NAMED.with_borrow_mut(|named| {
+            named.as_mut().map(|named| {
+                let last = &mut named.last;
+                let holder = named.places.named(name, at, || Holder::control(last));
+                named.marks(&holder, C::HOLDS);
+                holder
+            })
+        })
+    };
+    match holder {
+        Some(holder) => control.marked(holder.mark.as_deref(), &holder.reference),
+        None => control.marked(None, &ElementRef::new()),
     }
-    NAMED.with_borrow_mut(|named| match named {
-        Some(named) => named.places.named(name, at, ElementRef::new),
-        None => ElementRef::new(),
-    })
 }
 
-/// The reference given, where a window is being drawn, with what gives it again kept for the
-/// part being made.
-fn given(given: Option<(ElementRef, Giving<ElementRef>)>) -> ElementRef {
-    let Some((reference, giving)) = given else {
-        return ElementRef::new();
-    };
+/// What a name given while a window is being drawn stands for, with what gives it again kept for
+/// the part being made, where a mark it carries `holds` what it says.
+fn given(given: Option<(Holder, Giving<Holder>)>, holds: Holds) -> Option<Holder> {
+    let (holder, giving) = given?;
     again::keep(move || {
         NAMED.with_borrow_mut(|named| {
             if let Some(named) = named {
-                let _ = named.places.give_again(&giving);
+                let holder = named.places.give_again(&giving);
+                named.marks(&holder, holds);
             }
         });
     });
-    reference
+    Some(holder)
+}
+
+/// The reference a component of the layer's own carries for the control this drawing calls
+/// `name`, given where the program's code says `at`; one that stands for nothing while no window
+/// of the program is being drawn.
+pub(crate) fn component<K: Hash + Eq + Debug + 'static>(
+    name: K,
+    at: &'static Location<'static>,
+) -> ElementRef {
+    let holder = if again::kept() {
+        given(
+            NAMED.with_borrow_mut(|named| {
+                named
+                    .as_mut()
+                    .map(|named| named.places.named_giving(name, at, Holder::unmarked))
+            }),
+            Holds::Own,
+        )
+    } else {
+        NAMED.with_borrow_mut(|named| {
+            named
+                .as_mut()
+                .map(|named| named.places.named(name, at, Holder::unmarked))
+        })
+    };
+    holder.map_or_else(ElementRef::new, |holder| holder.reference)
 }
 
 /// The reference a place's border carries for the place this drawing calls `name`; one that
@@ -458,27 +559,154 @@ fn given(given: Option<(ElementRef, Giving<ElementRef>)>) -> ElementRef {
 #[track_caller]
 pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
     let at = Location::caller();
-    if again::kept() {
-        return given(NAMED.with_borrow_mut(|named| {
+    let holder = if again::kept() {
+        given(
+            NAMED.with_borrow_mut(|named| {
+                named
+                    .as_mut()
+                    .map(|named| named.places.place_giving(name, at, Holder::unmarked))
+            }),
+            Holds::Content,
+        )
+    } else {
+        NAMED.with_borrow_mut(|named| {
             named
                 .as_mut()
-                .map(|named| named.places.place_giving(name, at, ElementRef::new))
-        }));
-    }
-    NAMED.with_borrow_mut(|named| match named {
-        Some(named) => named.places.place(name, at, ElementRef::new),
-        None => ElementRef::new(),
-    })
+                .map(|named| named.places.place(name, at, Holder::unmarked))
+        })
+    };
+    holder.map_or_else(ElementRef::new, |holder| holder.reference)
 }
+
+mod sealed {
+    use windows_reactor::{ElementRef, View};
+
+    /// What a marked element holds, which says where the keyboard stands for its mark to count.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Holds {
+        /// Its own: what its template draws, a list it opens among them. Its mark counts with the
+        /// keyboard anywhere inside it.
+        Own,
+        /// The program's content, as a border's child or a press's words. Its mark counts with the
+        /// keyboard on the element itself alone: a stop the program drew inside it is that stop.
+        Content,
+    }
+
+    pub trait Sealed {
+        /// What of the kind's element its mark holds.
+        const HOLDS: Holds;
+
+        /// The control holding `mark` in its automation identifier, where one is given, and
+        /// `reference`: the last that is written of it.
+        fn marked(self, mark: Option<&str>, reference: &ElementRef) -> View;
+    }
+}
+
+/// A control a drawing can give a name: each kind the layer beneath gives a reference.
+pub trait Nameable: sealed::Sealed + Sized {
+    /// The control as the one this drawing calls `name`, for an effect to ask the keyboard of with
+    /// [`focus`], drawn where the view given back is placed.
+    ///
+    /// The name is the program's own: any value that can be compared and hashed, such as a case of
+    /// an enum of the places its logic speaks of. The control keeps the name for as long as each
+    /// drawing gives it, and where the keyboard stands on it as a drawing makes it anew under the
+    /// name, as news that draws its part again does, the keyboard stays on the control the drawing
+    /// gives the name.
+    ///
+    /// This is the last thing written of the control: the view given back takes nothing more, so
+    /// the control is made whole first. The layer holds the name in the control's reference and in
+    /// its automation identifier, so one the drawing gave the control before is replaced. The
+    /// identifier tells nothing of the name, since any program on the desktop can read it.
+    ///
+    /// Where one drawing gives a name to more than one control, the first in the drawing's order
+    /// keeps it and an ask of the name reaches it; each later one has a reference of its own, which
+    /// no ask reaches. The drawing's end tells of it once, through the window's
+    /// [`on_told`](crate::Window::on_told), and [`slips`](crate::slips) reads it in a case with no
+    /// window. The place told is the line of the program's code that called this, so a function of
+    /// the program's that calls it for the drawing is `#[track_caller]`, for the place told to be
+    /// the drawing's. The same name may also be given to a [`place`](crate::place), and [`focus`]
+    /// then asks the control.
+    ///
+    /// Called while no window of the program is being drawn, it gives the control a reference that
+    /// stands for no control, and leaves its automation identifier as it was.
+    ///
+    /// ```no_run
+    /// use pamba_windows::Nameable as _;
+    /// use pamba_windows::ui::Button;
+    ///
+    /// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    /// enum Place {
+    ///     Pay,
+    /// }
+    ///
+    /// // In the drawing: the press the keyboard is asked to stand at.
+    /// let pay = Button::new().content("Pay").named(Place::Pay);
+    ///
+    /// // Where the program's effect is performed.
+    /// pamba_windows::focus(Place::Pay);
+    /// ```
+    #[must_use]
+    #[track_caller]
+    fn named<K: Hash + Eq + Debug + 'static>(self, name: K) -> View {
+        named_at(name, self, Location::caller())
+    }
+}
+
+macro_rules! nameable {
+    ($holds:ident: $($kind:ident),+ $(,)?) => {
+        $(
+            impl sealed::Sealed for windows_reactor::$kind {
+                const HOLDS: Holds = Holds::$holds;
+
+                fn marked(self, mark: Option<&str>, reference: &ElementRef) -> View {
+                    let control = match mark {
+                        Some(mark) => self.automation_id(mark),
+                        None => self,
+                    };
+                    control.element_ref(reference).into()
+                }
+            }
+
+            impl Nameable for windows_reactor::$kind {}
+        )+
+    };
+}
+
+nameable!(
+    Own: AutoSuggestBox,
+    ComboBox,
+    NumberBox,
+    PasswordBox,
+    RatingControl,
+    RichEditBox,
+    Slider,
+    TextBox,
+    ToggleSwitch,
+    WebView2,
+);
+
+nameable!(
+    Content: Border,
+    Button,
+    CheckBox,
+    Grid,
+    HyperlinkButton,
+    Image,
+    RadioButton,
+    ScrollView,
+    SwapChainPanel,
+    ToggleButton,
+);
 
 /// Asks for the keyboard to stand at what the drawing calls `name`: what a program's effect comes
 /// to where its logic, having answered something the person did, says where she goes on from.
 ///
-/// Where the drawing gives the name to a control with [`named`], that control is asked. Where it
-/// gives the name to no control and to a [`place`](crate::place), the keyboard goes to the first
-/// control inside the place that takes it, in Windows' own order: a place reaches a control the
-/// layer gives no reference, such as [`CalendarDatePicker`](crate::ui::CalendarDatePicker), and a
-/// part of the window whose first control is the drawing's to decide.
+/// Where the drawing gives the name to a control with [`named`](Nameable::named), that control is
+/// asked. Where it gives the name to no control and to a [`place`](crate::place), the keyboard goes
+/// to the first control inside the place that takes it, in Windows' own order: a place reaches a
+/// control the layer gives no reference, such as
+/// [`CalendarDatePicker`](crate::ui::CalendarDatePicker), and a part of the window whose first
+/// control is the drawing's to decide.
 ///
 /// Called while an effect is performed, on the window's thread. It is carried out once the
 /// drawing that follows the step stands, so the control or the place may be one that drawing
@@ -565,4 +793,39 @@ pub(crate) fn ask_at<K: Hash + Eq + Debug + 'static>(name: K, at: &'static Locat
         before
     });
     tell(replaced, Came::GivenUp);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::panic::Location;
+
+    use super::{ask_at, by_hand, drawing, gone, stands};
+
+    #[derive(Debug, PartialEq, Eq, Hash)]
+    struct Form;
+
+    #[test]
+    fn a_drawing_after_an_ask_waits_for_it() {
+        stands(|| (), |_, _| ());
+        ask_at(Form, Location::caller());
+        let _ = drawing(|| ());
+        assert!(
+            crate::xaml::ask_waits(),
+            "the drawing after the ask did not wait for it"
+        );
+        gone();
+    }
+
+    #[test]
+    fn a_drawing_after_an_ask_given_up_by_her_move_waits_for_nothing() {
+        stands(|| (), |_, _| ());
+        ask_at(Form, Location::caller());
+        assert!(by_hand().is_some(), "her move gave up no ask");
+        let _ = drawing(|| ());
+        assert!(
+            !crate::xaml::ask_waits(),
+            "the drawing waited for an ask her move had given up"
+        );
+        gone();
+    }
 }

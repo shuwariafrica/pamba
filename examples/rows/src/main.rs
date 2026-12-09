@@ -1,7 +1,9 @@
 //! A row of acts that folds into its menu by Windows' measure.
 //!
-//! A pane of a width the program sets holds a row of eight acts: Charge foremost, "Add a note",
-//! whose press opens and closes its form, "Keep for later", whose press tells the program nothing,
+//! A pane of a width the program sets holds a heading, "Ways in", where the pane begins, and
+//! beneath it a row of eight acts, which start there too: Charge foremost, "Add a note",
+//! whose press opens and closes its form beneath the row, in place of a client's press, and asks
+//! the keyboard of the form as it opens, "Keep for later", whose press tells the program nothing,
 //! Discount with a place and a name of its own, and "Split payment", whose form the program never
 //! opens. The row's menu holds Void, a line and a Copy
 //! menu, and its mark has a place; Void can be dropped from it. The presses beneath the pane set
@@ -36,10 +38,10 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, Callback, StackPanel, Symbol, ThemeBrush, Thickness, View, WindowPlacement,
-        WindowVisuals, act, act_row, separator, submenu,
+        Border, Button, Callback, StackPanel, Symbol, TextBlock, ThemeBrush, Thickness, View,
+        WindowPlacement, WindowVisuals, act, act_row, separator, submenu,
     };
-    use pamba_windows::{Fault, Messages, Told, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Told, Window};
 
     struct Rows {
         width: f64,
@@ -76,6 +78,7 @@ mod shown {
     enum Place {
         Discount,
         Mark,
+        Note,
     }
 
     enum Effect {
@@ -106,7 +109,15 @@ mod shown {
                 Message::Act(words) => format!("pressed {words}"),
                 Message::Note => {
                     self.note_open = !self.note_open;
-                    format!("pressed Add a note: open {}", self.note_open)
+                    let note = format!("pressed Add a note: open {}", self.note_open);
+                    if self.note_open {
+                        return vec![
+                            Effect::Note(note),
+                            Effect::Note("ask Note".to_owned()),
+                            Effect::Focus(Place::Note),
+                        ];
+                    }
+                    note
                 }
                 Message::Ask(place) => {
                     return vec![Effect::Note(format!("ask {place:?}")), Effect::Focus(place)];
@@ -210,7 +221,7 @@ mod shown {
             act(discount, messages.press(Message::Act("Discount")))
                 .sign(pamba_windows::ui::Sign::glyph('\u{E8EC}'))
                 .automation_name("Discount, Sale")
-                .element_ref(&pamba_windows::named(Place::Discount)),
+                .named(Place::Discount),
             act("Hold sale", messages.press(Message::Act("Hold sale"))).sign(Symbol::Pause),
             // Its form is never opened here: a press of it is handed back and the act stays closed.
             act(
@@ -244,7 +255,7 @@ mod shown {
                     .into(),
                 ]),
             )
-            .menu_mark(&pamba_windows::named(Place::Mark))
+            .menu_mark(Place::Mark)
             .automation_name("Sale")
             .into()
     }
@@ -257,11 +268,30 @@ mod shown {
             .into()
     }
 
+    /// Beneath the row, the note's form while it stands open, which the press that opens it asks
+    /// the keyboard of, else a client's press, which the open form takes out.
+    fn beneath(rows: &Rows, messages: &Messages<Message>) -> View {
+        if rows.note_open {
+            Border::new()
+                .is_tab_stop(true)
+                .automation_name("Note")
+                .padding(Thickness::uniform(8.0))
+                .content(TextBlock::new().text("A note for the sale"))
+                .named(Place::Note)
+        } else {
+            press("Check in, Grace Njeri", Message::Act("Check in"), messages)
+        }
+    }
+
     fn view(rows: &Rows, messages: &Messages<Message>) -> Window {
         let pane = Border::new()
             .width(rows.width)
             .background(ThemeBrush::SolidBackground)
-            .content(row(rows, messages));
+            .content(StackPanel::new().spacing(8.0).children((
+                TextBlock::new().text("Ways in"),
+                row(rows, messages),
+                beneath(rows, messages),
+            )));
         let presses = StackPanel::new().spacing(8.0).children((
             press("Wide", Message::Width(900.0), messages),
             press("Middle", Message::Width(500.0), messages),

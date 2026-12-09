@@ -13,9 +13,12 @@
 //! the visit forward and asks the keyboard to its field. The day and the visit are drawn from
 //! their input, which never changes, so out of sight they are kept. Each step, each slip told and
 //! each time the document stands is appended, a line each, to the file the first argument names.
-//! A second argument, "visit" or "receipt", puts that part in front at the first drawing in place
-//! of the day; a third, "navigation", holds the deck in a navigation view's content, whose template
-//! comes after the window first takes the keyboard.
+//! A fifth part, the pay part, is a row of acts drawn anew at each drawing that begins at its act
+//! "Take payment"; "Show pay" and the number 5 bring it forward. A second argument, "visit",
+//! "receipt" or "pay", puts that part in front at the first drawing in place of the day, and "pay"
+//! also makes the window begin at "Take payment"; "nowhere" keeps the day in front and makes the
+//! window begin at a name no drawing gives; a third, "navigation", holds the deck in a
+//! navigation view's content, whose template comes after the window first takes the keyboard.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -42,9 +45,9 @@ mod shown {
     use pamba_windows::ui::{
         Border, Button, NavigationView, NavigationViewBackButtonVisible,
         NavigationViewPaneDisplayMode, Orientation, Part, ScrollViewer, StackPanel, TextBox,
-        Thickness, View, deck,
+        Thickness, View, act, act_row, deck,
     };
-    use pamba_windows::{Fault, Messages, Told, Unshown, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Told, Unshown, Window};
 
     const RECEIPT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
         <title>Receipt 0042</title></head><body><h1>Receipt 0042</h1>\
@@ -62,6 +65,8 @@ mod shown {
         Words,
         /// A name no drawing gives.
         Nowhere,
+        /// The pay part's act, in its row of acts.
+        Pay,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +75,7 @@ mod shown {
         Visit,
         Receipt,
         Notes,
+        Pay,
     }
 
     impl Front {
@@ -79,6 +85,7 @@ mod shown {
                 Self::Visit => "visit",
                 Self::Receipt => "receipt",
                 Self::Notes => "notes",
+                Self::Pay => "pay",
             }
         }
 
@@ -86,7 +93,7 @@ mod shown {
             match self {
                 Self::Day => Self::Visit,
                 Self::Visit => Self::Receipt,
-                Self::Receipt | Self::Notes => Self::Day,
+                Self::Receipt | Self::Notes | Self::Pay => Self::Day,
             }
         }
 
@@ -96,6 +103,7 @@ mod shown {
                 "2" => Some(Self::Visit),
                 "3" => Some(Self::Receipt),
                 "4" => Some(Self::Notes),
+                "5" => Some(Self::Pay),
                 _ => None,
             }
         }
@@ -110,6 +118,8 @@ mod shown {
         receipt: Arc<[u8]>,
         /// Whether the deck stands in a navigation view's content.
         navigation: bool,
+        /// Where the window begins, where the drawing says.
+        begins: Option<Spot>,
     }
 
     #[derive(Clone, Debug)]
@@ -273,6 +283,16 @@ mod shown {
             .into()
     }
 
+    /// The pay part: a row of acts whose first, "Take payment", is where the part begins. Drawn
+    /// anew at each drawing.
+    fn pay(messages: &Messages<Message>) -> View {
+        act_row([
+            act("Take payment", messages.press(Message::Show(Front::Day))).named(Spot::Pay),
+            act("Hold the sale", messages.press(Message::Show(Front::Day))),
+        ])
+        .into()
+    }
+
     /// The visit, drawn from nothing that changes: kept while out of sight.
     fn visit(messages: &Messages<Message>) -> View {
         StackPanel::new()
@@ -281,14 +301,12 @@ mod shown {
                 TextBox::new()
                     .width(300.0)
                     .automation_name("Words")
-                    .element_ref(&pamba_windows::named(Spot::Words))
-                    .into(),
+                    .named(Spot::Words),
                 Button::new()
                     .automation_name("Mark finished")
-                    .element_ref(&pamba_windows::named(Spot::Mark))
                     .on_click(messages.press(Message::Show(Front::Day)))
                     .content("Mark finished")
-                    .into(),
+                    .named(Spot::Mark),
                 press(messages, "Close".to_owned(), Message::Close),
                 next(messages, Front::Visit),
             ])
@@ -316,6 +334,7 @@ mod shown {
                     "Show notes".to_owned(),
                     Message::Show(Front::Notes),
                 ),
+                press(messages, "Show pay".to_owned(), Message::Show(Front::Pay)),
                 press(messages, "Day by news".to_owned(), Message::DayByNews),
                 TextBox::new()
                     .width(200.0)
@@ -355,20 +374,25 @@ mod shown {
                 }),
                 Some(Part::new(Front::Receipt.key(), receipt).begins_at(Spot::Mark)),
                 Some(Part::new(Front::Notes.key(), notes).begins_at(Spot::Nowhere)),
+                Some(Part::new(Front::Pay.key(), pay(messages)).begins_at(Spot::Pay)),
             ]
             .into_iter()
             .flatten(),
         )
         .brought(desk.brought);
         let parts = held(desk.navigation, parts.into());
-        Window::new(
+        let window = Window::new(
             StackPanel::new()
                 .spacing(12.0)
                 .margin(Thickness::uniform(16.0))
                 .children(vec![presses.into(), parts]),
         )
         .title("Deck")
-        .on_told(messages.callback(|told: Told| Message::Told(told.to_string())))
+        .on_told(messages.callback(|told: Told| Message::Told(told.to_string())));
+        match desk.begins {
+            Some(spot) => window.begins_at(spot),
+            None => window,
+        }
     }
 
     pub(super) fn run() -> Result<(), Fault> {
@@ -376,10 +400,17 @@ mod shown {
             .nth(1)
             .map_or_else(|| PathBuf::from("deck.log"), PathBuf::from);
         let mut arguments = std::env::args().skip(2);
-        let front = match arguments.next().as_deref() {
+        let first = arguments.next();
+        let front = match first.as_deref() {
             Some("visit") => Front::Visit,
             Some("receipt") => Front::Receipt,
+            Some("pay") => Front::Pay,
             _ => Front::Day,
+        };
+        let begins = match first.as_deref() {
+            Some("pay") => Some(Spot::Pay),
+            Some("nowhere") => Some(Spot::Nowhere),
+            _ => None,
         };
         let desk = Desk {
             front,
@@ -387,6 +418,7 @@ mod shown {
             visit_open: true,
             receipt: Arc::from(RECEIPT.as_bytes()),
             navigation: arguments.next().as_deref() == Some("navigation"),
+            begins,
         };
         pamba_windows::run(desk, Vec::new(), Hand { log }, view)
     }

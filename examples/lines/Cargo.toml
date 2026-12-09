@@ -1,0 +1,21 @@
+[package]
+name = "lines"
+description = "Lines whose fact stands beside the name where it fits and beneath it where it does not"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

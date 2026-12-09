@@ -3,22 +3,23 @@
 //! Windows' accent standing in a command bar, and no act with a menu of its own, which a row holds.
 //! The bar is found again by its border's tag at each write.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
 use windows_core::{HSTRING, IInspectable, Interface as _};
-use windows_reactor::Callback;
+use windows_reactor::{Callback, ElementRef};
 
 use super::bindings::{
     AppBarButton, AppBarElementContainer, AppBarSeparator, AppBarToggleButton,
     AutomationProperties, Border, ButtonBase, CommandBar, CommandBarDefaultLabelPosition,
-    ContentControl, Control, DependencyObject, FocusState, FrameworkElement, ICommandBarElement,
-    IconElement, MenuFlyout, MenuFlyoutItem, MenuFlyoutItemBase, Panel, ToggleButton, UIElement,
-    VerticalAlignment, Visibility, VisualTreeHelper, XamlReader,
+    ContentControl, Control, DependencyObject, FocusManager, FocusState, FrameworkElement,
+    HorizontalAlignment, ICommandBarElement, IconElement, MenuFlyout, MenuFlyoutItem,
+    MenuFlyoutItemBase, Panel, ToggleButton, UIElement, VerticalAlignment, Visibility,
+    VisualTreeHelper, XamlReader,
 };
-use super::{root, tagged, when_reached};
+use super::{lay_out, onward, root, seen, tagged, when_reached};
 use crate::acts::{Act, Given, Item, Sign, SignValue, Submenu, Target};
 
 const PRESENTATION: &str = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -90,6 +91,8 @@ impl Shape {
 #[derive(Default)]
 struct Held {
     acts: Vec<Shape>,
+    /// The name each act was given, by the reference it stands for.
+    names: Vec<Option<ElementRef>>,
     menu: Vec<Shape>,
     presses: HashMap<Rc<str>, Callback<()>>,
     open: HashMap<Rc<str>, bool>,
@@ -98,6 +101,55 @@ struct Held {
 
 thread_local! {
     static ROWS: RefCell<HashMap<Rc<str>, Held>> = RefCell::new(HashMap::new());
+    /// Whether a row's acts are being made: Windows' move off an act made anew is held back, and
+    /// the row lands the keyboard itself.
+    static PATCHING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a row's acts are being made.
+pub(crate) fn patching() -> bool {
+    PATCHING.get()
+}
+
+/// The act of a row that held the keyboard before a drawing made it anew: its place, its words and
+/// its name, as the drawing before gave them.
+struct Holding<'a> {
+    index: usize,
+    words: &'a str,
+    name: Option<&'a ElementRef>,
+}
+
+/// Which of the acts `now`, each by its words and its name, the keyboard goes to when a drawing
+/// made anew the act `held` that held it: the narrowest name first, so the act the drawing gives
+/// that act's name, else the act of its words, else the act now in its place, else the one before.
+fn landing(held: &Holding<'_>, now: &[(&str, Option<&ElementRef>)]) -> Option<usize> {
+    held.name
+        .and_then(|name| now.iter().position(|(_, given)| *given == Some(name)))
+        .or_else(|| now.iter().position(|(words, _)| *words == held.words))
+        .or_else(|| (held.index < now.len()).then_some(held.index))
+        .or_else(|| now.len().checked_sub(1))
+}
+
+/// The place in `row` of the act holding the keyboard, with its element.
+fn holding(
+    row: &windows_collections::IObservableVector<ICommandBarElement>,
+) -> Option<(usize, ICommandBarElement)> {
+    let focused = root()
+        .and_then(|window| FocusManager::GetFocusedElementWithRoot(&window).ok())
+        .and_then(|focused| focused.cast::<DependencyObject>().ok())?;
+    let size = row.Size().ok()?;
+    (0..size).find_map(|at| {
+        let element = row.GetAt(at).ok()?;
+        let object = element.cast::<DependencyObject>().ok()?;
+        let mut climbing = Some(focused.clone());
+        while let Some(here) = climbing {
+            if here == object {
+                return Some((usize::try_from(at).ok()?, element));
+            }
+            climbing = VisualTreeHelper::GetParent(&here).ok();
+        }
+        None
+    })
 }
 
 /// The orders Windows folds the acts by: each act's own, except that where an act is foremost,
@@ -163,7 +215,9 @@ pub(crate) fn draw(tag: &str, given: &Given) {
     let acts: Vec<Shape> = given.acts.iter().map(Shape::of_act).collect();
     let menu: Vec<Shape> = given.menu.iter().map(Shape::of_item).collect();
     let orders = orders(&given.acts);
-    let (held_acts, held_menu, held_orders) = ROWS.with_borrow_mut(|rows| {
+    let names: Vec<Option<ElementRef>> =
+        given.acts.iter().map(|act| act.reference.clone()).collect();
+    let (held_acts, held_names, held_menu, held_orders) = ROWS.with_borrow_mut(|rows| {
         let held = rows.entry(Rc::clone(&tag)).or_default();
         held.presses = presses(given);
         held.open = given
@@ -173,10 +227,12 @@ pub(crate) fn draw(tag: &str, given: &Given) {
             .collect();
         (
             std::mem::replace(&mut held.acts, acts.clone()),
+            std::mem::replace(&mut held.names, names),
             std::mem::replace(&mut held.menu, menu.clone()),
             std::mem::replace(&mut held.orders, orders.clone()),
         )
     });
+    let mut made_anew = None;
     if let Ok(row) = bar.PrimaryCommands() {
         let made = |index: usize| {
             given
@@ -184,12 +240,22 @@ pub(crate) fn draw(tag: &str, given: &Given) {
                 .get(index)
                 .and_then(|act| act_element(&tag, act).ok())
         };
+        let held = holding(&row);
+        PATCHING.set(true);
         patch(&row, &held_acts, &acts, made);
+        PATCHING.set(false);
         for (index, act) in given.acts.iter().enumerate() {
             if let Ok(element) = row.GetAt(u32::try_from(index).unwrap_or(u32::MAX)) {
                 write_act(&element, act, orders.get(index).copied().unwrap_or(0));
             }
         }
+        made_anew = held.filter(|(index, element)| {
+            row.GetAt(u32::try_from(*index).unwrap_or(u32::MAX))
+                .is_ok_and(|now| now != *element)
+                || row
+                    .Size()
+                    .is_ok_and(|size| usize::try_from(size).is_ok_and(|size| size <= *index))
+        });
     }
     if let Ok(menu_row) = bar.SecondaryCommands() {
         let made = |index: usize| {
@@ -214,6 +280,45 @@ pub(crate) fn draw(tag: &str, given: &Given) {
         let _ = bar.SetIsDynamicOverflowEnabled(true);
     }
     marks(&tag, &bar);
+    if let Some((index, _)) = made_anew {
+        land(&tag, index, &held_acts, &held_names, given);
+    }
+}
+
+/// The act at `index` that held the keyboard was made anew by the drawing `given`, which drew
+/// `held_acts` named `held_names` before: the keyboard lands on the act [`landing`] chooses, else
+/// where Windows would take it. A step's ask that waits takes the keyboard instead, from the move
+/// held back for it.
+fn land(
+    tag: &Rc<str>,
+    index: usize,
+    held_acts: &[Shape],
+    held_names: &[Option<ElementRef>],
+    given: &Given,
+) {
+    if super::ask_waits() {
+        return;
+    }
+    let held = Holding {
+        index,
+        words: held_acts.get(index).map_or("", |shape| &shape.words),
+        name: held_names.get(index).and_then(Option::as_ref),
+    };
+    let now: Vec<(&str, Option<&ElementRef>)> = given
+        .acts
+        .iter()
+        .map(|act| (&*act.words, act.reference.as_ref()))
+        .collect();
+    let asking = seen::asking();
+    // An act just made has no place yet, and refuses the keyboard until laid out.
+    let _ = lay_out();
+    let landed = landing(&held, &now)
+        .and_then(|at| given.acts.get(at))
+        .is_some_and(|act| focus(tag, &Target::Act(Rc::clone(&act.words))));
+    if !landed && let Some(content) = root().and_then(|window| window.Content().ok()) {
+        onward(None, content)();
+    }
+    drop(asking);
 }
 
 /// Makes Windows' command bar in `border`, its words beside its signs, its open acts' marks kept
@@ -221,6 +326,11 @@ pub(crate) fn draw(tag: &str, given: &Given) {
 fn made_bar(tag: &Rc<str>, border: &Border) -> windows_core::Result<CommandBar> {
     let bar = CommandBar::new()?;
     bar.SetDefaultLabelPosition(CommandBarDefaultLabelPosition::Right)?;
+    // Stretched, the bar keeps its acts at its trailing edge, its template's first column taking
+    // the room left. At the leading edge it is laid out as wide as its acts and still folds them
+    // by the width its border offers, since alignment acts only as the bar is arranged.
+    bar.cast::<FrameworkElement>()?
+        .SetHorizontalAlignment(HorizontalAlignment::Left)?;
     border.SetChild(&bar)?;
     let watched = tag.to_string();
     // The row lives as long as its border, and the handler with it.
@@ -282,9 +392,9 @@ fn patch(
     }
 }
 
-/// A press's handler hands it to the program, found by the row's tag and the act's words at the
-/// press, and sets a toggle, which Windows flips at its press, back to the open state the program
-/// last drew: a press need not be followed by a drawing.
+/// A press's handler hands it to the program, found by the row's tag and the act's words, and sets
+/// a toggle, which Windows flips at its press, back to the open state the program last drew: a
+/// press need not be followed by a drawing.
 fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::Result<()> {
     let (tag, words) = (tag.to_string(), words.to_string());
     // The element lives as long as the row, and the handler with it.
@@ -293,23 +403,28 @@ fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::
 }
 
 fn pressed(tag: &str, words: &str, sender: Option<&IInspectable>) {
-    let (press, open) = ROWS.with_borrow(|rows| {
-        rows.get(tag).map_or((None, None), |held| {
-            (
-                held.presses.get(words).cloned(),
-                held.open.get(words).copied(),
-            )
-        })
-    });
+    let open =
+        ROWS.with_borrow(|rows| rows.get(tag).and_then(|held| held.open.get(words).copied()));
     if let (Some(open), Some(toggle)) = (
         open,
         sender.and_then(|sender| sender.cast::<ToggleButton>().ok()),
     ) {
         let _ = toggle.SetIsChecked(Some(open));
     }
-    if let Some(press) = press {
-        press.call(());
-    }
+    // At the dispatcher's next turn, as the reactor runs a control's click: XAML raises the click
+    // before the root hears the pointer's release or the key's own going down, and a press run
+    // inside it is paired with an older key or none, by whose instant her own press reads as a
+    // move after it and gives up the press's ask.
+    let (tag, words) = (tag.to_owned(), words.to_owned());
+    super::put(move || {
+        let press = ROWS.with_borrow(|rows| {
+            rows.get(tag.as_str())
+                .and_then(|held| held.presses.get(words.as_str()).cloned())
+        });
+        if let Some(press) = press {
+            press.call(());
+        }
+    });
 }
 
 /// The element an act of the row is drawn with.
@@ -782,8 +897,73 @@ fn escaped(words: &str) -> String {
 mod tests {
     use windows_reactor::Callback;
 
-    use super::{escaped, orders};
+    use windows_reactor::ElementRef;
+
+    use super::{Holding, escaped, landing, orders};
     use crate::acts::{Act, act};
+
+    #[test]
+    fn a_named_act_made_anew_keeps_the_keyboard_where_its_name_stands_now() {
+        let (first, second) = (ElementRef::new(), ElementRef::new());
+        let held = Holding {
+            index: 1,
+            words: "Issue receipt",
+            name: Some(&second),
+        };
+        let now = [
+            ("Pay", Some(&first)),
+            ("Hold", None),
+            ("Issue receipt KES 500", Some(&second)),
+        ];
+        assert_eq!(
+            landing(&held, &now),
+            Some(2),
+            "the keyboard left the act whose name it held"
+        );
+    }
+
+    #[test]
+    fn an_unnamed_act_made_anew_keeps_the_keyboard_on_the_act_of_its_words() {
+        let named = ElementRef::new();
+        let held = Holding {
+            index: 0,
+            words: "Hold",
+            name: None,
+        };
+        let now = [("Pay", Some(&named)), ("Hold", None)];
+        assert_eq!(landing(&held, &now), Some(1));
+    }
+
+    #[test]
+    fn an_act_gone_from_the_row_leaves_the_keyboard_on_the_act_in_its_place_else_the_one_before() {
+        let held = Holding {
+            index: 1,
+            words: "Void",
+            name: None,
+        };
+        assert_eq!(
+            landing(&held, &[("Pay", None), ("Print", None)]),
+            Some(1),
+            "the act now in its place"
+        );
+        assert_eq!(
+            landing(&held, &[("Pay", None)]),
+            Some(0),
+            "the act before, where none stands in its place"
+        );
+        assert_eq!(landing(&held, &[]), None, "a row with no act lands nothing");
+    }
+
+    #[test]
+    fn a_name_the_drawing_no_longer_gives_lands_by_the_act_s_words() {
+        let gone = ElementRef::new();
+        let held = Holding {
+            index: 0,
+            words: "Print",
+            name: Some(&gone),
+        };
+        assert_eq!(landing(&held, &[("Pay", None), ("Print", None)]), Some(1));
+    }
 
     fn row(given: &[(&str, u16, bool)]) -> Vec<Act> {
         given

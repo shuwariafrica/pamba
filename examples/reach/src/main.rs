@@ -50,7 +50,7 @@ mod shown {
         Orientation, PointerEventInfo, ScrollViewer, StackPanel, TextBlock, TextBox, ThemeBrush,
         Thickness, View, VirtualKey, WindowPlacement, WindowVisuals,
     };
-    use pamba_windows::{Fault, Messages, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Window};
 
     /// How far one press of an arrow key moves the line.
     const STEP: f64 = 10.0;
@@ -329,7 +329,7 @@ mod shown {
 
     /// The line: dragged by the pointer, moved by the arrow keys, and a place the keyboard is
     /// stood at.
-    fn line(reach: &Reach, messages: &Messages<Message>) -> Border {
+    fn line(reach: &Reach, messages: &Messages<Message>) -> View {
         Border::new()
             .width(12.0)
             .height(120.0)
@@ -343,7 +343,6 @@ mod shown {
             .pointer_cursor(InputSystemCursorShape::SizeWestEast)
             .is_tab_stop(true)
             .automation_name("The line")
-            .element_ref(&pamba_windows::named(Place::Line))
             .capture_pointer_on_press(true)
             .on_got_focus(messages.callback(|_: FocusEventInfo| Message::Focus(true)))
             .on_lost_focus(messages.callback(|_: FocusEventInfo| Message::Focus(false)))
@@ -367,6 +366,7 @@ mod shown {
             .on_pointer_released(messages.callback(|_: PointerEventInfo| Message::Let("released")))
             .on_pointer_capture_lost(messages.message(Message::Let("capture lost")))
             .on_pointer_canceled(messages.message(Message::Let("canceled")))
+            .named(Place::Line)
     }
 
     /// A block that takes the pointer, inside a scroller that scrolls.
@@ -418,9 +418,8 @@ mod shown {
                     .width(160.0)
                     .height(32.0)
                     .automation_name("Opened")
-                    .element_ref(&pamba_windows::named(Place::Opened))
                     .content("Opened")
-                    .into(),
+                    .named(Place::Opened),
             );
         }
         StackPanel::new()
@@ -459,8 +458,7 @@ mod shown {
                     .width(220.0)
                     .is_enabled(reach.form == Form::Able)
                     .automation_name("Form")
-                    .element_ref(&pamba_windows::named(Place::Form))
-                    .into(),
+                    .named(Place::Form),
             );
         }
         StackPanel::new()
@@ -479,11 +477,11 @@ mod shown {
                     .width(160.0)
                     .automation_name("The figure")
                     .text(&reach.figure)
-                    .element_ref(&pamba_windows::named(Place::Figure))
                     .on_text_changed(
                         messages
                             .callback(|text: std::rc::Rc<str>| Message::Figure(text.to_string())),
-                    ),
+                    )
+                    .named(Place::Figure),
                 Button::new()
                     .width(160.0)
                     .height(32.0)

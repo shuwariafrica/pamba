@@ -5,6 +5,48 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.3
+
+- A control is named by `control.named(name)`, a method of the new sealed trait `Nameable`, which
+  every kind that takes a reference implements; it replaces `named(name)` and `element_ref`. It
+  is the last call of the control's chain and gives back a `View`. The control's automation
+  identifier is Pamba's: one written before is replaced. An act, a row, a row's menu mark and a
+  choice group take their names by `Act::named`, `ActRow::named`, `ActRow::menu_mark` and
+  `ChoiceGroup::named` in place of their `element_ref`.
+- A drawing that takes out the control holding the keyboard, ask or none, no longer leaves Windows
+  to move the keyboard to the window's first stop. Where the drawing gives the control's name to a
+  control again, the keyboard stays on that one. Otherwise, where the program put the keyboard there
+  and she has not moved it since, it goes where the window begins, else where the front part of a
+  deck begins; where she brought it there herself, it goes to the next stop of her part of a deck
+  that still stands, else the one before, else where her part begins, else where the window begins.
+  Windows moves it only where none of these is drawn, and a screen reader hears one move.
+- A row of acts whose drawing makes anew the act holding the keyboard keeps the keyboard on the act
+  the drawing gives that act's name, else the act of its words, else the act now in its place, else
+  the one before, with one move a screen reader hears.
+- A document view that leaves the drawing tells how it left wherever its engine stood, so every
+  view whose engine was asked for and not refused has a closing line: `HostingStep::Closed` where
+  it closed its engine, the new `Dropped` where it left before its engine was given, and the new
+  `Unclosed` where its engine was given but its web view was not found to close. An answer to its
+  ask that comes after it left is told as the new `Late`, saying whether an engine was given.
+- `fact_line(lead, fact, fixed)` draws a line whose fact is never cut: the fact stands beside its
+  lead, on one line, where Windows measures that it fits at her font, scale and text size once
+  the lead and the fixed parts have their widths, and beneath the lead, wrapping, where it does
+  not. It moves without being made anew, so the keyboard stays where it was and a screen reader
+  reads the parts in the same order.
+- A row of acts starts its acts at its leading edge, as the rest of a pane lays out, where it
+  kept them at its trailing edge; it still folds them by the width it is given.
+- A window's or a part's beginning that Windows refuses at first, as an act of a row of acts
+  refuses while its row is first laid out, is asked again after a pause, as an ask is, until it
+  lands or her own move takes the keyboard elsewhere. A window that began at such an act left the
+  keyboard on nothing.
+- A window that first shows with a beginning nothing drawn holds gives the keyboard where Windows
+  was taking it, else its first stop. It left the keyboard on nothing.
+- A press of an act of a row of acts, by the pointer, Enter or Space, keeps the ask its step
+  makes. After a key of hers on another control, a pointer's press on an act gave the ask up, and
+  the keyboard stayed on the control the drawing took out.
+- A step's ask that her own move gives up before its drawing stands no longer keeps the keyboard
+  on a control that drawing takes out: it lands as it would after a drawing that followed no ask.
+
 ## 0.5.0-alpha.2
 
 - A value a drawing gives outside the range its property takes, or one WinUI refuses as it is

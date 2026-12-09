@@ -2,7 +2,8 @@
 //! menu, by Windows' measure of the words at the font, scale and text size she has.
 
 use std::cell::{Cell, RefCell};
-use std::fmt;
+use std::fmt::{self, Debug};
+use std::hash::Hash;
 use std::panic::Location;
 use std::rc::Rc;
 
@@ -11,6 +12,7 @@ use windows_reactor::{
 };
 
 use crate::keys::{self, Twice};
+use crate::named;
 use crate::xaml::act_row;
 
 /// The sign shown before an act's words: one of Windows' named signs, or one glyph of Windows'
@@ -123,12 +125,13 @@ impl Act {
         self
     }
 
-    /// Gives the act the place `reference` is the reference of. The keyboard asked of it stands
-    /// on the act where it stands in the row, and on the row's menu mark where the row has folded
-    /// it or it is an act of the row's menu.
+    /// The act as the one this drawing calls `name`, as [`Nameable::named`](crate::Nameable::named)
+    /// names a control. The keyboard asked of it stands on the act where it stands in the row, and
+    /// on the row's menu mark where the row has folded it or it is an act of the row's menu.
     #[must_use]
-    pub fn element_ref(mut self, reference: &ElementRef) -> Self {
-        self.reference = Some(reference.clone());
+    #[track_caller]
+    pub fn named<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
+        self.reference = Some(named::component(name, Location::caller()));
         self
     }
 }
@@ -203,10 +206,10 @@ impl Submenu {
     }
 }
 
-/// A row of acts, each its words beside its sign, in the order given. The row keeps as many acts
-/// in view as its width holds and folds the rest into its own menu, by Windows' measure, again at
-/// each change of its width, her scale or her text size; the menu holds the folded acts in their
-/// order, then the row's own items. Her keyboard stops once at the row and moves among its acts by
+/// A row of acts, each its words beside its sign, in the order given from the row's leading edge.
+/// The row keeps as many acts in view as its width holds and folds the rest into its own menu, by
+/// Windows' measure, again at each change of its width, her scale or her text size; the menu holds
+/// the folded acts in their order, then the row's own items. Her keyboard stops once at the row and moves among its acts by
 /// arrow, as Windows' row has it. A press of an act is handed back as a button's is.
 ///
 /// An act is known by its words, in the row and its menus alike: an act given words that an
@@ -274,18 +277,21 @@ impl ActRow {
         self
     }
 
-    /// Gives the row the place `reference` is the reference of: the keyboard asked of it stands
-    /// on the first act the row shows.
+    /// The row as the one this drawing calls `name`, as [`Nameable::named`](crate::Nameable::named)
+    /// names a control: the keyboard asked of it stands on the first act the row shows.
     #[must_use]
-    pub fn element_ref(mut self, reference: &ElementRef) -> Self {
-        self.reference = Some(reference.clone());
+    #[track_caller]
+    pub fn named<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
+        self.reference = Some(named::component(name, Location::caller()));
         self
     }
 
-    /// Gives the row's menu mark the place `reference` is the reference of.
+    /// The row's menu mark as what this drawing calls `name`, as
+    /// [`Nameable::named`](crate::Nameable::named) names a control.
     #[must_use]
-    pub fn menu_mark(mut self, reference: &ElementRef) -> Self {
-        self.mark = Some(reference.clone());
+    #[track_caller]
+    pub fn menu_mark<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
+        self.mark = Some(named::component(name, Location::caller()));
         self
     }
 

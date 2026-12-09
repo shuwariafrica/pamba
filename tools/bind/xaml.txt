@@ -124,6 +124,9 @@ Microsoft.UI.Xaml.Controls.TextBox::{get_SelectedText, put_SelectedText, get_Sel
 // element with the state of the input before.
 Microsoft.UI.Xaml.Input.GettingFocusEventArgs::get_OldFocusedElement
 Microsoft.UI.Xaml.Controls.Control::get_IsEnabled
+// A drawing that takes out what she brought the keyboard to sends it to the stop after it in her part, read while
+// the holder still stands there.
+Microsoft.UI.Xaml.Controls.Control::get_IsTabStop
 Microsoft.UI.Xaml.UIElement::{get_Visibility, put_Visibility}
 Microsoft.UI.Xaml.Visibility
 
@@ -213,7 +216,8 @@ Microsoft.UI.Xaml.Controls.WebView2::Close
 
 // A row of acts the layer builds and writes itself, inside a border the drawing gives it: Windows' CommandBar and
 // what it holds, since the reactor makes no toggle press, no element container for a press in Windows' accent, and no
-// act with a menu of its own. Its signs, its open acts' marks and their colours are read from XAML.
+// act with a menu of its own. Its signs, its open acts' marks and their colours are read from XAML. The bar stands at
+// the row's leading edge.
 Microsoft.UI.Xaml.Controls.CommandBar::{CreateInstance, get_SecondaryCommands}
 Microsoft.UI.Xaml.Controls.AppBarButton::{CreateInstance, put_Label, put_Icon, put_Flyout, get_IsInOverflow}
 Microsoft.UI.Xaml.Controls.AppBarToggleButton::{CreateInstance, put_Label, put_Icon, put_DynamicOverflowOrder, get_IsInOverflow}
@@ -230,6 +234,16 @@ Microsoft.UI.Xaml.Controls.Border::{put_Child, get_Child}
 Microsoft.UI.Xaml.Controls.Control::put_IsEnabled
 Microsoft.UI.Xaml.Markup.XamlReader::Load
 Microsoft.UI.Xaml.Automation.AutomationProperties::SetName
-Microsoft.UI.Xaml.FrameworkElement::{get_Name, put_VerticalAlignment}
+Microsoft.UI.Xaml.FrameworkElement::{get_Name, put_VerticalAlignment, put_HorizontalAlignment}
+Microsoft.UI.Xaml.HorizontalAlignment
 Microsoft.UI.Xaml.Controls.Panel::get_Children
 Microsoft.UI.Xaml.Controls.UIElementCollection
+
+// A line's fact: Windows' measure of the fact's words unbounded, against what the line leaves it once its other
+// parts have their widths, read again whenever the line's size changes.
+Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged}
+Microsoft.UI.Xaml.SizeChangedEventHandler
+Microsoft.UI.Xaml.SizeChangedEventArgs::{}
+Microsoft.UI.Xaml.UIElement::{Measure, get_DesiredSize, InvalidateMeasure}
+Microsoft.UI.Xaml.Controls.Grid::get_ColumnSpacing
+Windows.Foundation.Size

@@ -28,6 +28,69 @@ thread_local! {
     /// Each deck's drawing whose parts are not all in the window's tree yet, with how many layouts
     /// it has waited for them.
     static UNREACHED: RefCell<Vec<(Shown, u8)>> = const { RefCell::new(Vec::new()) };
+    /// By a deck's tag, its newest drawing shown.
+    static NEWEST: RefCell<HashMap<Rc<str>, Shown>> = RefCell::new(HashMap::new());
+}
+
+/// The part of a deck that held `element` the last time the keyboard stood on it, the innermost
+/// where decks stand inside one another, while the part still stands in the window.
+pub(crate) fn part_of(element: &UIElement) -> Option<(Rc<str>, UIElement)> {
+    let held: Vec<(Rc<str>, UIElement)> = LAST
+        .with_borrow(|last| {
+            last.iter()
+                .filter(|(_, weak)| weak.upgrade().is_some_and(|held| held == *element))
+                .map(|(tag, _)| Rc::clone(tag))
+                .collect::<Vec<_>>()
+        })
+        .into_iter()
+        .filter_map(|tag| tagged(&tag).map(|part| (tag, part)))
+        .collect();
+    held.iter()
+        .find(|(_, inner)| {
+            held.iter().all(|(_, outer)| {
+                inner
+                    .cast::<DependencyObject>()
+                    .ok()
+                    .zip(outer.cast::<DependencyObject>().ok())
+                    .is_some_and(|(inner, outer)| within(&inner, &outer))
+            })
+        })
+        .cloned()
+}
+
+/// The tag of the deck part `element` is, where it is one.
+pub(crate) fn part_tag_of(element: &DependencyObject) -> Option<Rc<str>> {
+    let id = AutomationProperties::GetAutomationId(element).ok()?;
+    PARTS.with_borrow(|parts| parts.get(&*id.to_string_lossy()).cloned())
+}
+
+/// Where the keyboard begins in the part tagged `part`, as the newest drawing of its deck says.
+pub(crate) fn beginning_of(part: &str) -> Option<Begins> {
+    NEWEST.with_borrow(|newest| {
+        newest.values().find_map(|shown| {
+            shown
+                .parts
+                .iter()
+                .find(|(key, _)| *part_tag(&shown.deck, key) == *part)
+                .and_then(|(_, begin)| begin.clone())
+        })
+    })
+}
+
+/// The part in front of the deck that holds the part tagged `part`, or of the window's one deck
+/// where `part` is none, with its tag, while it stands in the window.
+pub(crate) fn front(part: Option<&str>) -> Option<(Rc<str>, UIElement)> {
+    let tag = NEWEST.with_borrow(|newest| {
+        let shown = match part {
+            Some(part) => newest
+                .values()
+                .find(|shown| part.starts_with(&format!("{}/", shown.deck)))?,
+            None if newest.len() == 1 => newest.values().next()?,
+            None => return None,
+        };
+        Some(part_tag(&shown.deck, shown.front.as_deref()?))
+    })?;
+    tagged(&tag).map(|front| (tag, front))
 }
 
 /// How many layouts a deck's drawing waits for parts not yet in the window's tree: a part inside a
@@ -170,6 +233,7 @@ fn reached(shown: &Shown, waited: u8) {
         leaving.push(part);
     }
     forget_dropped(shown);
+    NEWEST.with_borrow_mut(|newest| newest.insert(Rc::clone(&shown.deck), shown.clone()));
     let before = BROUGHT.with_borrow(|counts| counts.get(&shown.deck).copied());
     let moved = moved(before, shown.brought);
     if let Some(count) = shown.brought {
@@ -319,6 +383,7 @@ pub(crate) fn taken_out(deck: &str) {
             .borrow_mut()
             .retain(|(waiting, _)| &*waiting.deck != deck);
     });
+    let _ = NEWEST.try_with(|newest| newest.borrow_mut().remove(deck));
     let prefix = format!("{deck}/");
     let _ = PARTS.try_with(|parts| parts.borrow_mut().retain(|tag| !tag.starts_with(&prefix)));
     let _ = LAST.try_with(|last| {
@@ -331,6 +396,7 @@ pub(crate) fn gone() {
     BROUGHT.with_borrow_mut(HashMap::clear);
     CARRY_WAITS.with_borrow_mut(HashSet::clear);
     UNREACHED.with_borrow_mut(Vec::clear);
+    NEWEST.with_borrow_mut(HashMap::clear);
     PARTS.with_borrow_mut(HashSet::clear);
     LAST.with_borrow_mut(HashMap::clear);
 }

@@ -49,7 +49,7 @@ mod shown {
         Border, Button, Orientation, ScrollViewer, StackPanel, TextBlock, TextBox, Thickness, View,
         WindowPlacement, WindowVisuals,
     };
-    use pamba_windows::{Fault, Messages, Window};
+    use pamba_windows::{Fault, Messages, Nameable as _, Window};
 
     /// What the logic says when an answer arrives: the same words each time.
     const ANSWERED: &str = "The answer has arrived";
@@ -217,8 +217,7 @@ mod shown {
                 TextBox::new()
                     .width(160.0)
                     .automation_name("The field")
-                    .element_ref(&pamba_windows::named(Place::Field))
-                    .into(),
+                    .named(Place::Field),
             ])
     }
 
