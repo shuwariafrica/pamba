@@ -23,7 +23,7 @@ pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-al
 windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.4" }
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
 # and names that release's runtime crates, which the reactor takes already: the six move together.
-windows-bindgen = "0.101.0"
+windows-bindgen = "0.103.0"
 windows-core = "0.101.0"
 windows-collections = "0.101.0"
 windows-reference = "0.101.0"
