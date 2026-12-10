@@ -991,7 +991,10 @@ where
 /// and no WinUI: what a case calls over every state a program can be in, to show that none draws
 /// so. Among them is each value the drawing declares outside the range its property takes, as a
 /// [`Slip::Refused`](pamba::Slip::Refused) that says where it stands; a value WinUI refuses
-/// inside such a range is told only by the window that writes it. Where a window of the program stands on the thread, its names, its asks and the keys its
+/// inside such a range is told only by the window that writes it. Among them too is each control
+/// in sight that a person reaches with no name a screen reader can say, as a
+/// [`Slip::Nameless`](pamba::Slip::Nameless): read here alone, since the read walks the whole
+/// drawing, and never by a window. Where a window of the program stands on the thread, its names, its asks and the keys its
 /// drawings gave twice are left as they were. The drawing's callbacks send nowhere, and the
 /// callback its window gives
 /// [`on_told`](Window::on_told) is not called.

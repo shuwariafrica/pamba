@@ -5,6 +5,23 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.4
+
+- `slips` and `slips_asking` tell each control a person reaches with no name a screen reader can
+  say as the new `Slip::Nameless`: its kind and the name the program gave it, where it stands, and
+  the nearest name around it, said (`Within::Said`) or given by the program (`Within::Named`). A
+  control is reached where she acts on it or reads it as an item, or where it takes the keyboard,
+  in sight or scrolled out of view, enabled or not; one inside a collapsed expander, a closed pane,
+  flyout or dialog, or a tab not selected is not. A name of spaces alone, or of an icon font's
+  glyphs alone, is none, and so is the name Windows fills in for a kind given no words, such as a
+  tree node's "TreeViewNode". The name is read as Windows gives it: a control's automation name,
+  else, for a button, check box, radio button or list item, its content where that is text alone,
+  not a panel of an icon and words; for a text box, its header else its placeholder; for a number
+  box or combo box, nothing else. Acts in a row, choices in a group and the parts of a fact line
+  are read too. A window's drawing reads no names.
+- `Places::name_of` gives the name a drawing gave the control a predicate picks.
+- A screen reader says the words of each item of a list drawn of `DataItem`s; it said none.
+
 ## 0.5.0-alpha.3
 
 - A control is named by `control.named(name)`, a method of the new sealed trait `Nameable`, which

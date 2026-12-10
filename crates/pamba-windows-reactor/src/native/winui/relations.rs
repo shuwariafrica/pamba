@@ -579,9 +579,12 @@ impl WinUiAdapter {
         if let Some(template) = &self.list_template {
             return Ok(template.clone());
         }
+        // The item's container takes its name from the root's: bound to the text the item draws,
+        // a screen reader says the item's words. The root itself stays out of its tree.
         let template = native::XamlReader::Load(
             "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>\
-             <Grid>\
+             <Grid AutomationProperties.Name='{Binding [Text]}' \
+             AutomationProperties.AccessibilityView='Raw'>\
              <TextBlock HorizontalAlignment='Left' Text='{Binding [Text]}' \
              Visibility='{Binding [TextVisibility]}'/>\
              <ContentPresenter Content='{Binding [Content]}'/>\
