@@ -16,6 +16,8 @@ so. -->
   `Unchosen` and `Unopened` for why it gave nothing.
 - The act of an `act_row` holding the keyboard keeps it when the row widens and puts folded acts
   back; the keyboard went to the row's "More options".
+- A screen reader says a foremost act's words where the program gives it no name of its own; it
+  said no name.
 
 ## 0.5.0-alpha.4
 

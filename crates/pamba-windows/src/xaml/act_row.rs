@@ -608,11 +608,11 @@ fn write_press(press: Option<Control>, act: &Act) {
     if let (Some(open), Ok(toggle)) = (act.open, press.cast::<ToggleButton>()) {
         let _ = toggle.SetIsChecked(Some(open));
     }
+    // A foremost act's press holds its sign and its words in a panel, which gives Windows no name
+    // to say for it: the act's words are its name where the program gives none, or an empty one.
     if let Ok(object) = press.cast::<DependencyObject>() {
-        let _ = AutomationProperties::SetName(
-            &object,
-            &HSTRING::from(act.name.as_deref().unwrap_or("")),
-        );
+        let name = act.name.as_deref().filter(|name| !name.is_empty());
+        let _ = AutomationProperties::SetName(&object, &HSTRING::from(name.unwrap_or(&act.words)));
     }
 }
 
