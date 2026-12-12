@@ -9,7 +9,8 @@
 //! scrolls it into sight, and `announce` says the answer to a screen reader.
 //! A document the program holds is shown with `document`, inert, and `print` sends it to paper.
 //! What WinUI's reactor does not reach, Windows itself gives beside it: `copy` puts text on the
-//! clipboard. Other threads ask work of the window's thread through `WindowThread`, which runs it
+//! clipboard, and `save_file` and `open_file` show Windows' own dialogs for choosing a file to
+//! save to or to open. Other threads ask work of the window's thread through `WindowThread`, which runs it
 //! there with the window's `WindowHandle`: `bring_forward` brings the window in front of the
 //! others. Where WinUI itself cannot start, so that no window of the program can say so,
 //! `tell` says it through Windows. A window whose content does not fill it when it first stands is
@@ -41,6 +42,7 @@ mod days;
 mod deck;
 mod document;
 mod ended;
+mod files;
 mod fill;
 mod hold;
 mod host;
@@ -72,6 +74,7 @@ pub use document::{
     Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
     Stage, Unprinted, Unshown, document, print,
 };
+pub use files::{open_file, save_file};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{Nameable, focus};

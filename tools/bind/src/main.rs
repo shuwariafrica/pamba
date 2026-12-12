@@ -11,6 +11,7 @@
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
+//! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! ```
 //!
 //! The sets:
@@ -28,6 +29,8 @@
 //! - `printers`: Windows' devices, for what lies behind each printer, and its launcher, for a page
 //!   of its settings. Its metadata is `Windows.winmd` of `windows-default`, which the generator
 //!   takes as its own, at the version `Cargo.lock` names; the set moves with it.
+//! - `files`: Windows' common item dialogs, for a file she chooses to save to or to open. Its
+//!   metadata is `Windows.Win32.winmd` of the same `windows-default`, and the set moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -125,6 +128,17 @@ const SETS: &[Set] = &[
         )],
         filter: "printers.txt",
         output: "crates/pamba-windows/src/printers/bindings.rs",
+    },
+    Set {
+        name: "files",
+        // `Windows.Win32.winmd` of `windows-default` 0.101.0, the metadata `windows-bindgen`
+        // 0.101.0 holds as its own and the lock holds to its checksum.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "files.txt",
+        output: "crates/pamba-windows/src/files/bindings.rs",
     },
     Set {
         name: "presses",

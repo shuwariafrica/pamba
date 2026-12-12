@@ -5,6 +5,16 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.5
+
+- `save_file` shows Windows' dialog for saving a file over the window and gives its callback, on
+  the window's thread, the path she chose, or `None` where she closed it without choosing; the
+  window goes on drawing beneath it and takes no input until it closes.
+- `open_file` does the same for a file to open, and gives the file's path and bytes; a file
+  larger than `Open::most` is refused as `Unopened::TooLarge` without being read whole.
+- `pamba` adds `Save`, `Open`, `FileType` and `Opened` for what each dialog offers and gives, and
+  `Unchosen` and `Unopened` for why it gave nothing.
+
 ## 0.5.0-alpha.4
 
 - `slips` and `slips_asking` tell each control a person reaches with no name a screen reader can

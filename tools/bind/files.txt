@@ -1,0 +1,30 @@
+// What Pamba's Windows layer reads of Windows itself for the dialogs in which she chooses a file to save to or to
+// open. One name to a line, bare: the generator finds it in whichever namespace of the metadata holds it, and a
+// name given in full is not found. A constant of an enumeration is named on its own.
+
+// The dialogs, and the item she chooses in them.
+IFileSaveDialog
+IFileOpenDialog
+IFileDialog
+IModalWindow
+IShellItem
+IShellItemArray
+FileSaveDialog
+FileOpenDialog
+FILEOPENDIALOGOPTIONS
+FOS_OVERWRITEPROMPT
+FOS_FORCEFILESYSTEM
+FOS_FILEMUSTEXIST
+FOS_PATHMUSTEXIST
+FOS_NOREADONLYRETURN
+FOS_STRICTFILETYPES
+SIGDN
+COMDLG_FILTERSPEC
+
+// Their thread's apartment, and the text Windows hands back.
+CoCreateInstance
+CoInitializeEx
+CoUninitialize
+CoTaskMemFree
+CLSCTX
+COINIT

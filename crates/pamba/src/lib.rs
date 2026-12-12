@@ -23,6 +23,7 @@
 
 #![forbid(unsafe_code)]
 
+mod files;
 mod mailbox;
 mod manual;
 mod performer;
@@ -31,6 +32,7 @@ mod pressed;
 mod program;
 mod run;
 
+pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};
