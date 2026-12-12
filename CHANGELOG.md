@@ -14,6 +14,8 @@ so. -->
   larger than `Open::most` is refused as `Unopened::TooLarge` without being read whole.
 - `pamba` adds `Save`, `Open`, `FileType` and `Opened` for what each dialog offers and gives, and
   `Unchosen` and `Unopened` for why it gave nothing.
+- The act of an `act_row` holding the keyboard keeps it when the row widens and puts folded acts
+  back; the keyboard went to the row's "More options".
 
 ## 0.5.0-alpha.4
 

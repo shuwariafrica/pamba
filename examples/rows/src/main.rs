@@ -9,7 +9,9 @@
 //! menu, and its mark has a place; Void can be dropped from it. The presses beneath the pane set
 //! its width, change what the row's fold reads (the acts' fold orders, one act's words, the first
 //! act there or not, Charge's sign), give Refund twice and mark Print foremost too, and ask the
-//! keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was. Each act
+//! keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was; "Plain
+//! Charge soon", "Narrow soon" and "Wide soon" make their change two seconds after the press, while
+//! the keyboard rests where she left it. Each act
 //! pressed, each ask, each change and each thing the layer tells is appended a line each to the
 //! file the first argument names; an act's press she cannot have seen is written `unseen` and
 //! taken nothing of.
@@ -71,6 +73,8 @@ mod shown {
         Twice,
         /// Void is not in the row's menu, which holds a line and Copy alone.
         DropVoid,
+        /// Charge is not foremost.
+        Plain,
     }
 
     /// The places the program asks the keyboard of.
@@ -84,6 +88,9 @@ mod shown {
     enum Effect {
         Note(String),
         Focus(Place),
+        /// The message, sent two seconds later, so that a drawing changes the row while the
+        /// keyboard stands where she left it.
+        Soon(Message),
     }
 
     #[derive(Clone, Debug)]
@@ -96,6 +103,7 @@ mod shown {
         Width(f64),
         Toggle(Change),
         DrawAgain,
+        Soon(Box<Message>),
     }
 
     impl Program for Rows {
@@ -137,6 +145,12 @@ mod shown {
                     format!("{change:?} {}", self.has(change))
                 }
                 Message::DrawAgain => "drawn again as it was".to_owned(),
+                Message::Soon(message) => {
+                    return vec![
+                        Effect::Note(format!("in two seconds: {message:?}")),
+                        Effect::Soon(*message),
+                    ];
+                }
             };
             vec![Effect::Note(note)]
         }
@@ -174,10 +188,17 @@ mod shown {
     impl Performer<Rows> for Hand {
         fn moment(&mut self) {}
 
-        fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
+        fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
             match effect {
                 Effect::Note(note) => self.note(&note),
                 Effect::Focus(place) => pamba_windows::focus(place),
+                Effect::Soon(message) => {
+                    let messages = messages.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        let _ = messages.send(message);
+                    });
+                }
             }
         }
 
@@ -192,7 +213,8 @@ mod shown {
         } else {
             (1, 2)
         };
-        let charge = act("Charge", messages.press(Message::Act("Charge"))).foremost(true);
+        let charge = act("Charge", messages.press(Message::Act("Charge")))
+            .foremost(!rows.has(Change::Plain));
         let charge = if rows.has(Change::Unsign) {
             charge
         } else {
@@ -318,6 +340,21 @@ mod shown {
             press("Ask Discount", Message::Ask(Place::Discount), messages),
             press("Ask the mark", Message::Ask(Place::Mark), messages),
             press("Draw again", Message::DrawAgain, messages),
+            press(
+                "Plain Charge soon",
+                Message::Soon(Box::new(Message::Toggle(Change::Plain))),
+                messages,
+            ),
+            press(
+                "Narrow soon",
+                Message::Soon(Box::new(Message::Width(300.0))),
+                messages,
+            ),
+            press(
+                "Wide soon",
+                Message::Soon(Box::new(Message::Width(900.0))),
+                messages,
+            ),
         ));
         let content = Border::new()
             .padding(Thickness::uniform(16.0))

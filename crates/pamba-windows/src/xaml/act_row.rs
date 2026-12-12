@@ -104,11 +104,15 @@ thread_local! {
     /// Whether a row's acts are being made: Windows' move off an act made anew is held back, and
     /// the row lands the keyboard itself.
     static PATCHING: Cell<bool> = const { Cell::new(false) };
+    /// The act that held the keyboard as Windows began to fold a row's acts or put them back, by
+    /// its row's tag and its words: Windows' move off it is held back until the row is laid out,
+    /// and the row lands the keyboard on it then.
+    static REFOLDING: RefCell<Option<(Rc<str>, Rc<str>)>> = const { RefCell::new(None) };
 }
 
-/// Whether a row's acts are being made.
+/// Whether a row's acts are being made, or folded or put back by Windows.
 pub(crate) fn patching() -> bool {
-    PATCHING.get()
+    PATCHING.get() || REFOLDING.with_borrow(Option::is_some)
 }
 
 /// The act of a row that held the keyboard before a drawing made it anew: its place, its words and
@@ -337,7 +341,33 @@ fn made_bar(tag: &Rc<str>, border: &Border) -> windows_core::Result<CommandBar> 
     std::mem::forget(bar.cast::<FrameworkElement>()?.LayoutUpdated(move |_, _| {
         laid_out(&watched);
     })?);
+    let refolded = tag.to_string();
+    std::mem::forget(bar.DynamicOverflowItemsChanging(move |bar, _| {
+        refolding(&refolded, bar.as_ref());
+    })?);
     Ok(bar)
+}
+
+/// Windows begins to fold the acts of the row tagged `tag` or to put them back, which takes each
+/// act out of the row and puts it back (`CommandBar_Partial.cpp` 556-560 and 3263-3305 at
+/// `microsoft-ui-xaml` 7cc6dcc); it gives the keyboard back only to an act that is its own item
+/// (4020-4089), so never to a foremost act, whose press stands inside its container. The act
+/// holding the keyboard is kept, for the row to land on as it is laid out.
+fn refolding(tag: &str, bar: Option<&CommandBar>) {
+    let Some((index, _)) = bar
+        .and_then(|bar| bar.PrimaryCommands().ok())
+        .and_then(|row| holding(&row))
+    else {
+        return;
+    };
+    let words = ROWS.with_borrow(|rows| {
+        rows.get(tag)
+            .and_then(|held| held.acts.get(index))
+            .map(|shape| Rc::clone(&shape.words))
+    });
+    if let Some(words) = words {
+        REFOLDING.set(Some((Rc::from(tag), words)));
+    }
 }
 
 /// Each act's press, by its words, in the row and its menus.
@@ -670,13 +700,50 @@ fn toggle_mark(toggle: &AppBarToggleButton) -> Option<UIElement> {
 
 /// A row's layout changed: its acts may have folded or come back, and their marks with them.
 fn laid_out(tag: &str) {
-    if let Some(bar) = tagged(tag)
+    let Some(bar) = tagged(tag)
         .and_then(|border| border.cast::<Border>().ok())
         .and_then(|border| border.Child().ok())
         .and_then(|child| child.cast::<CommandBar>().ok())
-    {
-        marks(tag, &bar);
+    else {
+        return;
+    };
+    marks(tag, &bar);
+    let refolded = REFOLDING.with_borrow(|held| {
+        held.as_ref()
+            .filter(|(row, _)| &**row == tag)
+            .map(|(_, words)| Rc::clone(words))
+    });
+    if let Some(words) = refolded {
+        REFOLDING.set(None);
+        land_again(tag, &bar, words);
     }
+}
+
+/// Lands the keyboard on the act of `words` in the row tagged `tag`, which held it as Windows
+/// folded the row's acts or put them back, or on the row's menu mark where the act is folded: a
+/// step's ask that waits takes it instead, and an act that kept it keeps it.
+fn land_again(tag: &str, bar: &CommandBar, words: Rc<str>) {
+    if super::ask_waits() {
+        return;
+    }
+    let at = ROWS.with_borrow(|rows| {
+        rows.get(tag)
+            .and_then(|held| held.acts.iter().position(|shape| shape.words == words))
+    });
+    let held = bar
+        .PrimaryCommands()
+        .ok()
+        .and_then(|row| holding(&row))
+        .map(|(index, _)| index);
+    if at.is_some() && held == at {
+        return;
+    }
+    let asking = seen::asking();
+    let landed = focus(tag, &Target::Act(words));
+    if !landed && let Some(content) = root().and_then(|window| window.Content().ok()) {
+        onward(None, content)();
+    }
+    drop(asking);
 }
 
 /// Asks the keyboard of the act or the menu mark `target` names in the row tagged `tag`: an act the
@@ -760,6 +827,11 @@ fn named_under(element: &DependencyObject, name: &str, depth: u32) -> Option<Dep
 pub(crate) fn gone(tag: &str) {
     ROWS.with_borrow_mut(|rows| {
         rows.remove(tag);
+    });
+    REFOLDING.with_borrow_mut(|held| {
+        if held.as_ref().is_some_and(|(row, _)| &**row == tag) {
+            *held = None;
+        }
     });
 }
 
