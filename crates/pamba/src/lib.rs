@@ -34,6 +34,7 @@
 
 mod attach;
 mod child;
+pub mod chart;
 mod files;
 mod flow;
 mod fold;

@@ -67,6 +67,15 @@ impl Figure {
         })
     }
 
+    /// The figure as near as a length on screen needs it.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a figure becomes a length on screen, which f64 holds far past a pixel"
+    )]
+    pub(crate) fn approximate(self) -> f64 {
+        self.units as f64 / 10_f64.powi(i32::from(self.scale))
+    }
+
     /// The whole part and the fraction's units, each carrying the figure's sign.
     const fn split(self) -> (i128, i128) {
         let unit = ten(self.scale);
