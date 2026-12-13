@@ -476,7 +476,8 @@ fn written(
 /// is given on as a message of the program's.
 ///
 /// ```no_run
-/// # use pamba_windows::{Copied, Sender, Uncopied};
+/// # use pamba::Sender;
+/// # use pamba_windows::{Copied, Uncopied};
 /// # enum Effect { CopyNumber(String) }
 /// # enum Message { Copied(Result<(), Uncopied>) }
 /// # fn perform(effect: Effect, messages: &Sender<Message>) {
