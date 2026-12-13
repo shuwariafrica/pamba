@@ -53,7 +53,7 @@ impl Picture {
         let answer = Bounded::new(NAME, BOUNDS.answering(most_answer(fit)))
             .run(&asked(bytes, fit))
             .map_err(Undecoded::Unanswered)?;
-        answered(&answer, fit)
+        answered(answer, fit)
     }
 }
 
@@ -129,26 +129,41 @@ fn refused(undecoded: &Undecoded) -> Vec<u8> {
         }
         Undecoded::Malformed { format, reason } => {
             answer.extend_from_slice(&[2, format_byte(*format)]);
+            let plain: String = reason
+                .chars()
+                .map(|character| if said(character) { character } else { ' ' })
+                .collect();
             let room = MOST_REFUSAL - answer.len();
-            let mut end = reason.len().min(room);
-            while !reason.is_char_boundary(end) {
+            let mut end = plain.len().min(room);
+            while !plain.is_char_boundary(end) {
                 end -= 1;
             }
-            answer.extend_from_slice(reason.as_bytes().get(..end).unwrap_or_default());
+            answer.extend_from_slice(plain.as_bytes().get(..end).unwrap_or_default());
         }
         Undecoded::NoRoom(format) => answer.extend_from_slice(&[3, format_byte(*format)]),
     }
     answer
 }
 
+/// Whether a decoder's words may carry `character`: none that breaks a line or turns the text's
+/// direction where the program shows or logs them.
+fn said(character: char) -> bool {
+    !character.is_control()
+        && !matches!(
+            character,
+            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
 /// The picture or refusal `answer` tells for a picture asked at `fit`; [`Unanswered::Torn`] where
 /// it is not as the child writes one.
-fn answered(answer: &[u8], fit: Fit) -> Result<Picture, Undecoded> {
+fn answered(answer: Vec<u8>, fit: Fit) -> Result<Picture, Undecoded> {
     read(answer, fit).unwrap_or(Err(Undecoded::Unanswered(Unanswered::Torn)))
 }
 
-/// The picture or refusal `answer` tells, or `None` where it is not as the child writes one.
-fn read(answer: &[u8], fit: Fit) -> Option<Result<Picture, Undecoded>> {
+/// The picture or refusal `answer` tells, or `None` where it is not as the child writes one. A
+/// picture keeps the answer's own room for its pixels.
+fn read(mut answer: Vec<u8>, fit: Fit) -> Option<Result<Picture, Undecoded>> {
     let (kind, rest) = answer.split_first()?;
     match kind {
         0 => {
@@ -163,14 +178,16 @@ fn read(answer: &[u8], fit: Fit) -> Option<Result<Picture, Undecoded>> {
             let whole = within
                 && u64::from(width) * u64::from(height) <= Picture::MOST_PIXELS
                 && u64::try_from(pixels.len()).ok()? == u64::from(width) * u64::from(height) * 4;
-            whole.then(|| {
-                Ok(Picture {
-                    format,
-                    width,
-                    height,
-                    pixels: pixels.to_vec(),
-                })
-            })
+            if !whole {
+                return None;
+            }
+            answer.drain(..HEAD);
+            Some(Ok(Picture {
+                format,
+                width,
+                height,
+                pixels: answer,
+            }))
         }
         1 => {
             let (reason, rest) = rest.split_first()?;
@@ -186,10 +203,16 @@ fn read(answer: &[u8], fit: Fit) -> Option<Result<Picture, Undecoded>> {
                         height: u32::from_le_bytes(height),
                     }))
                 }
-                (2, [format, words @ ..]) => Some(Err(Undecoded::Malformed {
-                    format: format_of(*format)?,
-                    reason: String::from_utf8(words.to_vec()).ok()?,
-                })),
+                (2, [format, words @ ..]) if words.len() <= MOST_REFUSAL - 2 => {
+                    let format = format_of(*format)?;
+                    let reason = str::from_utf8(words).ok()?;
+                    reason.chars().all(said).then(|| {
+                        Err(Undecoded::Malformed {
+                            format,
+                            reason: reason.to_owned(),
+                        })
+                    })
+                }
                 (3, [format]) => Some(Err(Undecoded::NoRoom(format_of(*format)?))),
                 _ => None,
             }
@@ -241,7 +264,7 @@ mod tests {
 
     /// What the parent reads of the child's answer to `bytes` at `fit`.
     fn through_the_child(bytes: &[u8], fit: Fit) -> Result<Picture, Undecoded> {
-        answered(&answer(asked(bytes, fit)), fit)
+        answered(answer(asked(bytes, fit)), fit)
     }
 
     #[test]
@@ -250,7 +273,7 @@ mod tests {
         for fit in [Fit::OWN, Fit::within(2, 2), Fit::within(1, 1)] {
             let decoded = Picture::decode(&bytes, fit).unwrap();
             assert_eq!(through_the_child(&bytes, fit), Ok(decoded.clone()));
-            assert_eq!(answered(&answer(asked(&bytes, fit)), fit), Ok(decoded));
+            assert_eq!(answered(answer(asked(&bytes, fit)), fit), Ok(decoded));
         }
     }
 
@@ -278,7 +301,7 @@ mod tests {
                 reason: "a chunk ends early".to_owned(),
             },
         ] {
-            assert_eq!(answered(&refused(&refusal), Fit::OWN), Err(refusal));
+            assert_eq!(answered(refused(&refusal), Fit::OWN), Err(refusal));
         }
     }
 
@@ -290,10 +313,47 @@ mod tests {
             reason,
         });
         assert!(answer.len() <= MOST_REFUSAL, "{} bytes", answer.len());
-        let Err(Undecoded::Malformed { reason, .. }) = answered(&answer, Fit::OWN) else {
+        let Err(Undecoded::Malformed { reason, .. }) = answered(answer, Fit::OWN) else {
             panic!("the words were not read back");
         };
         assert_eq!(reason.len(), MOST_REFUSAL - 4);
+    }
+
+    #[test]
+    fn words_longer_than_the_child_writes_or_that_break_a_line_or_turn_its_direction_are_torn() {
+        let words = |reason: &[u8]| {
+            let mut answer = vec![1, 2, 0];
+            answer.extend_from_slice(reason);
+            answered(answer, Fit::OWN)
+        };
+        assert!(
+            words(&[b'a'; MOST_REFUSAL - 2])
+                .is_err_and(|refusal| matches!(refusal, Undecoded::Malformed { .. }))
+        );
+        for torn in [
+            &[b'a'; MOST_REFUSAL - 1][..],
+            b"a line\nthat is not",
+            "a \u{202e}turned word".as_bytes(),
+            "an \u{2066}isolate".as_bytes(),
+        ] {
+            assert_eq!(
+                words(torn),
+                Err(Undecoded::Unanswered(Unanswered::Torn)),
+                "{} bytes",
+                torn.len()
+            );
+        }
+        let plain = refused(&Undecoded::Malformed {
+            format: Format::Png,
+            reason: "a chunk\nends \u{202e}early".to_owned(),
+        });
+        assert_eq!(
+            answered(plain, Fit::OWN),
+            Err(Undecoded::Malformed {
+                format: Format::Png,
+                reason: "a chunk ends  early".to_owned()
+            })
+        );
     }
 
     #[test]
@@ -301,14 +361,14 @@ mod tests {
         let bytes = png(4, 3);
         let whole = answer(asked(&bytes, Fit::OWN));
         assert_eq!(
-            answered(&whole, Fit::within(3, 3)),
+            answered(whole.clone(), Fit::within(3, 3)),
             Err(Undecoded::Unanswered(Unanswered::Torn))
         );
         assert_eq!(
-            answered(&whole, Fit::within(4, 2)),
+            answered(whole.clone(), Fit::within(4, 2)),
             Err(Undecoded::Unanswered(Unanswered::Torn))
         );
-        assert!(answered(&whole, Fit::within(4, 3)).is_ok());
+        assert!(answered(whole, Fit::within(4, 3)).is_ok());
     }
 
     #[test]
@@ -319,14 +379,14 @@ mod tests {
         long.push(0);
         for torn in [short, &long] {
             assert_eq!(
-                answered(torn, Fit::OWN),
+                answered(torn.to_vec(), Fit::OWN),
                 Err(Undecoded::Unanswered(Unanswered::Torn))
             );
         }
         let mut nothing = whole[..HEAD].to_vec();
         nothing[2..10].copy_from_slice(&[0; 8]);
         assert_eq!(
-            answered(&nothing, Fit::OWN),
+            answered(nothing, Fit::OWN),
             Err(Undecoded::Unanswered(Unanswered::Torn))
         );
     }
@@ -347,7 +407,7 @@ mod tests {
             &[1, 4],
         ] {
             assert_eq!(
-                answered(torn, Fit::OWN),
+                answered(torn.to_vec(), Fit::OWN),
                 Err(Undecoded::Unanswered(Unanswered::Torn)),
                 "{torn:?}"
             );

@@ -1,6 +1,8 @@
 //! A confined child, run from inside the program's own job: answering; overrunning its memory, its
 //! work and its time; panicking; asked a task it was not given; and trying to reach beyond its
-//! confinement. A child kept over a source: each pull's work bounded alone, the source's end told.
+//! confinement. A child kept over a source: each pull's work bounded alone, the source's end told
+//! and asked again, one such child at a time, and a child that stops reading or answers past its
+//! bounds told by what the program read of it.
 //! Then a start outside the job that waits for the program's end. Each verdict is a
 //! line on standard output, and the program exits with 0 where every one is as named.
 //!
@@ -22,8 +24,10 @@ use pamba_host::processes::{
     starter,
 };
 
-const TASKS: [Task; 7] = [
+const TASKS: [Task; 9] = [
     Task::pulled("burns", burns),
+    Task::pulled("deaf", deaf),
+    Task::pulled("boasts", boasts),
     Task::new("echo", echo),
     Task::new("greedy", greedy),
     Task::new("spins", spins),
@@ -90,6 +94,25 @@ impl Source for Burns {
 
 fn burns(input: Vec<u8>) -> Box<dyn Source> {
     Box::new(Burns(input.into_iter().next().unwrap_or(0)))
+}
+
+/// A source whose opening never ends, so that its child reads no request.
+fn deaf(_input: Vec<u8>) -> Box<dyn Source> {
+    std::thread::sleep(Duration::from_secs(60));
+    Box::new(Burns(0))
+}
+
+/// A source that answers each pull with as many bytes as its input's one byte says.
+struct Boasts(usize);
+
+impl Source for Boasts {
+    fn pull(&mut self, _request: Vec<u8>) -> Option<Vec<u8>> {
+        Some(vec![7; self.0])
+    }
+}
+
+fn boasts(input: Vec<u8>) -> Box<dyn Source> {
+    Box::new(Boasts(usize::from(input.into_iter().next().unwrap_or(0))))
 }
 
 #[allow(clippy::panic, reason = "a panic in the child is the case")]
@@ -244,8 +267,19 @@ fn confined(folder: &std::path::Path, bounds: Bounds) -> bool {
     )
 }
 
-/// Whether a child kept over a source bounds each pull's work alone and tells the source's end.
+/// Whether a child kept over a source bounds each pull's work alone and tells the source's end,
+/// whether the program holds one such child at a time, and whether a pull to a child that reads no
+/// request, or answers past the bounds, ends within its wait and is told by what the program read,
+/// not by the code the program ended the child with. Each child is let go before the next opens.
 fn pulled(bounds: Bounds) -> bool {
+    let mut held = burned(bounds);
+    held &= spun(bounds);
+    held &= unread(bounds);
+    held &= boasted(bounds);
+    held
+}
+
+fn burned(bounds: Bounds) -> bool {
     let mut held = true;
     let opened = Bounded::new("burns", bounds).open(&[3]);
     let Ok(mut burning) = opened else {
@@ -261,11 +295,22 @@ fn pulled(bounds: Bounds) -> bool {
     );
     let third = burning.pull(&[0]).map(|answer| answer.is_some());
     let ended = burning.pull(&[0]);
+    let again = burning.pull(&[0]);
     held &= said(
-        "the source's end told after its last answer",
-        third == Ok(true) && ended == Ok(None),
-        &format!("{third:?} {ended:?}"),
+        "the source's end told after its last answer, and again when asked again",
+        third == Ok(true) && ended == Ok(None) && again == Ok(None),
+        &format!("{third:?} {ended:?} {again:?}"),
     );
+    let crowded = Bounded::new("burns", bounds).open(&[3]);
+    held &= said(
+        "a second child kept over a source while the first lives is refused",
+        matches!(crowded, Err(Unanswered::Crowded)),
+        &format!("{crowded:?}"),
+    );
+    held
+}
+
+fn spun(bounds: Bounds) -> bool {
     let Ok(mut spinning) = Bounded::new("burns", bounds).open(&[3]) else {
         return said("a second child kept over a source", false, "not opened");
     };
@@ -273,12 +318,38 @@ fn pulled(bounds: Bounds) -> bool {
     let spun = spinning.pull(&[250]);
     let took = begun.elapsed();
     let after = spinning.pull(&[0]);
-    held &= said(
+    said(
         "a pull past its work ends the child, and the pull after says so",
         spun == Err(Unanswered::OutOfWork) && after == spun,
         &format!("{spun:?} after {took:?}, then {after:?}"),
-    );
-    held
+    )
+}
+
+fn unread(bounds: Bounds) -> bool {
+    let Ok(mut deaf) = Bounded::new("deaf", bounds).open(&[]) else {
+        return said("a child that reads nothing", false, "not opened");
+    };
+    // Larger than the pipe's buffer, so that its write blocks on a child that does not read.
+    let begun = Instant::now();
+    let pulled = deaf.pull(&vec![0; 1 << 20]);
+    let took = begun.elapsed();
+    said(
+        "a pull to a child that reads nothing ends with its wait",
+        pulled == Err(Unanswered::OutOfTime) && took < WAIT + Duration::from_secs(7),
+        &format!("{pulled:?} after {took:?}"),
+    )
+}
+
+fn boasted(bounds: Bounds) -> bool {
+    let Ok(mut boasting) = Bounded::new("boasts", bounds.answering(16)).open(&[64]) else {
+        return said("a child that answers past its bounds", false, "not opened");
+    };
+    let torn = boasting.pull(&[0]);
+    said(
+        "an answer past the bounds is torn",
+        torn == Err(Unanswered::Torn),
+        &format!("{torn:?}"),
+    )
 }
 
 /// The start outside: waits for the program that started it, then writes what it saw.

@@ -14,6 +14,8 @@ use std::fmt;
 use std::io::{self, Read as _, Write};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::thread;
 use std::time::Duration;
 
 #[cfg(windows)]
@@ -31,6 +33,13 @@ const LENGTH: usize = 8;
 
 /// The length a pulled child writes in place of an answer's where its source has ended.
 const ENDED: u64 = u64::MAX;
+
+/// The most bounded children the program holds at once, and the most of them kept over a source,
+/// fewer, so that a child for one answer never waits on a source's: provisional until a child's
+/// working set and start cost are measured on the budget machine.
+const MOST_CHILDREN: usize = 2;
+const MOST_PULLED: usize = 1;
+const _: () = assert!(MOST_PULLED < MOST_CHILDREN);
 
 /// What a bounded child is given: memory, work, the time it may take however little it works,
 /// and the most it may answer.
@@ -163,6 +172,8 @@ pub enum Unanswered {
     },
     /// This platform has no side to start a confined child.
     Unbuilt,
+    /// The program holds as many children kept over a source as it may; none was started.
+    Crowded,
 }
 
 /// The step of a start that the platform refused.
@@ -224,6 +235,9 @@ impl fmt::Display for Unanswered {
                 )
             }
             Self::Unbuilt => formatter.write_str("this platform starts no confined child"),
+            Self::Crowded => {
+                formatter.write_str("the program holds as many children over a source as it may")
+            }
         }
     }
 }
@@ -237,8 +251,10 @@ impl Bounded {
         Self { task, bounds }
     }
 
-    /// Runs the task over `input` in a confined child and waits for its answer. Blocks for at most
-    /// the bounds' wait; run it off the window's thread.
+    /// Runs the task over `input` in a confined child and waits for its answer: first for room
+    /// while the program holds as many children as it may, then for the bounds' wait, and where
+    /// the child has not ended by then, twelve seconds more at most while it is ended. Run it off
+    /// the window's thread.
     ///
     /// # Errors
     ///
@@ -247,6 +263,7 @@ impl Bounded {
     pub fn run(&self, input: &[u8]) -> Result<Vec<u8>, Unanswered> {
         #[cfg(windows)]
         {
+            let _place = ROOM.waited();
             windows::run(self.task, self.bounds, input)
         }
         #[cfg(not(windows))]
@@ -264,12 +281,17 @@ impl Bounded {
     ///
     /// # Errors
     ///
-    /// [`Unanswered::Unstarted`] where the platform refused a step of the start, or
+    /// [`Unanswered::Crowded`] where the program holds as many children kept over a source as it
+    /// may, [`Unanswered::Unstarted`] where the platform refused a step of the start, or
     /// [`Unanswered::Unbuilt`] where this platform has no side for it.
     pub fn open(&self, source: &[u8]) -> Result<Pulled, Unanswered> {
         #[cfg(windows)]
         {
-            windows::open(self.task, self.bounds, source).map(|side| Pulled { side })
+            let place = ROOM.free().ok_or(Unanswered::Crowded)?;
+            windows::open(self.task, self.bounds, source).map(|side| Pulled {
+                side,
+                _place: place,
+            })
         }
         #[cfg(not(windows))]
         {
@@ -284,18 +306,23 @@ impl Bounded {
 pub struct Pulled {
     #[cfg(windows)]
     side: windows::Pulled,
+    /// Given back once the child has been ended.
+    #[cfg(windows)]
+    _place: Place<'static>,
     #[cfg(not(windows))]
     side: std::convert::Infallible,
 }
 
 impl Pulled {
-    /// The child's answer to `request`, or `None` where its source has ended. Blocks for at most
-    /// the bounds' wait; run it off the window's thread.
+    /// The child's answer to `request`, or `None` where its source has ended; a request after that
+    /// is asked again. Blocks for the bounds' wait at most, and where the pull fails, six seconds
+    /// more at most while the child is ended; run it off the window's thread.
     ///
     /// # Errors
     ///
     /// [`Unanswered`] where the child overran its memory, spent the pull's work or wait, or ended
-    /// or answered other than whole; the child is ended then, and each pull after gives the same.
+    /// or answered other than whole, or [`Unanswered::Unstarted`] where the platform refused to
+    /// bound the pull's work; the child is ended then, and each pull after gives the same.
     pub fn pull(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Unanswered> {
         #[cfg(windows)]
         {
@@ -323,14 +350,35 @@ struct End {
     overran: bool,
     /// The child's job said it spent its work.
     out_of_work: bool,
-    /// Its wait passed and it was ended.
-    out_of_time: bool,
+    /// How it came to end.
+    ending: Ending,
     /// Its exit code, where it was read.
     code: Option<u32>,
 }
 
+/// How a child came to end.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child and reads its end, and the rule is tested on every platform"
+    )
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Ending {
+    /// Of itself, or by the platform: its code says how.
+    #[default]
+    OfItself,
+    /// Its wait passed and the program ended it.
+    WaitPassed,
+    /// The program ended it while it lived, for what was read of it, so that its code is the
+    /// program's own.
+    Here,
+}
+
 /// The child's answer, from what it wrote and how it ended. Each overrun is told before any code,
-/// since the platform ends an overrunning child with a code of its own.
+/// since the platform ends an overrunning child with a code of its own; a child the program ended
+/// is told by what was read of it.
 #[cfg_attr(
     not(any(windows, test)),
     expect(
@@ -345,8 +393,10 @@ fn verdict(end: End, read: Result<Vec<u8>, Unanswered>) -> Result<Vec<u8>, Unans
     if end.out_of_work {
         return Err(Unanswered::OutOfWork);
     }
-    if end.out_of_time {
-        return Err(Unanswered::OutOfTime);
+    match end.ending {
+        Ending::OfItself => {}
+        Ending::WaitPassed => return Err(Unanswered::OutOfTime),
+        Ending::Here => return Err(read.err().unwrap_or(Unanswered::Torn)),
     }
     match end.code {
         Some(0) => read,
@@ -362,6 +412,248 @@ fn write_framed(mut writer: impl Write, answer: &[u8]) -> io::Result<()> {
     writer.write_all(&length.to_le_bytes())?;
     writer.write_all(answer)?;
     writer.flush()
+}
+
+/// How many bounded children the program holds: all of them, and those kept over a source.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Children {
+    all: usize,
+    pulled: usize,
+}
+
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+impl Children {
+    /// Whether one child more is admitted, kept over a source where `pulled`.
+    const fn admits(self, pulled: bool) -> bool {
+        self.all < MOST_CHILDREN && (!pulled || self.pulled < MOST_PULLED)
+    }
+}
+
+/// The program's room for bounded children: taken at each start, given back once the child is let
+/// go.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+#[derive(Debug)]
+struct Room {
+    held: Mutex<Children>,
+    freed: Condvar,
+}
+
+#[cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "only the Windows side holds a child's room and cancels its pipes"
+    )
+)]
+static ROOM: Room = Room::new();
+
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+impl Room {
+    const fn new() -> Self {
+        Self {
+            held: Mutex::new(Children { all: 0, pulled: 0 }),
+            freed: Condvar::new(),
+        }
+    }
+
+    fn held(&self) -> MutexGuard<'_, Children> {
+        // Nothing panics while the count is held, so a poisoned count is still whole.
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Room for a child for one answer, waited for while the program holds as many as it may.
+    /// Children kept over a source never take the last of it, so the wait is for children that
+    /// answer once, each bounded.
+    fn waited(&self) -> Place<'_> {
+        let mut held = self.held();
+        while !held.admits(false) {
+            held = self
+                .freed
+                .wait(held)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        held.all += 1;
+        Place {
+            room: self,
+            pulled: false,
+        }
+    }
+
+    /// Room for a child kept over a source, or `None` while the program holds as many as it may.
+    fn free(&self) -> Option<Place<'_>> {
+        let mut held = self.held();
+        if !held.admits(true) {
+            return None;
+        }
+        held.all += 1;
+        held.pulled += 1;
+        Some(Place {
+            room: self,
+            pulled: true,
+        })
+    }
+}
+
+/// One child's room, given back when dropped.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+#[derive(Debug)]
+struct Place<'a> {
+    room: &'a Room,
+    pulled: bool,
+}
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        let mut held = self.room.held();
+        held.all = held.all.saturating_sub(1);
+        if self.pulled {
+            held.pulled = held.pulled.saturating_sub(1);
+        }
+        drop(held);
+        self.room.freed.notify_one();
+    }
+}
+
+/// A pulled child's two pipes, worked on a thread of their own so that each pull's wait bounds its
+/// writes as well as its answer, and the program holds no frame the child wrote unasked.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+#[derive(Debug)]
+struct Exchange {
+    asked: mpsc::Sender<Vec<u8>>,
+    heard: mpsc::Receiver<Result<Frame, Unanswered>>,
+    #[cfg_attr(
+        not(windows),
+        allow(
+            dead_code,
+            reason = "only the Windows side holds a child's room and cancels its pipes"
+        )
+    )]
+    thread: thread::JoinHandle<()>,
+}
+
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+impl Exchange {
+    /// Starts the thread, which writes `source` first; no frame the child answers is longer than
+    /// `at_most`.
+    fn new(
+        input: impl Write + Send + 'static,
+        answers: impl io::Read + Send + 'static,
+        source: Vec<u8>,
+        at_most: usize,
+    ) -> io::Result<Self> {
+        let (asked, requests) = mpsc::channel();
+        let (told, heard) = mpsc::channel();
+        let thread = thread::Builder::new()
+            .name("pamba pulled child's pipes".to_owned())
+            .spawn(move || exchange(input, answers, source, &requests, &told, at_most))?;
+        Ok(Self {
+            asked,
+            heard,
+            thread,
+        })
+    }
+
+    /// The frame the child answers `request` with, waited for at most `wait`; [`Frame::Closed`]
+    /// where its pipes have closed.
+    fn ask(&self, request: Vec<u8>, wait: Duration) -> Result<Frame, Unanswered> {
+        if self.asked.send(request).is_err() {
+            return Ok(Frame::Closed);
+        }
+        match self.heard.recv_timeout(wait) {
+            Ok(frame) => frame,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(Unanswered::OutOfTime),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Ok(Frame::Closed),
+        }
+    }
+
+    /// The thread the pipes are worked on.
+    #[cfg_attr(
+        not(windows),
+        allow(
+            dead_code,
+            reason = "only the Windows side holds a child's room and cancels its pipes"
+        )
+    )]
+    const fn thread(&self) -> &thread::JoinHandle<()> {
+        &self.thread
+    }
+}
+
+/// A pulled child's exchange: `source` written whole, then for each request, the request written
+/// and one frame read, until the requests end, a pipe fails, or the child's answers end. The
+/// child's input closes as this returns.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child, and the rule is tested on every platform"
+    )
+)]
+fn exchange(
+    mut input: impl Write,
+    mut answers: impl io::Read,
+    source: Vec<u8>,
+    requests: &mpsc::Receiver<Vec<u8>>,
+    told: &mpsc::Sender<Result<Frame, Unanswered>>,
+    at_most: usize,
+) {
+    if write_framed(&mut input, &source).is_err() {
+        return;
+    }
+    drop(source);
+    for request in requests {
+        if write_framed(&mut input, &request).is_err() {
+            return;
+        }
+        let frame = read_frame(&mut answers, at_most);
+        let more = matches!(frame, Ok(Frame::Body(_) | Frame::Ended));
+        if told.send(frame).is_err() || !more {
+            return;
+        }
+    }
 }
 
 #[cfg_attr(
@@ -805,12 +1097,14 @@ fn quoted(text: impl IntoIterator<Item = u16>) -> Vec<u16> {
 #[cfg(test)]
 mod tests {
     use std::ffi::{OsStr, OsString};
+    use std::sync::mpsc;
+    use std::thread;
     use std::time::Duration;
 
     use super::{
-        Bounds, ENDED, End, Frame, Routed, Source, Task, Unanswered, Unbounded, quoted,
-        read_answer, read_frame, routed, serve_pulls, verdict, waits_on, waits_on_argument,
-        write_framed,
+        Bounds, Children, ENDED, End, Ending, Exchange, Frame, Room, Routed, Source, StartStep,
+        Task, Unanswered, Unbounded, exchange, quoted, read_answer, read_frame, routed,
+        serve_pulls, verdict, waits_on, waits_on_argument, write_framed,
     };
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -909,7 +1203,7 @@ mod tests {
             ended(End {
                 overran: true,
                 out_of_work: true,
-                out_of_time: true,
+                ending: Ending::Here,
                 code: Some(0)
             }),
             Err(Unanswered::Overran)
@@ -917,7 +1211,7 @@ mod tests {
         assert_eq!(
             ended(End {
                 out_of_work: true,
-                out_of_time: true,
+                ending: Ending::WaitPassed,
                 code: Some(1),
                 ..End::default()
             }),
@@ -925,7 +1219,7 @@ mod tests {
         );
         assert_eq!(
             ended(End {
-                out_of_time: true,
+                ending: Ending::WaitPassed,
                 code: Some(0),
                 ..End::default()
             }),
@@ -950,6 +1244,174 @@ mod tests {
         );
         assert_eq!(ended(None), Err(Unanswered::Ended { code: u32::MAX }));
         assert_eq!(ended(Some(0)), Ok(b"ok".to_vec()));
+    }
+
+    #[test]
+    fn a_child_the_program_ended_is_told_by_what_was_read_of_it_and_never_by_its_code() {
+        let ended_here = |read| {
+            verdict(
+                End {
+                    ending: Ending::Here,
+                    code: Some(1),
+                    ..End::default()
+                },
+                read,
+            )
+        };
+        for read in [
+            Unanswered::Torn,
+            Unanswered::NoRoom,
+            Unanswered::OutOfTime,
+            Unanswered::Unstarted {
+                step: StartStep::Job,
+                code: 5,
+            },
+        ] {
+            assert_eq!(ended_here(Err(read)), Err(read));
+        }
+        assert_eq!(ended_here(Ok(b"ok".to_vec())), Err(Unanswered::Torn));
+        assert_eq!(
+            verdict(
+                End {
+                    overran: true,
+                    ending: Ending::Here,
+                    code: Some(1),
+                    ..End::default()
+                },
+                Err(Unanswered::Torn),
+            ),
+            Err(Unanswered::Overran)
+        );
+    }
+
+    #[test]
+    fn children_kept_over_a_source_never_take_the_room_a_child_for_one_answer_needs() {
+        let held = |all, pulled| Children { all, pulled };
+        assert!(held(0, 0).admits(true));
+        assert!(!held(1, 1).admits(true));
+        assert!(held(1, 1).admits(false));
+        assert!(held(1, 0).admits(true));
+        assert!(!held(2, 0).admits(false));
+        assert!(!held(2, 1).admits(true));
+
+        let room = Room::new();
+        let pulled = room.free().unwrap();
+        assert!(
+            room.free().is_none(),
+            "a second child over a source was let in"
+        );
+        let once = room.waited();
+        assert_eq!(*room.held(), held(2, 1));
+        drop(pulled);
+        assert_eq!(*room.held(), held(1, 0));
+        let again = room.free().unwrap();
+        drop((once, again));
+        assert_eq!(*room.held(), held(0, 0));
+    }
+
+    #[test]
+    fn a_child_for_one_answer_waits_for_room_and_takes_it_when_it_is_given_back() {
+        let room = Room::new();
+        let (first, second) = (room.waited(), room.waited());
+        let (took, taken) = mpsc::channel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let place = room.waited();
+                let _ = took.send(());
+                drop(place);
+            });
+            assert!(
+                taken.recv_timeout(Duration::from_millis(50)).is_err(),
+                "a third child was let in"
+            );
+            drop(first);
+            assert!(
+                taken.recv_timeout(Duration::from_secs(10)).is_ok(),
+                "room given back was not taken"
+            );
+        });
+        drop(second);
+        assert_eq!(*room.held(), Children::default());
+    }
+
+    #[test]
+    fn a_pulled_child_s_frames_are_read_one_for_each_request_and_none_unasked() {
+        let mut said = framed(b"first");
+        said.extend(framed(b"second"));
+        said.extend(framed(b"third"));
+        let mut answers = std::io::Cursor::new(said);
+        let mut written = Vec::new();
+        let (asked, requests) = mpsc::channel();
+        let (told, heard) = mpsc::channel();
+        asked.send(b"one".to_vec()).unwrap();
+        drop(asked);
+        exchange(
+            &mut written,
+            &mut answers,
+            b"source".to_vec(),
+            &requests,
+            &told,
+            64,
+        );
+        assert_eq!(
+            answers.position(),
+            13,
+            "frames were read that no request asked for"
+        );
+        assert_eq!(
+            heard.try_iter().collect::<Vec<_>>(),
+            [Ok(Frame::Body(b"first".to_vec()))]
+        );
+        let mut given = framed(b"source");
+        given.extend(framed(b"one"));
+        assert_eq!(written, given);
+    }
+
+    #[test]
+    fn a_request_after_a_source_s_end_is_asked_again() {
+        let mut said = ENDED.to_le_bytes().to_vec();
+        said.extend(framed(b"from the start"));
+        let (asked, requests) = mpsc::channel();
+        let (told, heard) = mpsc::channel();
+        asked.send(vec![1]).unwrap();
+        asked.send(vec![2]).unwrap();
+        drop(asked);
+        exchange(
+            Vec::new(),
+            said.as_slice(),
+            Vec::new(),
+            &requests,
+            &told,
+            64,
+        );
+        assert_eq!(
+            heard.try_iter().collect::<Vec<_>>(),
+            [
+                Ok(Frame::Ended),
+                Ok(Frame::Body(b"from the start".to_vec()))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_child_that_does_not_read_holds_no_pull_past_its_wait() {
+        // Larger than any pipe's buffer, so a write to a child that does not read blocks.
+        let large = vec![0_u8; 1 << 22];
+        for (source, request) in [(large.clone(), Vec::new()), (Vec::new(), large)] {
+            let (unread, input) = std::io::pipe().unwrap();
+            let (answers, answering) = std::io::pipe().unwrap();
+            let (returned, pulled) = mpsc::channel();
+            thread::spawn(move || {
+                let exchange = Exchange::new(input, answers, source, 64).unwrap();
+                let _ = returned.send(exchange.ask(request, Duration::from_millis(50)));
+            });
+            assert_eq!(
+                pulled.recv_timeout(Duration::from_secs(10)),
+                Ok(Err(Unanswered::OutOfTime)),
+                "the pull was held past its wait"
+            );
+            drop((unread, answering));
+        }
     }
 
     #[test]

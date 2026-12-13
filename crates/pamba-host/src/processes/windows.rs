@@ -22,8 +22,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    Bounds, End, Frame, JobStep, StartStep, Unanswered, Unjoined, Unstarted, Waits, quoted,
-    read_answer, read_frame, verdict, waits_on_argument, write_framed,
+    Bounds, End, Ending, Exchange, Frame, JobStep, StartStep, Unanswered, Unjoined, Unstarted,
+    Waits, quoted, read_answer, verdict, waits_on_argument,
 };
 
 type Handle = *mut c_void;
@@ -44,8 +44,9 @@ const LIMIT_BREAKAWAY_OK: u32 = 2048;
 const LIMIT_KILL_ON_JOB_CLOSE: u32 = 8192;
 /// Every `JOB_OBJECT_UILIMIT_*`, `winnt/mod.rs:6119-6129`: handles of others' windows (1), the
 /// clipboard read (2) and written (4), system parameters (8), display settings (16), global atoms
-/// (32), desktops (64) and leaving Windows (128).
-const UI_LIMITS: u32 = 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128;
+/// (32), desktops (64), leaving Windows (128), the input method (256) and input sent to others'
+/// windows (512).
+const UI_LIMITS: u32 = 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512;
 /// `JOB_OBJECT_MSG_END_OF_PROCESS_TIME`, `winnt/mod.rs:6090`.
 const SAID_OUT_OF_WORK: u32 = 2;
 /// `JOB_OBJECT_MSG_EXIT_PROCESS`, `winnt/mod.rs:6091`.
@@ -829,11 +830,11 @@ fn exit_code(process: &OwnedHandle) -> Option<u32> {
     (read != 0).then_some(code)
 }
 
-/// What the job heard through `port` told of its process, listened to until the job says it exited
-/// or `HEARD` passes: whether it passed its memory, and whether it spent its work.
-fn told(port: &OwnedHandle) -> (bool, bool) {
+/// What the job heard through `port` told of its process, listened to until the job says it exited,
+/// or nothing more comes within `wait`: whether it passed its memory, and whether it spent its work.
+fn told(port: &OwnedHandle, wait: Duration) -> (bool, bool) {
     let (mut overran, mut out_of_work) = (false, false);
-    let milliseconds = u32::try_from(HEARD.as_millis()).unwrap_or(INFINITE - 1);
+    let milliseconds = u32::try_from(wait.as_millis()).unwrap_or(INFINITE - 1);
     loop {
         let mut message = 0_u32;
         let mut key = 0_usize;
@@ -865,11 +866,17 @@ fn within_grace<T>(thread: &thread::JoinHandle<()>, answered: &mpsc::Receiver<T>
     if let Ok(value) = answered.recv_timeout(GRACE) {
         return Some(value);
     }
+    cancel(thread);
+    answered.recv_timeout(GRACE).ok()
+}
+
+/// Ends the read or write `thread` is blocked in, if any: a pipe another process holds open ends
+/// no other way.
+fn cancel(thread: &thread::JoinHandle<()>) {
     // SAFETY: the thread's handle is open while its `JoinHandle` lives; cancelling its blocked
     // call only ends that call.
     let _ =
         unsafe { CancelSynchronousIo(std::os::windows::io::AsRawHandle::as_raw_handle(thread)) };
-    answered.recv_timeout(GRACE).ok()
 }
 
 /// The limits of a bounded child's job: one process, its memory, no window of hers, ended with the
@@ -1030,11 +1037,15 @@ pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, U
     }
     let read = within_grace(&reader, &answer).unwrap_or(Err(Unanswered::Torn));
     let _ = within_grace(&writer, &written);
-    let (overran, out_of_work) = told(&port);
+    let (overran, out_of_work) = told(&port, HEARD);
     let end = End {
         overran,
         out_of_work,
-        out_of_time,
+        ending: if out_of_time {
+            Ending::WaitPassed
+        } else {
+            Ending::OfItself
+        },
         code: exit_code(&process),
     };
     verdict(end, read)
@@ -1045,10 +1056,8 @@ pub(super) struct Pulled {
     job: OwnedHandle,
     port: OwnedHandle,
     process: OwnedHandle,
-    /// Where requests are written; `None` once the child has ended.
-    input: Option<File>,
-    /// Each frame the child answers, read on a thread of its own.
-    answers: mpsc::Receiver<Result<Frame, Unanswered>>,
+    /// The child's pipes, worked on a thread of their own.
+    exchange: Exchange,
     limits: ExtendedLimits,
     bounds: Bounds,
     /// Why the child ended, once it has: each pull after gives it.
@@ -1070,47 +1079,31 @@ pub(super) fn open(task: &str, bounds: Bounds, source: &[u8]) -> Result<Pulled, 
         job,
         port,
         process,
-        input: mut writing,
-        answers: reading,
+        input,
+        answers,
     } = launch(task, &limits)?;
-    let (answered, answers) = mpsc::channel();
-    let at_most = bounds.answer();
-    let reader = thread::Builder::new()
-        .name("pamba pulled child's answers".to_owned())
-        .spawn(move || {
-            let mut reading = reading;
-            loop {
-                let frame = read_frame(&mut reading, at_most);
-                let more = matches!(frame, Ok(Frame::Body(_)));
-                if answered.send(frame).is_err() || !more {
-                    return;
-                }
-            }
-        });
-    if reader.is_err() {
-        // SAFETY: the job's handle is open.
-        let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
-        return Err(Unanswered::Unstarted {
-            step: StartStep::Pipes,
-            code: -1,
-        });
-    }
-    let mut pulled = Pulled {
+    // The source is written on the pipes' own thread: a child that does not take it holds the
+    // first pull for its wait, and nothing else.
+    let exchange = match Exchange::new(input, answers, source.to_vec(), bounds.answer()) {
+        Ok(exchange) => exchange,
+        Err(error) => {
+            // SAFETY: the job's handle is open.
+            let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
+            return Err(Unanswered::Unstarted {
+                step: StartStep::Pipes,
+                code: io_code(&error),
+            });
+        }
+    };
+    Ok(Pulled {
         job,
         port,
         process,
-        input: None,
-        answers,
+        exchange,
         limits,
         bounds,
         failed: None,
-    };
-    // The source is a frame of its own; a child that does not take it whole ends, and its first
-    // pull says why.
-    if write_framed(&mut writing, source).is_ok() {
-        pulled.input = Some(writing);
-    }
-    Ok(pulled)
+    })
 }
 
 impl Pulled {
@@ -1118,56 +1111,65 @@ impl Pulled {
         if let Some(failed) = self.failed {
             return Err(failed);
         }
+        // What the job told during earlier pulls is theirs.
+        let _ = told(&self.port, Duration::ZERO);
         // The job's work counts from the time its child has spent so far, so each pull has its own.
-        let limited = set(&self.job, LIMIT_INFORMATION, &self.limits).is_ok();
-        let asked = limited
-            && self
-                .input
-                .as_mut()
-                .is_some_and(|input| write_framed(input, request).is_ok());
-        let heard = if asked {
-            self.answers.recv_timeout(self.bounds.wait())
+        let read = match set(&self.job, LIMIT_INFORMATION, &self.limits) {
+            Ok(()) => match self.exchange.ask(request.to_vec(), self.bounds.wait()) {
+                Ok(Frame::Body(answer)) => return Ok(Some(answer)),
+                Ok(Frame::Ended) => return Ok(None),
+                Ok(Frame::Closed) => Unanswered::Torn,
+                Err(unanswered) => unanswered,
+            },
+            Err(code) => Unanswered::Unstarted {
+                step: StartStep::Job,
+                code,
+            },
+        };
+        let failed = self.ended(read);
+        self.failed = Some(failed);
+        Err(failed)
+    }
+
+    /// Ends the child after a pull that `read` failed, and says why: by what the job told and the
+    /// code it ended with where it ended of itself, and by `read` where the program ended it.
+    fn ended(&self, read: Unanswered) -> Unanswered {
+        // A child whose answer closed or broke off is ending of itself; any other still lives.
+        let ending = if read == Unanswered::Torn {
+            GRACE
         } else {
-            Err(mpsc::RecvTimeoutError::Disconnected)
+            Duration::ZERO
         };
-        let read: Result<(), Unanswered> = match heard {
-            Ok(Ok(Frame::Body(answer))) => return Ok(Some(answer)),
-            Ok(Ok(Frame::Ended)) => return Ok(None),
-            Ok(Ok(Frame::Closed)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                Err(Unanswered::Torn)
-            }
-            Ok(Err(unanswered)) => Err(unanswered),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(Unanswered::OutOfTime),
-        };
-        let out_of_time =
-            read == Err(Unanswered::OutOfTime) && !ended(&self.process, Duration::ZERO);
-        // SAFETY: the job's handle is open.
-        let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
-        let _ = ended(&self.process, GRACE);
-        self.input = None;
-        let (overran, out_of_work) = told(&self.port);
+        let ended_here = !ended(&self.process, ending);
+        if ended_here {
+            // SAFETY: the job's handle is open.
+            let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
+            let _ = ended(&self.process, GRACE);
+            cancel(self.exchange.thread());
+        }
+        let (overran, out_of_work) = told(&self.port, HEARD);
         let code = exit_code(&self.process);
         let end = End {
             overran,
             // A job whose work passed is ended by Windows with this code, and says nothing on its port.
             out_of_work: out_of_work || code == Some(NOT_ENOUGH_QUOTA),
-            out_of_time,
+            ending: if ended_here {
+                Ending::Here
+            } else {
+                Ending::OfItself
+            },
             code,
         };
-        let failed = verdict(end, read.map(|()| Vec::new()))
-            .err()
-            .unwrap_or(Unanswered::Torn);
-        self.failed = Some(failed);
-        Err(failed)
+        verdict(end, Err(read)).err().unwrap_or(read)
     }
 }
 
 impl Drop for Pulled {
     fn drop(&mut self) {
-        // Its input closed, the child ends as its task does; the job ends whatever is left.
-        self.input = None;
         // SAFETY: the job's handle is open until this returns.
         let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 0) };
+        // The thread's requests end as the exchange drops after this, and its input with them.
+        cancel(self.exchange.thread());
     }
 }
 
