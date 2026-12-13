@@ -50,7 +50,7 @@ pub use places::{
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};
 pub use run::{Loop, ROOM, Turn};
-pub use voice::{ConfinedSamples, Samples, Speed, Unplayed, Voice};
+pub use voice::{ConfinedSamples, Samples, Speed, Unheard, Unplayed, Voice};
 
 /// The tasks Pamba runs in a confined child of the program, which the program's first act in
 /// `main` serves: a platform's loop serves them itself, and a program that serves tasks of its

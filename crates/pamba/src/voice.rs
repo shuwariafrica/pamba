@@ -701,6 +701,26 @@ impl fmt::Display for Unplayed {
 
 impl Error for Unplayed {}
 
+/// Why a voice note that could be read was not heard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unheard {
+    /// No output took the sound: none is connected or enabled. A press once one is plays.
+    NoOutput {
+        /// The platform's words for why.
+        words: String,
+    },
+}
+
+impl fmt::Display for Unheard {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoOutput { words } => write!(formatter, "no output took the sound: {words}"),
+        }
+    }
+}
+
+impl Error for Unheard {}
+
 fn malformed(reason: &str) -> Unplayed {
     Unplayed::Malformed {
         reason: reason.to_owned(),

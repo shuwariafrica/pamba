@@ -664,6 +664,19 @@ impl AutomationProperties {
             .map(|| core::mem::transmute(result__))
         })
     }
+    pub fn SetItemStatus<P0>(element: P0, value: &windows_core::HSTRING) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IAutomationPropertiesStatics(|this| unsafe {
+            (windows_core::Interface::vtable(this).SetItemStatus)(
+                windows_core::Interface::as_raw(this),
+                element.param().abi(),
+                core::mem::transmute_copy(value),
+            )
+            .ok()
+        })
+    }
     pub fn SetName<P0>(element: P0, value: &windows_core::HSTRING) -> windows_core::Result<()>
     where
         P0: windows_core::Param<DependencyObject>,
@@ -3385,7 +3398,11 @@ pub struct IAutomationPropertiesStatics_Vtbl {
     SetIsRequiredForForm: usize,
     ItemStatusProperty: usize,
     GetItemStatus: usize,
-    SetItemStatus: usize,
+    pub SetItemStatus: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     ItemTypeProperty: usize,
     GetItemType: usize,
     SetItemType: usize,
@@ -5128,6 +5145,26 @@ pub struct IRadioButtons_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IRangeBase,
+    IRangeBase_Vtbl,
+    0x540d6d61_8fac_5d5c_b5b0_e172a7dde103,
+    b"Microsoft.UI.Xaml.Controls.Primitives.IRangeBase"
+);
+#[repr(C)]
+pub struct IRangeBase_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Minimum: usize,
+    SetMinimum: usize,
+    Maximum: usize,
+    SetMaximum: usize,
+    SmallChange: usize,
+    pub SetSmallChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+    LargeChange: usize,
+    pub SetLargeChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IRenderedEventArgs,
     IRenderedEventArgs_Vtbl,
     0xb268b885_118d_5b66_8099_3b6bb8644726,
@@ -5500,6 +5537,33 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ISizeChangedEventArgs_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    ISlider,
+    ISlider_Vtbl,
+    0xf7418ecf_7c35_5216_8bf1_d82d47cce5df,
+    b"Microsoft.UI.Xaml.Controls.ISlider"
+);
+#[repr(C)]
+pub struct ISlider_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    IntermediateValue: usize,
+    SetIntermediateValue: usize,
+    StepFrequency: usize,
+    SetStepFrequency: usize,
+    SnapsTo: usize,
+    SetSnapsTo: usize,
+    TickFrequency: usize,
+    SetTickFrequency: usize,
+    TickPlacement: usize,
+    SetTickPlacement: usize,
+    Orientation: usize,
+    SetOrientation: usize,
+    IsDirectionReversed: usize,
+    SetIsDirectionReversed: usize,
+    IsThumbToolTipEnabled: usize,
+    pub SetIsThumbToolTipEnabled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ISoftwareBitmap,
@@ -8264,6 +8328,55 @@ impl windows_core::RuntimeName for RadioButtons {
 }
 unsafe impl Send for RadioButtons {}
 unsafe impl Sync for RadioButtons {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RangeBase(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    RangeBase,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    RangeBase,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl RangeBase {
+    pub fn SetSmallChange(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetSmallChange)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetLargeChange(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetLargeChange)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for RangeBase {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IRangeBase>();
+}
+unsafe impl windows_core::Interface for RangeBase {
+    type Vtable = <IRangeBase as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IRangeBase as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for RangeBase {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Primitives.RangeBase";
+}
+unsafe impl Send for RangeBase {}
+unsafe impl Sync for RangeBase {}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -9074,6 +9187,43 @@ impl<
         }
     }
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Slider(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(Slider, windows_core::IUnknown, windows_core::IInspectable);
+windows_core::imp::required_hierarchy!(
+    Slider,
+    RangeBase,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl Slider {
+    pub fn SetIsThumbToolTipEnabled(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetIsThumbToolTipEnabled)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for Slider {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ISlider>();
+}
+unsafe impl windows_core::Interface for Slider {
+    type Vtable = <ISlider as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ISlider as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for Slider {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Slider";
+}
+unsafe impl Send for Slider {}
+unsafe impl Sync for Slider {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SoftwareBitmap(windows_core::IUnknown);

@@ -75,6 +75,7 @@ pub(crate) mod lines;
 pub(crate) mod pictures;
 pub(crate) mod seen;
 pub(crate) mod typing;
+pub(crate) mod voice;
 
 /// How far outside a stop's edge Windows' own button styles draw the keyboard's mark, in view
 /// pixels: the mark the layer gives what is no control.
