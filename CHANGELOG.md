@@ -5,6 +5,14 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.6
+
+- `on_key_down` on every element hears a key going down after the controls inside it, where none
+  of them took it.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.6 and
+https://docs.rs/pamba-windows-reactor/0.5.0-alpha.6.
+
 ## 0.5.0-alpha.5
 
 - `save_file` shows Windows' dialog for saving a file and gives its callback the path she chose,

@@ -1,0 +1,40 @@
+front escape
+wait 3000
+press No choice
+wait 1000
+focus
+keys {ESC}
+wait 600
+focus
+keys {ESC}
+wait 600
+keys %{DOWN}
+wait 1000
+focus
+keys {ESC}
+wait 600
+press A choice
+wait 1000
+focus
+keys {ESC}
+wait 600
+focus
+keys {ESC}
+wait 600
+press Words
+wait 400
+keys {ESC}
+wait 600
+press One
+wait 400
+keys {ESC}
+wait 600
+press The date
+wait 1200
+focus
+keys {ESC}
+wait 600
+focus
+keys {ESC}
+wait 600
+enabled
