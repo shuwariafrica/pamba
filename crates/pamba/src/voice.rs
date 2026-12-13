@@ -167,6 +167,7 @@ impl<B: AsRef<[u8]> + Clone> Voice<B> {
             read: 0,
             ended: next >= self.total,
             refused: None,
+            stretch: None,
         })
     }
 }
@@ -206,6 +207,8 @@ pub struct Samples<B: AsRef<[u8]>> {
     read: u64,
     ended: bool,
     refused: Option<Unplayed>,
+    /// The sound made faster, where it is.
+    stretch: Option<Stretch>,
 }
 
 impl<B: AsRef<[u8]>> Samples<B> {
@@ -219,6 +222,49 @@ impl<B: AsRef<[u8]>> Samples<B> {
     /// [`Unplayed::Malformed`] where the decoder refuses a packet. The samples before it were
     /// given by the fill before; none follow it.
     pub fn fill(&mut self, into: &mut [f32]) -> Result<usize, Unplayed> {
+        let Some(mut stretch) = self.stretch.take() else {
+            return self.fill_source(into);
+        };
+        let filled = stretch.fill(into, |chunk| self.fill_source(chunk));
+        self.stretch = Some(stretch);
+        filled
+    }
+
+    /// Plays on at `speed` from the sample that would be given next, its pitch kept.
+    pub fn set_speed(&mut self, speed: Speed) {
+        let at = self.at();
+        self.stretch = None;
+        self.restart(at);
+        if speed != Speed::Once {
+            self.stretch = Some(Stretch::new(speed, at, self.channels));
+        }
+    }
+
+    /// The next sample given, counted from the first packet's first.
+    fn at(&self) -> u64 {
+        self.stretch
+            .as_ref()
+            .map_or(self.next, |stretch| stretch.at().min(self.total))
+    }
+
+    /// Decodes again from `at`, as a new play from it would.
+    fn restart(&mut self, at: u64) {
+        if let Ok(decoder) = OpusDecoder::new(48_000, self.channels) {
+            self.decoder = decoder;
+        }
+        self.walk = Walk::new(self.walk.serial);
+        self.headed = false;
+        self.next = at;
+        self.decode_from = at.saturating_sub(PREROLL);
+        self.sound_start = 0;
+        self.sound_end = 0;
+        self.read = 0;
+        self.ended = at >= self.total;
+        self.refused = None;
+    }
+
+    /// The next samples from the note itself, at its own speed.
+    fn fill_source(&mut self, into: &mut [f32]) -> Result<usize, Unplayed> {
         if let Some(refused) = self.refused.take() {
             return Err(refused);
         }
@@ -257,7 +303,7 @@ impl<B: AsRef<[u8]>> Samples<B> {
     /// Where in the note the next sample given stands.
     #[must_use]
     pub fn position(&self) -> Duration {
-        duration(self.next - self.pre_skip)
+        duration(self.at().saturating_sub(self.pre_skip))
     }
 
     /// Decodes the next packet whose sound reaches the first sample decoded, ending the samples
@@ -310,6 +356,290 @@ impl<B: AsRef<[u8]>> fmt::Debug for Samples<B> {
             .field("position", &self.position())
             .field("ended", &self.ended)
             .finish_non_exhaustive()
+    }
+}
+
+/// How fast a voice note plays, its pitch kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Speed {
+    /// As it was recorded.
+    #[default]
+    Once,
+    /// Half as fast again: 1.5 times.
+    HalfAgain,
+    /// Twice as fast.
+    Twice,
+}
+
+impl Speed {
+    /// The speed one press of a cycling speed press gives after this one, from twice back to
+    /// once.
+    #[must_use]
+    pub fn next(self) -> Self {
+        match self {
+            Self::Once => Self::HalfAgain,
+            Self::HalfAgain => Self::Twice,
+            Self::Twice => Self::Once,
+        }
+    }
+
+    /// How many times as fast as recorded.
+    #[must_use]
+    pub fn rate(self) -> f64 {
+        match self {
+            Self::Once => 1.0,
+            Self::HalfAgain => 1.5,
+            Self::Twice => 2.0,
+        }
+    }
+}
+
+/// The frames, at 48,000 a second, of each window of sound the stretch lays down: 20 ms.
+const WINDOW: usize = 960;
+/// How far apart, in frames, the stretch lays its windows down: half a window, so that their
+/// fades sum to one.
+const HOP: usize = WINDOW / 2;
+/// How far either way of its place by the speed a window may be taken from, to continue the
+/// window before it: 5 ms.
+const SEEK: usize = 240;
+
+/// The fade of a window at its frame `index`: Hann's, whose halves laid half a window apart sum
+/// to one.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "a frame of a window, far below where a double loses one, and a fade from nought to \
+              one as a sample's factor"
+)]
+fn fade(index: usize) -> f32 {
+    let share = index as f64 / WINDOW as f64;
+    (0.5 - 0.5 * (std::f64::consts::TAU * share).cos()) as f32
+}
+
+/// A note's sound made faster with its pitch kept: windows of it taken further apart than they
+/// are laid down, each taken where it best continues the window laid before it, and faded into
+/// one another (WSOLA).
+#[derive(Debug)]
+struct Stretch {
+    rate: f64,
+    channels: usize,
+    /// The sample of the note, counted from the first packet's first, the stretch began at.
+    start: u64,
+    /// The frames given.
+    given: u64,
+    /// The note's frames taken in and not yet passed, from frame `offset` of the stretch.
+    input: Vec<f32>,
+    offset: usize,
+    /// Whether the note has given its last frame.
+    drained: bool,
+    /// What the note refused, given once the sound before it has been.
+    refused: Option<Unplayed>,
+    /// The windows laid down.
+    laid: usize,
+    /// Where in the input the last window laid was taken from.
+    previous: Option<usize>,
+    /// The windows laid, summed, from the first frame not yet finished: a window's frames.
+    sum: Vec<f32>,
+    /// Frames finished and not yet given.
+    ready: Vec<f32>,
+    ready_from: usize,
+    ended: bool,
+}
+
+impl Stretch {
+    fn new(speed: Speed, start: u64, channels: usize) -> Self {
+        Self {
+            rate: speed.rate(),
+            channels,
+            start,
+            given: 0,
+            input: Vec::new(),
+            offset: 0,
+            drained: false,
+            refused: None,
+            laid: 0,
+            previous: None,
+            sum: vec![0.0; WINDOW * channels],
+            ready: Vec::new(),
+            ready_from: 0,
+            ended: false,
+        }
+    }
+
+    /// The sample of the note heard at the next frame given.
+    fn at(&self) -> u64 {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a count of frames, far below where a double loses a frame"
+        )]
+        let played = (self.given as f64 * self.rate).round() as u64;
+        self.start.saturating_add(played)
+    }
+
+    /// The frames of input held.
+    fn held(&self) -> usize {
+        self.input.len() / self.channels
+    }
+
+    /// Takes in the note's frames until frame `until` of the stretch is held or the note ends.
+    fn take_in(
+        &mut self,
+        until: usize,
+        source: &mut impl FnMut(&mut [f32]) -> Result<usize, Unplayed>,
+    ) {
+        let mut chunk = vec![0.0; 2_048 * self.channels];
+        while !self.drained && self.offset + self.held() < until {
+            match source(&mut chunk) {
+                Ok(0) => self.drained = true,
+                Ok(filled) => self
+                    .input
+                    .extend_from_slice(chunk.get(..filled * self.channels).unwrap_or_default()),
+                Err(refused) => {
+                    self.refused = Some(refused);
+                    self.drained = true;
+                }
+            }
+        }
+    }
+
+    /// The sum, across channels, of input frame `frame` of the stretch.
+    fn mono(&self, frame: usize) -> f32 {
+        let from = (frame - self.offset) * self.channels;
+        self.input
+            .get(from..from + self.channels)
+            .map_or(0.0, |values| values.iter().sum())
+    }
+
+    /// Lays the next window down and finishes the frames before the next; `false` where the note
+    /// has no window left to lay.
+    fn lay(&mut self, source: &mut impl FnMut(&mut [f32]) -> Result<usize, Unplayed>) -> bool {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a count of frames, far below where a double loses a frame"
+        )]
+        let ideal = (self.laid as f64 * HOP as f64 * self.rate).round() as usize;
+        let natural = self.previous.map(|previous| previous + HOP);
+        let until = (ideal + SEEK).max(natural.unwrap_or(0)) + WINDOW;
+        self.take_in(until, source);
+        let end = self.offset + self.held();
+        if ideal >= end {
+            return false;
+        }
+        let from = match natural {
+            None => ideal,
+            Some(natural) => {
+                let lowest = ideal.saturating_sub(SEEK).max(self.offset);
+                let highest = (ideal + SEEK).min(end.saturating_sub(1));
+                let mut best = (f32::MIN, ideal.clamp(lowest, highest));
+                for at in lowest..=highest {
+                    let likeness: f32 = (0..WINDOW)
+                        .step_by(4)
+                        .filter(|index| at + index < end && natural + index < end)
+                        .map(|index| self.mono(natural + index) * self.mono(at + index))
+                        .sum();
+                    if likeness > best.0 {
+                        best = (likeness, at);
+                    }
+                }
+                best.1
+            }
+        };
+        for index in 0..WINDOW {
+            let weight = if self.laid == 0 && index < HOP {
+                1.0
+            } else {
+                fade(index)
+            };
+            let source = (from + index)
+                .checked_sub(self.offset)
+                .map(|frame| frame * self.channels);
+            for channel in 0..self.channels {
+                let value = source
+                    .and_then(|frame| self.input.get(frame + channel))
+                    .copied()
+                    .unwrap_or(0.0);
+                if let Some(sum) = self.sum.get_mut(index * self.channels + channel) {
+                    *sum += weight * value;
+                }
+            }
+        }
+        self.finish(HOP);
+        self.laid += 1;
+        self.previous = Some(from);
+        // Nothing before where the next window may be taken from is read again.
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a count of frames, far below where a double loses a frame"
+        )]
+        let next_ideal = (self.laid as f64 * HOP as f64 * self.rate).round() as usize;
+        let keep_from = next_ideal.saturating_sub(SEEK).min(from + HOP);
+        if keep_from > self.offset {
+            let passed = (keep_from - self.offset).min(self.held());
+            self.input.drain(..passed * self.channels);
+            self.offset += passed;
+        }
+        true
+    }
+
+    /// Moves `frames` finished frames of the sum to those ready to give.
+    fn finish(&mut self, frames: usize) {
+        let values = frames * self.channels;
+        self.ready
+            .extend_from_slice(self.sum.get(..values).unwrap_or_default());
+        self.sum.drain(..values.min(self.sum.len()));
+        self.sum.resize(WINDOW * self.channels, 0.0);
+    }
+
+    fn fill(
+        &mut self,
+        into: &mut [f32],
+        mut source: impl FnMut(&mut [f32]) -> Result<usize, Unplayed>,
+    ) -> Result<usize, Unplayed> {
+        let room = into.len() / self.channels;
+        let mut filled = 0;
+        while filled < room {
+            let ready = (self.ready.len() / self.channels).saturating_sub(self.ready_from);
+            if ready > 0 {
+                let taken = ready.min(room - filled);
+                let from = self.ready_from * self.channels;
+                let given = self
+                    .ready
+                    .get(from..from + taken * self.channels)
+                    .unwrap_or_default();
+                if let Some(target) =
+                    into.get_mut(filled * self.channels..(filled + taken) * self.channels)
+                {
+                    target.copy_from_slice(given);
+                }
+                filled += taken;
+                self.ready_from += taken;
+                self.given += taken as u64;
+                continue;
+            }
+            self.ready.clear();
+            self.ready_from = 0;
+            if self.ended {
+                break;
+            }
+            if !self.lay(&mut source) {
+                // The last window's fading half.
+                self.finish(HOP);
+                self.ended = true;
+            }
+        }
+        if filled == 0
+            && self.ended
+            && let Some(refused) = self.refused.take()
+        {
+            return Err(refused);
+        }
+        Ok(filled)
     }
 }
 
@@ -675,7 +1005,7 @@ mod tests {
 
     use rusty_opus::{Application, OpusEncoder};
 
-    use super::{Unplayed, Voice, crc};
+    use super::{Speed, Unplayed, Voice, crc};
 
     const SERIAL: u32 = 0x5EED;
 
@@ -686,8 +1016,10 @@ mod tests {
             .map(|packet| {
                 let input: Vec<f32> = (0..960 * channels)
                     .map(|index| {
-                        let at = f32::from(u16::try_from(packet * 960 + index / channels).unwrap())
-                            / 48_000.0;
+                        // A whole second holds whole cycles of the tone, so a second's place is enough.
+                        let at = f32::from(
+                            u16::try_from((packet * 960 + index / channels) % 48_000).unwrap(),
+                        ) / 48_000.0;
                         0.5 * (at * 440.0 * std::f32::consts::TAU).sin()
                     })
                     .collect();
@@ -926,9 +1258,11 @@ mod tests {
         writer.page(0, 0, &[b"OpusTags\0\0\0\0\0\0\0\0"], false);
         let first: Vec<&[u8]> = sound[..10].iter().map(Vec::as_slice).collect();
         writer.page(0, 9_600, &first, false);
+        // A page passed over in the count, its sound gone, the next page's granule position
+        // ending the sound that is there, so that the count alone tells of it.
         writer.sequence += 1;
         let last: Vec<&[u8]> = sound[20..].iter().map(Vec::as_slice).collect();
-        writer.page(0x04, 28_800, &last, false);
+        writer.page(0x04, 19_200, &last, false);
         assert!(Voice::read(whole.as_slice()).is_ok());
         assert!(malformed(&writer.bytes));
     }
@@ -1058,5 +1392,104 @@ mod tests {
         assert!(matches!(refused, Unplayed::Malformed { .. }), "{refused:?}");
         assert_eq!(given, 5 * 960);
         assert_eq!(samples.fill(&mut buffer), Ok(0));
+    }
+
+    /// Every sample of a two-second tone's note, from its start, at `speed`.
+    fn faster(speed: Speed) -> (Voice<Vec<u8>>, Vec<f32>) {
+        let voice = Voice::read(note(&head(1, 312, 0, 0), &packets(1, 100), 10, None)).unwrap();
+        let mut samples = voice.samples(Duration::ZERO).unwrap();
+        samples.set_speed(speed);
+        let mut buffer = [0.0; 1_000];
+        let mut all = Vec::new();
+        loop {
+            let filled = samples.fill(&mut buffer).unwrap();
+            if filled == 0 {
+                return (voice, all);
+            }
+            all.extend_from_slice(&buffer[..filled]);
+        }
+    }
+
+    /// The tone's pitch in `sound`, by its rising crossings of nought, over its middle second's
+    /// worth of samples or what there is.
+    fn pitch(sound: &[f32]) -> f32 {
+        let middle = &sound[sound.len() / 4..sound.len() * 3 / 4];
+        let rising = middle
+            .windows(2)
+            .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+            .count();
+        f32::from(u16::try_from(rising).unwrap()) * 48_000.0
+            / f32::from(u16::try_from(middle.len()).unwrap())
+    }
+
+    fn level(sound: &[f32]) -> f32 {
+        let middle = &sound[sound.len() / 4..sound.len() * 3 / 4];
+        (middle.iter().map(|value| value * value).sum::<f32>()
+            / f32::from(u16::try_from(middle.len()).unwrap()))
+        .sqrt()
+    }
+
+    #[test]
+    fn a_speed_press_goes_from_once_to_half_again_to_twice_and_back() {
+        assert_eq!(Speed::default(), Speed::Once);
+        assert_eq!(Speed::Once.next(), Speed::HalfAgain);
+        assert_eq!(Speed::HalfAgain.next(), Speed::Twice);
+        assert_eq!(Speed::Twice.next(), Speed::Once);
+    }
+
+    #[test]
+    fn a_note_played_faster_lasts_its_length_over_its_speed() {
+        let (_, once) = faster(Speed::Once);
+        for speed in [Speed::HalfAgain, Speed::Twice] {
+            let (_, played) = faster(speed);
+            let expected = f64::from(u32::try_from(once.len()).unwrap()) / speed.rate();
+            let given = f64::from(u32::try_from(played.len()).unwrap());
+            assert!(
+                (given - expected).abs() <= 960.0,
+                "{speed:?}: {given} against {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_note_played_faster_keeps_its_pitch_and_its_level() {
+        let (_, once) = faster(Speed::Once);
+        for speed in [Speed::HalfAgain, Speed::Twice] {
+            let (_, played) = faster(speed);
+            let (heard, as_recorded) = (pitch(&played), pitch(&once));
+            assert!(
+                (heard / as_recorded - 1.0).abs() < 0.03,
+                "{speed:?}: {heard} against {as_recorded} Hz"
+            );
+            let ratio = level(&played) / level(&once);
+            assert!((0.84..1.19).contains(&ratio), "{speed:?}: level {ratio}");
+        }
+    }
+
+    #[test]
+    fn a_note_played_faster_stands_where_its_speed_has_brought_it() {
+        let voice = Voice::read(note(&head(1, 312, 0, 0), &packets(1, 100), 10, None)).unwrap();
+        let mut samples = voice.samples(Duration::ZERO).unwrap();
+        let mut buffer = vec![0.0; 12_000];
+        assert_eq!(samples.fill(&mut buffer), Ok(12_000));
+        assert_eq!(samples.position(), Duration::from_millis(250));
+        samples.set_speed(Speed::Twice);
+        assert_eq!(samples.position(), Duration::from_millis(250));
+        assert_eq!(samples.fill(&mut buffer), Ok(12_000));
+        assert_eq!(samples.position(), Duration::from_millis(750));
+        // The rest of the note, from where the change of speed found it, at twice the speed.
+        let mut rest = 12_000;
+        loop {
+            match samples.fill(&mut buffer) {
+                Ok(0) => break,
+                Ok(filled) => rest += filled,
+                Err(refused) => panic!("{refused}"),
+            }
+        }
+        let remaining = (96_000 - 312 - 12_000) / 2;
+        assert!(
+            rest.abs_diff(remaining) <= 960,
+            "{rest} against {remaining}"
+        );
     }
 }
