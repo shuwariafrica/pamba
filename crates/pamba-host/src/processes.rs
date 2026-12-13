@@ -183,11 +183,13 @@ pub enum Unanswered {
 pub enum StartStep {
     /// The child's job, its limits, or who hears of its end.
     Job,
-    /// The confinement: the child's container, or the grant of the program's folder to it.
+    /// The confinement: the child's container, its making, or the taking-out of its grants on its
+    /// own storage.
     Confined,
     /// The pipes its input and answer go through.
     Pipes,
-    /// The program's own path, or the process itself.
+    /// The program's own path, or the process itself, refused also where the child's container may
+    /// not read the program's folder.
     Started,
     /// Putting the child in its job.
     Joined,
@@ -280,8 +282,8 @@ impl Bounded {
             if stop.is_stopped() {
                 return Err(Unanswered::Stopped);
             }
-            let _place = ROOM.waited();
-            windows::run(self.task, self.bounds, input, stop)
+            let place = ROOM.waited();
+            windows::run(self.task, self.bounds, input, stop, place.slot)
         }
         #[cfg(not(windows))]
         {
@@ -391,7 +393,7 @@ impl Bounded {
         #[cfg(windows)]
         {
             let place = ROOM.free().ok_or(Unanswered::Crowded)?;
-            windows::open(self.task, self.bounds, source).map(|side| Pulled {
+            windows::open(self.task, self.bounds, source, place.slot).map(|side| Pulled {
                 side,
                 _place: place,
             })
@@ -517,7 +519,9 @@ fn write_framed(mut writer: impl Write, answer: &[u8]) -> io::Result<()> {
     writer.flush()
 }
 
-/// How many bounded children the program holds: all of them, and those kept over a source.
+/// How many bounded children the program holds: all of them, and those kept over a source; and
+/// which of its slots each holds, since each slot is a confinement of its own, so that two children
+/// living at once reach nothing of each other's.
 #[cfg_attr(
     not(any(windows, test)),
     expect(
@@ -529,6 +533,7 @@ fn write_framed(mut writer: impl Write, answer: &[u8]) -> io::Result<()> {
 struct Children {
     all: usize,
     pulled: usize,
+    taken: [bool; MOST_CHILDREN],
 }
 
 #[cfg_attr(
@@ -542,6 +547,21 @@ impl Children {
     /// Whether one child more is admitted, kept over a source where `pulled`.
     const fn admits(self, pulled: bool) -> bool {
         self.all < MOST_CHILDREN && (!pulled || self.pulled < MOST_PULLED)
+    }
+
+    /// Takes the first free slot for a child just admitted, kept over a source where `pulled`.
+    fn take(&mut self, pulled: bool) -> usize {
+        let Some(slot) = self.taken.iter().position(|taken| !taken) else {
+            unreachable!("a child was admitted with every slot taken");
+        };
+        if let Some(taken) = self.taken.get_mut(slot) {
+            *taken = true;
+        }
+        self.all += 1;
+        if pulled {
+            self.pulled += 1;
+        }
+        slot
     }
 }
 
@@ -579,7 +599,11 @@ static ROOM: Room = Room::new();
 impl Room {
     const fn new() -> Self {
         Self {
-            held: Mutex::new(Children { all: 0, pulled: 0 }),
+            held: Mutex::new(Children {
+                all: 0,
+                pulled: 0,
+                taken: [false; MOST_CHILDREN],
+            }),
             freed: Condvar::new(),
         }
     }
@@ -600,10 +624,11 @@ impl Room {
                 .wait(held)
                 .unwrap_or_else(PoisonError::into_inner);
         }
-        held.all += 1;
+        let slot = held.take(false);
         Place {
             room: self,
             pulled: false,
+            slot,
         }
     }
 
@@ -613,11 +638,11 @@ impl Room {
         if !held.admits(true) {
             return None;
         }
-        held.all += 1;
-        held.pulled += 1;
+        let slot = held.take(true);
         Some(Place {
             room: self,
             pulled: true,
+            slot,
         })
     }
 }
@@ -634,12 +659,17 @@ impl Room {
 struct Place<'a> {
     room: &'a Room,
     pulled: bool,
+    /// The slot the child is confined in, its own while it lives.
+    slot: usize,
 }
 
 impl Drop for Place<'_> {
     fn drop(&mut self) {
         let mut held = self.room.held();
         held.all = held.all.saturating_sub(1);
+        if let Some(taken) = held.taken.get_mut(self.slot) {
+            *taken = false;
+        }
         if self.pulled {
             held.pulled = held.pulled.saturating_sub(1);
         }
@@ -1060,14 +1090,16 @@ pub enum Waits {
 }
 
 /// Starts `program` with `arguments`, in the working folder `folder`, outside the job
-/// [`end_with_this_one`] holds the program in, so that it outlives the program. Where `waits` is
+/// [`end_with_this_one`] holds the program in, so that it outlives the program; outside each job
+/// above that one too, up to the first that does not let a process leave it, in which it stays.
+/// Where `waits` is
 /// [`Waits::OnThisProgram`] its arguments end with one naming a handle of this process; nothing
 /// else is inherited. Answers the started process's number.
 ///
 /// # Errors
 ///
-/// [`Unstarted`] where the platform refused the handle or the start, such as in a job that does
-/// not let a process stand outside it, or has no side for it.
+/// [`Unstarted`] where the platform refused the handle or the start, such as where the program's
+/// own job does not let a process leave it, or has no side for it.
 pub fn start_outside(
     program: &Path,
     arguments: &[&OsStr],
@@ -1205,9 +1237,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Bounds, Children, ENDED, End, Ending, Exchange, Frame, Room, Routed, Source, StartStep,
-        Stop, Task, Unanswered, Unbounded, exchange, quoted, read_answer, read_frame, routed,
-        serve_pulls, verdict, waits_on, waits_on_argument, write_framed,
+        Bounds, Children, ENDED, End, Ending, Exchange, Frame, MOST_CHILDREN, Room, Routed, Source,
+        StartStep, Stop, Task, Unanswered, Unbounded, exchange, quoted, read_answer, read_frame,
+        routed, serve_pulls, verdict, waits_on, waits_on_argument, write_framed,
     };
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -1411,7 +1443,11 @@ mod tests {
 
     #[test]
     fn children_kept_over_a_source_never_take_the_room_a_child_for_one_answer_needs() {
-        let held = |all, pulled| Children { all, pulled };
+        let held = |all, pulled| Children {
+            all,
+            pulled,
+            taken: [false; MOST_CHILDREN],
+        };
         assert!(held(0, 0).admits(true));
         assert!(!held(1, 1).admits(true));
         assert!(held(1, 1).admits(false));
@@ -1426,12 +1462,31 @@ mod tests {
             "a second child over a source was let in"
         );
         let once = room.waited();
-        assert_eq!(*room.held(), held(2, 1));
+        let counts = |room: &Room| {
+            let held = room.held();
+            (held.all, held.pulled)
+        };
+        assert_eq!(counts(&room), (2, 1));
         drop(pulled);
-        assert_eq!(*room.held(), held(1, 0));
+        assert_eq!(counts(&room), (1, 0));
         let again = room.free().unwrap();
         drop((once, again));
-        assert_eq!(*room.held(), held(0, 0));
+        assert_eq!(counts(&room), (0, 0));
+    }
+
+    #[test]
+    fn two_children_living_at_once_are_never_confined_in_one_slot() {
+        let room = Room::new();
+        let pulled = room.free().unwrap();
+        let once = room.waited();
+        assert_ne!(pulled.slot, once.slot, "two living children share a slot");
+        let freed = pulled.slot;
+        drop(pulled);
+        let next = room.waited();
+        assert_eq!(next.slot, freed, "a child let go left its slot taken");
+        assert_ne!(next.slot, once.slot, "two living children share a slot");
+        drop((once, next));
+        assert_eq!(room.held().taken, [false; MOST_CHILDREN]);
     }
 
     #[test]

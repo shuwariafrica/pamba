@@ -502,9 +502,10 @@ pub(super) fn end_with_this_one() -> Result<(), Unjoined> {
     Ok(())
 }
 
-/// The name of the app container this program's bounded children run in, from its executable's
-/// full path: one container to one program, so that its grants reach no other program's children.
-fn container_name(program: &Path) -> String {
+/// The name of the app container a child in this program's `slot` runs in, from its executable's
+/// full path: one container to each slot of one program, so that its grants reach no other
+/// program's children, and no child reaches what a child living beside it holds.
+fn container_name(program: &Path, slot: usize) -> String {
     // FNV-1a over the path's UTF-16 units: stable from run to run, as the container's grants must be.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for unit in program.as_os_str().encode_wide() {
@@ -513,7 +514,7 @@ fn container_name(program: &Path) -> String {
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
-    format!("Pamba.Bounded.{hash:016x}")
+    format!("Pamba.Bounded.{hash:016x}.{slot}")
 }
 
 /// The SID of this program's app container, whose profile is made where it does not stand already,
@@ -522,8 +523,8 @@ fn container_name(program: &Path) -> String {
 struct Container(*mut c_void);
 
 impl Container {
-    fn sid(program: &Path) -> Result<Self, i32> {
-        let name = container_name(program);
+    fn sid(program: &Path, slot: usize) -> Result<Self, i32> {
+        let name = container_name(program, slot);
         let _making = Making::taken(&name)?;
         let name = wide(OsStr::new(&name));
         let mut sid = null_mut();
@@ -551,17 +552,20 @@ impl Container {
             }
         }
         let container = Self(sid);
-        container.storage_revoked(&name)?;
+        container.storage_revoked(&name, slot, made >= 0)?;
         Ok(container)
     }
 
-    /// Takes out the grants Windows gives the container on its own folder and key, once for the
-    /// process where Windows takes it, so that nothing inside either is the container's: a child
-    /// could otherwise leave something there for a later child, or for one living beside it. An
-    /// entry denying the container leaves it writing both.
-    fn storage_revoked(&self, name: &[u16]) -> Result<(), i32> {
-        static REVOKED: OnceLock<()> = OnceLock::new();
-        if REVOKED.get().is_some() {
+    /// Takes out the grants Windows gives the container of `slot` on its own folder and key, once
+    /// for the process where Windows takes it and again wherever the profile was just `made`, as a
+    /// profile deleted while the program runs is made again with Windows' grants: so that nothing
+    /// inside either is the container's, where a child could leave something for a later child.
+    /// An entry denying the container leaves it writing both.
+    fn storage_revoked(&self, name: &[u16], slot: usize, made: bool) -> Result<(), i32> {
+        static REVOKED: [OnceLock<()>; super::MOST_CHILDREN] =
+            [const { OnceLock::new() }; super::MOST_CHILDREN];
+        let revoked = REVOKED.get(slot);
+        if !made && revoked.is_some_and(|revoked| revoked.get().is_some()) {
             return Ok(());
         }
         let folder = container_folder(&self.text()?)?;
@@ -570,7 +574,9 @@ impl Container {
         key.pop();
         key.extend_from_slice(name);
         entry(self, &key, REGISTRY_KEY, 0, REVOKE, NOT_INHERITED)?;
-        let _ = REVOKED.set(());
+        if let Some(revoked) = revoked {
+            let _ = revoked.set(());
+        }
         Ok(())
     }
 
@@ -693,13 +699,17 @@ impl Drop for Container {
     }
 }
 
-/// Grants `container` read and run of the program and of each library beside it, each alone and
-/// not passed on, once for the process where it succeeds. A grant refused, as in a folder whose
+/// Grants `container`, the one of `slot`, read and run of the program and of each library beside
+/// it, each alone and not passed on, once for the process where it succeeds. A grant refused, as in a folder whose
 /// permissions are not hers, is left to the start, which runs where the folder already lets an
 /// app container read it and is refused where it does not.
-fn granted(container: &Container, program: &Path) {
-    static GRANTED: OnceLock<()> = OnceLock::new();
-    if GRANTED.get().is_some() {
+fn granted(container: &Container, program: &Path, slot: usize) {
+    static GRANTED: [OnceLock<()>; super::MOST_CHILDREN] =
+        [const { OnceLock::new() }; super::MOST_CHILDREN];
+    let Some(granted) = GRANTED.get(slot) else {
+        return;
+    };
+    if granted.get().is_some() {
         return;
     }
     let mut every = grant(container, program).is_ok();
@@ -717,7 +727,7 @@ fn granted(container: &Container, program: &Path) {
         }
     }
     if every {
-        let _ = GRANTED.set(());
+        let _ = granted.set(());
     }
 }
 
@@ -799,18 +809,20 @@ fn entry(
 /// start a process in an app container (`ERROR_ENVVAR_NOT_FOUND`); and nothing else of the
 /// program's. A folder the program lacks is left out, and the start refuses.
 fn environment() -> Vec<u16> {
-    let mut block: Vec<u16> = OsStr::new("SystemRoot=").encode_wide().collect();
+    // Windows reads the block as sorted by name, case aside.
+    let mut block: Vec<u16> = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        block.extend(OsStr::new("LOCALAPPDATA=").encode_wide());
+        block.extend(local.encode_wide());
+        block.push(0);
+    }
+    block.extend(OsStr::new("SystemRoot=").encode_wide());
     block.extend(
         std::env::var_os("SystemRoot")
             .unwrap_or_else(|| OsString::from(r"C:\Windows"))
             .encode_wide(),
     );
     block.push(0);
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        block.extend(OsStr::new("LOCALAPPDATA=").encode_wide());
-        block.extend(local.encode_wide());
-        block.push(0);
-    }
     block.push(0);
     block
 }
@@ -1156,14 +1168,18 @@ struct Launched {
     answers: File,
 }
 
-/// Starts the child for `task` within `limits`: confined, suspended, joined to its job, then let
-/// run.
-fn launch(task: &str, limits: &ExtendedLimits) -> Result<Launched, Unanswered> {
+/// Starts the child for `task` within `limits` in the container of the program's `slot`: confined,
+/// suspended, joined to its job, then let run.
+fn launch(task: &str, limits: &ExtendedLimits, slot: usize) -> Result<Launched, Unanswered> {
     let unstarted = |step| move |code| Unanswered::Unstarted { step, code };
     let program =
         std::env::current_exe().map_err(|error| unstarted(StartStep::Started)(io_code(&error)))?;
-    let container = Container::sid(&program).map_err(unstarted(StartStep::Confined))?;
-    granted(&container, &program);
+    // The path as the file system holds it, so that each spelling of one program's path names one
+    // container.
+    let named = std::fs::canonicalize(&program)
+        .map_err(|error| unstarted(StartStep::Started)(io_code(&error)))?;
+    let container = Container::sid(&named, slot).map_err(unstarted(StartStep::Confined))?;
+    granted(&container, &program, slot);
     let (job, port) = bounded_job(limits)?;
     let (child_input, input_side) = pipe().map_err(unstarted(StartStep::Pipes))?;
     let (answer_side, child_answer) = pipe().map_err(unstarted(StartStep::Pipes))?;
@@ -1226,8 +1242,9 @@ pub(super) fn run(
     bounds: Bounds,
     input: &[u8],
     stop: &Stop,
+    slot: usize,
 ) -> Result<Vec<u8>, Unanswered> {
-    let launched = launch(task, &limits(bounds, false))?;
+    let launched = launch(task, &limits(bounds, false), slot)?;
     let Launched {
         job,
         port,
@@ -1278,16 +1295,20 @@ pub(super) fn run(
     }
     let read = within_grace(&reader, &answer).unwrap_or(Err(Unanswered::Torn));
     let _ = within_grace(&writer, &written);
-    let (overran, out_of_work) = told(&port, if out_of_time { Duration::ZERO } else { HEARD });
+    let code = exit_code(&process);
+    // Windows posts no exit message for a process it ended at the job's work, as for one the
+    // program ended at its wait: the port holds all it will say.
+    let job_ended = out_of_time || code == Some(QUOTA_EXCEEDED);
+    let (overran, out_of_work) = told(&port, if job_ended { Duration::ZERO } else { HEARD });
     let end = End {
         overran,
-        out_of_work,
+        out_of_work: out_of_work || code == Some(QUOTA_EXCEEDED),
         ending: if out_of_time {
             Ending::WaitPassed
         } else {
             Ending::OfItself
         },
-        code: exit_code(&process),
+        code,
     };
     let stopped = stop.is_stopped();
     drop(held);
@@ -1319,7 +1340,12 @@ impl fmt::Debug for Pulled {
     }
 }
 
-pub(super) fn open(task: &str, bounds: Bounds, source: &[u8]) -> Result<Pulled, Unanswered> {
+pub(super) fn open(
+    task: &str,
+    bounds: Bounds,
+    source: &[u8],
+    slot: usize,
+) -> Result<Pulled, Unanswered> {
     let limits = limits(bounds, true);
     let Launched {
         job,
@@ -1327,7 +1353,7 @@ pub(super) fn open(task: &str, bounds: Bounds, source: &[u8]) -> Result<Pulled, 
         process,
         input,
         answers,
-    } = launch(task, &limits)?;
+    } = launch(task, &limits, slot)?;
     // The source is written on the pipes' own thread: a child that does not take it holds the
     // first pull for its wait, and nothing else.
     let exchange = match Exchange::new(input, answers, source.to_vec(), bounds.answer()) {
