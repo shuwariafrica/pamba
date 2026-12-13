@@ -11,7 +11,13 @@ use std::fmt;
 use std::sync::LazyLock;
 use std::time::Duration;
 
+use pamba_host::processes::Unanswered;
 use rusty_opus::OpusDecoder;
+
+mod confined;
+
+pub use confined::ConfinedSamples;
+pub(crate) use confined::TASK;
 
 /// Samples a second of an Opus stream's sound, whatever rate it was recorded at.
 const RATE: u64 = 48_000;
@@ -663,6 +669,8 @@ pub enum Unplayed {
         /// What was found.
         reason: String,
     },
+    /// The confined child decoding the note gave no answer whole, or was not started.
+    Unanswered(Unanswered),
 }
 
 impl fmt::Display for Unplayed {
@@ -680,6 +688,12 @@ impl fmt::Display for Unplayed {
             ),
             Self::Malformed { reason } => {
                 write!(formatter, "the voice note is malformed: {reason}")
+            }
+            Self::Unanswered(unanswered) => {
+                write!(
+                    formatter,
+                    "the voice note's decoder gave no answer: {unanswered}"
+                )
             }
         }
     }
@@ -1000,7 +1014,7 @@ impl Walk {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use rusty_opus::{Application, OpusEncoder};
@@ -1010,7 +1024,7 @@ mod tests {
     const SERIAL: u32 = 0x5EED;
 
     /// `count` packets of 20 ms of a tone, encoded for `channels`.
-    fn packets(channels: usize, count: usize) -> Vec<Vec<u8>> {
+    pub(crate) fn packets(channels: usize, count: usize) -> Vec<Vec<u8>> {
         let mut encoder = OpusEncoder::new(48_000, channels, Application::Voip).unwrap();
         (0..count)
             .map(|packet| {
@@ -1031,7 +1045,7 @@ mod tests {
             .collect()
     }
 
-    fn head(channels: u8, pre_skip: u16, gain: i16, family: u8) -> Vec<u8> {
+    pub(crate) fn head(channels: u8, pre_skip: u16, gain: i16, family: u8) -> Vec<u8> {
         let mut head = b"OpusHead".to_vec();
         head.push(1);
         head.push(channels);
@@ -1093,7 +1107,12 @@ mod tests {
 
     /// A note of `sound`'s packets, `per_page` to a page, the last page's granule position
     /// `end` where given.
-    fn note(head: &[u8], sound: &[Vec<u8>], per_page: usize, end: Option<u64>) -> Vec<u8> {
+    pub(crate) fn note(
+        head: &[u8],
+        sound: &[Vec<u8>],
+        per_page: usize,
+        end: Option<u64>,
+    ) -> Vec<u8> {
         let mut writer = Writer::new(SERIAL);
         writer.page(0x02, 0, &[head], false);
         writer.page(0, 0, &[b"OpusTags\0\0\0\0\0\0\0\0"], false);

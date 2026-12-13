@@ -20,7 +20,8 @@ use zune_jpeg::zune_core::options::DecoderOptions;
 
 mod confined;
 
-pub(crate) use confined::TASK;
+pub use confined::ConfinedFrames;
+pub(crate) use confined::{FRAMES, TASK};
 
 /// The most bytes a decoder may take for its own work on one picture, beside the pixels it
 /// gives: the pixels of the largest picture read, four bytes each, once again.
@@ -1362,7 +1363,7 @@ fn over(source: [u8; 4], target: [u8; 4]) -> [u8; 4] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use super::{Fit, Format, Frames, Header, Picture, Turn, Undecoded, turn_of};
@@ -1977,7 +1978,12 @@ mod tests {
 
     /// A moving WebP `width` by `height`, played `plays` times (nought: without end), of frames
     /// each covering the whole canvas, of `(milliseconds, RGBA pixels)`, each drawn over nothing.
-    fn moving_webp(width: u32, height: u32, plays: u16, frames: &[(u32, &[u8])]) -> Vec<u8> {
+    pub(crate) fn moving_webp(
+        width: u32,
+        height: u32,
+        plays: u16,
+        frames: &[(u32, &[u8])],
+    ) -> Vec<u8> {
         let mut vp8x = vec![0b0001_0010, 0, 0, 0];
         vp8x.extend_from_slice(&three(width - 1));
         vp8x.extend_from_slice(&three(height - 1));
@@ -2008,8 +2014,8 @@ mod tests {
             .collect()
     }
 
-    const RED: [u8; 4] = [255, 0, 0, 255];
-    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    pub(crate) const RED: [u8; 4] = [255, 0, 0, 255];
+    pub(crate) const BLUE: [u8; 4] = [0, 0, 255, 255];
     const GREEN: [u8; 4] = [0, 255, 0, 255];
     const WHITE: [u8; 4] = [255, 255, 255, 255];
 

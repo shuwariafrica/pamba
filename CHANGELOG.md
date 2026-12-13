@@ -10,6 +10,15 @@ so. -->
 - `pamba::Picture::decode` reads a PNG, JPEG or WebP picture from bytes at the size it is shown,
   and refuses one it cannot read with an `Undecoded`.
 - `pamba::Frames` gives a moving PNG or WebP picture's frames, each with how long it stands.
+- `pamba::ConfinedFrames::decode` gives those frames decoded in a confined child of the program
+  kept while they are shown, and refuses with `Unanswered::Crowded` where the program holds as
+  many such children as it may.
+- `pamba::Voice::read` reads an Ogg Opus voice note from bytes, refusing one it cannot play with
+  an `Unplayed`, and `Voice::samples` gives its sound from a position, at a `Speed` with its pitch
+  kept.
+- `Voice::samples_confined` gives that sound decoded in a confined child of the program kept while
+  the note plays, `ConfinedSamples::rest` lets the child go, and `Unplayed::Unanswered` says where
+  the child gave no answer whole.
 - `picture(bytes, words)` draws a picture from bytes in its row, named for a screen reader by
   `words`.
 - `larger_picture(bytes, words, close_words, closed)` draws a picture over its pane, fitted, and
