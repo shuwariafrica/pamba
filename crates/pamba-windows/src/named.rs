@@ -62,6 +62,26 @@ struct Named {
     ended: Ended,
     /// How many asks had been made at the last drawing.
     drawn_asks: u64,
+    /// Where the caret stands once the newest ask brings the keyboard to a field, with that ask.
+    caret: Option<(Asked, Caret)>,
+}
+
+/// Where the caret stands in a field the program's ask brings the keyboard to, counted in the
+/// characters of the field's text: before them all, after them all, or about the characters from
+/// `from` to `to`, selected. A count past the text's end is its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caret {
+    /// Before the first character.
+    Start,
+    /// After the last character.
+    End,
+    /// About the characters from `from` up to `to`, selected, the caret at `to`.
+    Selected {
+        /// The first character selected.
+        from: usize,
+        /// The character after the last one selected.
+        to: usize,
+    },
 }
 
 /// What a name stands for: the reference of its control or its place, and the mark the layer
@@ -111,6 +131,7 @@ impl Named {
             taken: false,
             waits: None,
             drawn_asks: 0,
+            caret: None,
             pause,
             ended,
         }
@@ -801,19 +822,66 @@ pub(crate) fn ask_at<K: Hash + Eq + Debug + 'static>(name: K, at: &'static Locat
             .map(|before| (Rc::clone(&named.ended), before));
         named.places.ask_at(name, at);
         named.waits = None;
+        named.caret = None;
         before
     });
     tell(replaced, Came::GivenUp);
+}
+
+/// The program asks for the keyboard at the place called `name`, as [`focus`] does, and for the
+/// caret to stand at `caret` once the keyboard comes to a field there. A field of one line is
+/// then not selected whole. Where the keyboard stands in the field already, or the place holds no
+/// field of text, the caret is left where it is.
+#[track_caller]
+pub fn focus_with<K: Hash + Eq + Debug + 'static>(name: K, caret: Caret) {
+    ask_at(name, Location::caller());
+    NAMED.with_borrow_mut(|named| {
+        if let Some(named) = named.as_mut() {
+            named.caret = named.places.asked().cloned().map(|asked| (asked, caret));
+        }
+    });
+}
+
+/// Where the caret stands once `asked` brings the keyboard to a field, where the program said.
+pub(crate) fn caret_for(asked: &Asked) -> Option<Caret> {
+    NAMED.with_borrow(|named| {
+        named
+            .as_ref()?
+            .caret
+            .as_ref()
+            .filter(|(of, _)| of.is(asked))
+            .map(|&(_, caret)| caret)
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use std::panic::Location;
 
-    use super::{ask_at, by_hand, drawing, gone, stands};
+    use super::{Caret, ask_at, asked, by_hand, caret_for, drawing, focus_with, gone, stands};
 
     #[derive(Debug, PartialEq, Eq, Hash)]
     struct Form;
+
+    #[derive(Debug, PartialEq, Eq, Hash)]
+    struct Reply;
+
+    #[test]
+    fn a_caret_asked_with_the_keyboard_stands_for_that_ask_alone() {
+        stands(|| (), |_, _| ());
+        focus_with(Reply, Caret::End);
+        let reply = asked().expect("the ask with a caret was not made");
+        assert_eq!(caret_for(&reply), Some(Caret::End));
+        ask_at(Form, Location::caller());
+        let form = asked().expect("the plain ask was not made");
+        assert_eq!(
+            caret_for(&form),
+            None,
+            "a plain ask took the caret of the ask before it"
+        );
+        assert_eq!(caret_for(&reply), None, "a replaced ask kept its caret");
+        gone();
+    }
 
     #[test]
     fn a_drawing_after_an_ask_waits_for_it() {

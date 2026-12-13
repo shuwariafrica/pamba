@@ -8,8 +8,9 @@
 //! margin). So the content is set inside a border that holds it clear of every edge.
 
 use windows_reactor::{
-    AutomationHeadingLevel, AutomationLiveSetting, Border, HorizontalAlignment,
-    ScrollBarVisibility, ScrollView, ThemeTransition, Thickness, VerticalAlignment, View,
+    AutomationHeadingLevel, AutomationLiveSetting, Border, Callback, Component, ComponentContext,
+    ElementRef, HorizontalAlignment, ScrollBarVisibility, ScrollView, ScrollViewMetrics,
+    ThemeTransition, Thickness, VerticalAlignment, View, ViewContext,
 };
 
 use crate::xaml::MARK_ROOM;
@@ -123,11 +124,248 @@ impl InsetContent for ScrollView {
     }
 }
 
+/// Windows' `ScrollView` held at its end: a conversation, a log.
+pub trait EndAnchor: sealed::Sealed + Sized {
+    /// The area opened at the end of what it scrolls, following the end while she stands there as
+    /// more is added, and keeping what she reads where it is once she has scrolled back.
+    fn anchored_at_end(self) -> EndAnchored;
+}
+
+impl EndAnchor for ScrollView {
+    fn anchored_at_end(self) -> EndAnchored {
+        EndAnchored {
+            view: self,
+            at_end: None,
+            to_end: 0,
+        }
+    }
+}
+
+/// A scrolling area held at its end, as [`EndAnchor::anchored_at_end`] makes it.
+#[derive(Clone, Debug, PartialEq)]
+#[must_use]
+pub struct EndAnchored {
+    view: ScrollView,
+    at_end: Option<Callback<bool>>,
+    to_end: u64,
+}
+
+impl EndAnchored {
+    /// Tells `at_end` whether the area stands at its end, once it first shows and whenever that
+    /// changes: what a program marks "newer below" by.
+    pub fn on_at_end(mut self, at_end: Callback<bool>) -> Self {
+        self.at_end = Some(at_end);
+        self
+    }
+
+    /// Scrolls to the end each time `asked` is other than it was: a count the program moves on
+    /// her press to go to the newest.
+    pub const fn scroll_to_end_on(mut self, asked: u64) -> Self {
+        self.to_end = asked;
+        self
+    }
+}
+
+impl From<EndAnchored> for View {
+    fn from(anchored: EndAnchored) -> Self {
+        Self::component::<Anchored>(anchored)
+    }
+}
+
+/// How near the end, in view pixels, still stands at it: a layout's rounding, never a line.
+const AT_THE_END: f64 = 1.0;
+
+/// Whether an area of `metrics` stands at its end.
+fn at_end(metrics: &ScrollViewMetrics) -> bool {
+    metrics.extent_height - metrics.viewport_height - metrics.vertical_offset <= AT_THE_END
+}
+
+/// The offset of an area of `metrics` at its end, where it can be scrolled to.
+fn end_of(metrics: &ScrollViewMetrics) -> Option<f64> {
+    let end = (metrics.extent_height - metrics.viewport_height).max(0.0);
+    end.is_finite().then_some(end)
+}
+
+/// What an end-anchored area knows of itself between one look at it and the next.
+#[derive(Debug, Default, PartialEq)]
+struct Anchor {
+    /// Whether it has been scrolled to its end once its content was first laid out.
+    opened: bool,
+    /// Whether it stood at its end when last told.
+    told: Option<bool>,
+}
+
+/// What one look at the area's metrics asks: a scroll to an offset, without animation, and what
+/// the program is told.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    scroll_to: Option<f64>,
+    tell: Option<bool>,
+}
+
+impl Anchor {
+    /// The area's metrics are `metrics` now.
+    fn seen(&mut self, metrics: &ScrollViewMetrics) -> Seen {
+        // Its content is laid out once it has an extent; until then it has no end to stand at.
+        if metrics.extent_height <= 0.0 {
+            return Seen {
+                scroll_to: None,
+                tell: None,
+            };
+        }
+        if !self.opened {
+            self.opened = true;
+            if let Some(end) = end_of(metrics).filter(|_| !at_end(metrics)) {
+                return Seen {
+                    scroll_to: Some(end),
+                    tell: None,
+                };
+            }
+        }
+        let now = at_end(metrics);
+        let tell = (self.told != Some(now)).then_some(now);
+        self.told = Some(now);
+        Seen {
+            scroll_to: None,
+            tell,
+        }
+    }
+}
+
+/// What an end-anchored area is told.
+enum AnchoredMessage {
+    Seen(ScrollViewMetrics),
+}
+
+/// An end-anchored area as drawn.
+struct Anchored {
+    reference: ElementRef<ScrollView>,
+    anchor: Anchor,
+    /// The metrics last seen, from which a scroll on her press is made.
+    last: Option<ScrollViewMetrics>,
+    at_end: Option<Callback<bool>>,
+    to_end: u64,
+}
+
+impl Component for Anchored {
+    type Input = EndAnchored;
+    type Message = AnchoredMessage;
+
+    fn create(input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
+        Self {
+            reference: ElementRef::new(),
+            anchor: Anchor::default(),
+            last: None,
+            at_end: input.at_end.clone(),
+            to_end: input.to_end,
+        }
+    }
+
+    fn input_changed(&mut self, input: &Self::Input, _context: &ComponentContext<'_, Self>) {
+        self.at_end.clone_from(&input.at_end);
+        if input.to_end != self.to_end {
+            self.to_end = input.to_end;
+            if let Some(metrics) = self.last
+                && let Some(end) = end_of(&metrics)
+            {
+                let _ =
+                    self.reference
+                        .request_scroll_to(metrics.horizontal_offset, end, true, |_| {});
+            }
+        }
+    }
+
+    fn update(&mut self, message: Self::Message, _context: &ComponentContext<'_, Self>) {
+        let AnchoredMessage::Seen(metrics) = message;
+        self.last = Some(metrics);
+        let seen = self.anchor.seen(&metrics);
+        if let Some(end) = seen.scroll_to {
+            let _ = self
+                .reference
+                .request_scroll_to(metrics.horizontal_offset, end, false, |_| {});
+        }
+        if let (Some(now), Some(at_end)) = (seen.tell, &self.at_end) {
+            at_end.call(now);
+        }
+    }
+
+    fn view(&self, input: &Self::Input, context: &mut ViewContext<Self>) -> View {
+        let reference = self.reference.clone();
+        let seen = context.callback(AnchoredMessage::Seen);
+        context.use_effect_guard(
+            "pamba-windows: an end-anchored area's view",
+            (),
+            move || reference.observe_view(move |metrics| seen.call(metrics)),
+        );
+        // Windows keeps what she reads in place as content is added, and the end in view while she
+        // stands at it; it does not open there.
+        input
+            .view
+            .clone()
+            .vertical_anchor_ratio(1.0)
+            .element_ref(&self.reference)
+            .into()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use windows_reactor::{Border, Button, ScrollView, Thickness, View};
+    use windows_reactor::{Border, Button, ScrollView, ScrollViewMetrics, Thickness, View};
 
-    use super::{InsetContent as _, ScrollViewer};
+    use super::{Anchor, InsetContent as _, ScrollViewer, Seen};
+
+    /// An area 300 pixels high over `extent` pixels of content, scrolled `offset` down.
+    fn area(extent: f64, offset: f64) -> ScrollViewMetrics {
+        ScrollViewMetrics {
+            viewport_width: 400.0,
+            viewport_height: 300.0,
+            extent_width: 400.0,
+            extent_height: extent,
+            vertical_offset: offset,
+            ..ScrollViewMetrics::default()
+        }
+    }
+
+    fn seen(scroll_to: Option<f64>, tell: Option<bool>) -> Seen {
+        Seen { scroll_to, tell }
+    }
+
+    #[test]
+    fn an_area_not_yet_laid_out_is_neither_scrolled_nor_told() {
+        let mut anchor = Anchor::default();
+        assert_eq!(anchor.seen(&area(0.0, 0.0)), seen(None, None));
+        assert!(!anchor.opened, "an area with no content counted as opened");
+    }
+
+    #[test]
+    fn an_area_opens_at_its_end_and_tells_it_stands_there() {
+        let mut anchor = Anchor::default();
+        assert_eq!(anchor.seen(&area(1000.0, 0.0)), seen(Some(700.0), None));
+        assert_eq!(anchor.seen(&area(1000.0, 700.0)), seen(None, Some(true)));
+        assert_eq!(anchor.seen(&area(1000.0, 700.0)), seen(None, None));
+    }
+
+    #[test]
+    fn an_area_whose_content_fits_is_at_its_end_without_a_scroll() {
+        let mut anchor = Anchor::default();
+        assert_eq!(anchor.seen(&area(200.0, 0.0)), seen(None, Some(true)));
+    }
+
+    #[test]
+    fn an_area_scrolled_back_is_told_once_and_left_where_she_is() {
+        let mut anchor = Anchor::default();
+        let _ = anchor.seen(&area(1000.0, 0.0));
+        let _ = anchor.seen(&area(1000.0, 700.0));
+        assert_eq!(anchor.seen(&area(1000.0, 400.0)), seen(None, Some(false)));
+        assert_eq!(anchor.seen(&area(1600.0, 400.0)), seen(None, None));
+        assert_eq!(anchor.seen(&area(1600.0, 1300.0)), seen(None, Some(true)));
+    }
+
+    #[test]
+    fn half_a_pixel_short_of_the_end_stands_at_it() {
+        let mut anchor = Anchor::default();
+        assert_eq!(anchor.seen(&area(1000.0, 699.5)), seen(None, Some(true)));
+    }
 
     fn held_clear(content: Button) -> Border {
         Border::new()

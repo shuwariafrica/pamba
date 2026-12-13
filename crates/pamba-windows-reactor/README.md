@@ -33,6 +33,8 @@ it is drawn.
   copy a window applies, telling only the values outside their range not told before, each
   compared as it is told, so that a size of NaN is not told again.
 - `src/ir.rs`: `validate_property` leaves a vector's range to the ranges.
+- `src/declaration.rs`: `ThemeBrush::resource_key` is public, so Pamba writes a theme brush into
+  markup it loads itself.
 - `src/native/winui/objects.rs`: `set_properties` and `set_transition_properties` skip and tell a
   value outside its range, and a write WinUI refuses.
 - `src/native/winui/style.rs`: a resource outside its range is skipped and told.

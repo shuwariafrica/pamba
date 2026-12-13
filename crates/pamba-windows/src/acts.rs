@@ -8,8 +8,8 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use windows_reactor::{
-    AppBarButton, Border, Callback, CommandBar, Component, ComponentContext, ElementRef, Key,
-    Symbol, View, ViewContext,
+    AppBarButton, Border, Brush, Callback, CommandBar, Component, ComponentContext, ElementRef,
+    Key, Symbol, View, ViewContext,
 };
 
 use crate::keys::{self, Twice};
@@ -17,9 +17,12 @@ use crate::named;
 use crate::xaml::act_row;
 
 /// The sign shown before an act's words: one of Windows' named signs, or one glyph of Windows'
-/// icon font.
+/// icon font, in the colour of the words or a tone of its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sign(pub(crate) SignValue);
+pub struct Sign {
+    pub(crate) value: SignValue,
+    pub(crate) tone: Option<Brush>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SignValue {
@@ -31,13 +34,28 @@ impl Sign {
     /// The glyph `glyph` of Windows' icon font, Segoe Fluent Icons where Windows has it.
     #[must_use]
     pub const fn glyph(glyph: char) -> Self {
-        Self(SignValue::Glyph(glyph))
+        Self {
+            value: SignValue::Glyph(glyph),
+            tone: None,
+        }
+    }
+
+    /// The sign drawn in `tone`, the act's words keeping theirs: a colour of Windows' theme as
+    /// [`Appearance::brush`](crate::ui::Appearance::brush) gives it, which under a contrast theme is
+    /// the theme's own.
+    #[must_use]
+    pub const fn tone(mut self, tone: Brush) -> Self {
+        self.tone = Some(tone);
+        self
     }
 }
 
 impl From<Symbol> for Sign {
     fn from(symbol: Symbol) -> Self {
-        Self(SignValue::Named(symbol))
+        Self {
+            value: SignValue::Named(symbol),
+            tone: None,
+        }
     }
 }
 

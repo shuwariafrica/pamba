@@ -16,6 +16,12 @@ so. -->
   zooms it up to its own size by Ctrl+plus, Ctrl+minus, Ctrl+0, Ctrl and the wheel, or fingers.
 - `Copied::plain_picture` and `Copied::protected_picture` copy a picture to the clipboard as a
   bitmap with alpha and as PNG.
+- `ScrollView::anchored_at_end` opens a scrolling area at its end and follows new content while
+  she stands there; `on_at_end` tells whether it stands at its end, and `scroll_to_end_on` scrolls
+  there.
+- `Sign::tone` draws an act's sign in a colour of its own.
+- `focus_with(name, caret)` asks for the keyboard as `focus` does and puts the caret at the
+  `Caret` given in a text field.
 
 API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.6 and https://docs.rs/pamba/0.5.0-alpha.6.
 
