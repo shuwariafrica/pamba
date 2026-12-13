@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use pamba_host::processes::{Bounded, Bounds, Task, Unanswered};
+use pamba_host::processes::{Bounded, Bounds, Stop, Task, Unanswered};
 
 use super::{Fit, Format, Picture, Undecoded};
 
@@ -50,8 +50,19 @@ impl Picture {
     /// [`Undecoded`] as [`Picture::decode`] gives it, or [`Undecoded::Unanswered`] where the child
     /// gave no answer whole.
     pub fn decode_confined(bytes: &[u8], fit: Fit) -> Result<Self, Undecoded> {
+        Self::decode_confined_until(bytes, fit, &Stop::new())
+    }
+
+    /// Decodes as [`Picture::decode_confined`] does, and ends the child where `stop` is stopped
+    /// before it answers: what a program does once it no longer wants the picture.
+    ///
+    /// # Errors
+    ///
+    /// As [`Picture::decode_confined`], and [`Undecoded::Unanswered`] with
+    /// [`Unanswered::Stopped`] where `stop` ended the child.
+    pub fn decode_confined_until(bytes: &[u8], fit: Fit, stop: &Stop) -> Result<Self, Undecoded> {
         let answer = Bounded::new(NAME, BOUNDS.answering(most_answer(fit)))
-            .run(&asked(bytes, fit))
+            .run_until(&asked(bytes, fit), stop)
             .map_err(Undecoded::Unanswered)?;
         answered(answer, fit)
     }

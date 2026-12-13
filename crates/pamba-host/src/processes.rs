@@ -14,7 +14,7 @@ use std::fmt;
 use std::io::{self, Read as _, Write};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -174,6 +174,8 @@ pub enum Unanswered {
     Unbuilt,
     /// The program holds as many children kept over a source as it may; none was started.
     Crowded,
+    /// The program ended it with a [`Stop`] before it answered.
+    Stopped,
 }
 
 /// The step of a start that the platform refused.
@@ -238,6 +240,7 @@ impl fmt::Display for Unanswered {
             Self::Crowded => {
                 formatter.write_str("the program holds as many children over a source as it may")
             }
+            Self::Stopped => formatter.write_str("the program stopped the child"),
         }
     }
 }
@@ -261,15 +264,115 @@ impl Bounded {
     /// [`Unanswered`] where the child overran its memory, its work or its wait, ended other than by
     /// answering whole, or was not started, or where this platform has no side for it.
     pub fn run(&self, input: &[u8]) -> Result<Vec<u8>, Unanswered> {
+        self.run_until(input, &Stop::new())
+    }
+
+    /// Runs the task as [`run`](Self::run) does, and ends its child where `stop` is stopped before
+    /// it answers.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run), and [`Unanswered::Stopped`] where `stop` ended the child, or was
+    /// stopped before it started.
+    pub fn run_until(&self, input: &[u8], stop: &Stop) -> Result<Vec<u8>, Unanswered> {
         #[cfg(windows)]
         {
+            if stop.is_stopped() {
+                return Err(Unanswered::Stopped);
+            }
             let _place = ROOM.waited();
-            windows::run(self.task, self.bounds, input)
+            windows::run(self.task, self.bounds, input, stop)
         }
         #[cfg(not(windows))]
         {
-            let _ = (self.task, self.bounds, input);
+            let _ = (self.task, self.bounds, input, stop);
             Err(Unanswered::Unbuilt)
+        }
+    }
+}
+
+/// Ends a bounded child from any thread once its answer is no longer wanted: the child running with
+/// it now, and any started with it after. Clones stop the same children.
+#[derive(Clone, Default)]
+pub struct Stop(Arc<Mutex<Stopping>>);
+
+/// Where a [`Stop`] stands.
+#[derive(Default)]
+enum Stopping {
+    /// No child runs with it.
+    #[default]
+    Waiting,
+    /// A child runs with it, which this ends.
+    Running(Box<dyn FnOnce() + Send>),
+    /// It was stopped.
+    Stopped,
+}
+
+impl fmt::Debug for Stop {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_tuple("Stop")
+            .field(&self.is_stopped())
+            .finish()
+    }
+}
+
+impl Stop {
+    /// A stop that has stopped nothing yet.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Ends the child running with this, where one does, and refuses each start with it after.
+    pub fn stop(&self) {
+        let mut stopping = self.stopping();
+        if let Stopping::Running(end) = std::mem::replace(&mut *stopping, Stopping::Stopped) {
+            end();
+        }
+    }
+
+    /// Whether it was stopped.
+    #[must_use]
+    pub fn is_stopped(&self) -> bool {
+        matches!(*self.stopping(), Stopping::Stopped)
+    }
+
+    fn stopping(&self) -> MutexGuard<'_, Stopping> {
+        // Nothing panics while it is held, so a poisoned stop is still whole.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds `end`, which ends the child that now runs, until [`finished`](Self::finished);
+    /// `false`, holding nothing, where it was stopped already.
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(
+            dead_code,
+            reason = "a platform's side starts the child, and the rule is tested on every platform"
+        )
+    )]
+    fn running(&self, end: Box<dyn FnOnce() + Send>) -> bool {
+        let mut stopping = self.stopping();
+        if matches!(*stopping, Stopping::Stopped) {
+            return false;
+        }
+        *stopping = Stopping::Running(end);
+        true
+    }
+
+    /// The child has ended: its `end` is let go, never to be called.
+    #[cfg_attr(
+        not(any(windows, test)),
+        expect(
+            dead_code,
+            reason = "a platform's side starts the child, and the rule is tested on every platform"
+        )
+    )]
+    fn finished(&self) {
+        let mut stopping = self.stopping();
+        if !matches!(*stopping, Stopping::Stopped) {
+            *stopping = Stopping::Waiting;
         }
     }
 }
@@ -1103,7 +1206,7 @@ mod tests {
 
     use super::{
         Bounds, Children, ENDED, End, Ending, Exchange, Frame, Room, Routed, Source, StartStep,
-        Task, Unanswered, Unbounded, exchange, quoted, read_answer, read_frame, routed,
+        Stop, Task, Unanswered, Unbounded, exchange, quoted, read_answer, read_frame, routed,
         serve_pulls, verdict, waits_on, waits_on_argument, write_framed,
     };
 
@@ -1282,6 +1385,28 @@ mod tests {
             ),
             Err(Unanswered::Overran)
         );
+    }
+
+    #[test]
+    fn a_stop_ends_the_child_that_runs_and_refuses_every_start_after() {
+        let stop = Stop::new();
+        let (ended, heard) = mpsc::channel();
+        let end = |number| -> Box<dyn FnOnce() + Send> {
+            let ended = ended.clone();
+            Box::new(move || {
+                let _ = ended.send(number);
+            })
+        };
+        assert!(stop.running(end(1)));
+        stop.finished();
+        assert!(!stop.is_stopped());
+        assert!(stop.running(end(2)));
+        stop.clone().stop();
+        assert!(stop.is_stopped());
+        stop.finished();
+        assert!(!stop.running(end(3)));
+        stop.stop();
+        assert_eq!(heard.try_iter().collect::<Vec<_>>(), [2]);
     }
 
     #[test]

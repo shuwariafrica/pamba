@@ -280,12 +280,13 @@ pub(crate) fn key(key: i32, struck: Struck) -> bool {
     let Some(copied) = found else {
         return false;
     };
-    let result = clipboard::copy(&copied);
-    // Not borrowed while the program is told: its handler sends a message.
-    let told = TABLE.with_borrow(|table| table.as_ref()?.told.clone());
-    if let Some(told) = told {
-        told.call(result);
-    }
+    clipboard::copy(&copied, |result| {
+        // Not borrowed while the program is told: its handler sends a message.
+        let told = TABLE.with_borrow(|table| table.as_ref()?.told.clone());
+        if let Some(told) = told {
+            told.call(result);
+        }
+    });
     true
 }
 

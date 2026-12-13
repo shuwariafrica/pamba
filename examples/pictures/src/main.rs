@@ -170,7 +170,7 @@ mod shown {
                         messages.callback(move |why: Undecoded| Message::Undecoded(index, why)),
                     )
                     .menu([(save, messages.press(Message::Save(index)))])
-                    .copies(Copied::protected_picture(Arc::clone(bytes)))
+                    .copies(Copied::protected_picture(Arc::clone(bytes), words.as_str()))
                     .into()
             })
             .collect();
@@ -203,7 +203,7 @@ mod shown {
                     Rc::from("Save picture"),
                     messages.press(Message::Save(index)),
                 )])
-                .copies(Copied::protected_picture(Arc::clone(bytes)))
+                .copies(Copied::protected_picture(Arc::clone(bytes), words.as_str()))
                 .into(),
             );
         }

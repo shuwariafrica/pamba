@@ -936,6 +936,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         named::gone();
         arrive::gone();
         copies::gone();
+        crate::clipboard::gone();
         keys::gone();
         window_thread::gone();
         document::gone();

@@ -22,8 +22,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    Bounds, End, Ending, Exchange, Frame, JobStep, StartStep, Unanswered, Unjoined, Unstarted,
-    Waits, quoted, read_answer, verdict, waits_on_argument,
+    Bounds, End, Ending, Exchange, Frame, JobStep, StartStep, Stop, Unanswered, Unjoined,
+    Unstarted, Waits, quoted, read_answer, verdict, waits_on_argument,
 };
 
 type Handle = *mut c_void;
@@ -997,7 +997,21 @@ fn launch(task: &str, limits: &ExtendedLimits) -> Result<Launched, Unanswered> {
     })
 }
 
-pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, Unanswered> {
+/// Lets a [`Stop`] go once the child it may end has ended, before its job's handle closes.
+struct Held<'a>(&'a Stop);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.finished();
+    }
+}
+
+pub(super) fn run(
+    task: &str,
+    bounds: Bounds,
+    input: &[u8],
+    stop: &Stop,
+) -> Result<Vec<u8>, Unanswered> {
     let launched = launch(task, &limits(bounds, false))?;
     let Launched {
         job,
@@ -1006,6 +1020,18 @@ pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, U
         input: mut writing,
         answers,
     } = launched;
+    let ending = job.as_raw_handle().expose_provenance();
+    let end = Box::new(move || {
+        // SAFETY: the stop calls this only while it holds it, and `held` lets it go before the
+        // job's handle closes, as it is dropped first.
+        let _ = unsafe { TerminateJobObject(ptr::with_exposed_provenance_mut(ending), 1) };
+    });
+    if !stop.running(end) {
+        // SAFETY: the job's handle is open.
+        let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
+        return Err(Unanswered::Stopped);
+    }
+    let held = Held(stop);
     let (wrote, written) = mpsc::channel();
     let given = input.to_vec();
     let writer = thread::Builder::new()
@@ -1048,6 +1074,11 @@ pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, U
         },
         code: exit_code(&process),
     };
+    let stopped = stop.is_stopped();
+    drop(held);
+    if stopped {
+        return Err(Unanswered::Stopped);
+    }
     verdict(end, read)
 }
 
