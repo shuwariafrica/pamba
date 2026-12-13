@@ -3,6 +3,8 @@
 //! confinement. A child kept over a source: each pull's work bounded alone, the source's end told
 //! and asked again, one such child at a time, and a child that stops reading or answers past its
 //! bounds told by what the program read of it.
+//! Two copies of the program at a path new to Windows, each starting its first child at one
+//! instant, so that both make the copy's container profile at once.
 //! Then a start outside the job that waits for the program's end. Each verdict is a
 //! line on standard output, and the program exits with 0 where every one is as named.
 //!
@@ -17,7 +19,7 @@ use std::io::Read as _;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pamba_host::processes::{
     Bounded, Bounds, Source, Task, Unanswered, Waits, end_with_this_one, serve, start_outside,
@@ -164,6 +166,9 @@ fn main() -> ExitCode {
     if first == "outside" {
         return outside(arguments.next().map(PathBuf::from));
     }
+    if first == "first" {
+        return first_child(arguments.next());
+    }
     let folder = PathBuf::from(first);
     let mut held = true;
     let joined = end_with_this_one();
@@ -219,6 +224,7 @@ fn main() -> ExitCode {
     );
     held &= confined(&folder, bounds);
     held &= pulled(bounds);
+    held &= together(&folder);
     let _ = std::fs::remove_file(folder.join("outside.txt"));
     let started = std::env::current_exe()
         .map_err(|error| error.to_string())
@@ -350,6 +356,85 @@ fn boasted(bounds: Bounds) -> bool {
         torn == Err(Unanswered::Torn),
         &format!("{torn:?}"),
     )
+}
+
+/// How many times two copies race to make one new profile.
+const RACES: u32 = 3;
+
+/// Whether two copies of the program at a path Windows has given no container yet, each starting
+/// its first child at one instant, both have their child answer, each of [`RACES`] times.
+fn together(folder: &std::path::Path) -> bool {
+    let mut held = true;
+    for race in 0..RACES {
+        let answers = raced(folder, race);
+        held &= said(
+            &format!("two copies at a new path both start their first child ({race})"),
+            answers
+                .as_ref()
+                .is_ok_and(|lines| lines.iter().all(|line| line.starts_with("answered"))),
+            &format!("{answers:?}"),
+        );
+    }
+    held
+}
+
+/// Copies the program to a folder of its own and runs two copies of it at once; what each said.
+fn raced(folder: &std::path::Path, race: u32) -> Result<Vec<String>, String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?;
+    let place = folder.join(format!("together-{}-{race}", now.as_nanos()));
+    std::fs::create_dir_all(&place).map_err(|error| error.to_string())?;
+    let copy = place.join("processes.exe");
+    std::env::current_exe()
+        .and_then(|me| std::fs::copy(me, &copy))
+        .map_err(|error| error.to_string())?;
+    // Late enough that both copies are running and waiting for it.
+    let instant = (now + Duration::from_secs(2)).as_millis().to_string();
+    let copies = [0, 1].map(|_| {
+        Command::new(&copy)
+            .args(["first", &instant])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+    });
+    let mut lines = Vec::new();
+    for started in copies {
+        let output = started
+            .and_then(std::process::Child::wait_with_output)
+            .map_err(|error| error.to_string())?;
+        lines.push(String::from_utf8_lossy(&output.stdout).trim().to_owned());
+    }
+    Ok(lines)
+}
+
+/// One copy of a race: waits for the instant its argument names, in milliseconds since the epoch,
+/// then starts its first child; says what came back and how long the start took.
+fn first_child(instant: Option<std::ffi::OsString>) -> ExitCode {
+    let Some(instant) = instant
+        .and_then(|instant| instant.into_string().ok())
+        .and_then(|instant| instant.parse::<u128>().ok())
+    else {
+        return ExitCode::from(2);
+    };
+    while SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .is_ok_and(|now| now.as_millis() < instant)
+    {
+        std::hint::spin_loop();
+    }
+    let Ok(bounds) = Bounds::new(MEMORY, WORK, WAIT) else {
+        return ExitCode::from(2);
+    };
+    let begun = Instant::now();
+    let answer = Bounded::new("echo", bounds).run(b"abc");
+    let took = begun.elapsed();
+    if answer.as_deref() == Ok(b"cba".as_slice()) {
+        println!("answered after {took:?}");
+        ExitCode::SUCCESS
+    } else {
+        println!("{answer:?} after {took:?}");
+        ExitCode::FAILURE
+    }
 }
 
 /// The start outside: waits for the program that started it, then writes what it saw.

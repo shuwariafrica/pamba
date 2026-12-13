@@ -16,8 +16,8 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, IntoRawHandle as _, OwnedHandle};
 use std::path::Path;
 use std::ptr::{self, null, null_mut};
+use std::sync::OnceLock;
 use std::sync::mpsc;
-use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -96,6 +96,13 @@ const TOKEN_QUERY: u32 = 8;
 const IS_APP_CONTAINER: i32 = 29;
 /// `winbase/mod.rs:2939`.
 const WAIT_OBJECT_0: u32 = 0;
+/// `winbase/mod.rs:2934`: the wait's mutex was let go by a thread that ended holding it.
+const WAIT_ABANDONED: u32 = 0x80;
+/// `winerror/mod.rs:7399`.
+const WAIT_TIMEOUT: u32 = 258;
+/// How long a program waits for another making its profile: the making and the taking-out of its
+/// grants end in well under this, so a wait that runs out is a hold no making explains.
+const MAKING_WAIT: u32 = 10_000;
 /// `winbase/mod.rs:2008`.
 const INFINITE: u32 = u32::MAX;
 /// `SE_FILE_OBJECT`, `accctrl/mod.rs:419`.
@@ -307,6 +314,10 @@ unsafe extern "system" {
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
     /// `synchapi/mod.rs:108`.
     fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+    /// `synchapi/mod.rs:22`.
+    fn CreateMutexW(attributes: *const c_void, owned: i32, name: *const u16) -> Handle;
+    /// `synchapi/mod.rs:72`.
+    fn ReleaseMutex(mutex: Handle) -> i32;
     /// `namedpipeapi/mod.rs:8`.
     fn CreatePipe(
         read: *mut Handle,
@@ -493,7 +504,7 @@ pub(super) fn end_with_this_one() -> Result<(), Unjoined> {
 
 /// The name of the app container this program's bounded children run in, from its executable's
 /// full path: one container to one program, so that its grants reach no other program's children.
-fn container_name(program: &Path) -> Vec<u16> {
+fn container_name(program: &Path) -> String {
     // FNV-1a over the path's UTF-16 units: stable from run to run, as the container's grants must be.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for unit in program.as_os_str().encode_wide() {
@@ -502,7 +513,7 @@ fn container_name(program: &Path) -> Vec<u16> {
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
-    wide(OsStr::new(&format!("Pamba.Bounded.{hash:016x}")))
+    format!("Pamba.Bounded.{hash:016x}")
 }
 
 /// The SID of this program's app container, whose profile is made where it does not stand already,
@@ -512,11 +523,9 @@ struct Container(*mut c_void);
 
 impl Container {
     fn sid(program: &Path) -> Result<Self, i32> {
-        // Two children started together for a profile not yet made: Windows answers the second
-        // making with `ERROR_BAD_ENVIRONMENT`, not `ERROR_ALREADY_EXISTS`, and refuses its start.
-        static MAKING: Mutex<()> = Mutex::new(());
-        let _making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
         let name = container_name(program);
+        let _making = Making::taken(&name)?;
+        let name = wide(OsStr::new(&name));
         let mut sid = null_mut();
         // SAFETY: the name is nul-ended and lives for the call, which reads no capabilities where
         // their count is 0; the SID is written by the call.
@@ -577,6 +586,42 @@ impl Container {
         // SAFETY: allocated by the call above for this string alone, and freed once.
         let _ = unsafe { LocalFree(text.cast()) };
         Ok(owned)
+    }
+}
+
+/// One making of a container's profile at a time, across every thread and process of the user's
+/// session: two makings at once have Windows answer the second with `ERROR_BAD_ENVIRONMENT`, not
+/// `ERROR_ALREADY_EXISTS`, and refuse its start. Let go on drop, on the thread that took it.
+struct Making {
+    mutex: OwnedHandle,
+    on_this_thread: std::marker::PhantomData<*const ()>,
+}
+
+impl Making {
+    /// Waits for the mutex named for the container `name`. One a thread ended holding is taken as it
+    /// stands, since a profile half made is made again or found by the next making. A mutex that
+    /// cannot be opened, or is not let go within the wait, refuses the start.
+    fn taken(name: &str) -> Result<Self, i32> {
+        let named = wide(OsStr::new(&format!("Local\\{name}.Profile")));
+        // SAFETY: no attributes; the name is nul-ended and lives for the call.
+        let mutex = owned(unsafe { CreateMutexW(null(), 0, named.as_ptr()) })?;
+        // SAFETY: the handle is open.
+        match unsafe { WaitForSingleObject(mutex.as_raw_handle(), MAKING_WAIT) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self {
+                mutex,
+                on_this_thread: std::marker::PhantomData,
+            }),
+            WAIT_TIMEOUT => Err(hresult(WAIT_TIMEOUT)),
+            _ => Err(last_code()),
+        }
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        // SAFETY: the mutex was taken by this thread, which the value cannot leave, and is let go
+        // once.
+        let _ = unsafe { ReleaseMutex(self.mutex.as_raw_handle()) };
     }
 }
 
