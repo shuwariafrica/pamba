@@ -1,12 +1,14 @@
 //! Which Escape a form hears after the controls inside it have had it.
 //!
-//! The window is one form round a combo box with no choice, one with a choice, a field, a radio
-//! button and a date picker. The form hears each key going down before the controls do, through
+//! The window is one form round a combo box of 48 times with no choice, an empty one, one with no
+//! choice, one with a choice, a field, a radio button and a date picker. The form hears each key going down before the controls do, through
 //! `on_preview_key_down`, and writes `preview: Escape` for an Escape without taking it; it hears
 //! it again after them, through `on_key_down`, only where no control inside took it, and then
 //! writes `heard: Escape`. Each line is appended to the file its first argument names, so a take
 //! that presses Escape on each control in turn reads, from the lines, which Escapes a control
-//! took: one that closed an open list or calendar leaves `preview` alone.
+//! took: one that closed an open list or calendar leaves `preview` alone, or nothing where the list
+//! held the keyboard. With `steps.txt` the hand reads `expected-answers.txt`, and the log is
+//! `expected-log.txt`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
@@ -88,7 +90,18 @@ mod shown {
 
     fn view(form: &Form, messages: &Messages<Message>) -> Window {
         let log = Rc::clone(&form.log);
+        let times: Vec<String> = (0..48)
+            .map(|half| format!("{:02}:{:02}", half / 2, half % 2 * 30))
+            .collect();
         let controls: Vec<View> = vec![
+            ComboBox::new()
+                .automation_name("Times")
+                .items_source(times.iter().map(String::as_str))
+                .into(),
+            ComboBox::new()
+                .automation_name("Nothing")
+                .items_source(Vec::<&str>::new())
+                .into(),
             ComboBox::new()
                 .automation_name("No choice")
                 .items_source(["Cash", "Card", "Mobile money"])

@@ -1,5 +1,21 @@
 front escape
 wait 3000
+press Times
+wait 1500
+focus
+keys {ESC}
+wait 600
+focus
+keys {ESC}
+wait 600
+press Nothing
+wait 1500
+focus
+keys {ESC}
+wait 600
+focus
+keys {ESC}
+wait 600
 press No choice
 wait 1000
 focus
