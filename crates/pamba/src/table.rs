@@ -106,6 +106,149 @@ impl fmt::Display for Unfigured {
 
 impl Error for Unfigured {}
 
+/// What a column's cells hold, which chooses the words of its acts and of its order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// Words, ordered as her language orders them.
+    Words,
+    /// Figures, drawn aligned on the right.
+    Figures,
+    /// Days or moments.
+    Days,
+}
+
+/// How a screen reader says a head in one order: the program's words, with `{head}` standing where
+/// the column's head goes, as in `"{head}, smallest first"`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Heard {
+    before: Box<str>,
+    after: Box<str>,
+}
+
+/// Where a heard form's column head goes.
+const HEAD: &str = "{head}";
+
+impl Heard {
+    /// The form `form`, which names `{head}` once.
+    ///
+    /// # Errors
+    ///
+    /// [`Headless`] where `form` names `{head}` other than once: the head would go unsaid, or be
+    /// said as `{head}`.
+    pub fn new(form: &str) -> Result<Self, Headless> {
+        match form.split_once(HEAD) {
+            Some((before, after)) if !after.contains(HEAD) => Ok(Self {
+                before: before.into(),
+                after: after.into(),
+            }),
+            _ => Err(Headless {
+                heads: form.matches(HEAD).count(),
+            }),
+        }
+    }
+
+    /// The form said of the column headed `head`.
+    #[must_use]
+    pub fn said(&self, head: &str) -> String {
+        [&*self.before, head, &*self.after].concat()
+    }
+}
+
+/// A heard form that does not name `{head}` once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Headless {
+    heads: usize,
+}
+
+impl Headless {
+    /// How many times the form named `{head}`.
+    #[must_use]
+    pub const fn heads(self) -> usize {
+        self.heads
+    }
+}
+
+impl fmt::Display for Headless {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a heard form names {{head}} once, not {} times",
+            self.heads
+        )
+    }
+}
+
+impl Error for Headless {}
+
+/// One order of a kind of column: the act of its head's menu that orders so, and how a screen
+/// reader says the head while the rows stand so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Way {
+    /// The act, as `"Smallest first"`.
+    pub act: Box<str>,
+    /// The head heard, as `"{head}, smallest first"`.
+    pub heard: Heard,
+}
+
+/// Both orders of a kind of column.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ways {
+    /// Smallest, earliest or first in her language's order first.
+    pub ascending: Way,
+    /// Largest, latest or last first.
+    pub descending: Way,
+}
+
+impl Ways {
+    /// The order `direction`.
+    #[must_use]
+    pub const fn way(&self, direction: Direction) -> &Way {
+        match direction {
+            Direction::Ascending => &self.ascending,
+            Direction::Descending => &self.descending,
+        }
+    }
+}
+
+/// Every word a table says beyond its heads and cells, the program's, given once to the table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wording {
+    /// The orders of a column of words.
+    pub words: Ways,
+    /// The orders of a column of figures.
+    pub figures: Ways,
+    /// The orders of a column of days.
+    pub days: Ways,
+    /// The act that puts the rows back in the program's order.
+    pub back: Box<str>,
+    /// The act that widens a column.
+    pub wider: Box<str>,
+    /// The act that narrows a column.
+    pub narrower: Box<str>,
+}
+
+impl Wording {
+    /// The orders of a column of `kind`.
+    #[must_use]
+    pub const fn ways(&self, kind: Kind) -> &Ways {
+        match kind {
+            Kind::Words => &self.words,
+            Kind::Figures => &self.figures,
+            Kind::Days => &self.days,
+        }
+    }
+
+    /// A head as a screen reader says it: its words alone while the rows stand in the program's
+    /// order or in another column's, else in the heard form of its order.
+    #[must_use]
+    pub fn heard(&self, head: &str, kind: Kind, order: Option<Direction>) -> String {
+        order.map_or_else(
+            || head.to_owned(),
+            |direction| self.ways(kind).way(direction).heard.said(head),
+        )
+    }
+}
+
 /// Which way a column orders the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {

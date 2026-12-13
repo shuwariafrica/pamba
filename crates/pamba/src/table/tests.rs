@@ -179,3 +179,57 @@ fn a_copy_as_a_table_escapes_its_words_and_aligns_figures_right() {
          <tbody><tr><td>A &amp; &lt;B&gt;</td><td style=\"text-align:right\">&quot;5&quot;</td></tr></tbody></table>"
     );
 }
+
+fn ways(smallest: &str, largest: &str) -> Ways {
+    Ways {
+        ascending: Way {
+            act: smallest.into(),
+            heard: Heard::new(&format!("{{head}}, {smallest}")).unwrap(),
+        },
+        descending: Way {
+            act: largest.into(),
+            heard: Heard::new(&format!("{{head}}, {largest}")).unwrap(),
+        },
+    }
+}
+
+fn wording() -> Wording {
+    Wording {
+        words: ways("a to z", "z to a"),
+        figures: ways("smallest first", "largest first"),
+        days: ways("earliest first", "latest first"),
+        back: "Back to the list's order".into(),
+        wider: "Wider".into(),
+        narrower: "Narrower".into(),
+    }
+}
+
+#[test]
+fn a_heard_form_names_the_head_once() {
+    assert_eq!(Heard::new("smallest first").unwrap_err().heads(), 0);
+    assert_eq!(Heard::new("{head} by {head}").unwrap_err().heads(), 2);
+    assert_eq!(
+        Heard::new("Ordered by {head}, smallest first")
+            .unwrap()
+            .said("Taken"),
+        "Ordered by Taken, smallest first"
+    );
+}
+
+#[test]
+fn a_head_is_heard_alone_in_the_programs_order_and_with_its_order_else() {
+    let wording = wording();
+    assert_eq!(wording.heard("Taken", Kind::Figures, None), "Taken");
+    assert_eq!(
+        wording.heard("Taken", Kind::Figures, Some(Direction::Descending)),
+        "Taken, largest first"
+    );
+    assert_eq!(
+        wording.heard("Day", Kind::Days, Some(Direction::Ascending)),
+        "Day, earliest first"
+    );
+    assert_eq!(
+        wording.heard("Means", Kind::Words, Some(Direction::Ascending)),
+        "Means, a to z"
+    );
+}
