@@ -29,8 +29,7 @@ windows-collections = "0.101.0"
 windows-reference = "0.101.0"
 windows-future = "0.101.0"
 windows-threading = "0.100.0"
-# A picture's bytes come from outside the program and are decoded in its process: each format by a decoder that
-# holds no unsafe code. zune-jpeg holds none once its x86 and neon features are off (its `lib.rs` forbids it then).
+# A picture's bytes come from outside the program: each format is read by a decoder that holds no unsafe code. zune-jpeg holds none once its x86 and neon features are off (its `lib.rs` forbids it then).
 image-webp = "0.2.5"
 png = "0.18.1"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }

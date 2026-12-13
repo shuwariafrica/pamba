@@ -12,6 +12,7 @@ readme = "../../README.md"
 
 [dependencies]
 image-webp.workspace = true
+pamba-host.workspace = true
 png.workspace = true
 zune-jpeg.workspace = true
 

@@ -294,6 +294,7 @@ name = "pamba"
 version = "0.5.0-alpha.6"
 dependencies = [
  "image-webp",
+ "pamba-host",
  "png",
  "zune-jpeg",
 ]
@@ -307,6 +308,7 @@ name = "pamba-windows"
 version = "0.5.0-alpha.6"
 dependencies = [
  "pamba",
+ "pamba-host",
  "pamba-windows-reactor",
  "png",
  "windows-collections",

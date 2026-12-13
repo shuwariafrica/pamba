@@ -241,7 +241,8 @@ fn formats(content: &Content) -> Result<Vec<(Format, Vec<u8>)>, Uncopied> {
             )])
         }
         Content::Picture(bytes) => {
-            let picture = Picture::decode(&bytes.0, Fit::OWN).map_err(Uncopied::Picture)?;
+            let picture =
+                Picture::decode_confined(&bytes.0, Fit::OWN).map_err(Uncopied::Picture)?;
             Ok(vec![
                 (Format::Standard(DIBV5), bitmap(&picture)),
                 (

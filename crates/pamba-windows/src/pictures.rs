@@ -54,8 +54,8 @@ fn next() -> u64 {
     number
 }
 
-/// Decodes `bytes` to `fit` on a thread of its own, and gives `done` what came of it on the window's
-/// thread, where the window still stands.
+/// Decodes `bytes` to `fit` in a confined child, waited on from a thread of its own, and gives
+/// `done` what came of it on the window's thread, where the window still stands.
 fn decode(bytes: Arc<[u8]>, fit: Fit, done: Callback<Result<Picture, Undecoded>>) {
     let number = next();
     DECODINGS.with_borrow_mut(|decodings| decodings.insert(number, done));
@@ -63,7 +63,7 @@ fn decode(bytes: Arc<[u8]>, fit: Fit, done: Callback<Result<Picture, Undecoded>>
     let started = thread::Builder::new()
         .name("pamba-picture".to_owned())
         .spawn(move || {
-            let decoded = Picture::decode(&bytes, fit);
+            let decoded = Picture::decode_confined(&bytes, fit);
             let _ = window.run(move |_| {
                 let done = DECODINGS.with_borrow_mut(|decodings| decodings.remove(&number));
                 if let Some(done) = done {

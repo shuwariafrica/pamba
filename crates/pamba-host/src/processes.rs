@@ -11,7 +11,7 @@
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -71,14 +71,14 @@ impl Bounds {
     /// # Errors
     ///
     /// [`Unbounded`] where `memory` or `work` is nothing, or `wait` is shorter than `work`.
-    pub fn new(memory: usize, work: Duration, wait: Duration) -> Result<Self, Unbounded> {
+    pub const fn new(memory: usize, work: Duration, wait: Duration) -> Result<Self, Unbounded> {
         if memory == 0 {
             return Err(Unbounded::NoMemory);
         }
         if work.is_zero() {
             return Err(Unbounded::NoWork);
         }
-        if wait < work {
+        if wait.as_nanos() < work.as_nanos() {
             return Err(Unbounded::WaitShorterThanWork);
         }
         Ok(Self {
@@ -145,8 +145,8 @@ pub enum Unanswered {
         /// The child's exit code.
         code: u32,
     },
-    /// It ended well but its answer was not whole: shorter than it said, or longer than the bounds'
-    /// answer.
+    /// It ended well but its answer was not whole: shorter than it said, longer than the bounds'
+    /// answer, or not as its task writes one.
     Torn,
     /// The program had no room for the answer the child said it gave.
     NoRoom,
@@ -300,13 +300,13 @@ fn verdict(end: End, read: Result<Vec<u8>, Unanswered>) -> Result<Vec<u8>, Unans
     }
 }
 
-/// `answer` as the child writes it: its length, eight bytes little-endian, then the answer.
-fn framed(answer: &[u8]) -> Vec<u8> {
+/// Writes `answer` as the child writes it: its length, eight bytes little-endian, then the
+/// answer, from where it stands, so that the child holds it once.
+fn write_framed(mut writer: impl Write, answer: &[u8]) -> io::Result<()> {
     let length = u64::try_from(answer.len()).unwrap_or(u64::MAX);
-    let mut written = Vec::with_capacity(LENGTH + answer.len());
-    written.extend_from_slice(&length.to_le_bytes());
-    written.extend_from_slice(answer);
-    written
+    writer.write_all(&length.to_le_bytes())?;
+    writer.write_all(answer)?;
+    writer.flush()
 }
 
 #[cfg_attr(
@@ -398,25 +398,43 @@ fn routed(arguments: impl IntoIterator<Item = OsString>, tasks: &[Task]) -> Rout
 /// else the program does, which the child would otherwise do too.
 #[must_use]
 pub fn serve(tasks: &[Task]) -> Option<ExitCode> {
+    served(tasks).map(ExitCode::from)
+}
+
+/// Answers a [`Bounded`] task where this process was started as its child, and ends the process
+/// there; returns otherwise, at once. For a library that runs the program's loop and answers its
+/// own tasks before the program's window, where `main` does not see the code [`serve`] gives.
+pub fn end_if_served(tasks: &[Task]) {
+    if let Some(code) = served(tasks) {
+        #[allow(
+            clippy::exit,
+            reason = "the child ends where it answered, before the program it is a copy of goes on; `ExitCode::exit_process` is unstable"
+        )]
+        std::process::exit(i32::from(code));
+    }
+}
+
+/// The code a child ends with once it has answered its task, or `None` where this process is no
+/// child.
+fn served(tasks: &[Task]) -> Option<u8> {
     let task = match routed(std::env::args_os().skip(1), tasks) {
         Routed::NotChild => return None,
-        Routed::Unknown => return Some(ExitCode::from(2)),
+        Routed::Unknown => return Some(2),
         Routed::Task(task) => task,
     };
     // Nothing is answered out of confinement, whoever started this process.
     if !confined() {
-        return Some(ExitCode::from(5));
+        return Some(5);
     }
     let mut input = Vec::new();
     if io::stdin().lock().read_to_end(&mut input).is_err() {
-        return Some(ExitCode::from(3));
+        return Some(3);
     }
-    let answer = framed(&(task.work)(input));
-    let mut out = io::stdout().lock();
-    if out.write_all(&answer).and_then(|()| out.flush()).is_err() {
-        return Some(ExitCode::from(4));
+    let answer = (task.work)(input);
+    if write_framed(io::stdout().lock(), &answer).is_err() {
+        return Some(4);
     }
-    Some(ExitCode::SUCCESS)
+    Some(0)
 }
 
 /// The step of holding the program's processes with it that the platform refused.
@@ -636,8 +654,8 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Bounds, End, Routed, Task, Unanswered, Unbounded, framed, quoted, read_answer, routed,
-        verdict, waits_on, waits_on_argument,
+        Bounds, End, Routed, Task, Unanswered, Unbounded, quoted, read_answer, routed, verdict,
+        waits_on, waits_on_argument, write_framed,
     };
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -679,6 +697,12 @@ mod tests {
             self.0 = &self.0[taken..];
             Ok(taken)
         }
+    }
+
+    fn framed(answer: &[u8]) -> Vec<u8> {
+        let mut written = Vec::new();
+        write_framed(&mut written, answer).unwrap();
+        written
     }
 
     #[test]

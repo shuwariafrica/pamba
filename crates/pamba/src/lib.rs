@@ -18,7 +18,9 @@
 //! program names for what one drawing after another shows, so that what the program asks of a
 //! place reaches the control that stands there. [`Asks`] keeps, beside it, what a program asks of a
 //! named thing where each ask is owed an answer. A [`Picture`] is decoded from bytes that came
-//! from outside the program, at the size it is shown, by decoders that hold no unsafe code.
+//! from outside the program, at the size it is shown, by decoders that hold no unsafe code, in a
+//! confined child of the program where [`Picture::decode_confined`] asks; [`TASKS`] are what that
+//! child answers.
 //!
 //! The Windows layer, which draws a program with WinUI 3, is the crate `pamba-windows`.
 
@@ -46,3 +48,8 @@ pub use places::{
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};
 pub use run::{Loop, ROOM, Turn};
+
+/// The tasks Pamba runs in a confined child of the program, which the program's first act in
+/// `main` serves: a platform's loop serves them itself, and a program that serves tasks of its
+/// own names these beside them.
+pub const TASKS: &[pamba_host::processes::Task] = &[picture::TASK];
