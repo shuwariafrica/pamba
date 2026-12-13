@@ -243,6 +243,8 @@ struct GeneratedBorder {
     _preview_key_down: Option<GeneratedRevoker>,
     key_up: Rc<RefCell<NativeKeyEventInfoEvent>>,
     _key_up: Option<GeneratedRevoker>,
+    key_down: Rc<RefCell<NativeKeyEventInfoEvent>>,
+    _key_down: Option<GeneratedRevoker>,
     character_received: Rc<RefCell<NativeCharacterEventInfoEvent>>,
     _character_received: Option<GeneratedRevoker>,
     got_focus: Rc<RefCell<NativeFocusEventInfoEvent>>,
@@ -761,6 +763,8 @@ impl GeneratedHandle {
                 let _preview_key_down = None;
                 let key_up = Rc::new(RefCell::new(NativeKeyEventInfoEvent::default()));
                 let _key_up = None;
+                let key_down = Rc::new(RefCell::new(NativeKeyEventInfoEvent::default()));
+                let _key_down = None;
                 let character_received =
                     Rc::new(RefCell::new(NativeCharacterEventInfoEvent::default()));
                 let _character_received = None;
@@ -802,6 +806,8 @@ impl GeneratedHandle {
                     _preview_key_down,
                     key_up,
                     _key_up,
+                    key_down,
+                    _key_down,
                     character_received,
                     _character_received,
                     got_focus,
@@ -4769,6 +4775,9 @@ impl GeneratedHandle {
                 if clear.contains(&EventId::KeyUp) {
                     object.key_up.borrow_mut().set(None);
                 }
+                if clear.contains(&EventId::KeyDown) {
+                    object.key_down.borrow_mut().set(None);
+                }
                 if clear.contains(&EventId::CharacterReceived) {
                     object.character_received.borrow_mut().set(None);
                 }
@@ -4858,6 +4867,10 @@ impl GeneratedHandle {
                         (EventId::KeyUp, EventValue::KeyEventInfo(callback)) => {
                             object.key_up.borrow_mut().set(Some(callback.clone()));
                             object.subscribe_key_up(object_id, context)?;
+                        }
+                        (EventId::KeyDown, EventValue::KeyEventInfo(callback)) => {
+                            object.key_down.borrow_mut().set(Some(callback.clone()));
+                            object.subscribe_key_down(object_id, context)?;
                         }
                         (EventId::CharacterReceived, EventValue::CharacterEventInfo(callback)) => {
                             object
@@ -6403,6 +6416,31 @@ impl GeneratedBorder {
             },
         ))?;
         self._key_up = Some(GeneratedRevoker::Event(revoker));
+        Ok(())
+    }
+    fn subscribe_key_down(
+        &mut self,
+        _object: ObjectId,
+        _context: EventContext,
+    ) -> Result<(), WinUiError> {
+        if self._key_down.is_some() {
+            return Ok(());
+        }
+        let value = &self.value;
+        let event_for_callback = Rc::clone(&self.key_down);
+        let revoker = value.cast::<native::IUIElement>()?.KeyDown(local::handler(
+            move |_, args: windows_core::InRef<'_, native::KeyRoutedEventArgs>| {
+                let args = args.unwrap();
+                let value = WinUiAdapter::key_event_info(args).unwrap();
+                let handled = event_for_callback
+                    .borrow()
+                    .callback
+                    .as_ref()
+                    .is_some_and(|callback| callback.call(value));
+                args.SetHandled(handled).unwrap();
+            },
+        ))?;
+        self._key_down = Some(GeneratedRevoker::Event(revoker));
         Ok(())
     }
     fn subscribe_character_received(

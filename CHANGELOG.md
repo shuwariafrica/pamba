@@ -5,6 +5,29 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.6
+
+- `pamba::Picture::decode` reads a PNG, JPEG or WebP picture from bytes at the size it is shown,
+  and refuses one it cannot read with an `Undecoded`.
+- `pamba::Frames` gives a moving PNG or WebP picture's frames, each with how long it stands.
+- `picture(bytes, words)` draws a picture from bytes in its row, named for a screen reader by
+  `words`.
+- `larger_picture(bytes, words, close_words, closed)` draws a picture over its pane, fitted, and
+  zooms it up to its own size by Ctrl+plus, Ctrl+minus, Ctrl+0, Ctrl and the wheel, or fingers.
+- `Copied::plain_picture` and `Copied::protected_picture` copy a picture to the clipboard as a
+  bitmap with alpha and as PNG.
+- `ScrollView::anchored_at_end` opens a scrolling area at its end and follows new content while
+  she stands there; `on_at_end` tells whether it stands at its end, and `scroll_to_end_on` scrolls
+  there.
+- `Sign::tone` draws an act's sign in a colour of its own.
+- `focus_with(name, caret)` asks for the keyboard as `focus` does and puts the caret at the
+  `Caret` given in a text field.
+- `on_key_down` on every element hears a key going down after the controls inside it, where none
+  of them took it.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.6,
+https://docs.rs/pamba/0.5.0-alpha.6 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.6.
+
 ## 0.5.0-alpha.5
 
 - `save_file` shows Windows' dialog for saving a file and gives its callback the path she chose,

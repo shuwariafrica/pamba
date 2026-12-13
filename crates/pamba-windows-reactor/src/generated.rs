@@ -325,6 +325,7 @@ pub enum EventId {
     IsPaneOpenChanged,
     ItemClicked,
     ItemInvoked,
+    KeyDown,
     KeyUp,
     LostFocus,
     MenuItemInvoked,
@@ -635,6 +636,10 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
             },
             EventContract {
                 id: EventId::KeyUp,
+                value: ValueType::KeyEventInfo,
+            },
+            EventContract {
+                id: EventId::KeyDown,
                 value: ValueType::KeyEventInfo,
             },
             EventContract {

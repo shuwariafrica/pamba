@@ -1,0 +1,12 @@
+focus: "Times" ControlType.ComboBox ComboBox
+focus: "Times" ControlType.ComboBox ComboBox
+focus: "Nothing" ControlType.ComboBox ComboBox
+focus: "Nothing" ControlType.ComboBox ComboBox
+focus: "Cash" ControlType.ListItem ComboBoxItem
+focus: "No choice" ControlType.ComboBox ComboBox
+focus: "Cash" ControlType.ListItem ComboBoxItem
+focus: "Card" ControlType.ListItem ComboBoxItem
+focus: "A choice" ControlType.ComboBox ComboBox
+focus: "13, today" ControlType.DataItem CalendarViewDayItem
+focus: "The date" ControlType.Button CalendarDatePicker
+enabled: True

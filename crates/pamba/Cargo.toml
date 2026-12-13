@@ -10,5 +10,10 @@ keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
 
+[dependencies]
+image-webp.workspace = true
+png.workspace = true
+zune-jpeg.workspace = true
+
 [lints]
 workspace = true

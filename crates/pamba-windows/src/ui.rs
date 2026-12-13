@@ -34,4 +34,5 @@ pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
 pub use crate::deck::{Deck, Part, deck};
 pub use crate::keys::{Keyed, keyed};
 pub use crate::lines::{FactLine, fact_line};
-pub use crate::scroll::{InsetContent, ScrollViewer};
+pub use crate::pictures::{LargerPicture, ShownPicture, larger_picture, picture};
+pub use crate::scroll::{EndAnchor, EndAnchored, InsetContent, ScrollViewer};

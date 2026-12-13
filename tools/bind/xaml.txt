@@ -251,3 +251,30 @@ Microsoft.UI.Xaml.SizeChangedEventArgs::{}
 Microsoft.UI.Xaml.UIElement::{Measure, get_DesiredSize, InvalidateMeasure}
 Microsoft.UI.Xaml.Controls.Grid::get_ColumnSpacing
 Windows.Foundation.Size
+
+// A picture's pixels, decoded by Pamba from bytes no decoder of Windows reads: a bitmap copied from a buffer of
+// premultiplied blue, green, red and alpha, and the source an image shows it through.
+Microsoft.UI.Xaml.Media.Imaging.SoftwareBitmapSource
+Windows.Graphics.Imaging.SoftwareBitmap::CreateCopyWithAlphaFromBuffer
+Windows.Graphics.Imaging.BitmapPixelFormat
+Windows.Graphics.Imaging.BitmapAlphaMode
+Windows.Security.Cryptography.CryptographicBuffer::CreateFromByteArray
+Windows.Storage.Streams.IBuffer
+Windows.Foundation.IAsyncAction
+
+// A picture made larger over its pane: Windows' own zoom of the view that holds it, up to the picture's own size, by
+// its keys and wheel and fingers and by the layer's; the view moved by a drag of the mouse, a press outside the
+// picture heard; and the picture's menu.
+Microsoft.UI.Xaml.Controls.ScrollView::{put_ZoomMode, put_MinZoomFactor, put_MaxZoomFactor, get_ZoomFactor, get_ViewportWidth, get_ViewportHeight, get_ExtentWidth, get_ExtentHeight, ZoomTo, ScrollBy, add_ZoomCompleted, remove_ZoomCompleted}
+Microsoft.UI.Xaml.Controls.ScrollingZoomMode
+Microsoft.UI.Xaml.Controls.ScrollingZoomCompletedEventArgs
+Windows.Foundation.Numerics.Vector2
+Microsoft.UI.Xaml.UIElement::{add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, CapturePointer, ReleasePointerCapture, put_ContextFlyout}
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{get_Pointer, GetCurrentPoint, put_Handled}
+Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
+Microsoft.UI.Input.PointerPoint::{get_Position, get_Properties}
+Microsoft.UI.Input.PointerPointProperties::get_IsLeftButtonPressed
+Microsoft.UI.Xaml.Input.Pointer::get_PointerDeviceType
+Microsoft.UI.Input.PointerDeviceType
+Windows.Foundation.Point
+Microsoft.UI.Xaml.Input.PointerEventHandler

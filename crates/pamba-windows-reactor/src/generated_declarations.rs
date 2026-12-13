@@ -2618,6 +2618,12 @@ impl Border {
             .event(EventId::KeyUp, EventValue::KeyEventInfo(callback));
         self
     }
+    pub fn on_key_down(mut self, callback: RoutedCallback<KeyEventInfo>) -> Self {
+        self.0 = self
+            .0
+            .event(EventId::KeyDown, EventValue::KeyEventInfo(callback));
+        self
+    }
     pub fn on_character_received(mut self, callback: RoutedCallback<CharacterEventInfo>) -> Self {
         self.0 = self.0.event(
             EventId::CharacterReceived,

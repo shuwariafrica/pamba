@@ -25,7 +25,11 @@ it is drawn.
   Microsoft's pages and from what WinUI was seen to refuse, and the reactor's own), `Refused`,
   `Refusal`, `Range`, `on_refused`, `refused` and `refused_visuals`. `src/lib.rs` declares it,
   and makes the crate empty off Windows.
-- `src/generated_declarations.rs`: the 37 setters that asserted a range record their value.
+- `src/generated_declarations.rs`: the 37 setters that asserted a range record their value;
+  `on_key_down` is added beside `on_key_up`, a key going down that no element inside has
+  handled. `src/generated.rs` declares its event, `src/native/generated.rs` wires it as `KeyUp`
+  is wired, and `src/native/bindings.rs` binds `UIElement`'s `KeyDown` as it binds `KeyUp`, in
+  the slots the release left unbound.
 - `src/declaration.rs`: `GridLength::Pixel`, `Star`, `min` and `max`, and
   `ResourceOverrides::set` for a thickness or a radius, record their value.
 - `src/window.rs`: `WindowVisuals::client_size`, `initial_placement` and `constraints`, and
@@ -33,6 +37,8 @@ it is drawn.
   copy a window applies, telling only the values outside their range not told before, each
   compared as it is told, so that a size of NaN is not told again.
 - `src/ir.rs`: `validate_property` leaves a vector's range to the ranges.
+- `src/declaration.rs`: `ThemeBrush::resource_key` is public, so Pamba writes a theme brush into
+  markup it loads itself.
 - `src/native/winui/objects.rs`: `set_properties` and `set_transition_properties` skip and tell a
   value outside its range, and a write WinUI refuses.
 - `src/native/winui/style.rs`: a resource outside its range is skipped and told.
