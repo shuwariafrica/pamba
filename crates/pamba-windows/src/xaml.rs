@@ -78,6 +78,7 @@ pub(crate) mod lines;
 pub(crate) mod pasting;
 pub(crate) mod pictures;
 pub(crate) mod seen;
+pub(crate) mod table;
 pub(crate) mod tips;
 pub(crate) mod typing;
 pub(crate) mod voice;

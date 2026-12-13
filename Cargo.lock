@@ -552,6 +552,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "table"
+version = "0.5.0-alpha.10"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "tabs"
 version = "0.5.0-alpha.10"
 dependencies = [

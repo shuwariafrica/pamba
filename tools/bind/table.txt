@@ -1,0 +1,39 @@
+// A table Windows reads as one: an element of Pamba's own, composed over XAML's grid, whose peer, composed over XAML's
+// own peer for an element, says it is a table and gives the grid and table patterns, and each cell's peer the grid
+// item and table item patterns. One filter to a line, as `xaml.txt` sets out.
+
+// The element and its peer, each composed, and what the peer is asked of.
+Microsoft.UI.Xaml.Controls.Grid::CreateInstance
+Microsoft.UI.Xaml.Controls.IGridFactory
+Microsoft.UI.Xaml.IUIElementOverrides
+Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer::CreateInstanceWithOwner
+Microsoft.UI.Xaml.Automation.Peers.IFrameworkElementAutomationPeerFactory
+Microsoft.UI.Xaml.Automation.Peers.IAutomationPeerOverrides
+Microsoft.UI.Xaml.Automation.Peers.AutomationPeer::{}
+Microsoft.UI.Xaml.Automation.Peers.AutomationControlType
+Microsoft.UI.Xaml.Automation.Peers.PatternInterface
+
+// The patterns a table and its cells give.
+Microsoft.UI.Xaml.Automation.Provider.IGridProvider
+Microsoft.UI.Xaml.Automation.Provider.ITableProvider
+Microsoft.UI.Xaml.Automation.Provider.IGridItemProvider
+Microsoft.UI.Xaml.Automation.Provider.ITableItemProvider
+Microsoft.UI.Xaml.Automation.Provider.IRawElementProviderSimple
+Microsoft.UI.Xaml.Automation.RowOrColumnMajor
+
+// A peer's provider, for the table to give each cell and head, and the peer Windows makes for an element.
+Microsoft.UI.Xaml.Automation.Peers.IAutomationPeerProtected
+Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer::CreatePeerForElement
+Microsoft.UI.Xaml.Automation.AutomationProperties::SetName
+
+// The grid's rows, columns and cells, each cell's words in a text block.
+Microsoft.UI.Xaml.Controls.Grid::{get_RowDefinitions, get_ColumnDefinitions, SetRow, SetColumn}
+Microsoft.UI.Xaml.Controls.Panel::get_Children
+Microsoft.UI.Xaml.Controls.UIElementCollection
+Microsoft.UI.Xaml.Controls.RowDefinition::{CreateInstance, put_Height}
+Microsoft.UI.Xaml.Controls.ColumnDefinition::{CreateInstance, put_Width}
+Microsoft.UI.Xaml.Controls.RowDefinitionCollection
+Microsoft.UI.Xaml.Controls.ColumnDefinitionCollection
+Microsoft.UI.Xaml.GridLength
+Microsoft.UI.Xaml.GridUnitType
+Microsoft.UI.Xaml.Controls.TextBlock::{CreateInstance, put_Text}
