@@ -110,6 +110,13 @@ const NOT_INHERITED: u32 = 0;
 const TRUSTEE_IS_SID: i32 = 0;
 /// `GENERIC_READ`, `winnt/mod.rs:2570`, and `GENERIC_EXECUTE`, `winnt/mod.rs:2560`.
 const READ_AND_RUN: u32 = 0x8000_0000 | 0x2000_0000;
+/// `REVOKE_ACCESS`, `accctrl/mod.rs:413`: every entry naming the trustee is taken out.
+const REVOKE: i32 = 4;
+/// `SE_REGISTRY_KEY`, `accctrl/mod.rs:425`.
+const REGISTRY_KEY: i32 = 4;
+/// Where Windows keeps each app container's key, by the container's name, as the security calls
+/// name it.
+const STORAGE_KEYS: &str = r"CURRENT_USER\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Storage\";
 
 /// How long the reading and writing of a child's pipes may go on after the child has ended: a pipe
 /// another process holds open never ends otherwise.
@@ -321,6 +328,12 @@ unsafe extern "system" {
     ) -> i32;
     /// `winbase/mod.rs:569`.
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
+    /// `libloaderapi/mod.rs:51`.
+    fn LoadLibraryExW(name: *const u16, file: Handle, flags: u32) -> *mut c_void;
+    /// `libloaderapi/mod.rs:45`.
+    fn GetProcAddress(module: *mut c_void, name: *const u8) -> Option<unsafe extern "system" fn()>;
+    /// `libloaderapi/mod.rs:27`.
+    fn FreeLibrary(module: *mut c_void) -> i32;
 }
 
 #[link(name = "userenv")]
@@ -336,12 +349,16 @@ unsafe extern "system" {
         count: u32,
         sid: *mut *mut c_void,
     ) -> i32;
+    /// `userenv/mod.rs:32`.
+    fn GetAppContainerFolderPath(sid: *const u16, path: *mut *mut u16) -> i32;
 }
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
     /// `securitybaseapi/mod.rs:94`.
     fn FreeSid(sid: *mut c_void) -> *mut c_void;
+    /// `sddl/mod.rs:8`.
+    fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
     /// `securitybaseapi/mod.rs:134`.
     fn GetTokenInformation(
         token: Handle,
@@ -488,8 +505,9 @@ fn container_name(program: &Path) -> Vec<u16> {
     wide(OsStr::new(&format!("Pamba.Bounded.{hash:016x}")))
 }
 
-/// The SID of this program's app container, whose profile is made where it does not stand already:
-/// Windows refuses to start a process in a container with no profile; freed on drop.
+/// The SID of this program's app container, whose profile is made where it does not stand already,
+/// since Windows refuses to start a process in a container with no profile, and whose grants on its
+/// own storage are taken out; freed on drop.
 struct Container(*mut c_void);
 
 impl Container {
@@ -512,20 +530,115 @@ impl Container {
                 &raw mut sid,
             )
         };
-        if made >= 0 {
-            return Ok(Self(sid));
+        if made < 0 {
+            if made != PROFILE_STANDS {
+                return Err(made);
+            }
+            // SAFETY: the name is nul-ended and lives for the call; the SID is written by the call.
+            let derived =
+                unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &raw mut sid) };
+            if derived < 0 {
+                return Err(derived);
+            }
         }
-        if made != PROFILE_STANDS {
-            return Err(made);
-        }
-        // SAFETY: the name is nul-ended and lives for the call; the SID is written by the call.
-        let derived =
-            unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &raw mut sid) };
-        if derived < 0 {
-            return Err(derived);
-        }
-        Ok(Self(sid))
+        let container = Self(sid);
+        container.storage_revoked(&name)?;
+        Ok(container)
     }
+
+    /// Takes out the grants Windows gives the container on its own folder and key, once for the
+    /// process where Windows takes it, so that nothing inside either is the container's: a child
+    /// could otherwise leave something there for a later child, or for one living beside it. An
+    /// entry denying the container leaves it writing both.
+    fn storage_revoked(&self, name: &[u16]) -> Result<(), i32> {
+        static REVOKED: OnceLock<()> = OnceLock::new();
+        if REVOKED.get().is_some() {
+            return Ok(());
+        }
+        let folder = container_folder(&self.text()?)?;
+        entry(self, &folder, FILE_OBJECT, 0, REVOKE, NOT_INHERITED)?;
+        let mut key = wide(OsStr::new(STORAGE_KEYS));
+        key.pop();
+        key.extend_from_slice(name);
+        entry(self, &key, REGISTRY_KEY, 0, REVOKE, NOT_INHERITED)?;
+        let _ = REVOKED.set(());
+        Ok(())
+    }
+
+    /// The SID in its string form, nul-ended.
+    fn text(&self) -> Result<Vec<u16>, i32> {
+        let mut text: *mut u16 = null_mut();
+        // SAFETY: the SID is live; the call writes a string it allocated, freed below.
+        if unsafe { ConvertSidToStringSidW(self.0, &raw mut text) } == 0 {
+            return Err(last_code());
+        }
+        // SAFETY: Windows answered a nul-ended string, live until freed below.
+        let owned = unsafe { nul_ended(text) };
+        // SAFETY: allocated by the call above for this string alone, and freed once.
+        let _ = unsafe { LocalFree(text.cast()) };
+        Ok(owned)
+    }
+}
+
+/// The folder Windows keeps for the container whose SID's string is `sid`, nul-ended.
+fn container_folder(sid: &[u16]) -> Result<Vec<u16>, i32> {
+    let mut path: *mut u16 = null_mut();
+    // SAFETY: the SID's string is nul-ended and lives for the call; the call writes a path it
+    // allocated, freed below.
+    let found = unsafe { GetAppContainerFolderPath(sid.as_ptr(), &raw mut path) };
+    if found < 0 {
+        return Err(found);
+    }
+    // SAFETY: Windows answered a nul-ended string, live until freed below.
+    let owned = unsafe { nul_ended(path) };
+    // SAFETY: allocated by the call above with the COM allocator, and freed once.
+    unsafe { com_free(path.cast()) };
+    Ok(owned)
+}
+
+/// `LOAD_LIBRARY_SEARCH_SYSTEM32`, `libloaderapi/mod.rs:106`.
+const SYSTEM32_ONLY: u32 = 0x800;
+
+/// Frees memory the COM allocator gave, through `CoTaskMemFree` (`combaseapi/mod.rs:118`) found
+/// when called. Linking it would put `ole32` in every bounded child, which is the program's own
+/// executable, and a child that loads `ole32` without a window's libraries before it fails to
+/// start in its container (`STATUS_DLL_INIT_FAILED`); only the program's own process frees here.
+/// Where `ole32` cannot be found the memory is left, once in the process.
+///
+/// # Safety
+///
+/// `memory` was given by the COM allocator and is freed nowhere else.
+unsafe fn com_free(memory: *mut c_void) {
+    let library = wide(OsStr::new("ole32.dll"));
+    // SAFETY: the name is nul-ended and lives for the call; no file handle is passed.
+    let module = unsafe { LoadLibraryExW(library.as_ptr(), null_mut(), SYSTEM32_ONLY) };
+    if module.is_null() {
+        return;
+    }
+    // SAFETY: the module is loaded; the name is nul-ended.
+    if let Some(found) = unsafe { GetProcAddress(module, c"CoTaskMemFree".as_ptr().cast()) } {
+        // SAFETY: `CoTaskMemFree` takes one pointer and returns nothing (`combaseapi/mod.rs:118`).
+        let free: unsafe extern "system" fn(*mut c_void) = unsafe { std::mem::transmute(found) };
+        // SAFETY: the caller's memory came from the COM allocator and is freed once.
+        unsafe { free(memory) };
+    }
+    // SAFETY: loaded above, and released once.
+    let _ = unsafe { FreeLibrary(module) };
+}
+
+/// Copies a nul-ended string Windows answered, its nul included.
+///
+/// # Safety
+///
+/// `text` points to a nul-ended string of UTF-16 units, live for the call.
+unsafe fn nul_ended(text: *const u16) -> Vec<u16> {
+    let mut length = 0;
+    // SAFETY: the caller's string is nul-ended, so every unit read up to its nul lies inside it.
+    while unsafe { *text.add(length) } != 0 {
+        length += 1;
+    }
+    // SAFETY: the `length + 1` units read lie inside the caller's string, its nul the last.
+    unsafe { std::slice::from_raw_parts(text, length + 1) }.to_vec()
 }
 
 impl Drop for Container {
@@ -564,7 +677,27 @@ fn granted(container: &Container, program: &Path) {
 }
 
 fn grant(container: &Container, file: &Path) -> Result<(), i32> {
-    let name = wide(file.as_os_str());
+    entry(
+        container,
+        &wide(file.as_os_str()),
+        FILE_OBJECT,
+        READ_AND_RUN,
+        GRANT,
+        NOT_INHERITED,
+    )
+}
+
+/// Merges into the permissions of the object Windows names `name` (nul-ended), of the `kind` given,
+/// `container`'s `permissions` as `mode` says (granted, or every entry naming it taken out), passed
+/// on as `inheritance` says.
+fn entry(
+    container: &Container,
+    name: &[u16],
+    kind: i32,
+    permissions: u32,
+    mode: i32,
+    inheritance: u32,
+) -> Result<(), i32> {
     let mut old = null_mut();
     let mut descriptor = null_mut();
     // SAFETY: the name is nul-ended; the call writes the DACL's address, which lies inside the
@@ -572,7 +705,7 @@ fn grant(container: &Container, file: &Path) -> Result<(), i32> {
     let read = unsafe {
         GetNamedSecurityInfoW(
             name.as_ptr(),
-            FILE_OBJECT,
+            kind,
             DACL,
             null_mut(),
             null_mut(),
@@ -585,9 +718,9 @@ fn grant(container: &Container, file: &Path) -> Result<(), i32> {
         return Err(hresult(read));
     }
     let entry = ExplicitAccess {
-        permissions: READ_AND_RUN,
-        mode: GRANT,
-        inheritance: NOT_INHERITED,
+        permissions,
+        mode,
+        inheritance,
         trustee: Trustee {
             multiple: null_mut(),
             multiple_operation: 0,
@@ -602,15 +735,7 @@ fn grant(container: &Container, file: &Path) -> Result<(), i32> {
     let answer = if merged == 0 {
         // SAFETY: the name is nul-ended; the new DACL was made by the call above, freed below.
         let set = unsafe {
-            SetNamedSecurityInfoW(
-                name.as_ptr(),
-                FILE_OBJECT,
-                DACL,
-                null(),
-                null(),
-                new,
-                null(),
-            )
+            SetNamedSecurityInfoW(name.as_ptr(), kind, DACL, null(), null(), new, null())
         };
         if set == 0 { Ok(()) } else { Err(hresult(set)) }
     } else {
