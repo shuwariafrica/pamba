@@ -29,6 +29,9 @@ const WAITS_ON: &str = "--pamba-waits-on=";
 /// How many bytes an answer's length takes ahead of it.
 const LENGTH: usize = 8;
 
+/// The length a pulled child writes in place of an answer's where its source has ended.
+const ENDED: u64 = u64::MAX;
+
 /// What a bounded child is given: memory, work, the time it may take however little it works,
 /// and the most it may answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -254,6 +257,58 @@ impl Bounded {
     }
 }
 
+impl Bounded {
+    /// Starts the pulled task over `source` in a confined child, which stands until the [`Pulled`]
+    /// is dropped. The memory bound holds for the child's life; the work and wait bounds for each
+    /// pull.
+    ///
+    /// # Errors
+    ///
+    /// [`Unanswered::Unstarted`] where the platform refused a step of the start, or
+    /// [`Unanswered::Unbuilt`] where this platform has no side for it.
+    pub fn open(&self, source: &[u8]) -> Result<Pulled, Unanswered> {
+        #[cfg(windows)]
+        {
+            windows::open(self.task, self.bounds, source).map(|side| Pulled { side })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (self.task, self.bounds, source);
+            Err(Unanswered::Unbuilt)
+        }
+    }
+}
+
+/// A confined child kept over one source, answering pulls; ended when dropped.
+#[derive(Debug)]
+pub struct Pulled {
+    #[cfg(windows)]
+    side: windows::Pulled,
+    #[cfg(not(windows))]
+    side: std::convert::Infallible,
+}
+
+impl Pulled {
+    /// The child's answer to `request`, or `None` where its source has ended. Blocks for at most
+    /// the bounds' wait; run it off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// [`Unanswered`] where the child overran its memory, spent the pull's work or wait, or ended
+    /// or answered other than whole; the child is ended then, and each pull after gives the same.
+    pub fn pull(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Unanswered> {
+        #[cfg(windows)]
+        {
+            self.side.pull(request)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = request;
+            match self.side {}
+        }
+    }
+}
+
 /// What the platform's side read of a child's end, which [`verdict`] judges.
 #[cfg_attr(
     not(any(windows, test)),
@@ -319,10 +374,44 @@ fn write_framed(mut writer: impl Write, answer: &[u8]) -> io::Result<()> {
 /// The answer `reader` gives as the child framed it: no more than `at_most` bytes, held in room
 /// taken once for what the child said, and nothing read past it, so that neither a child's length
 /// nor a pipe left open elsewhere holds the program.
-fn read_answer(mut reader: impl io::Read, at_most: usize) -> Result<Vec<u8>, Unanswered> {
+fn read_answer(reader: impl io::Read, at_most: usize) -> Result<Vec<u8>, Unanswered> {
+    match read_frame(reader, at_most)? {
+        Frame::Body(answer) => Ok(answer),
+        Frame::Ended | Frame::Closed => Err(Unanswered::Torn),
+    }
+}
+
+/// What one frame read from a pipe held.
+#[derive(Debug, PartialEq, Eq)]
+enum Frame {
+    /// The pipe ended where a frame would begin.
+    Closed,
+    /// A pulled child's source has ended.
+    Ended,
+    /// A frame's body.
+    Body(Vec<u8>),
+}
+
+/// The frame `reader` gives next: no more than `at_most` bytes, held in room taken once for what
+/// its length said, and nothing read past it.
+fn read_frame(mut reader: impl io::Read, at_most: usize) -> Result<Frame, Unanswered> {
     let mut head = [0_u8; LENGTH];
-    reader.read_exact(&mut head).map_err(|_| Unanswered::Torn)?;
-    let said = usize::try_from(u64::from_le_bytes(head)).map_err(|_| Unanswered::Torn)?;
+    let mut filled = 0;
+    while filled < LENGTH {
+        let rest = head.get_mut(filled..).ok_or(Unanswered::Torn)?;
+        match reader.read(rest) {
+            Ok(0) if filled == 0 => return Ok(Frame::Closed),
+            Ok(0) => return Err(Unanswered::Torn),
+            Ok(read) => filled += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(Unanswered::Torn),
+        }
+    }
+    let length = u64::from_le_bytes(head);
+    if length == ENDED {
+        return Ok(Frame::Ended);
+    }
+    let said = usize::try_from(length).map_err(|_| Unanswered::Torn)?;
     if said > at_most {
         return Err(Unanswered::Torn);
     }
@@ -338,21 +427,51 @@ fn read_answer(mut reader: impl io::Read, at_most: usize) -> Result<Vec<u8>, Una
     if answer.len() != said {
         return Err(Unanswered::Torn);
     }
-    Ok(answer)
+    Ok(Frame::Body(answer))
 }
 
 /// A task a bounded child answers: its name, and the work from its input to its answer.
 #[derive(Clone, Copy)]
 pub struct Task {
     name: &'static str,
-    work: fn(Vec<u8>) -> Vec<u8>,
+    work: Work,
+}
+
+/// How a task answers.
+#[derive(Clone, Copy)]
+enum Work {
+    /// Once, from its whole input.
+    Once(fn(Vec<u8>) -> Vec<u8>),
+    /// For each pull, from a source opened over its input.
+    Pulled(fn(Vec<u8>) -> Box<dyn Source>),
+}
+
+/// What a pulled task's child opens over the input [`Bounded::open`] gives, and answers each
+/// [`Pulled::pull`] from.
+pub trait Source {
+    /// The answer to `request`, or `None` where the source has ended.
+    fn pull(&mut self, request: Vec<u8>) -> Option<Vec<u8>>;
 }
 
 impl Task {
-    /// The task named `name`, answered by `work`.
+    /// The task named `name`, answered once by `work` from the input [`Bounded::run`] gives.
     #[must_use]
     pub const fn new(name: &'static str, work: fn(Vec<u8>) -> Vec<u8>) -> Self {
-        Self { name, work }
+        Self {
+            name,
+            work: Work::Once(work),
+        }
+    }
+
+    /// The task named `name`, whose child opens its source by `open` over the input
+    /// [`Bounded::open`] gives, then answers each [`Pulled::pull`] from it until the program lets
+    /// it go.
+    #[must_use]
+    pub const fn pulled(name: &'static str, open: fn(Vec<u8>) -> Box<dyn Source>) -> Self {
+        Self {
+            name,
+            work: Work::Pulled(open),
+        }
     }
 }
 
@@ -426,15 +545,50 @@ fn served(tasks: &[Task]) -> Option<u8> {
     if !confined() {
         return Some(5);
     }
-    let mut input = Vec::new();
-    if io::stdin().lock().read_to_end(&mut input).is_err() {
-        return Some(3);
+    match task.work {
+        Work::Once(work) => {
+            let mut input = Vec::new();
+            if io::stdin().lock().read_to_end(&mut input).is_err() {
+                return Some(3);
+            }
+            let answer = work(input);
+            if write_framed(io::stdout().lock(), &answer).is_err() {
+                return Some(4);
+            }
+            Some(0)
+        }
+        Work::Pulled(open) => Some(serve_pulls(io::stdin().lock(), io::stdout().lock(), open)),
     }
-    let answer = (task.work)(input);
-    if write_framed(io::stdout().lock(), &answer).is_err() {
-        return Some(4);
+}
+
+/// A pulled child's work: its source opened over the first frame `reader` gives, then an answer
+/// written for each frame after it, until the program closes its side. Gives the code the child
+/// ends with.
+fn serve_pulls(
+    mut reader: impl io::Read,
+    mut writer: impl Write,
+    open: fn(Vec<u8>) -> Box<dyn Source>,
+) -> u8 {
+    let Ok(Frame::Body(input)) = read_frame(&mut reader, usize::MAX) else {
+        return 3;
+    };
+    let mut source = open(input);
+    loop {
+        let request = match read_frame(&mut reader, usize::MAX) {
+            Ok(Frame::Closed) => return 0,
+            Ok(Frame::Body(request)) => request,
+            Ok(Frame::Ended) | Err(_) => return 3,
+        };
+        let written = match source.pull(request) {
+            Some(answer) => write_framed(&mut writer, &answer),
+            None => writer
+                .write_all(&ENDED.to_le_bytes())
+                .and_then(|()| writer.flush()),
+        };
+        if written.is_err() {
+            return 4;
+        }
     }
-    Some(0)
 }
 
 /// The step of holding the program's processes with it that the platform refused.
@@ -654,8 +808,9 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Bounds, End, Routed, Task, Unanswered, Unbounded, quoted, read_answer, routed, verdict,
-        waits_on, waits_on_argument, write_framed,
+        Bounds, ENDED, End, Frame, Routed, Source, Task, Unanswered, Unbounded, quoted,
+        read_answer, read_frame, routed, serve_pulls, verdict, waits_on, waits_on_argument,
+        write_framed,
     };
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -739,7 +894,7 @@ mod tests {
             read_answer(framed(b"abcd").as_slice(), 4),
             Ok(b"abcd".to_vec())
         );
-        let mut huge = u64::MAX.to_le_bytes().to_vec();
+        let mut huge = (u64::MAX - 1).to_le_bytes().to_vec();
         huge.push(1);
         assert_eq!(
             read_answer(huge.as_slice(), usize::MAX),
@@ -837,5 +992,102 @@ mod tests {
         assert_eq!(quoted(units(r#"a\"b"#)), units(r#""a\\\"b""#));
         assert_eq!(quoted(units(r"ends\")), units(r#""ends\\""#));
         assert_eq!(quoted(units("")), units("\"\""));
+    }
+
+    /// A pipe that gives one byte at each read.
+    struct Trickle<'a>(&'a [u8]);
+
+    impl std::io::Read for Trickle<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let Some((first, rest)) = self.0.split_first() else {
+                return Ok(0);
+            };
+            let Some(slot) = buffer.first_mut() else {
+                return Ok(0);
+            };
+            *slot = *first;
+            self.0 = rest;
+            Ok(1)
+        }
+    }
+
+    /// A source that answers each pull with as many of its bytes as the request's one byte asks,
+    /// and has ended once none are left.
+    struct Chunks(Vec<u8>);
+
+    impl Source for Chunks {
+        fn pull(&mut self, request: Vec<u8>) -> Option<Vec<u8>> {
+            if self.0.is_empty() {
+                return None;
+            }
+            let wanted = usize::from(request.first().copied().unwrap_or(1)).min(self.0.len());
+            Some(self.0.drain(..wanted).collect())
+        }
+    }
+
+    fn chunks(input: Vec<u8>) -> Box<dyn Source> {
+        Box::new(Chunks(input))
+    }
+
+    /// What a child's frames say, read back in order until its pipe closes.
+    fn frames(mut written: &[u8]) -> Vec<Frame> {
+        let mut read = Vec::new();
+        loop {
+            match read_frame(&mut written, 64).unwrap() {
+                Frame::Closed => return read,
+                frame => read.push(frame),
+            }
+        }
+    }
+
+    #[test]
+    fn a_pulled_child_answers_each_request_from_its_source_then_says_it_has_ended() {
+        let mut given = framed(b"abcde");
+        for request in [[2_u8], [2], [2], [2]] {
+            given.extend(framed(&request));
+        }
+        let mut written = Vec::new();
+        assert_eq!(serve_pulls(given.as_slice(), &mut written, chunks), 0);
+        assert_eq!(
+            frames(&written),
+            [
+                Frame::Body(b"ab".to_vec()),
+                Frame::Body(b"cd".to_vec()),
+                Frame::Body(b"e".to_vec()),
+                Frame::Ended,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pulled_child_given_no_whole_frame_answers_nothing_and_ends_with_three() {
+        let mut cut = framed(b"abcde");
+        cut.extend(&framed(&[2])[..5]);
+        for given in [Vec::new(), framed(b"abcde")[..6].to_vec(), cut] {
+            let mut written = Vec::new();
+            let code = serve_pulls(given.as_slice(), &mut written, chunks);
+            assert_eq!(code, 3, "{given:?}");
+            assert!(written.is_empty(), "{written:?}");
+        }
+    }
+
+    #[test]
+    fn the_ended_mark_is_a_source_s_end_and_never_an_answer() {
+        let ended = ENDED.to_le_bytes();
+        assert_eq!(read_frame(&ended[..], 64), Ok(Frame::Ended));
+        assert_eq!(read_answer(&ended[..], usize::MAX), Err(Unanswered::Torn));
+        assert_eq!(read_answer(&[][..], 64), Err(Unanswered::Torn));
+    }
+
+    #[test]
+    fn a_pipe_that_closes_between_frames_is_closed_and_inside_a_length_is_torn() {
+        assert_eq!(read_frame(&[][..], 64), Ok(Frame::Closed));
+        assert_eq!(read_frame(&[3, 0, 0][..], 64), Err(Unanswered::Torn));
+        let body = [7_u8; 300];
+        let whole = framed(&body);
+        assert_eq!(
+            read_frame(Trickle(&whole[..]), 300),
+            Ok(Frame::Body(body.to_vec()))
+        );
     }
 }

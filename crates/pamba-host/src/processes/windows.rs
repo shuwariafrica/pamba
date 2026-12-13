@@ -9,6 +9,7 @@
 )]
 
 use std::ffi::{OsStr, OsString, c_void};
+use std::fmt;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::windows::ffi::OsStrExt as _;
@@ -21,8 +22,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    Bounds, End, JobStep, StartStep, Unanswered, Unjoined, Unstarted, Waits, quoted, read_answer,
-    verdict, waits_on_argument,
+    Bounds, End, Frame, JobStep, StartStep, Unanswered, Unjoined, Unstarted, Waits, quoted,
+    read_answer, read_frame, verdict, waits_on_argument, write_framed,
 };
 
 type Handle = *mut c_void;
@@ -31,6 +32,8 @@ type Handle = *mut c_void;
 const LIMIT_ACTIVE_PROCESS: u32 = 8;
 /// `winnt/mod.rs:6079`.
 const LIMIT_PROCESS_TIME: u32 = 2;
+/// `winnt/mod.rs:6072`.
+const LIMIT_JOB_TIME: u32 = 4;
 /// `winnt/mod.rs:6078`.
 const LIMIT_PROCESS_MEMORY: u32 = 256;
 /// `winnt/mod.rs:6066`.
@@ -51,6 +54,9 @@ const SAID_EXITED: u32 = 7;
 const SAID_EXITED_ABNORMALLY: u32 = 8;
 /// `JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT`, `winnt/mod.rs:6098`.
 const SAID_OVERRAN: u32 = 9;
+/// `ERROR_NOT_ENOUGH_QUOTA`, `winerror/mod.rs:3302`: the code Windows ends a job's processes with
+/// when the job's work has passed.
+const NOT_ENOUGH_QUOTA: u32 = 1816;
 /// `JobObjectBasicUIRestrictions`, `winnt/mod.rs:6145`.
 const UI_INFORMATION: i32 = 4;
 /// `JobObjectAssociateCompletionPortInformation`, `winnt/mod.rs:6140`.
@@ -866,29 +872,38 @@ fn within_grace<T>(thread: &thread::JoinHandle<()>, answered: &mpsc::Receiver<T>
     answered.recv_timeout(GRACE).ok()
 }
 
-/// The job a bounded child runs in, with its limits and its UI limits set, and the port that hears
-/// what the job says of it.
-fn bounded_job(bounds: Bounds) -> Result<(OwnedHandle, OwnedHandle), Unanswered> {
-    let unstarted = |code| Unanswered::Unstarted {
-        step: StartStep::Job,
-        code,
-    };
+/// The limits of a bounded child's job: one process, its memory, no window of hers, ended with the
+/// job; its work counted per process for one answer, or per job, set again for each pull.
+fn limits(bounds: Bounds, pulled: bool) -> ExtendedLimits {
     let work = i64::try_from(bounds.work().as_nanos() / 100).unwrap_or(i64::MAX);
-    let limits = ExtendedLimits {
+    let (time, per_process, per_job) = if pulled {
+        (LIMIT_JOB_TIME, 0, work)
+    } else {
+        (LIMIT_PROCESS_TIME, work, 0)
+    };
+    ExtendedLimits {
         basic: BasicLimits {
-            per_process_user_time: work,
+            per_process_user_time: per_process,
+            per_job_user_time: per_job,
             flags: LIMIT_KILL_ON_JOB_CLOSE
                 | LIMIT_PROCESS_MEMORY
                 | LIMIT_DIE_ON_UNHANDLED_EXCEPTION
                 | LIMIT_ACTIVE_PROCESS
-                | LIMIT_PROCESS_TIME,
+                | time,
             active_processes: 1,
             ..BasicLimits::default()
         },
         process_memory: bounds.memory(),
         ..ExtendedLimits::default()
+    }
+}
+
+fn bounded_job(limits: &ExtendedLimits) -> Result<(OwnedHandle, OwnedHandle), Unanswered> {
+    let unstarted = |code| Unanswered::Unstarted {
+        step: StartStep::Job,
+        code,
     };
-    let job = job(&limits).map_err(|(_, code)| unstarted(code))?;
+    let job = job(limits).map_err(|(_, code)| unstarted(code))?;
     set(&job, UI_INFORMATION, &UiLimits { class: UI_LIMITS }).map_err(unstarted)?;
     // SAFETY: a port of its own, on no file.
     let port = owned(unsafe {
@@ -907,13 +922,27 @@ fn bounded_job(bounds: Bounds) -> Result<(OwnedHandle, OwnedHandle), Unanswered>
     Ok((job, port))
 }
 
-pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, Unanswered> {
+/// A bounded child started confined, in its job, and let run, with the program's ends of its two
+/// pipes.
+struct Launched {
+    job: OwnedHandle,
+    port: OwnedHandle,
+    process: OwnedHandle,
+    /// Where the program writes the child's input.
+    input: File,
+    /// Where the program reads the child's answers.
+    answers: File,
+}
+
+/// Starts the child for `task` within `limits`: confined, suspended, joined to its job, then let
+/// run.
+fn launch(task: &str, limits: &ExtendedLimits) -> Result<Launched, Unanswered> {
     let unstarted = |step| move |code| Unanswered::Unstarted { step, code };
     let program =
         std::env::current_exe().map_err(|error| unstarted(StartStep::Started)(io_code(&error)))?;
     let container = Container::sid(&program).map_err(unstarted(StartStep::Confined))?;
     granted(&container, &program);
-    let (job, port) = bounded_job(bounds)?;
+    let (job, port) = bounded_job(limits)?;
     let (child_input, input_side) = pipe().map_err(unstarted(StartStep::Pipes))?;
     let (answer_side, child_answer) = pipe().map_err(unstarted(StartStep::Pipes))?;
     let environment = environment();
@@ -945,40 +974,59 @@ pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, U
     // The child holds its own ends now; ours close, so that its answer ends when it does.
     drop(child_input);
     drop(child_answer);
+    // SAFETY: the thread is open; the process is in its job before any of it runs.
+    if unsafe { ResumeThread(started.thread.as_raw_handle()) } == u32::MAX {
+        let code = last_code();
+        // SAFETY: the job's handle is open.
+        let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
+        return Err(unstarted(StartStep::Resumed)(code));
+    }
+    Ok(Launched {
+        job,
+        port,
+        process: started.process,
+        input: File::from(input_side),
+        answers: File::from(answer_side),
+    })
+}
+
+pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, Unanswered> {
+    let launched = launch(task, &limits(bounds, false))?;
+    let Launched {
+        job,
+        port,
+        process,
+        input: mut writing,
+        answers,
+    } = launched;
     let (wrote, written) = mpsc::channel();
     let given = input.to_vec();
     let writer = thread::Builder::new()
         .name("pamba bounded child's input".to_owned())
         .spawn(move || {
             // A child that ends before reading all of it refuses the rest; its end says why.
-            let _ = wrote.send(File::from(input_side).write_all(&given).is_ok());
+            let _ = wrote.send(writing.write_all(&given).is_ok());
         });
     let (answered, answer) = mpsc::channel();
     let at_most = bounds.answer();
     let reader = thread::Builder::new()
         .name("pamba bounded child's answer".to_owned())
         .spawn(move || {
-            let _ = answered.send(read_answer(File::from(answer_side), at_most));
+            let _ = answered.send(read_answer(answers, at_most));
         });
     let (Ok(writer), Ok(reader)) = (writer, reader) else {
-        // SAFETY: the job's handle is open; the child has not been let run.
-        let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
-        return Err(unstarted(StartStep::Pipes)(-1));
-    };
-    // SAFETY: the thread is open; the process is in its job before any of it runs.
-    if unsafe { ResumeThread(started.thread.as_raw_handle()) } == u32::MAX {
-        let code = last_code();
         // SAFETY: the job's handle is open.
         let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
-        let _ = within_grace(&reader, &answer);
-        let _ = within_grace(&writer, &written);
-        return Err(unstarted(StartStep::Resumed)(code));
-    }
-    let out_of_time = !ended(&started.process, bounds.wait());
+        return Err(Unanswered::Unstarted {
+            step: StartStep::Pipes,
+            code: -1,
+        });
+    };
+    let out_of_time = !ended(&process, bounds.wait());
     if out_of_time {
         // SAFETY: the job's handle is open.
         let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
-        let _ = ended(&started.process, GRACE);
+        let _ = ended(&process, GRACE);
     }
     let read = within_grace(&reader, &answer).unwrap_or(Err(Unanswered::Torn));
     let _ = within_grace(&writer, &written);
@@ -987,9 +1035,140 @@ pub(super) fn run(task: &str, bounds: Bounds, input: &[u8]) -> Result<Vec<u8>, U
         overran,
         out_of_work,
         out_of_time,
-        code: exit_code(&started.process),
+        code: exit_code(&process),
     };
     verdict(end, read)
+}
+
+/// A confined child kept over one source; its job ends it when this is dropped.
+pub(super) struct Pulled {
+    job: OwnedHandle,
+    port: OwnedHandle,
+    process: OwnedHandle,
+    /// Where requests are written; `None` once the child has ended.
+    input: Option<File>,
+    /// Each frame the child answers, read on a thread of its own.
+    answers: mpsc::Receiver<Result<Frame, Unanswered>>,
+    limits: ExtendedLimits,
+    bounds: Bounds,
+    /// Why the child ended, once it has: each pull after gives it.
+    failed: Option<Unanswered>,
+}
+
+impl fmt::Debug for Pulled {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Pulled")
+            .field("failed", &self.failed)
+            .finish_non_exhaustive()
+    }
+}
+
+pub(super) fn open(task: &str, bounds: Bounds, source: &[u8]) -> Result<Pulled, Unanswered> {
+    let limits = limits(bounds, true);
+    let Launched {
+        job,
+        port,
+        process,
+        input: mut writing,
+        answers: reading,
+    } = launch(task, &limits)?;
+    let (answered, answers) = mpsc::channel();
+    let at_most = bounds.answer();
+    let reader = thread::Builder::new()
+        .name("pamba pulled child's answers".to_owned())
+        .spawn(move || {
+            let mut reading = reading;
+            loop {
+                let frame = read_frame(&mut reading, at_most);
+                let more = matches!(frame, Ok(Frame::Body(_)));
+                if answered.send(frame).is_err() || !more {
+                    return;
+                }
+            }
+        });
+    if reader.is_err() {
+        // SAFETY: the job's handle is open.
+        let _ = unsafe { TerminateJobObject(job.as_raw_handle(), 1) };
+        return Err(Unanswered::Unstarted {
+            step: StartStep::Pipes,
+            code: -1,
+        });
+    }
+    let mut pulled = Pulled {
+        job,
+        port,
+        process,
+        input: None,
+        answers,
+        limits,
+        bounds,
+        failed: None,
+    };
+    // The source is a frame of its own; a child that does not take it whole ends, and its first
+    // pull says why.
+    if write_framed(&mut writing, source).is_ok() {
+        pulled.input = Some(writing);
+    }
+    Ok(pulled)
+}
+
+impl Pulled {
+    pub(super) fn pull(&mut self, request: &[u8]) -> Result<Option<Vec<u8>>, Unanswered> {
+        if let Some(failed) = self.failed {
+            return Err(failed);
+        }
+        // The job's work counts from the time its child has spent so far, so each pull has its own.
+        let limited = set(&self.job, LIMIT_INFORMATION, &self.limits).is_ok();
+        let asked = limited
+            && self
+                .input
+                .as_mut()
+                .is_some_and(|input| write_framed(input, request).is_ok());
+        let heard = if asked {
+            self.answers.recv_timeout(self.bounds.wait())
+        } else {
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        };
+        let read: Result<(), Unanswered> = match heard {
+            Ok(Ok(Frame::Body(answer))) => return Ok(Some(answer)),
+            Ok(Ok(Frame::Ended)) => return Ok(None),
+            Ok(Ok(Frame::Closed)) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(Unanswered::Torn)
+            }
+            Ok(Err(unanswered)) => Err(unanswered),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(Unanswered::OutOfTime),
+        };
+        let out_of_time =
+            read == Err(Unanswered::OutOfTime) && !ended(&self.process, Duration::ZERO);
+        // SAFETY: the job's handle is open.
+        let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
+        let _ = ended(&self.process, GRACE);
+        self.input = None;
+        let (overran, out_of_work) = told(&self.port);
+        let code = exit_code(&self.process);
+        let end = End {
+            overran,
+            // A job whose work passed is ended by Windows with this code, and says nothing on its port.
+            out_of_work: out_of_work || code == Some(NOT_ENOUGH_QUOTA),
+            out_of_time,
+            code,
+        };
+        let failed = verdict(end, read.map(|()| Vec::new()))
+            .err()
+            .unwrap_or(Unanswered::Torn);
+        self.failed = Some(failed);
+        Err(failed)
+    }
+}
+
+impl Drop for Pulled {
+    fn drop(&mut self) {
+        // Its input closed, the child ends as its task does; the job ends whatever is left.
+        self.input = None;
+        // SAFETY: the job's handle is open until this returns.
+        let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 0) };
+    }
 }
 
 pub(super) fn start_outside(
