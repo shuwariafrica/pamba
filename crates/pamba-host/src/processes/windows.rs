@@ -59,9 +59,8 @@ const SAID_OVERRAN: u32 = 9;
 /// when the job's work has passed, as the look machine showed. Microsoft's page for the limit names
 /// `ERROR_NOT_ENOUGH_QUOTA` (`winerror/mod.rs:3302`), the same failure's Win32 code.
 const QUOTA_EXCEEDED: u32 = 0xC000_0044;
-/// `ERROR_ALREADY_EXISTS` (`winerror/mod.rs:930`) as an `HRESULT`: the answer of
-/// `CreateAppContainerProfile` where the profile stands.
-const PROFILE_STANDS: i32 = 0x8007_00B7_u32.cast_signed();
+/// The answer of `CreateAppContainerProfile` where the profile stands.
+const PROFILE_STANDS: i32 = hresult(ERROR_ALREADY_EXISTS);
 /// `JobObjectBasicUIRestrictions`, `winnt/mod.rs:6145`.
 const UI_INFORMATION: i32 = 4;
 /// `JobObjectAssociateCompletionPortInformation`, `winnt/mod.rs:6140`.
@@ -94,6 +93,24 @@ const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 const TOKEN_QUERY: u32 = 8;
 /// `TokenIsAppContainer`, `winnt/mod.rs:13406`.
 const IS_APP_CONTAINER: i32 = 29;
+/// `TokenUser`, `winnt/mod.rs:13438`.
+const TOKEN_USER: i32 = 1;
+/// `winerror/mod.rs:930`.
+const ERROR_ALREADY_EXISTS: u32 = 183;
+/// `SDDL_REVISION_1`, `sddl/mod.rs:163`.
+const SDDL_REVISION: u32 = 1;
+/// The SID of the Medium integrity label, S-1-16-8192, as Windows lays a SID out: revision 1, one
+/// sub-authority, the mandatory label authority 16, then 0x2000 little-endian.
+const MEDIUM_LABEL: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 16, 0x00, 0x20, 0, 0];
+/// The name of the boundary and the alias of the namespace the profile locks live in.
+const LOCK_BOUNDARY: &str = "Pamba.Bounded";
+const LOCK_SPACE: &str = "PambaBounded";
+/// A lock labelled Medium with no read, write or execute up: a process of Low integrity that opens
+/// the namespace still cannot open the lock, so cannot take it and hold it.
+const LOCK_DESCRIPTOR: &str = "S:(ML;;NWNRNX;;;ME)";
+/// How many times a making tries to make or open the namespace: it ends with its last holder, so
+/// one found standing may be gone before it opens.
+const SPACE_TRIES: u32 = 3;
 /// `winbase/mod.rs:2939`.
 const WAIT_OBJECT_0: u32 = 0;
 /// `winbase/mod.rs:2934`: the wait's mutex was let go by a thread that ended holding it.
@@ -195,6 +212,14 @@ struct StartupInfo {
     input: Handle,
     output: Handle,
     error: Handle,
+}
+
+/// `SECURITY_ATTRIBUTES`, `minwinbase/mod.rs:430`.
+#[repr(C)]
+struct SecurityAttributes {
+    length: u32,
+    descriptor: *mut c_void,
+    inherit: i32,
 }
 
 /// `winbase/mod.rs:2800`.
@@ -318,6 +343,24 @@ unsafe extern "system" {
     fn CreateMutexW(attributes: *const c_void, owned: i32, name: *const u16) -> Handle;
     /// `synchapi/mod.rs:72`.
     fn ReleaseMutex(mutex: Handle) -> i32;
+    /// `namespaceapi/mod.rs:6`.
+    fn CreateBoundaryDescriptorW(name: *const u16, flags: u32) -> Handle;
+    /// `namespaceapi/mod.rs:2`.
+    fn AddSIDToBoundaryDescriptor(boundary: *mut Handle, sid: *const c_void) -> i32;
+    /// `winbase/mod.rs:18`.
+    fn AddIntegrityLabelToBoundaryDescriptor(boundary: *mut Handle, label: *const c_void) -> i32;
+    /// `namespaceapi/mod.rs:10`.
+    fn DeleteBoundaryDescriptor(boundary: Handle);
+    /// `namespaceapi/mod.rs:8`.
+    fn CreatePrivateNamespaceW(
+        attributes: *const SecurityAttributes,
+        boundary: *const c_void,
+        alias: *const u16,
+    ) -> Handle;
+    /// `namespaceapi/mod.rs:12`.
+    fn OpenPrivateNamespaceW(boundary: *const c_void, alias: *const u16) -> Handle;
+    /// `namespaceapi/mod.rs:4`.
+    fn ClosePrivateNamespace(space: Handle, flags: u32) -> u8;
     /// `namedpipeapi/mod.rs:8`.
     fn CreatePipe(
         read: *mut Handle,
@@ -370,6 +413,13 @@ unsafe extern "system" {
     fn FreeSid(sid: *mut c_void) -> *mut c_void;
     /// `sddl/mod.rs:8`.
     fn ConvertSidToStringSidW(sid: *mut c_void, text: *mut *mut u16) -> i32;
+    /// `sddl/mod.rs:12`.
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        text: *const u16,
+        revision: u32,
+        descriptor: *mut *mut c_void,
+        size: *mut u32,
+    ) -> i32;
     /// `securitybaseapi/mod.rs:134`.
     fn GetTokenInformation(
         token: Handle,
@@ -600,21 +650,51 @@ impl Container {
 /// `ERROR_ALREADY_EXISTS`, and refuse its start. Let go on drop, on the thread that took it.
 struct Making {
     mutex: OwnedHandle,
+    // Dropped after the mutex, which lives in it.
+    _space: Space,
     on_this_thread: std::marker::PhantomData<*const ()>,
 }
 
 impl Making {
-    /// Waits for the mutex named for the container `name`. One a thread ended holding is taken as it
-    /// stands, since a profile half made is made again or found by the next making. A mutex that
-    /// cannot be opened, or is not let go within the wait, refuses the start.
+    /// Waits for the lock named for the container `name`. One a thread ended holding is taken as it
+    /// stands, since a profile half made is made again or found by the next making. A lock that
+    /// cannot be made or opened, or is not let go within the wait, refuses the start.
+    ///
+    /// The lock lives in a namespace private to the user's processes of Medium integrity or more:
+    /// in the session's own namespace, a process of Low integrity in her session can make an object
+    /// of the lock's name first and refuse every confined start.
     fn taken(name: &str) -> Result<Self, i32> {
-        let named = wide(OsStr::new(&format!("Local\\{name}.Profile")));
-        // SAFETY: no attributes; the name is nul-ended and lives for the call.
-        let mutex = owned(unsafe { CreateMutexW(null(), 0, named.as_ptr()) })?;
+        let space = Space::joined()?;
+        let mut descriptor = null_mut();
+        let text = wide(OsStr::new(LOCK_DESCRIPTOR));
+        // SAFETY: the text is nul-ended and lives for the call, which writes a descriptor it
+        // allocated, freed below.
+        done(unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                text.as_ptr(),
+                SDDL_REVISION,
+                &raw mut descriptor,
+                null_mut(),
+            )
+        })?;
+        let attributes = SecurityAttributes {
+            length: u32::try_from(size_of::<SecurityAttributes>()).unwrap_or(0),
+            descriptor,
+            inherit: 0,
+        };
+        let named = wide(OsStr::new(&format!("{LOCK_SPACE}\\{name}.Profile")));
+        // SAFETY: the attributes and the descriptor they name live for the call; the name is
+        // nul-ended and lives for the call.
+        let made = unsafe { CreateMutexW((&raw const attributes).cast(), 0, named.as_ptr()) };
+        let made = owned(made);
+        // SAFETY: allocated by the conversion above for this descriptor alone, and freed once.
+        let _ = unsafe { LocalFree(descriptor) };
+        let mutex = made?;
         // SAFETY: the handle is open.
         match unsafe { WaitForSingleObject(mutex.as_raw_handle(), MAKING_WAIT) } {
             WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(Self {
                 mutex,
+                _space: space,
                 on_this_thread: std::marker::PhantomData,
             }),
             WAIT_TIMEOUT => Err(hresult(WAIT_TIMEOUT)),
@@ -629,6 +709,106 @@ impl Drop for Making {
         // once.
         let _ = unsafe { ReleaseMutex(self.mutex.as_raw_handle()) };
     }
+}
+
+/// The namespace the profile locks live in, bounded by the user's SID and the Medium integrity
+/// label, so that only her processes of Medium integrity or more make it or make an object in it.
+/// It stands while any process holds it; closed and its boundary freed on drop.
+struct Space {
+    space: Handle,
+    boundary: Handle,
+}
+
+impl Space {
+    fn joined() -> Result<Self, i32> {
+        let user = user_sid()?;
+        let name = wide(OsStr::new(LOCK_BOUNDARY));
+        // SAFETY: the name is nul-ended and lives for the call.
+        let boundary = unsafe { CreateBoundaryDescriptorW(name.as_ptr(), 0) };
+        if boundary.is_null() {
+            return Err(last_code());
+        }
+        let mut space = Self {
+            space: null_mut(),
+            boundary,
+        };
+        // SAFETY: the boundary is live and may be moved by the call, which writes it back; the SID
+        // lives in `user` for the call.
+        done(unsafe { AddSIDToBoundaryDescriptor(&raw mut space.boundary, user.as_ptr().cast()) })?;
+        // SAFETY: as above; the label's SID is a constant.
+        done(unsafe {
+            AddIntegrityLabelToBoundaryDescriptor(
+                &raw mut space.boundary,
+                MEDIUM_LABEL.as_ptr().cast(),
+            )
+        })?;
+        let alias = wide(OsStr::new(LOCK_SPACE));
+        let mut code = 0;
+        for _ in 0..SPACE_TRIES {
+            // SAFETY: no attributes; the boundary is live; the alias is nul-ended and lives for
+            // the call.
+            space.space =
+                unsafe { CreatePrivateNamespaceW(null(), space.boundary, alias.as_ptr()) };
+            if !space.space.is_null() {
+                return Ok(space);
+            }
+            code = last_code();
+            if code != hresult(ERROR_ALREADY_EXISTS) {
+                return Err(code);
+            }
+            // SAFETY: the boundary is live; the alias is nul-ended and lives for the call.
+            space.space = unsafe { OpenPrivateNamespaceW(space.boundary, alias.as_ptr()) };
+            if !space.space.is_null() {
+                return Ok(space);
+            }
+            code = last_code();
+        }
+        Err(code)
+    }
+}
+
+impl Drop for Space {
+    fn drop(&mut self) {
+        if !self.space.is_null() {
+            // SAFETY: made or opened for this value alone, and closed once; without the flag to
+            // destroy it, so that it stands for the processes still holding it.
+            let _ = unsafe { ClosePrivateNamespace(self.space, 0) };
+        }
+        // SAFETY: made for this value alone, and freed once.
+        unsafe { DeleteBoundaryDescriptor(self.boundary) };
+    }
+}
+
+/// The SID of the user this process runs as, laid out as Windows lays a SID out.
+fn user_sid() -> Result<Vec<u8>, i32> {
+    let mut token = null_mut();
+    // SAFETY: the process's own pseudo handle; the out-pointer is live for the call.
+    done(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) })?;
+    let token = owned(token)?;
+    // `TOKEN_USER` and the SID it points to: a SID is at most 68 bytes.
+    let mut read = [0_usize; 16];
+    let mut returned = 0_u32;
+    // SAFETY: the token is open; the buffer's size is given, and the call writes no more.
+    done(unsafe {
+        GetTokenInformation(
+            token.as_raw_handle(),
+            TOKEN_USER,
+            read.as_mut_ptr().cast(),
+            u32::try_from(size_of_val(&read)).unwrap_or(0),
+            &raw mut returned,
+        )
+    })?;
+    // SAFETY: `TOKEN_USER` (`winnt/mod.rs:13136`) opens with a pointer to the SID, inside the
+    // buffer, written by the call above.
+    let sid = unsafe { read.as_ptr().cast::<*const u8>().read() };
+    if sid.is_null() {
+        return Err(hresult(0x57));
+    }
+    // SAFETY: the SID lies inside `read`, written by the call above; its count of
+    // sub-authorities is its second byte, and its length 8 bytes and four to each.
+    let length = 8 + 4 * usize::from(unsafe { sid.add(1).read() });
+    // SAFETY: as above, the whole SID lies inside `read`.
+    Ok(unsafe { std::slice::from_raw_parts(sid, length) }.to_vec())
 }
 
 /// The folder Windows keeps for the container whose SID's string is `sid`, nul-ended.

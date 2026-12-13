@@ -6,7 +6,8 @@
 //! Two children living at once, each reaching nothing of the other's; the program's job holding the
 //! child as well as the child's own; a child refused memory it commits through a section.
 //! Two copies of the program at a path new to Windows, each starting its first child at one
-//! instant, so that both make the copy's container profile at once.
+//! instant, so that both make the copy's container profile at once. A process of Low integrity
+//! holding every lock name it can reach while a copy starts its first child.
 //! Then a start outside the job that waits for the program's end. Each verdict is a
 //! line on standard output, and the program exits with 0 where every one is as named.
 //!
@@ -176,6 +177,9 @@ fn main() -> ExitCode {
     if first == "first" {
         return first_child(arguments.next());
     }
+    if first == "squat" {
+        return squat(arguments.next());
+    }
     let folder = PathBuf::from(first);
     let mut held = true;
     let joined = end_with_this_one();
@@ -234,6 +238,7 @@ fn main() -> ExitCode {
     held &= committed(bounds);
     held &= pulled(bounds);
     held &= together(&folder);
+    held &= squatted(&folder);
     let _ = std::fs::remove_file(folder.join("outside.txt"));
     let started = std::env::current_exe()
         .map_err(|error| error.to_string())
@@ -392,6 +397,12 @@ mod windows {
     const FILE_MAP_WRITE: u32 = 2;
     /// `JobObjectBasicProcessIdList`, `winnt/mod.rs:6144`.
     const PROCESS_IDS: i32 = 3;
+    /// `winnt/mod.rs:13087`.
+    const TOKEN_QUERY: u32 = 8;
+    /// `TokenUser`, `winnt/mod.rs:13438`.
+    const TOKEN_USER: i32 = 1;
+    /// S-1-16-8192, the Medium integrity label, as Windows lays a SID out.
+    const MEDIUM_LABEL: [u8; 12] = [1, 1, 0, 0, 0, 0, 0, 16, 0x00, 0x20, 0, 0];
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -430,6 +441,45 @@ mod windows {
         -> *mut u8;
         /// `memoryapi/mod.rs:94`.
         fn UnmapViewOfFile(view: *const u8) -> i32;
+        /// `synchapi/mod.rs:22`.
+        fn CreateMutexW(attributes: *const c_void, owned: i32, name: *const u16) -> Handle;
+        /// `synchapi/mod.rs:66`.
+        fn OpenMutexW(access: u32, inherit: i32, name: *const u16) -> Handle;
+        /// `synchapi/mod.rs:108`.
+        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+        /// `namespaceapi/mod.rs:6`.
+        fn CreateBoundaryDescriptorW(name: *const u16, flags: u32) -> Handle;
+        /// `namespaceapi/mod.rs:2`.
+        fn AddSIDToBoundaryDescriptor(boundary: *mut Handle, sid: *const c_void) -> i32;
+        /// `winbase/mod.rs:18`.
+        fn AddIntegrityLabelToBoundaryDescriptor(
+            boundary: *mut Handle,
+            label: *const c_void,
+        ) -> i32;
+        /// `namespaceapi/mod.rs:8`.
+        fn CreatePrivateNamespaceW(
+            attributes: *const c_void,
+            boundary: *const c_void,
+            alias: *const u16,
+        ) -> Handle;
+        /// `namespaceapi/mod.rs:12`.
+        fn OpenPrivateNamespaceW(boundary: *const c_void, alias: *const u16) -> Handle;
+        /// `processthreadsapi/mod.rs:24`.
+        fn GetCurrentProcess() -> Handle;
+        /// `processthreadsapi/mod.rs:104`.
+        fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+    }
+
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        /// `securitybaseapi/mod.rs:134`.
+        fn GetTokenInformation(
+            token: Handle,
+            class: i32,
+            information: *mut c_void,
+            size: u32,
+            returned: *mut u32,
+        ) -> i32;
     }
 
     /// The name the holding child gives its event, in the namespace Windows gives its container.
@@ -523,6 +573,110 @@ mod windows {
         answer
     }
 
+    /// Makes or takes every lock its program's container `name` could be guarded by, as a process
+    /// of Low integrity would to refuse that program's starts: a mutex of the lock's name in the
+    /// session's namespace, the namespace Pamba keeps its locks in, and the lock inside it, made or
+    /// opened and waited on; then a namespace of the same alias bounded by the user alone. Says
+    /// what each answered; what it holds stays held until the process ends.
+    pub(crate) fn squat(name: &str) -> String {
+        let mut said = Vec::new();
+        let local = wide(&format!("Local\\{name}.Profile"));
+        // SAFETY: no attributes; the name is nul-ended and lives for the call.
+        let made = unsafe { CreateMutexW(null(), 1, local.as_ptr()) };
+        said.push(answer("session lock", !made.is_null()));
+        let Some(user) = user_sid() else {
+            said.push("user unread".to_owned());
+            return said.join("; ");
+        };
+        let labelled = boundary(&user, true);
+        let alias = wide("PambaBounded");
+        // SAFETY: no attributes; the boundary and the alias live for the call.
+        let space = unsafe { CreatePrivateNamespaceW(null(), labelled, alias.as_ptr()) };
+        said.push(answer("namespace made", !space.is_null()));
+        // SAFETY: the boundary and the alias live for the call.
+        let opened = unsafe { OpenPrivateNamespaceW(labelled, alias.as_ptr()) };
+        said.push(answer("namespace opened", !opened.is_null()));
+        let lock = wide(&format!("PambaBounded\\{name}.Profile"));
+        // SAFETY: no attributes; the name is nul-ended and lives for the call.
+        let made = unsafe { CreateMutexW(null(), 1, lock.as_ptr()) };
+        said.push(answer("lock made", !made.is_null()));
+        // SAFETY: the name is nul-ended and lives for the call.
+        let taken = unsafe { OpenMutexW(SYNCHRONIZE, 0, lock.as_ptr()) };
+        // SAFETY: the handle is open, where Windows answered one.
+        let taken = !taken.is_null() && unsafe { WaitForSingleObject(taken, 0) } == 0;
+        said.push(answer("lock taken", taken));
+        let plain = boundary(&user, false);
+        // SAFETY: no attributes; the boundary and the alias live for the call.
+        let alike = unsafe { CreatePrivateNamespaceW(null(), plain, alias.as_ptr()) };
+        said.push(answer("namespace alike made", !alike.is_null()));
+        said.join("; ")
+    }
+
+    fn answer(what: &str, done: bool) -> String {
+        if done {
+            what.to_owned()
+        } else {
+            format!("{what} refused {}", std::io::Error::last_os_error())
+        }
+    }
+
+    /// The boundary Pamba bounds its lock namespace by: the user's SID, and the Medium label where
+    /// `labelled`. Never freed: the process ends soon after.
+    fn boundary(user: &[u8], labelled: bool) -> Handle {
+        let name = wide("Pamba.Bounded");
+        // SAFETY: the name is nul-ended and lives for the call.
+        let mut boundary = unsafe { CreateBoundaryDescriptorW(name.as_ptr(), 0) };
+        // SAFETY: the boundary may be moved by the call, which writes it back; the SID lives for
+        // the call.
+        let _ = unsafe { AddSIDToBoundaryDescriptor(&raw mut boundary, user.as_ptr().cast()) };
+        if labelled {
+            // SAFETY: as above; the label is a constant.
+            let _ = unsafe {
+                AddIntegrityLabelToBoundaryDescriptor(
+                    &raw mut boundary,
+                    MEDIUM_LABEL.as_ptr().cast(),
+                )
+            };
+        }
+        boundary
+    }
+
+    /// The SID of the user this process runs as.
+    fn user_sid() -> Option<Vec<u8>> {
+        let mut token = null_mut();
+        // SAFETY: the process's own pseudo handle; the out-pointer is live for the call.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
+            return None;
+        }
+        let mut read = [0_usize; 16];
+        let mut returned = 0_u32;
+        // SAFETY: the token is open; the buffer's size is given.
+        let got = unsafe {
+            GetTokenInformation(
+                token,
+                TOKEN_USER,
+                read.as_mut_ptr().cast(),
+                u32::try_from(size_of_val(&read)).unwrap_or(0),
+                &raw mut returned,
+            )
+        };
+        // SAFETY: opened above, closed once.
+        let _ = unsafe { CloseHandle(token) };
+        if got == 0 {
+            return None;
+        }
+        // SAFETY: the buffer opens with a pointer to the SID, inside it.
+        let sid = unsafe { read.as_ptr().cast::<*const u8>().read() };
+        if sid.is_null() {
+            return None;
+        }
+        // SAFETY: the SID lies inside the buffer: 8 bytes and four to each sub-authority, whose
+        // count is its second byte.
+        let length = 8 + 4 * usize::from(unsafe { sid.add(1).read() });
+        // SAFETY: as above.
+        Some(unsafe { std::slice::from_raw_parts(sid, length) }.to_vec())
+    }
+
     /// Whether the process numbered `number` is in the job this program stands in.
     pub(crate) fn in_this_job(number: u32) -> Result<bool, String> {
         // Room for the list's two counts and 64 numbers.
@@ -575,6 +729,10 @@ mod windows {
 
     pub(crate) fn in_this_job(_number: u32) -> Result<bool, String> {
         Err("unbuilt".to_owned())
+    }
+
+    pub(crate) fn squat(_name: &str) -> String {
+        "unbuilt".to_owned()
     }
 }
 
@@ -754,6 +912,106 @@ fn first_child(instant: Option<std::ffi::OsString>) -> ExitCode {
         println!("{answer:?} after {took:?}");
         ExitCode::FAILURE
     }
+}
+
+/// Whether a copy of the program starts its first child while a copy of it at Low integrity holds
+/// every lock name it can reach: a program of Low integrity in her session, such as a browser's
+/// sandboxed page, must not refuse her pictures.
+fn squatted(folder: &std::path::Path) -> bool {
+    let answer = squatted_start(folder);
+    said(
+        "a first child starts while a Low process holds every lock it can",
+        answer
+            .as_ref()
+            .is_ok_and(|(_, started)| started.starts_with("answered")),
+        &format!("{answer:?}"),
+    )
+}
+
+/// Copies the program to a folder of its own, and again beside it labelled Low, so that the second
+/// copy starts at Low integrity; starts the second squatting the first copy's container, then the
+/// first copy's first child once it has squatted. What the squatter and the start said.
+fn squatted_start(folder: &std::path::Path) -> Result<(String, String), String> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?;
+    let place = folder.join(format!("squat-{}", now.as_nanos()));
+    std::fs::create_dir_all(&place).map_err(|error| error.to_string())?;
+    let copy = place.join("processes.exe");
+    std::env::current_exe()
+        .and_then(|me| std::fs::copy(me, &copy))
+        .map_err(|error| error.to_string())?;
+    let low = place.join("low");
+    std::fs::create_dir_all(&low).map_err(|error| error.to_string())?;
+    let squatting = low.join("processes.exe");
+    std::fs::copy(&copy, &squatting).map_err(|error| error.to_string())?;
+    let name = std::fs::canonicalize(&copy)
+        .map(|program| container_name(&program))
+        .map_err(|error| error.to_string())?;
+    let labelled = Command::new("icacls")
+        .arg(&squatting)
+        .args(["/setintegritylevel", "low"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !labelled.status.success() {
+        return Err(format!("icacls said {}", labelled.status));
+    }
+    let mut squatter = Command::new(&squatting)
+        .args(["squat", &name])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    let mut line = Vec::new();
+    if let Some(out) = squatter.stdout.as_mut() {
+        let mut byte = [0_u8];
+        while out.read(&mut byte).is_ok_and(|read| read == 1) && byte != *b"\n" {
+            line.extend_from_slice(&byte);
+        }
+    }
+    let holding = String::from_utf8_lossy(&line).trim().to_owned();
+    let instant = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis()
+        .to_string();
+    let started = Command::new(&copy)
+        .args(["first", &instant])
+        .output()
+        .map_err(|error| error.to_string());
+    let _ = squatter.kill();
+    let _ = squatter.wait();
+    let started = started?;
+    Ok((
+        holding,
+        String::from_utf8_lossy(&started.stdout).trim().to_owned(),
+    ))
+}
+
+/// The squatter: holds every lock name the container its argument names could be guarded by, says
+/// what it got on one line, and holds it until it is ended.
+fn squat(name: Option<std::ffi::OsString>) -> ExitCode {
+    let Some(name) = name.and_then(|name| name.into_string().ok()) else {
+        return ExitCode::from(2);
+    };
+    println!("{}", windows::squat(&name));
+    std::thread::sleep(Duration::from_secs(60));
+    ExitCode::SUCCESS
+}
+
+/// The name of the container of `program`'s first slot, as `pamba-host` forms it: FNV-1a 64 over
+/// the path's UTF-16 units.
+fn container_name(program: &std::path::Path) -> String {
+    #[cfg(windows)]
+    let units: Vec<u16> =
+        std::os::windows::ffi::OsStrExt::encode_wide(program.as_os_str()).collect();
+    #[cfg(not(windows))]
+    let units: Vec<u16> = program.to_string_lossy().encode_utf16().collect();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in units.iter().flat_map(|unit| unit.to_le_bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("Pamba.Bounded.{hash:016x}.0")
 }
 
 /// The start outside: waits for the program that started it, then writes what it saw.
