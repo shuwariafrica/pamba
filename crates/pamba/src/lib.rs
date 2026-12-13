@@ -47,6 +47,7 @@ mod pressed;
 mod program;
 mod received;
 mod run;
+pub mod table;
 mod voice;
 
 pub use attach::{Attachment, Kept, Media, Reopened, Unattached, Unkept};
