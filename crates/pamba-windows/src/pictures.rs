@@ -13,10 +13,10 @@ use std::thread;
 
 use pamba::{Fit, Header, Picture, Undecoded};
 use windows_reactor::{
-    Border, Button, Callback, Component, ComponentContext, ElementRef, Grid, GridLength, Image,
-    IntoUnitCallback, KeyEventInfo, Orientation, RoutedCallback, ScrollView,
-    ScrollingContentOrientation, StackPanel, TextBlock, TextWrapping, View, ViewContext,
-    VirtualKey,
+    Border, Brush, Button, Callback, Component, ComponentContext, ElementRef, Grid, GridLength,
+    Image, IntoUnitCallback, KeyEventInfo, Orientation, RoutedCallback, ScrollView,
+    ScrollingContentOrientation, StackPanel, TextBlock, TextWrapping, ThemeBrush,
+    VerticalAlignment, View, ViewContext, VirtualKey,
 };
 
 use crate::clipboard::Copied;
@@ -325,19 +325,35 @@ impl Component for Row {
                 },
             );
         }
+        let words = || {
+            TextBlock::new()
+                .text(&*input.words)
+                .text_wrapping(TextWrapping::Wrap)
+        };
         let shown_picture: View = match (&self.header, refused) {
             (Ok(header), None) => {
                 let (width, height) = shown(header, input.fit, self.scale.unwrap_or(1.0));
-                Image::new()
-                    .width(width)
-                    .height(height)
-                    .element_ref(&self.image)
-                    .into()
+                // The picture stands from the start, so that the window's scale it is decoded at
+                // can be read from it; until it is decoded the program's words stand over it, so
+                // that a picture still coming is never an empty frame.
+                let mut parts: Vec<View> = vec![
+                    Image::new()
+                        .width(width)
+                        .height(height)
+                        .element_ref(&self.image)
+                        .into(),
+                ];
+                if !matches!(self.decoded, Some(Ok(_))) {
+                    parts.push(
+                        words()
+                            .width(width)
+                            .vertical_alignment(VerticalAlignment::Center)
+                            .into(),
+                    );
+                }
+                Grid::new().children(parts).into()
             }
-            _ => TextBlock::new()
-                .text(&*input.words)
-                .text_wrapping(TextWrapping::Wrap)
-                .into(),
+            _ => words().into(),
         };
         let tag = Rc::clone(&self.tag);
         let pressed = input.pressed.clone();
@@ -619,7 +635,7 @@ impl Component for Larger {
         // whose arrows then move the picture.
         let layer = Grid::new()
             .rows([GridLength::Auto, GridLength::Star(1.0)])
-            .background(crate::appearance::backdrop())
+            .background(Brush::Theme(ThemeBrush::SolidBackground))
             .children([
                 bar.into(),
                 ScrollView::new()
