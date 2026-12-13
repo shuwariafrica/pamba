@@ -205,7 +205,7 @@ enum Told {
 /// The note in its row as drawn.
 struct Row {
     number: u64,
-    voice: Result<Voice<Arc<[u8]>>, Unplayed>,
+    voice: Result<Arc<Voice<Arc<[u8]>>>, Unplayed>,
     playing: Option<Playing>,
     paused: bool,
     /// Where the sound stands.
@@ -215,7 +215,9 @@ struct Row {
 
 impl Row {
     fn length(&self) -> Duration {
-        self.voice.as_ref().map_or(Duration::ZERO, Voice::length)
+        self.voice
+            .as_ref()
+            .map_or(Duration::ZERO, |voice| voice.length())
     }
 
     /// Starts the sound at `self.at`, pausing whatever note plays, and hears it on this thread.
@@ -223,10 +225,6 @@ impl Row {
         let Ok(voice) = &self.voice else {
             return;
         };
-        let Ok(mut samples) = voice.samples(self.at) else {
-            return;
-        };
-        samples.set_speed(self.speed);
         let number = self.number;
         let paused = context.callback(|()| Told::Others);
         let others = NOW.with_borrow_mut(|now| now.replace((number, paused)));
@@ -239,7 +237,8 @@ impl Row {
             hearing.insert(number, context.callback(Told::Heard));
         });
         let window = WindowThread::current();
-        self.playing = Some(Playing::start(samples, voice.channels(), move |heard| {
+        let voice = Arc::clone(voice);
+        self.playing = Some(Playing::start(voice, self.at, self.speed, move |heard| {
             let _ = window.run(move |_| {
                 let told = HEARING.with_borrow(|hearing| hearing.get(&number).cloned());
                 if let Some(told) = told {
@@ -248,16 +247,6 @@ impl Row {
             });
         }));
         self.paused = false;
-    }
-
-    /// Goes on from `self.at` at `self.speed`, where the sound plays or stands paused.
-    fn again(&self) {
-        if let (Some(playing), Ok(voice)) = (&self.playing, &self.voice)
-            && let Ok(mut samples) = voice.samples(self.at)
-        {
-            samples.set_speed(self.speed);
-            playing.from(samples);
-        }
     }
 
     fn stop(&mut self) {
@@ -286,7 +275,7 @@ impl Component for Row {
     fn create(input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
         Self {
             number: next(),
-            voice: Voice::read(Arc::clone(&input.bytes.0)),
+            voice: Voice::read(Arc::clone(&input.bytes.0)).map(Arc::new),
             playing: None,
             paused: false,
             at: Duration::ZERO,
@@ -297,7 +286,9 @@ impl Component for Row {
     fn input_changed(&mut self, input: &Self::Input, _context: &ComponentContext<'_, Self>) {
         if input.speed != self.speed {
             self.speed = input.speed;
-            self.again();
+            if let Some(playing) = &self.playing {
+                playing.set_speed(self.speed);
+            }
         }
     }
 
@@ -325,6 +316,7 @@ impl Component for Row {
             Told::Others => {
                 if let Some(playing) = &self.playing {
                     playing.pause();
+                    playing.rest();
                     self.paused = true;
                 }
             }
@@ -353,7 +345,9 @@ impl Component for Row {
                     return;
                 }
                 self.at = Duration::from_secs_f64(seconds.clamp(0.0, self.length().as_secs_f64()));
-                self.again();
+                if let Some(playing) = &self.playing {
+                    playing.at(self.at);
+                }
                 crate::announce(&(context.input().place.0)(self.at));
             }
             Told::Focused => crate::announce(&(context.input().place.0)(self.at)),

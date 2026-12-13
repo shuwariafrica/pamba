@@ -16,7 +16,8 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pamba::{Samples, Unplayed};
+use pamba::{ConfinedSamples, Speed, Unplayed, Voice};
+use pamba_host::processes::Unanswered;
 use windows_core::{HSTRING, PWSTR};
 
 use self::bindings::{
@@ -80,11 +81,24 @@ pub(crate) enum Heard {
     NoOutput(String),
 }
 
+/// How long a note stands paused before its decoding child is let go: a pause to take in what was
+/// said keeps it, and a note left paused gives its room to another. Provisional until a child's
+/// start is measured.
+const IDLE: Duration = Duration::from_secs(10);
+
+/// How long a note waits for room for its decoding child, which another note gives back within
+/// one pull's wait of being paused, before it is refused.
+const CROWDED_WAIT: Duration = Duration::from_secs(3);
+
 /// What the playing thread is asked.
 enum Asked {
     Pause,
     Resume,
-    From(Box<Samples<Arc<[u8]>>>),
+    /// Go on from this place in the note.
+    At(Duration),
+    Speed(Speed),
+    /// Let the decoding child go now: another note takes the sound.
+    Rest,
 }
 
 /// A note playing, or paused, on its thread, which ends as this is dropped.
@@ -93,16 +107,26 @@ pub(crate) struct Playing {
 }
 
 impl Playing {
-    /// Plays `samples`, of `channels` channels, telling `heard` on the playing thread.
+    /// Plays `voice` from `at` at `speed`, decoded in a confined child, telling `heard` on the
+    /// playing thread.
     pub(crate) fn start(
-        samples: Samples<Arc<[u8]>>,
-        channels: u16,
+        voice: Arc<Voice<Arc<[u8]>>>,
+        at: Duration,
+        speed: Speed,
         heard: impl Fn(Heard) + Send + 'static,
     ) -> Self {
         let (asked, given) = mpsc::channel();
+        let channels = voice.channels();
+        let sound = Sound {
+            voice,
+            samples: None,
+            at,
+            speed,
+            crowded: None,
+        };
         let started = thread::Builder::new()
             .name("pamba-voice".to_owned())
-            .spawn(move || in_apartment(|| play(samples, channels, &given, &heard)));
+            .spawn(move || in_apartment(|| play(sound, channels, &given, &heard)));
         if let Err(unmade) = started {
             // The thread, and the closure that held `heard`, are gone: nothing can be told.
             drop(unmade);
@@ -118,9 +142,95 @@ impl Playing {
         let _ = self.asked.send(Asked::Resume);
     }
 
-    /// Goes on from `samples`, what was buffered of the sound before them dropped.
-    pub(crate) fn from(&self, samples: Samples<Arc<[u8]>>) {
-        let _ = self.asked.send(Asked::From(Box::new(samples)));
+    /// Goes on from `at`, what was buffered of the sound before it dropped.
+    pub(crate) fn at(&self, at: Duration) {
+        let _ = self.asked.send(Asked::At(at));
+    }
+
+    /// Plays on at `speed` from the sound not yet buffered.
+    pub(crate) fn set_speed(&self, speed: Speed) {
+        let _ = self.asked.send(Asked::Speed(speed));
+    }
+
+    /// Lets the note's decoding child go, to start again where the note stands when it plays on.
+    pub(crate) fn rest(&self) {
+        let _ = self.asked.send(Asked::Rest);
+    }
+}
+
+/// The note's sound on the playing thread: its samples from a confined child while one stands,
+/// else where the note stands to start one again.
+struct Sound {
+    voice: Arc<Voice<Arc<[u8]>>>,
+    samples: Option<ConfinedSamples<Arc<[u8]>>>,
+    /// Where the note stands while no child does.
+    at: Duration,
+    speed: Speed,
+    /// Since when the note has waited for room for its child.
+    crowded: Option<Instant>,
+}
+
+impl Sound {
+    /// Where the next sample given stands.
+    fn position(&self) -> Duration {
+        self.samples
+            .as_ref()
+            .map_or(self.at, ConfinedSamples::position)
+    }
+
+    /// Fills `into` with the next samples: how many, or `None` while the note waits for room for
+    /// its child.
+    fn fill(&mut self, into: &mut [f32]) -> Result<Option<usize>, Unplayed> {
+        let samples = match &mut self.samples {
+            Some(samples) => samples,
+            None => match self.voice.samples_confined(self.at) {
+                Ok(mut samples) => {
+                    samples.set_speed(self.speed);
+                    self.samples.insert(samples)
+                }
+                Err(Unplayed::Unanswered(Unanswered::Crowded)) => return self.crowded(),
+                Err(unplayed) => return Err(unplayed),
+            },
+        };
+        match samples.fill(into) {
+            Ok(filled) => {
+                self.crowded = None;
+                Ok(Some(filled))
+            }
+            Err(Unplayed::Unanswered(Unanswered::Crowded)) => self.crowded(),
+            Err(unplayed) => Err(unplayed),
+        }
+    }
+
+    /// Waits on for room, or refuses once the note has waited [`CROWDED_WAIT`].
+    fn crowded(&mut self) -> Result<Option<usize>, Unplayed> {
+        let since = *self.crowded.get_or_insert_with(Instant::now);
+        if since.elapsed() >= CROWDED_WAIT {
+            Err(Unplayed::Unanswered(Unanswered::Crowded))
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Lets the child go, the note standing where it did.
+    fn rest(&mut self) {
+        if let Some(samples) = self.samples.take() {
+            self.at = samples.position();
+        }
+    }
+
+    /// Goes on from `at` in a child started there.
+    fn go_to(&mut self, at: Duration) {
+        self.samples = None;
+        self.at = at;
+        self.crowded = None;
+    }
+
+    fn set_speed(&mut self, speed: Speed) {
+        self.speed = speed;
+        if let Some(samples) = &mut self.samples {
+            samples.set_speed(speed);
+        }
     }
 }
 
@@ -145,16 +255,12 @@ enum Fed {
     Drained,
 }
 
-fn play(
-    mut samples: Samples<Arc<[u8]>>,
-    channels: u16,
-    asked: &Receiver<Asked>,
-    heard: &impl Fn(Heard),
-) {
+fn play(mut sound: Sound, channels: u16, asked: &Receiver<Asked>, heard: &impl Fn(Heard)) {
     let mut index = 0;
     // SAFETY: the task's name is a constant string; the handle is reverted below on this thread.
     let task = unsafe { AvSetMmThreadCharacteristicsW(&HSTRING::from("Audio"), &raw mut index) };
     let mut paused = false;
+    let mut paused_since = Instant::now();
     let mut refused: Option<Unplayed> = None;
     // SAFETY: the enumerator is made and used on this thread, in its apartment.
     let devices: Result<IMMDeviceEnumerator, _> =
@@ -183,31 +289,39 @@ fn play(
             loop {
                 match asked.try_recv() {
                     Ok(Asked::Pause) => {
-                        paused = true;
+                        if !paused {
+                            paused = true;
+                            paused_since = Instant::now();
+                        }
                         let _ = stream.stop();
                     }
                     Ok(Asked::Resume) => {
                         paused = false;
                         let _ = stream.start();
                     }
-                    Ok(Asked::From(from)) => {
+                    Ok(Asked::At(at)) => {
                         let _ = stream.stop();
                         let _ = stream.reset();
-                        samples = *from;
+                        sound.go_to(at);
                         draining = false;
                         refused = None;
                         if !paused {
                             let _ = stream.start();
                         }
                     }
+                    Ok(Asked::Speed(speed)) => sound.set_speed(speed),
+                    Ok(Asked::Rest) => sound.rest(),
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => break 'output,
                 }
             }
             if paused {
+                if paused_since.elapsed() >= IDLE {
+                    sound.rest();
+                }
                 continue;
             }
-            match stream.feed(&mut samples, &mut draining, &mut refused) {
+            match stream.feed(&mut sound, &mut draining, &mut refused) {
                 Ok(Fed::More) => {}
                 Ok(Fed::Drained) => {
                     heard(refused.take().map_or(Heard::Ended, Heard::Refused));
@@ -221,7 +335,7 @@ fn play(
             }
             if told.elapsed() >= TELL_EVERY {
                 told = Instant::now();
-                heard(Heard::At(stream.heard_at(&samples)));
+                heard(Heard::At(stream.heard_at(sound.position())));
             }
             if looked.elapsed() >= LOOK_EVERY {
                 looked = Instant::now();
@@ -361,17 +475,18 @@ impl Stream {
 
     /// Where in the note the sound heard now stands: the next sample decoded, less what waits in
     /// the engine's buffer.
-    fn heard_at(&self, samples: &Samples<Arc<[u8]>>) -> Duration {
+    fn heard_at(&self, position: Duration) -> Duration {
         let waiting = self.padding().unwrap_or(0);
-        samples.position().saturating_sub(Duration::from_micros(
+        position.saturating_sub(Duration::from_micros(
             u64::from(waiting) * 1_000_000 / u64::from(RATE),
         ))
     }
 
-    /// Fills the room the engine's buffer has with the next of `samples`, silence after their end.
+    /// Fills the room the engine's buffer has with the next of `sound`, silence after its end and
+    /// while it waits for room for its child.
     fn feed(
         &self,
-        samples: &mut Samples<Arc<[u8]>>,
+        sound: &mut Sound,
         draining: &mut bool,
         refused: &mut Option<Unplayed>,
     ) -> windows_core::Result<Fed> {
@@ -391,6 +506,7 @@ impl Stream {
         // SAFETY: asks for no more frames than the buffer has room for.
         unsafe { self.render.GetBuffer(room, &raw mut data) }.ok()?;
         let values = room as usize * self.channels;
+        let mut waiting = false;
         let filled = if data.is_null() || data.align_offset(align_of::<f32>()) != 0 {
             0
         } else {
@@ -401,8 +517,12 @@ impl Stream {
                 reason = "the pointer's alignment for an f32 is checked just above, before the cast"
             )]
             let buffer = unsafe { std::slice::from_raw_parts_mut(data.cast::<f32>(), values) };
-            let filled = match samples.fill(buffer) {
-                Ok(filled) => filled,
+            let filled = match sound.fill(buffer) {
+                Ok(Some(filled)) => filled,
+                Ok(None) => {
+                    waiting = true;
+                    0
+                }
                 Err(error) => {
                     *refused = Some(error);
                     0
@@ -413,7 +533,7 @@ impl Stream {
             }
             filled
         };
-        if filled < room as usize {
+        if filled < room as usize && !waiting {
             *draining = true;
         }
         // SAFETY: releases what `GetBuffer` gave, all of it written.
