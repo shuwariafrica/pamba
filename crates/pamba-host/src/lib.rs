@@ -6,7 +6,11 @@
 //!
 //! [`session`] holds what concerns the session the program runs in: leaving the screen to another
 //! person, where the computer has someone to leave it to.
+//!
+//! [`processes`] holds the program's processes: held with it, a confined child for work over bytes
+//! that may be hostile, and a start that outlives the program.
 
 #![deny(unsafe_code)]
 
+pub mod processes;
 pub mod session;

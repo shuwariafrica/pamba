@@ -1,0 +1,817 @@
+//! The program's processes: held with it however it ends, a confined child bounded in memory and
+//! work for bytes that may be hostile, and a start that outlives the program.
+//!
+//! A program built with `panic = "abort"` ends on any panic, so a decoder's panic over a client's
+//! picture would end her day, and an exploited decoder would act with her account. [`Bounded`] runs
+//! such work in a child of the program's own executable that the platform confines: no network,
+//! none of her files, no process of its own, its memory capped and its work bounded. The child's
+//! end, however it ends, comes back as a value. The child's side is [`serve`], called first in the
+//! program's `main`.
+
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::io::{self, Read as _, Write as _};
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+
+#[cfg(windows)]
+mod windows;
+
+/// The first argument a bounded child is started with, ahead of its task's name.
+const BOUNDED: &str = "--pamba-bounded";
+
+/// The argument a start outside the program's job ends with: the handle of the program it may wait
+/// on, and that program's number, which the handle must answer to.
+const WAITS_ON: &str = "--pamba-waits-on=";
+
+/// How many bytes an answer's length takes ahead of it.
+const LENGTH: usize = 8;
+
+/// What a bounded child is given: memory, work, the time it may take however little it works,
+/// and the most it may answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bounds {
+    memory: usize,
+    work: Duration,
+    wait: Duration,
+    answer: usize,
+}
+
+/// Why bounds were refused: each must give the child something to do its work in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unbounded {
+    /// No memory.
+    NoMemory,
+    /// No work.
+    NoWork,
+    /// A wait shorter than the work, which would end a child within its work.
+    WaitShorterThanWork,
+}
+
+impl fmt::Display for Unbounded {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::NoMemory => "a bounded child was given no memory",
+            Self::NoWork => "a bounded child was given no work",
+            Self::WaitShorterThanWork => "a bounded child's wait is shorter than its work",
+        })
+    }
+}
+
+impl Error for Unbounded {}
+
+impl Bounds {
+    /// At most `memory` bytes committed, `work` of the processor's time spent in the child's own
+    /// code, and `wait` from its start to its answer, which bounds a child that waits on nothing
+    /// and so spends no work. Its answer is at most `memory` bytes until
+    /// [`answering`](Self::answering) says less.
+    ///
+    /// # Errors
+    ///
+    /// [`Unbounded`] where `memory` or `work` is nothing, or `wait` is shorter than `work`.
+    pub fn new(memory: usize, work: Duration, wait: Duration) -> Result<Self, Unbounded> {
+        if memory == 0 {
+            return Err(Unbounded::NoMemory);
+        }
+        if work.is_zero() {
+            return Err(Unbounded::NoWork);
+        }
+        if wait < work {
+            return Err(Unbounded::WaitShorterThanWork);
+        }
+        Ok(Self {
+            memory,
+            work,
+            wait,
+            answer: memory,
+        })
+    }
+
+    /// These bounds, the child's answer at most `at_most` bytes: the size the caller expects, so
+    /// that a child cannot make the program hold more than it asked for.
+    #[must_use]
+    pub const fn answering(mut self, at_most: usize) -> Self {
+        self.answer = at_most;
+        self
+    }
+
+    /// The memory the child may commit, in bytes.
+    #[must_use]
+    pub const fn memory(&self) -> usize {
+        self.memory
+    }
+
+    /// The processor's time the child may spend in its own code.
+    #[must_use]
+    pub const fn work(&self) -> Duration {
+        self.work
+    }
+
+    /// The time from the child's start to its answer.
+    #[must_use]
+    pub const fn wait(&self) -> Duration {
+        self.wait
+    }
+
+    /// The most the child may answer, in bytes.
+    #[must_use]
+    pub const fn answer(&self) -> usize {
+        self.answer
+    }
+}
+
+/// Work over bytes run in a confined child of the program's own executable, which [`serve`]
+/// answers there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bounded {
+    task: &'static str,
+    bounds: Bounds,
+}
+
+/// How a bounded child came to no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unanswered {
+    /// It asked for more memory than it was given.
+    Overran,
+    /// It spent all the work it was given.
+    OutOfWork,
+    /// Its wait passed before it answered.
+    OutOfTime,
+    /// It ended with this code: a panic, an abort, a task [`serve`] was not given, or any other
+    /// failure.
+    Ended {
+        /// The child's exit code.
+        code: u32,
+    },
+    /// It ended well but its answer was not whole: shorter than it said, or longer than the bounds'
+    /// answer.
+    Torn,
+    /// The program had no room for the answer the child said it gave.
+    NoRoom,
+    /// It was not started: the step the platform refused, with the platform's code. Nothing ran
+    /// outside confinement.
+    Unstarted {
+        /// What was refused.
+        step: StartStep,
+        /// The platform's code for it.
+        code: i32,
+    },
+    /// This platform has no side to start a confined child.
+    Unbuilt,
+}
+
+/// The step of a start that the platform refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartStep {
+    /// The child's job, its limits, or who hears of its end.
+    Job,
+    /// The confinement: the child's container, or the grant of the program's folder to it.
+    Confined,
+    /// The pipes its input and answer go through.
+    Pipes,
+    /// The program's own path, or the process itself.
+    Started,
+    /// Putting the child in its job.
+    Joined,
+    /// Letting the child run.
+    Resumed,
+    /// A handle of the program's own process for the started process to wait on.
+    Handle,
+    /// This platform has no side to start it.
+    Unbuilt,
+}
+
+/// Why a start outside the program's job was refused: the step the platform refused, with its
+/// code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unstarted {
+    /// What was refused.
+    pub step: StartStep,
+    /// The platform's code for it.
+    pub code: i32,
+}
+
+impl fmt::Display for Unstarted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the process was not started at {:?} ({:#010x})",
+            self.step, self.code
+        )
+    }
+}
+
+impl Error for Unstarted {}
+
+impl fmt::Display for Unanswered {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Overran => formatter.write_str("the child needed more memory than it was given"),
+            Self::OutOfWork => formatter.write_str("the child spent all the work it was given"),
+            Self::OutOfTime => formatter.write_str("the child's wait passed"),
+            Self::Ended { code } => write!(formatter, "the child ended with {code:#010x}"),
+            Self::Torn => formatter.write_str("the child's answer was not whole"),
+            Self::NoRoom => formatter.write_str("the program had no room for the child's answer"),
+            Self::Unstarted { step, code } => {
+                write!(
+                    formatter,
+                    "the child was not started at {step:?} ({code:#010x})"
+                )
+            }
+            Self::Unbuilt => formatter.write_str("this platform starts no confined child"),
+        }
+    }
+}
+
+impl Error for Unanswered {}
+
+impl Bounded {
+    /// The task named `task`, which [`serve`] answers in the child, within `bounds`.
+    #[must_use]
+    pub const fn new(task: &'static str, bounds: Bounds) -> Self {
+        Self { task, bounds }
+    }
+
+    /// Runs the task over `input` in a confined child and waits for its answer. Blocks for at most
+    /// the bounds' wait; run it off the window's thread.
+    ///
+    /// # Errors
+    ///
+    /// [`Unanswered`] where the child overran its memory, its work or its wait, ended other than by
+    /// answering whole, or was not started, or where this platform has no side for it.
+    pub fn run(&self, input: &[u8]) -> Result<Vec<u8>, Unanswered> {
+        #[cfg(windows)]
+        {
+            windows::run(self.task, self.bounds, input)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (self.task, self.bounds, input);
+            Err(Unanswered::Unbuilt)
+        }
+    }
+}
+
+/// What the platform's side read of a child's end, which [`verdict`] judges.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child and reads its end, and the rule is tested on every platform"
+    )
+)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct End {
+    /// The child's job said it passed its memory.
+    overran: bool,
+    /// The child's job said it spent its work.
+    out_of_work: bool,
+    /// Its wait passed and it was ended.
+    out_of_time: bool,
+    /// Its exit code, where it was read.
+    code: Option<u32>,
+}
+
+/// The child's answer, from what it wrote and how it ended. Each overrun is told before any code,
+/// since the platform ends an overrunning child with a code of its own.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child and reads its end, and the rule is tested on every platform"
+    )
+)]
+fn verdict(end: End, read: Result<Vec<u8>, Unanswered>) -> Result<Vec<u8>, Unanswered> {
+    if end.overran {
+        return Err(Unanswered::Overran);
+    }
+    if end.out_of_work {
+        return Err(Unanswered::OutOfWork);
+    }
+    if end.out_of_time {
+        return Err(Unanswered::OutOfTime);
+    }
+    match end.code {
+        Some(0) => read,
+        Some(code) => Err(Unanswered::Ended { code }),
+        None => Err(Unanswered::Ended { code: u32::MAX }),
+    }
+}
+
+/// `answer` as the child writes it: its length, eight bytes little-endian, then the answer.
+fn framed(answer: &[u8]) -> Vec<u8> {
+    let length = u64::try_from(answer.len()).unwrap_or(u64::MAX);
+    let mut written = Vec::with_capacity(LENGTH + answer.len());
+    written.extend_from_slice(&length.to_le_bytes());
+    written.extend_from_slice(answer);
+    written
+}
+
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child and reads its end, and the rule is tested on every platform"
+    )
+)]
+/// The answer `reader` gives as the child framed it: no more than `at_most` bytes, held in room
+/// taken once for what the child said, and nothing read past it, so that neither a child's length
+/// nor a pipe left open elsewhere holds the program.
+fn read_answer(mut reader: impl io::Read, at_most: usize) -> Result<Vec<u8>, Unanswered> {
+    let mut head = [0_u8; LENGTH];
+    reader.read_exact(&mut head).map_err(|_| Unanswered::Torn)?;
+    let said = usize::try_from(u64::from_le_bytes(head)).map_err(|_| Unanswered::Torn)?;
+    if said > at_most {
+        return Err(Unanswered::Torn);
+    }
+    let mut answer = Vec::new();
+    answer
+        .try_reserve_exact(said)
+        .map_err(|_| Unanswered::NoRoom)?;
+    let wanted = u64::try_from(said).map_err(|_| Unanswered::Torn)?;
+    reader
+        .take(wanted)
+        .read_to_end(&mut answer)
+        .map_err(|_| Unanswered::Torn)?;
+    if answer.len() != said {
+        return Err(Unanswered::Torn);
+    }
+    Ok(answer)
+}
+
+/// A task a bounded child answers: its name, and the work from its input to its answer.
+#[derive(Clone, Copy)]
+pub struct Task {
+    name: &'static str,
+    work: fn(Vec<u8>) -> Vec<u8>,
+}
+
+impl Task {
+    /// The task named `name`, answered by `work`.
+    #[must_use]
+    pub const fn new(name: &'static str, work: fn(Vec<u8>) -> Vec<u8>) -> Self {
+        Self { name, work }
+    }
+}
+
+impl fmt::Debug for Task {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_tuple("Task").field(&self.name).finish()
+    }
+}
+
+/// Which of `tasks` a process started with `arguments` (its own name left out) is to answer.
+#[derive(Debug, PartialEq, Eq)]
+enum Routed<'a> {
+    /// It was not started as a bounded child.
+    NotChild,
+    /// It was, for a task it was not given.
+    Unknown,
+    /// It was, for this task.
+    Task(&'a Task),
+}
+
+impl PartialEq for Task {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+
+impl Eq for Task {}
+
+fn routed(arguments: impl IntoIterator<Item = OsString>, tasks: &[Task]) -> Routed<'_> {
+    let mut arguments = arguments.into_iter();
+    if arguments.next().as_deref() != Some(OsStr::new(BOUNDED)) {
+        return Routed::NotChild;
+    }
+    let named = arguments.next();
+    tasks
+        .iter()
+        .find(|task| named.as_deref() == Some(OsStr::new(task.name)))
+        .map_or(Routed::Unknown, Routed::Task)
+}
+
+/// Answers a [`Bounded`] task where this process was started as its child, and returns the code
+/// `main` returns with; returns `None` otherwise, at once. Called first in `main`, before anything
+/// else the program does, which the child would otherwise do too.
+#[must_use]
+pub fn serve(tasks: &[Task]) -> Option<ExitCode> {
+    let task = match routed(std::env::args_os().skip(1), tasks) {
+        Routed::NotChild => return None,
+        Routed::Unknown => return Some(ExitCode::from(2)),
+        Routed::Task(task) => task,
+    };
+    // Nothing is answered out of confinement, whoever started this process.
+    if !confined() {
+        return Some(ExitCode::from(5));
+    }
+    let mut input = Vec::new();
+    if io::stdin().lock().read_to_end(&mut input).is_err() {
+        return Some(ExitCode::from(3));
+    }
+    let answer = framed(&(task.work)(input));
+    let mut out = io::stdout().lock();
+    if out.write_all(&answer).and_then(|()| out.flush()).is_err() {
+        return Some(ExitCode::from(4));
+    }
+    Some(ExitCode::SUCCESS)
+}
+
+/// The step of holding the program's processes with it that the platform refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobStep {
+    /// The job was not made.
+    Made,
+    /// The job was not told to end its processes when it closes.
+    Limited,
+    /// The program was not put in the job.
+    Joined,
+    /// This platform has no side to hold them.
+    Unbuilt,
+}
+
+/// Why the processes the program starts may outlive it: the step the platform refused, with its
+/// code. The program runs as it would without the job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unjoined {
+    /// What was refused.
+    pub step: JobStep,
+    /// The platform's code for it.
+    pub code: i32,
+}
+
+impl fmt::Display for Unjoined {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let step = match self.step {
+            JobStep::Made => "made",
+            JobStep::Limited => "told to end them",
+            JobStep::Joined => "joined",
+            JobStep::Unbuilt => "made on this platform",
+        };
+        write!(
+            formatter,
+            "the job that ends its processes with it could not be {step} ({:#010x})",
+            self.code
+        )
+    }
+}
+
+impl Error for Unjoined {}
+
+/// Puts this process in a job that ends it and every process it starts once it ends, however it
+/// ends: closed, killed or failed. Called once, at the program's start, before anything it does
+/// starts a process. [`start_outside`] starts a process that stands outside the job.
+///
+/// # Errors
+///
+/// [`Unjoined`] where the platform refuses a step, or has no side for it; the process is then as
+/// it was.
+pub fn end_with_this_one() -> Result<(), Unjoined> {
+    #[cfg(windows)]
+    {
+        windows::end_with_this_one()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Unjoined {
+            step: JobStep::Unbuilt,
+            code: 0,
+        })
+    }
+}
+
+/// Whether a process started outside the program's job may wait on the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waits {
+    /// It inherits a handle of the program's own process, able only to wait on it and say its
+    /// number, which [`starter`] gives it.
+    OnThisProgram,
+    /// It inherits nothing.
+    OnNothing,
+}
+
+/// Starts `program` with `arguments`, in the working folder `folder`, outside the job
+/// [`end_with_this_one`] holds the program in, so that it outlives the program. Where `waits` is
+/// [`Waits::OnThisProgram`] its arguments end with one naming a handle of this process; nothing
+/// else is inherited. Answers the started process's number.
+///
+/// # Errors
+///
+/// [`Unstarted`] where the platform refused the handle or the start, such as in a job that does
+/// not let a process stand outside it, or has no side for it.
+pub fn start_outside(
+    program: &Path,
+    arguments: &[&OsStr],
+    folder: &Path,
+    waits: Waits,
+) -> Result<u32, Unstarted> {
+    #[cfg(windows)]
+    {
+        windows::start_outside(program, arguments, folder, waits)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (program, arguments, folder, waits);
+        Err(Unstarted {
+            step: StartStep::Unbuilt,
+            code: 0,
+        })
+    }
+}
+
+/// Whether this process runs confined as a bounded child is: on Windows, in an app container.
+fn confined() -> bool {
+    #[cfg(windows)]
+    {
+        windows::confined()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// The program that started this one with [`Waits::OnThisProgram`].
+#[derive(Debug)]
+pub struct Starter {
+    #[cfg(windows)]
+    side: windows::Starter,
+    #[cfg(not(windows))]
+    side: std::convert::Infallible,
+}
+
+impl Starter {
+    /// Waits at most `time` for the program that started this one to end; whether it has.
+    #[must_use]
+    pub fn ended(&self, time: Duration) -> bool {
+        #[cfg(windows)]
+        {
+            self.side.ended(time)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = time;
+            match self.side {}
+        }
+    }
+}
+
+/// The program that started this one, where its arguments end with the one [`start_outside`]
+/// gave it and the handle named there is that program's; `None` otherwise. A handle that is no
+/// process, or another process than the one named, is refused and left as it is.
+#[must_use]
+pub fn starter() -> Option<Starter> {
+    let (handle, number) = waits_on(&std::env::args_os().last()?)?;
+    #[cfg(windows)]
+    {
+        windows::starter(handle, number).map(|side| Starter { side })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (handle, number);
+        None
+    }
+}
+
+/// The handle's value and the starter's number in the argument `argument`, where it is the one
+/// [`start_outside`] writes.
+fn waits_on(argument: &OsStr) -> Option<(usize, u32)> {
+    let (handle, number) = argument.to_str()?.strip_prefix(WAITS_ON)?.split_once(':')?;
+    let handle: usize = handle.parse().ok()?;
+    let number: u32 = number.parse().ok()?;
+    (handle != 0 && number != 0).then_some((handle, number))
+}
+
+/// The argument [`start_outside`] ends a start's arguments with.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child and reads its end, and the rule is tested on every platform"
+    )
+)]
+fn waits_on_argument(handle: usize, number: u32) -> OsString {
+    OsString::from(format!("{WAITS_ON}{handle}:{number}"))
+}
+
+/// `text`'s UTF-16 units quoted for a command line as Microsoft's C runtime reads it back: in
+/// quotes, a quote escaped, and the backslashes before a quote, or before the closing one,
+/// doubled.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the child and reads its end, and the rule is tested on every platform"
+    )
+)]
+fn quoted(text: impl IntoIterator<Item = u16>) -> Vec<u16> {
+    let quote = u16::from(b'"');
+    let backslash = u16::from(b'\\');
+    let mut line = vec![quote];
+    let mut backslashes = 0_usize;
+    for unit in text {
+        if unit == backslash {
+            backslashes += 1;
+            continue;
+        }
+        let shown = if unit == quote {
+            backslashes * 2 + 1
+        } else {
+            backslashes
+        };
+        line.extend(std::iter::repeat_n(backslash, shown));
+        line.push(unit);
+        backslashes = 0;
+    }
+    line.extend(std::iter::repeat_n(backslash, backslashes * 2));
+    line.push(quote);
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{OsStr, OsString};
+    use std::time::Duration;
+
+    use super::{
+        Bounds, End, Routed, Task, Unanswered, Unbounded, framed, quoted, read_answer, routed,
+        verdict, waits_on, waits_on_argument,
+    };
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    fn answered(input: Vec<u8>) -> Vec<u8> {
+        input
+    }
+
+    fn units(text: &str) -> Vec<u16> {
+        text.encode_utf16().collect()
+    }
+
+    #[test]
+    fn bounds_that_give_the_child_nothing_to_work_in_are_refused() {
+        assert_eq!(Bounds::new(0, SECOND, SECOND), Err(Unbounded::NoMemory));
+        assert_eq!(
+            Bounds::new(1, Duration::ZERO, SECOND),
+            Err(Unbounded::NoWork)
+        );
+        assert_eq!(
+            Bounds::new(1, 2 * SECOND, SECOND),
+            Err(Unbounded::WaitShorterThanWork)
+        );
+        assert!(Bounds::new(1, SECOND, SECOND).is_ok());
+    }
+
+    /// A reader that answers `bytes` and then blocks, as a pipe another process still holds open
+    /// does: a read past the end panics, so a case fails where the answer is read too far.
+    struct Held<'a>(&'a [u8]);
+
+    impl std::io::Read for Held<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            assert!(
+                !self.0.is_empty(),
+                "the answer was read past what the child said"
+            );
+            let taken = self.0.len().min(buffer.len());
+            buffer[..taken].copy_from_slice(&self.0[..taken]);
+            self.0 = &self.0[taken..];
+            Ok(taken)
+        }
+    }
+
+    #[test]
+    fn an_answer_framed_by_the_child_is_read_back_whole_and_no_further() {
+        for answer in [&b""[..], b"x", b"several bytes of an answer"] {
+            let mut written = framed(answer);
+            written.extend_from_slice(b"what follows is never read");
+            let shown = written.len() - 26;
+            assert_eq!(
+                read_answer(Held(&written[..shown]), 64),
+                Ok(answer.to_vec())
+            );
+            assert_eq!(read_answer(written.as_slice(), 64), Ok(answer.to_vec()));
+        }
+    }
+
+    #[test]
+    fn an_answer_shorter_than_it_says_is_torn() {
+        let whole = framed(b"abcd");
+        assert_eq!(read_answer(&whole[..3], 64), Err(Unanswered::Torn));
+        assert_eq!(
+            read_answer(&whole[..whole.len() - 1], 64),
+            Err(Unanswered::Torn)
+        );
+    }
+
+    #[test]
+    fn an_answer_longer_than_the_bounds_allow_is_torn_before_any_room_is_taken() {
+        assert_eq!(
+            read_answer(Held(&framed(b"abcd")[..8]), 3),
+            Err(Unanswered::Torn)
+        );
+        assert_eq!(
+            read_answer(framed(b"abcd").as_slice(), 4),
+            Ok(b"abcd".to_vec())
+        );
+        let mut huge = u64::MAX.to_le_bytes().to_vec();
+        huge.push(1);
+        assert_eq!(
+            read_answer(huge.as_slice(), usize::MAX),
+            Err(Unanswered::NoRoom)
+        );
+    }
+
+    #[test]
+    fn an_overrun_is_told_before_the_code_the_platform_ended_it_with() {
+        let ended = |end| verdict(end, Ok(b"ok".to_vec()));
+        assert_eq!(
+            ended(End {
+                overran: true,
+                out_of_work: true,
+                out_of_time: true,
+                code: Some(0)
+            }),
+            Err(Unanswered::Overran)
+        );
+        assert_eq!(
+            ended(End {
+                out_of_work: true,
+                out_of_time: true,
+                code: Some(1),
+                ..End::default()
+            }),
+            Err(Unanswered::OutOfWork)
+        );
+        assert_eq!(
+            ended(End {
+                out_of_time: true,
+                code: Some(0),
+                ..End::default()
+            }),
+            Err(Unanswered::OutOfTime)
+        );
+    }
+
+    #[test]
+    fn a_child_that_ends_with_a_code_is_not_answered() {
+        let ended = |code| {
+            verdict(
+                End {
+                    code,
+                    ..End::default()
+                },
+                Ok(b"ok".to_vec()),
+            )
+        };
+        assert_eq!(
+            ended(Some(0xC000_0409)),
+            Err(Unanswered::Ended { code: 0xC000_0409 })
+        );
+        assert_eq!(ended(None), Err(Unanswered::Ended { code: u32::MAX }));
+        assert_eq!(ended(Some(0)), Ok(b"ok".to_vec()));
+    }
+
+    #[test]
+    fn a_child_is_routed_to_the_task_it_was_started_for_alone() {
+        let tasks = [Task::new("first", answered), Task::new("second", answered)];
+        let started = |arguments: &[&str]| routed(arguments.iter().map(OsString::from), &tasks);
+        assert_eq!(started(&[]), Routed::NotChild);
+        assert_eq!(started(&["second"]), Routed::NotChild);
+        assert_eq!(started(&["--pamba-bounded"]), Routed::Unknown);
+        assert_eq!(started(&["--pamba-bounded", "third"]), Routed::Unknown);
+        assert_eq!(
+            started(&["--pamba-bounded", "second"]),
+            Routed::Task(&tasks[1])
+        );
+    }
+
+    #[test]
+    fn the_starters_handle_is_read_only_with_its_number() {
+        let written = waits_on_argument(1234, 5678);
+        assert_eq!(waits_on(&written), Some((1234, 5678)));
+        for argument in [
+            "--pamba-waits-on=1234",
+            "--pamba-waits-on=1234:",
+            "--pamba-waits-on=:5678",
+            "--pamba-waits-on=0:5678",
+            "--pamba-waits-on=1234:0",
+            "--pamba-waits-on=12a:5678",
+            "--other=1234:5678",
+        ] {
+            assert_eq!(waits_on(OsStr::new(argument)), None, "{argument} was read");
+        }
+    }
+
+    #[test]
+    fn an_argument_is_quoted_as_the_c_runtime_reads_it_back() {
+        assert_eq!(quoted(units("plain")), units("\"plain\""));
+        assert_eq!(quoted(units("two words")), units("\"two words\""));
+        assert_eq!(quoted(units(r"C:\dir\a.exe")), units(r#""C:\dir\a.exe""#));
+        assert_eq!(quoted(units(r#"say "hi""#)), units(r#""say \"hi\"""#));
+        assert_eq!(quoted(units(r#"a\"b"#)), units(r#""a\\\"b""#));
+        assert_eq!(quoted(units(r"ends\")), units(r#""ends\\""#));
+        assert_eq!(quoted(units("")), units("\"\""));
+    }
+}
