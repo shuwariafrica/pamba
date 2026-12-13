@@ -49,6 +49,7 @@ mod host;
 mod keep;
 mod keys;
 mod lines;
+mod motion;
 mod named;
 mod nameless;
 mod pictures;
