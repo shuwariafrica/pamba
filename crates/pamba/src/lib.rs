@@ -35,6 +35,7 @@ mod places;
 mod pressed;
 mod program;
 mod run;
+mod voice;
 
 pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use mailbox::{Dispatcher, Sender, Unsent};
@@ -48,6 +49,7 @@ pub use places::{
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};
 pub use run::{Loop, ROOM, Turn};
+pub use voice::{Samples, Unplayed, Voice};
 
 /// The tasks Pamba runs in a confined child of the program, which the program's first act in
 /// `main` serves: a platform's loop serves them itself, and a program that serves tasks of its

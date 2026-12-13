@@ -14,6 +14,7 @@ readme = "../../README.md"
 image-webp.workspace = true
 pamba-host.workspace = true
 png.workspace = true
+rusty-opus.workspace = true
 zune-jpeg.workspace = true
 
 [lints]

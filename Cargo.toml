@@ -33,6 +33,8 @@ windows-threading = "0.100.0"
 image-webp = "0.2.5"
 png = "0.18.1"
 zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
+# A voice note's Opus packets, from the same outside, by a decoder whose packet parsing holds no unsafe code.
+rusty-opus = "1.2.1"
 
 [workspace.lints.rust]
 # Every warning of the compiler's is an error, here and in CI alike.
