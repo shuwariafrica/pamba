@@ -1,6 +1,7 @@
 //! A confined child, run from inside the program's own job: answering; overrunning its memory, its
 //! work and its time; panicking; asked a task it was not given; and trying to reach beyond its
-//! confinement. Then a start outside the job that waits for the program's end. Each verdict is a
+//! confinement. A child kept over a source: each pull's work bounded alone, the source's end told.
+//! Then a start outside the job that waits for the program's end. Each verdict is a
 //! line on standard output, and the program exits with 0 where every one is as named.
 //!
 //! ```text
@@ -17,10 +18,12 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
 use pamba_host::processes::{
-    Bounded, Bounds, Task, Unanswered, Waits, end_with_this_one, serve, start_outside, starter,
+    Bounded, Bounds, Source, Task, Unanswered, Waits, end_with_this_one, serve, start_outside,
+    starter,
 };
 
-const TASKS: [Task; 6] = [
+const TASKS: [Task; 7] = [
+    Task::pulled("burns", burns),
     Task::new("echo", echo),
     Task::new("greedy", greedy),
     Task::new("spins", spins),
@@ -63,6 +66,30 @@ fn spins(_input: Vec<u8>) -> Vec<u8> {
 fn sleeps(input: Vec<u8>) -> Vec<u8> {
     std::thread::sleep(Duration::from_secs(60));
     input
+}
+
+/// A source that answers as many pulls as its input's one byte says, each after spinning for as
+/// many hundredths of the work bound as the request's one byte asks.
+struct Burns(u8);
+
+impl Source for Burns {
+    fn pull(&mut self, request: Vec<u8>) -> Option<Vec<u8>> {
+        if self.0 == 0 {
+            return None;
+        }
+        self.0 -= 1;
+        let spin = WORK * u32::from(request.first().copied().unwrap_or(0)) / 100;
+        let begun = Instant::now();
+        let mut turns = 0_u64;
+        while begun.elapsed() < spin {
+            turns = turns.wrapping_add(1);
+        }
+        Some(turns.to_le_bytes().to_vec())
+    }
+}
+
+fn burns(input: Vec<u8>) -> Box<dyn Source> {
+    Box::new(Burns(input.into_iter().next().unwrap_or(0)))
 }
 
 #[allow(clippy::panic, reason = "a panic in the child is the case")]
@@ -168,6 +195,7 @@ fn main() -> ExitCode {
         &format!("{unnamed:?}"),
     );
     held &= confined(&folder, bounds);
+    held &= pulled(bounds);
     let _ = std::fs::remove_file(folder.join("outside.txt"));
     let started = std::env::current_exe()
         .map_err(|error| error.to_string())
@@ -214,6 +242,43 @@ fn confined(folder: &std::path::Path, bounds: Bounds) -> bool {
         text == "file refused\nnetwork refused\nprocess refused\n",
         &format!("{answer:?} {text:?}"),
     )
+}
+
+/// Whether a child kept over a source bounds each pull's work alone and tells the source's end.
+fn pulled(bounds: Bounds) -> bool {
+    let mut held = true;
+    let opened = Bounded::new("burns", bounds).open(&[3]);
+    let Ok(mut burning) = opened else {
+        return said("a child kept over a source", false, &format!("{opened:?}"));
+    };
+    // Each spins 0.6 of the work: together past it, each within it.
+    let first = burning.pull(&[60]).map(|answer| answer.is_some());
+    let second = burning.pull(&[60]).map(|answer| answer.is_some());
+    held &= said(
+        "two pulls, together past the work, each answered",
+        first == Ok(true) && second == Ok(true),
+        &format!("{first:?} {second:?}"),
+    );
+    let third = burning.pull(&[0]).map(|answer| answer.is_some());
+    let ended = burning.pull(&[0]);
+    held &= said(
+        "the source's end told after its last answer",
+        third == Ok(true) && ended == Ok(None),
+        &format!("{third:?} {ended:?}"),
+    );
+    let Ok(mut spinning) = Bounded::new("burns", bounds).open(&[3]) else {
+        return said("a second child kept over a source", false, "not opened");
+    };
+    let begun = Instant::now();
+    let spun = spinning.pull(&[250]);
+    let took = begun.elapsed();
+    let after = spinning.pull(&[0]);
+    held &= said(
+        "a pull past its work ends the child, and the pull after says so",
+        spun == Err(Unanswered::OutOfWork) && after == spun,
+        &format!("{spun:?} after {took:?}, then {after:?}"),
+    );
+    held
 }
 
 /// The start outside: waits for the program that started it, then writes what it saw.
