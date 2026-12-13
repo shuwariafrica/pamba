@@ -51,6 +51,7 @@ mod keys;
 mod lines;
 mod named;
 mod nameless;
+mod pictures;
 mod press;
 mod printers;
 mod refusal;

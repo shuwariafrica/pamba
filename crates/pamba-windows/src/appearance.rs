@@ -244,6 +244,17 @@ impl Appearance {
     }
 }
 
+/// The ground a layer over a pane stands on, read as Windows draws now: XAML's own
+/// `SmokeFillColorDefault` (`#4D000000` in light and dark alike), and under a contrast theme the
+/// theme's colour for a window, which nothing shows through.
+pub(crate) fn backdrop() -> Brush {
+    if crate::contrast::read().is_some() {
+        Brush::Theme(ThemeBrush::SolidBackground)
+    } else {
+        Brush::Solid(Color::argb(0x4D, 0x00, 0x00, 0x00))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

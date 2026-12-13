@@ -299,6 +299,7 @@ version = "0.5.0-alpha.5"
 dependencies = [
  "pamba",
  "pamba-windows-reactor",
+ "png",
  "windows-collections",
  "windows-core",
  "windows-future",
@@ -324,6 +325,15 @@ dependencies = [
  "windows-threading 0.101.0",
  "windows-time",
  "windows-window",
+]
+
+[[package]]
+name = "pictures"
+version = "0.5.0-alpha.5"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
 ]
 
 [[package]]
