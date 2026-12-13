@@ -1277,6 +1277,36 @@ impl CommandBar {
             .ok()
         }
     }
+    pub fn DynamicOverflowItemsChanging<F>(
+        &self,
+        handler: F,
+    ) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<Self>, windows_core::Ref<DynamicOverflowItemsChangingEventArgs>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let handler =
+            <TypedEventHandler<Self, DynamicOverflowItemsChangingEventArgs>>::new(move |a0, a1| {
+                handler(a0, a1);
+                Ok(())
+            });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).DynamicOverflowItemsChanging)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveDynamicOverflowItemsChanging,
+            ))
+        }
+    }
     pub fn new() -> windows_core::Result<Self> {
         Self::ICommandBarFactory(|this| unsafe {
             let mut result__ = core::mem::zeroed();
@@ -1346,6 +1376,24 @@ impl windows_core::RuntimeType for CommandBarDefaultLabelPosition {
     );
     const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
         b"Microsoft.UI.Xaml.Controls.CommandBarDefaultLabelPosition",
+    );
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CommandBarDynamicOverflowAction(pub i32);
+impl CommandBarDynamicOverflowAction {
+    pub const AddingToOverflow: Self = Self(0);
+    pub const RemovingFromOverflow: Self = Self(1);
+}
+impl windows_core::imp::TypeKind for CommandBarDynamicOverflowAction {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for CommandBarDynamicOverflowAction {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Controls.CommandBarDynamicOverflowAction;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Xaml.Controls.CommandBarDynamicOverflowAction",
     );
 }
 #[repr(transparent)]
@@ -1746,6 +1794,56 @@ impl windows_core::RuntimeType for DispatcherQueuePriority {
         b"Microsoft.UI.Dispatching.DispatcherQueuePriority",
     );
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DynamicOverflowItemsChangingEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    DynamicOverflowItemsChangingEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl DynamicOverflowItemsChangingEventArgs {
+    pub fn new() -> windows_core::Result<Self> {
+        Self::IActivationFactory(|f| f.ActivateInstance::<Self>())
+    }
+    fn IActivationFactory<
+        R,
+        F: FnOnce(&windows_core::imp::IGenericFactory) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            DynamicOverflowItemsChangingEventArgs,
+            windows_core::imp::IGenericFactory,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+    pub fn Action(&self) -> windows_core::Result<CommandBarDynamicOverflowAction> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Action)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+impl windows_core::RuntimeType for DynamicOverflowItemsChangingEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IDynamicOverflowItemsChangingEventArgs>();
+}
+unsafe impl windows_core::Interface for DynamicOverflowItemsChangingEventArgs {
+    type Vtable = <IDynamicOverflowItemsChangingEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <IDynamicOverflowItemsChangingEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for DynamicOverflowItemsChangingEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.DynamicOverflowItemsChangingEventArgs";
+}
+unsafe impl Send for DynamicOverflowItemsChangingEventArgs {}
+unsafe impl Sync for DynamicOverflowItemsChangingEventArgs {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EventHandler<T>(windows_core::IUnknown, core::marker::PhantomData<T>)
@@ -3203,6 +3301,13 @@ pub struct ICommandBar_Vtbl {
     IsDynamicOverflowEnabled: usize,
     pub SetIsDynamicOverflowEnabled:
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
+    pub DynamicOverflowItemsChanging: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveDynamicOverflowItemsChanging:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICommandBarElement,
@@ -3573,6 +3678,20 @@ pub struct IDispatcherQueueStatics_Vtbl {
     pub GetForCurrentThread: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IDynamicOverflowItemsChangingEventArgs,
+    IDynamicOverflowItemsChangingEventArgs_Vtbl,
+    0xbf64c37f_6332_541d_80f1_876c5bb9b196,
+    b"Microsoft.UI.Xaml.Controls.IDynamicOverflowItemsChangingEventArgs"
+);
+#[repr(C)]
+pub struct IDynamicOverflowItemsChangingEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Action: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut CommandBarDynamicOverflowAction,
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(

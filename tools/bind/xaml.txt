@@ -223,6 +223,10 @@ Microsoft.UI.Xaml.Controls.AppBarButton::{CreateInstance, put_Label, put_Icon, p
 Microsoft.UI.Xaml.Controls.AppBarToggleButton::{CreateInstance, put_Label, put_Icon, put_DynamicOverflowOrder, get_IsInOverflow}
 Microsoft.UI.Xaml.Controls.AppBarElementContainer::{CreateInstance, put_DynamicOverflowOrder, get_IsInOverflow}
 Microsoft.UI.Xaml.Controls.AppBarSeparator::CreateInstance
+// Windows puts a row's folded acts back by taking every act out and putting it back, and gives the keyboard back only to
+// an act that is its own item: the layer hears the change begin, to land the keyboard on the act that held it.
+Microsoft.UI.Xaml.Controls.CommandBar::{add_DynamicOverflowItemsChanging, remove_DynamicOverflowItemsChanging}
+Microsoft.UI.Xaml.Controls.DynamicOverflowItemsChangingEventArgs
 Microsoft.UI.Xaml.Controls.Button::CreateInstance
 Microsoft.UI.Xaml.Controls.ContentControl::{put_Content, get_Content}
 Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
