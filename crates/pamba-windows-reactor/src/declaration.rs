@@ -234,7 +234,9 @@ pub enum ThemeBrush {
 }
 
 impl ThemeBrush {
-    pub(crate) const fn resource_key(self) -> &'static str {
+    /// The key of the theme resource XAML draws this brush from, as markup names it.
+    #[must_use]
+    pub const fn resource_key(self) -> &'static str {
         match self {
             Self::Accent => "AccentFillColorDefaultBrush",
             Self::AccentText => "AccentTextFillColorPrimaryBrush",

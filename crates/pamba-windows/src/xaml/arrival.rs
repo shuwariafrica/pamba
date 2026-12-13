@@ -20,6 +20,8 @@ use std::cell::{Cell, RefCell};
 
 use windows_core::{EventRevoker, IInspectable, Interface, Weak};
 
+use crate::named::Caret;
+
 use super::bindings::{
     AutoSuggestBox, BringIntoViewRequestedEventArgs, ComboBox, Control as XamlControl,
     DependencyObject, FocusInputDeviceKind, FocusState, FrameworkElement, GettingFocusEventArgs,
@@ -236,12 +238,41 @@ pub(super) fn arrived(element: &IInspectable) {
 }
 
 /// The keyboard has come to `element` by the program's ask, where it did not already stand there:
-/// the same as any arrival, and a field of one line is selected.
-pub(super) fn asked(element: &IInspectable, held_already: bool) {
+/// the same as any arrival, and the caret stands where the ask said, else a field of one line is
+/// selected.
+pub(super) fn asked(element: &IInspectable, held_already: bool, caret: Option<Caret>) {
     mark(element);
+    if let (false, Some(caret), Ok(field)) = (held_already, caret, element.cast::<TextBox>()) {
+        let text = field
+            .Text()
+            .ok()
+            .map_or_default(|text| text.to_string_lossy());
+        let (start, length) = span(&text, caret);
+        // Where Windows refuses, the caret stands where Windows put it.
+        let _ = field.Select(start, length);
+        return;
+    }
     if selects(Came::Asked, kind(element), held_already) {
         select(element);
     }
+}
+
+/// Where `caret` stands in `text`, as Windows counts it: the first UTF-16 unit selected and how
+/// many are.
+fn span(text: &str, caret: Caret) -> (i32, i32) {
+    let units =
+        |characters: usize| -> usize { text.chars().take(characters).map(char::len_utf16).sum() };
+    let (from, to) = match caret {
+        Caret::Start => (0, 0),
+        Caret::End => {
+            let end = units(usize::MAX);
+            (end, end)
+        }
+        Caret::Selected { from, to } => (units(from.min(to)), units(from.max(to))),
+    };
+    let start = i32::try_from(from).unwrap_or(i32::MAX);
+    let length = i32::try_from(to - from).unwrap_or(i32::MAX);
+    (start, length)
 }
 
 /// Windows marks an element that takes the keyboard and is no control of its own as it marks a
@@ -320,7 +351,19 @@ fn select(element: &IInspectable) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Came, Kind, Rect, Thickness, Widening, selects, widened, widens};
+    use super::{Came, Kind, Rect, Thickness, Widening, selects, span, widened, widens};
+    use crate::named::Caret;
+
+    #[test]
+    fn the_caret_stands_where_the_ask_said_counted_as_windows_counts() {
+        // The face takes two of Windows' units, so a place after it is one further on.
+        let text = "Habari \u{1F600} yes";
+        assert_eq!(span(text, Caret::Start), (0, 0));
+        assert_eq!(span(text, Caret::End), (13, 0));
+        assert_eq!(span(text, Caret::Selected { from: 7, to: 8 }), (7, 2));
+        assert_eq!(span(text, Caret::Selected { from: 9, to: 7 }), (7, 3));
+        assert_eq!(span(text, Caret::Selected { from: 9, to: 400 }), (10, 3));
+    }
 
     const EVERY_WAY: [Came; 4] = [Came::HerKey, Came::Asked, Came::HerPointer, Came::Windows];
 

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::rc::Rc;
 
 use windows_core::{HSTRING, IInspectable, Interface as _};
-use windows_reactor::{Callback, ElementRef};
+use windows_reactor::{Brush, Callback, ElementRef};
 
 use super::bindings::{
     AppBarButton, AppBarElementContainer, AppBarSeparator, AppBarToggleButton,
@@ -933,19 +933,28 @@ fn icon(sign: Sign) -> windows_core::Result<IconElement> {
 /// name WinUI's own `Symbol` has (the reactor makes both from WinUI's metadata) and keeps its
 /// mapping to WinUI's to itself; a name of other than letters and digits is not written.
 fn sign_xaml(sign: Sign) -> String {
-    match sign.0 {
+    let tone = sign.tone.map_or_default(|tone| match tone {
+        Brush::Theme(brush) => format!(" Foreground='{{ThemeResource {}}}'", brush.resource_key()),
+        Brush::Solid(colour) => format!(
+            " Foreground='#{:02X}{:02X}{:02X}{:02X}'",
+            colour.a, colour.r, colour.g, colour.b
+        ),
+    });
+    match sign.value {
         SignValue::Named(symbol) => {
             let name = format!("{symbol:?}");
             if name
                 .chars()
                 .all(|character| character.is_ascii_alphanumeric())
             {
-                format!("<SymbolIcon Symbol='{name}'/>")
+                format!("<SymbolIcon Symbol='{name}'{tone}/>")
             } else {
                 String::new()
             }
         }
-        SignValue::Glyph(glyph) => format!("<FontIcon Glyph='&#x{:X};'/>", u32::from(glyph)),
+        SignValue::Glyph(glyph) => {
+            format!("<FontIcon Glyph='&#x{:X};'{tone}/>", u32::from(glyph))
+        }
     }
 }
 
@@ -971,8 +980,28 @@ mod tests {
 
     use windows_reactor::ElementRef;
 
-    use super::{Holding, escaped, landing, orders};
-    use crate::acts::{Act, act};
+    use windows_reactor::{Brush, Color, Symbol, ThemeBrush};
+
+    use super::{Holding, escaped, landing, orders, sign_xaml};
+    use crate::acts::{Act, Sign, act};
+
+    #[test]
+    fn a_toned_sign_is_drawn_in_its_tone_and_one_given_none_in_its_words_colour() {
+        assert_eq!(
+            sign_xaml(Sign::glyph('\u{E7BA}').tone(Brush::Theme(ThemeBrush::SystemCritical))),
+            "<FontIcon Glyph='&#xE7BA;' Foreground='{ThemeResource SystemFillColorCriticalBrush}'/>"
+        );
+        assert_eq!(
+            sign_xaml(
+                Sign::from(Symbol::Accept).tone(Brush::Solid(Color::argb(0xFF, 0x9D, 0x5D, 0x00)))
+            ),
+            "<SymbolIcon Symbol='Accept' Foreground='#FF9D5D00'/>"
+        );
+        assert_eq!(
+            sign_xaml(Sign::glyph('\u{E7BA}')),
+            "<FontIcon Glyph='&#xE7BA;'/>"
+        );
+    }
 
     #[test]
     fn a_named_act_made_anew_keeps_the_keyboard_where_its_name_stands_now() {

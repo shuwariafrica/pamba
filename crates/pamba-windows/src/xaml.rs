@@ -72,6 +72,7 @@ mod calendar;
 pub(crate) mod deck;
 pub(crate) mod fields;
 pub(crate) mod lines;
+pub(crate) mod pictures;
 pub(crate) mod seen;
 pub(crate) mod typing;
 
@@ -1180,6 +1181,13 @@ fn tagged(tag: &str) -> Option<UIElement> {
             None
         }
     })
+}
+
+/// Stands the keyboard on the element tagged `tag`, where it is drawn and can take it.
+pub(crate) fn focus_tagged(tag: &str) {
+    if let Some(element) = tagged(tag) {
+        let _ = element.Focus(FocusState::Programmatic);
+    }
 }
 
 /// Whether what holds the keyboard is a field she types in: a text box, a password box or a rich

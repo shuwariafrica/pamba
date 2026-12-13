@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/arrive", "examples/brought", "examples/choices", "examples/copies", "examples/counter", "examples/days", "examples/deck", "examples/document", "examples/ended", "examples/escape", "examples/files", "examples/fill", "examples/forward", "examples/inside", "examples/keep", "examples/lines", "examples/presses", "examples/reach", "examples/receipts", "examples/removal", "examples/rows", "examples/switch", "examples/tones", "tools/bind"]
+members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/arrive", "examples/brought", "examples/choices", "examples/copies", "examples/counter", "examples/days", "examples/deck", "examples/document", "examples/ended", "examples/escape", "examples/files", "examples/fill", "examples/forward", "examples/inside", "examples/keep", "examples/lines", "examples/pictures", "examples/presses", "examples/reach", "examples/receipts", "examples/removal", "examples/rows", "examples/switch", "examples/thread", "examples/tones", "tools/bind"]
 
 [workspace.package]
 version = "0.5.0-alpha.6"
@@ -29,6 +29,11 @@ windows-collections = "0.101.0"
 windows-reference = "0.101.0"
 windows-future = "0.101.0"
 windows-threading = "0.100.0"
+# A picture's bytes come from outside the program and are decoded in its process: each format by a decoder that
+# holds no unsafe code. zune-jpeg holds none once its x86 and neon features are off (its `lib.rs` forbids it then).
+image-webp = "0.2.5"
+png = "0.18.1"
+zune-jpeg = { version = "0.5.15", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 # Every warning of the compiler's is an error, here and in CI alike.

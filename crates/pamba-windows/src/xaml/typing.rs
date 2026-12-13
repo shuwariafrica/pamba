@@ -202,7 +202,7 @@ pub(crate) fn arrived(asked: &Asked) {
             .is_none_or(|got| typing.carried.is_some_and(|carried| got < carried))
     });
     if let Some(element) = &element {
-        super::arrival::asked(element, held_already);
+        super::arrival::asked(element, held_already, crate::named::caret_for(asked));
     }
     let window = TYPING.with_borrow_mut(|typing| {
         let open = typing.ask.as_ref().is_some_and(|ask| asked.is(ask));
