@@ -38,7 +38,7 @@ pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};
-pub use picture::{Fit, Format, Header, Picture, Undecoded};
+pub use picture::{Fit, Format, Frame, Frames, Header, Picture, Undecoded};
 pub use places::{
     Asked, AskedNotDrawn, Asks, BeginningNotDrawn, FrontNotGiven, GivenTo, GivenTwice, Giving,
     Nameless, Places, Refused, Slip, Within,

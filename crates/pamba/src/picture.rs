@@ -10,8 +10,9 @@ use std::error::Error;
 use std::fmt;
 use std::io::Cursor;
 use std::sync::LazyLock;
+use std::time::Duration;
 
-use image_webp::WebPDecoder;
+use image_webp::{LoopCount, WebPDecoder};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
@@ -141,7 +142,8 @@ impl Header {
         self.height
     }
 
-    /// Whether it moves: an animated PNG or WebP. [`Picture::decode`] gives its first frame.
+    /// Whether it moves: an animated PNG or WebP. [`Picture::decode`] gives its first frame, and
+    /// [`Frames`] plays it.
     #[must_use]
     pub fn moving(&self) -> bool {
         self.moving
@@ -231,6 +233,11 @@ impl Picture {
             Format::Jpeg => decode_jpeg(bytes)?,
             Format::WebP => decode_webp(bytes)?,
         };
+        Self::shown(format, &decoded, fit)
+    }
+
+    /// The picture `decoded` holds, as it stands, at `fit`.
+    fn shown(format: Format, decoded: &Decoded, fit: Fit) -> Result<Self, Undecoded> {
         let (width, height) = decoded.turn.size((decoded.width, decoded.height));
         let (width, height) = fit.of(width, height);
         let pixels = decoded
@@ -282,6 +289,205 @@ impl fmt::Debug for Picture {
             .field("format", &self.format)
             .field("width", &self.width)
             .field("height", &self.height)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The least a moving picture's frame stands: one written to stand 10 ms or less stands this long,
+/// as Chromium and Firefox show it, so that it moves as its sender saw it move.
+const LEAST_STAND: Duration = Duration::from_millis(100);
+
+/// How long a frame written to stand `written` stands.
+fn standing(written: Duration) -> Duration {
+    if written <= Duration::from_millis(10) {
+        LEAST_STAND
+    } else {
+        written
+    }
+}
+
+/// One frame of a picture, as it stands, with how long it stands before the next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    picture: Picture,
+    stands: Duration,
+}
+
+impl Frame {
+    /// The frame's picture.
+    #[must_use]
+    pub fn picture(&self) -> &Picture {
+        &self.picture
+    }
+
+    /// The frame's picture, taken from it.
+    #[must_use]
+    pub fn into_picture(self) -> Picture {
+        self.picture
+    }
+
+    /// How long it stands before the next frame. A frame written to stand 10 ms or less stands
+    /// 100 ms; a still picture's one frame stands nought, and the last frame given stands on.
+    #[must_use]
+    pub fn stands(&self) -> Duration {
+        self.stands
+    }
+}
+
+/// A picture's frames, each decoded to its fit as it is asked for.
+///
+/// A still picture gives one frame. A moving one gives its frames in order, then again from the
+/// first, as many times as it is written to play or without end, so that whoever shows it stops
+/// asking when it is no longer seen. A frame that does not decode is given as the error, and ends
+/// them.
+pub struct Frames<B: AsRef<[u8]>> {
+    bytes: B,
+    format: Format,
+    fit: Fit,
+    plays: Plays,
+    state: State<B>,
+}
+
+/// How many plays of a moving picture are left, the one under way among them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plays {
+    Endless,
+    Left(u32),
+}
+
+// `png::Reader` bounds its reader in its own type, so every type holding one carries the bound.
+enum State<B: AsRef<[u8]>> {
+    Still(Option<Picture>),
+    WebP {
+        decoder: WebPDecoder<Cursor<B>>,
+        canvas: Decoded,
+    },
+    Png(Box<Apng<B>>),
+    Ended,
+}
+
+impl<B: AsRef<[u8]> + Clone> Frames<B> {
+    /// The frames of the picture `bytes` hold, turned as its writer asked, each decoded to `fit`
+    /// as it is asked for; a still picture's one frame is decoded here.
+    ///
+    /// # Errors
+    ///
+    /// [`Undecoded`] where the bytes are of no format read here, the picture is larger than is
+    /// read, its header is not as its format writes one, no memory is left for its pixels, or,
+    /// for a still picture, its bytes are not as its format writes them.
+    pub fn decode(bytes: B, fit: Fit) -> Result<Self, Undecoded> {
+        let format = Format::of(bytes.as_ref()).ok_or(Undecoded::Unknown)?;
+        let moving = match format {
+            Format::Jpeg => None,
+            Format::Png => {
+                Apng::new(bytes.clone())?.map(|(apng, plays)| (plays, State::Png(Box::new(apng))))
+            }
+            Format::WebP => {
+                let mut decoder = webp_decoder(bytes.clone())?;
+                if decoder.is_animated() {
+                    let plays = match decoder.loop_count() {
+                        LoopCount::Forever => Plays::Endless,
+                        LoopCount::Times(times) => Plays::Left(u32::from(times.get())),
+                    };
+                    let canvas = webp_canvas(&mut decoder)?;
+                    Some((plays, State::WebP { decoder, canvas }))
+                } else {
+                    None
+                }
+            }
+        };
+        let (plays, state) = match moving {
+            Some(moving) => moving,
+            None => (
+                Plays::Left(1),
+                State::Still(Some(Picture::decode(bytes.as_ref(), fit)?)),
+            ),
+        };
+        Ok(Self {
+            bytes,
+            format,
+            fit,
+            plays,
+            state,
+        })
+    }
+
+    /// The next frame drawn on the canvas, with how long it was written to stand; `None` at the
+    /// end of a play.
+    fn step(&mut self) -> Result<Option<Frame>, Undecoded> {
+        let (canvas, written) = match &mut self.state {
+            State::Still(picture) => {
+                return Ok(picture.take().map(|picture| Frame {
+                    picture,
+                    stands: Duration::ZERO,
+                }));
+            }
+            State::Ended => return Ok(None),
+            State::WebP { decoder, canvas } => match decoder.read_frame(&mut canvas.pixels) {
+                Ok(milliseconds) => (&*canvas, Duration::from_millis(u64::from(milliseconds))),
+                Err(image_webp::DecodingError::NoMoreFrames) => return Ok(None),
+                Err(error) => return Err(malformed(Format::WebP)(&error)),
+            },
+            State::Png(apng) => match apng.next_frame()? {
+                Some(written) => (&apng.canvas, written),
+                None => return Ok(None),
+            },
+        };
+        Ok(Some(Frame {
+            picture: Picture::shown(self.format, canvas, self.fit)?,
+            stands: standing(written),
+        }))
+    }
+
+    /// Begins the next play, where one is left; `false` where none is.
+    fn replay(&mut self) -> Result<bool, Undecoded> {
+        match self.plays {
+            Plays::Left(left) if left <= 1 => return Ok(false),
+            Plays::Left(left) => self.plays = Plays::Left(left - 1),
+            Plays::Endless => {}
+        }
+        match &mut self.state {
+            State::WebP { decoder, .. } => decoder.reset_animation(),
+            State::Png(apng) => apng.restart(self.bytes.clone())?,
+            State::Still(_) | State::Ended => return Ok(false),
+        }
+        Ok(true)
+    }
+}
+
+impl<B: AsRef<[u8]> + Clone> Iterator for Frames<B> {
+    type Item = Result<Frame, Undecoded>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let next = match self.step() {
+            Ok(None) => match self.replay() {
+                Ok(true) => self.step(),
+                Ok(false) => Ok(None),
+                Err(error) => Err(error),
+            },
+            step => step,
+        };
+        match next {
+            Ok(Some(frame)) => Some(Ok(frame)),
+            Ok(None) => {
+                self.state = State::Ended;
+                None
+            }
+            Err(error) => {
+                self.state = State::Ended;
+                Some(Err(error))
+            }
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> fmt::Debug for Frames<B> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Frames")
+            .field("format", &self.format)
+            .field("fit", &self.fit)
+            .field("plays", &self.plays)
             .finish_non_exhaustive()
     }
 }
@@ -379,7 +585,7 @@ fn zeroed(length: usize) -> Option<Vec<u8>> {
     Some(buffer)
 }
 
-fn png_reader(bytes: &[u8]) -> Result<png::Reader<Cursor<&[u8]>>, Undecoded> {
+fn png_reader<B: AsRef<[u8]>>(bytes: B) -> Result<png::Reader<Cursor<B>>, Undecoded> {
     let wrong = |error: png::DecodingError| malformed(Format::Png)(&error);
     let mut decoder =
         png::Decoder::new_with_limits(Cursor::new(bytes), png::Limits { bytes: WORK });
@@ -393,23 +599,13 @@ fn decode_png(bytes: &[u8]) -> Result<Decoded, Undecoded> {
     let wrong = |error: png::DecodingError| malformed(Format::Png)(&error);
     let mut reader = png_reader(bytes)?;
     let turn = turn_of(reader.info().exif_metadata.as_deref());
+    past_still_image(&mut reader)?;
     let length = reader
         .output_buffer_size()
         .ok_or(Undecoded::NoRoom(Format::Png))?;
     let mut pixels = zeroed(length).ok_or(Undecoded::NoRoom(Format::Png))?;
     let frame = reader.next_frame(&mut pixels).map_err(wrong)?;
-    let layout = match frame.color_type {
-        png::ColorType::Grayscale => Layout::Gray,
-        png::ColorType::GrayscaleAlpha => Layout::GrayAlpha,
-        png::ColorType::Rgb => Layout::Rgb,
-        png::ColorType::Rgba => Layout::Rgba,
-        png::ColorType::Indexed => {
-            return Err(Undecoded::Malformed {
-                format: Format::Png,
-                reason: "its palette was not expanded".to_owned(),
-            });
-        }
-    };
+    let layout = png_layout(frame.color_type)?;
     pixels.truncate(frame.buffer_size());
     Ok(Decoded {
         width: frame.width,
@@ -419,6 +615,37 @@ fn decode_png(bytes: &[u8]) -> Result<Decoded, Undecoded> {
         turn,
         pixels,
     })
+}
+
+/// How a PNG reader set to give eight-bit colour gives a pixel of `color`.
+fn png_layout(color: png::ColorType) -> Result<Layout, Undecoded> {
+    match color {
+        png::ColorType::Grayscale => Ok(Layout::Gray),
+        png::ColorType::GrayscaleAlpha => Ok(Layout::GrayAlpha),
+        png::ColorType::Rgb => Ok(Layout::Rgb),
+        png::ColorType::Rgba => Ok(Layout::Rgba),
+        png::ColorType::Indexed => Err(Undecoded::Malformed {
+            format: Format::Png,
+            reason: "its palette was not expanded".to_owned(),
+        }),
+    }
+}
+
+/// Moves an animated PNG's reader past a still image written apart from its frames, for readers
+/// that do not play them, so that the next image read is the first frame played. One with no
+/// frames is left at its still image.
+fn past_still_image<B: AsRef<[u8]>>(reader: &mut png::Reader<Cursor<B>>) -> Result<(), Undecoded> {
+    let info = reader.info();
+    if info
+        .animation_control
+        .is_some_and(|control| control.num_frames > 0)
+        && info.frame_control.is_none()
+    {
+        reader
+            .next_frame_info()
+            .map_err(|error| malformed(Format::Png)(&error))?;
+    }
+    Ok(())
 }
 
 /// A JPEG decoder over bytes in memory.
@@ -478,7 +705,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Decoded, Undecoded> {
     })
 }
 
-fn webp_decoder(bytes: &[u8]) -> Result<WebPDecoder<Cursor<&[u8]>>, Undecoded> {
+fn webp_decoder<B: AsRef<[u8]>>(bytes: B) -> Result<WebPDecoder<Cursor<B>>, Undecoded> {
     let mut decoder =
         WebPDecoder::new(Cursor::new(bytes)).map_err(|error| malformed(Format::WebP)(&error))?;
     let (width, height) = decoder.dimensions();
@@ -839,9 +1066,286 @@ fn whole(pixels: f64) -> u32 {
     pixels.max(0.0) as u32
 }
 
+/// A moving WebP's canvas, which its decoder draws each frame on whole.
+fn webp_canvas<B: AsRef<[u8]>>(decoder: &mut WebPDecoder<Cursor<B>>) -> Result<Decoded, Undecoded> {
+    let turn = turn_of(decoder.exif_metadata().ok().flatten().as_deref());
+    let (width, height) = decoder.dimensions();
+    let layout = if decoder.has_alpha() {
+        Layout::Rgba
+    } else {
+        Layout::Rgb
+    };
+    let length = decoder
+        .output_buffer_size()
+        .ok_or(Undecoded::NoRoom(Format::WebP))?;
+    Ok(Decoded {
+        width,
+        height,
+        stride: usize::try_from(width)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(layout.bytes()),
+        layout,
+        turn,
+        pixels: zeroed(length).ok_or(Undecoded::NoRoom(Format::WebP))?,
+    })
+}
+
+/// A moving PNG under way: its reader, the canvas its frames are drawn on, and what the frame
+/// last drawn asks to be done with its place before the next.
+struct Apng<B: AsRef<[u8]>> {
+    reader: png::Reader<Cursor<B>>,
+    canvas: Decoded,
+    frame: Vec<u8>,
+    frames: u32,
+    left: u32,
+    last: Option<Disposal>,
+}
+
+/// The place a frame was drawn in, what is done with it before the next frame, and what it held
+/// before, for a frame that puts it back.
+struct Disposal {
+    place: Place,
+    then: png::DisposeOp,
+    before: Vec<u8>,
+}
+
+/// A frame's place on its canvas, in pixels.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+}
+
+impl Place {
+    /// The place `width` by `height` at `(x, y)`, where it lies within a canvas `across` by
+    /// `down`.
+    fn within(
+        (x, y): (u32, u32),
+        (width, height): (u32, u32),
+        (across, down): (u32, u32),
+    ) -> Option<Self> {
+        (x.checked_add(width)? <= across && y.checked_add(height)? <= down).then_some(Self {
+            x: usize::try_from(x).ok()?,
+            y: usize::try_from(y).ok()?,
+            width: usize::try_from(width).ok()?,
+            height: usize::try_from(height).ok()?,
+        })
+    }
+
+    /// The canvas bytes of each of its rows, on a canvas of `stride` bytes to a row.
+    fn rows(self, stride: usize) -> impl Iterator<Item = std::ops::Range<usize>> {
+        (self.y..self.y + self.height).map(move |row| {
+            let start = row * stride + self.x * 4;
+            start..start + self.width * 4
+        })
+    }
+}
+
+impl<B: AsRef<[u8]>> Apng<B> {
+    /// The moving PNG `bytes` hold, with its plays, or `None` where it does not move.
+    fn new(bytes: B) -> Result<Option<(Self, Plays)>, Undecoded> {
+        let mut reader = png_reader(bytes)?;
+        let Some(control) = reader
+            .info()
+            .animation_control
+            .filter(|control| control.num_frames > 0)
+        else {
+            return Ok(None);
+        };
+        let turn = turn_of(reader.info().exif_metadata.as_deref());
+        past_still_image(&mut reader)?;
+        let (width, height) = reader.info().size();
+        let no_room = Undecoded::NoRoom(Format::Png);
+        let frame = reader
+            .output_buffer_size()
+            .and_then(zeroed)
+            .ok_or_else(|| no_room.clone())?;
+        let stride = usize::try_from(width)
+            .ok()
+            .and_then(|width| width.checked_mul(4))
+            .ok_or_else(|| no_room.clone())?;
+        let pixels = usize::try_from(height)
+            .ok()
+            .and_then(|height| height.checked_mul(stride))
+            .and_then(zeroed)
+            .ok_or(no_room)?;
+        let plays = match control.num_plays {
+            0 => Plays::Endless,
+            plays => Plays::Left(plays),
+        };
+        Ok(Some((
+            Self {
+                reader,
+                canvas: Decoded {
+                    width,
+                    height,
+                    stride,
+                    layout: Layout::Rgba,
+                    turn,
+                    pixels,
+                },
+                frame,
+                frames: control.num_frames,
+                left: control.num_frames,
+                last: None,
+            },
+            plays,
+        )))
+    }
+
+    /// Begins its frames again from the first, on a clear canvas.
+    fn restart(&mut self, bytes: B) -> Result<(), Undecoded> {
+        let mut reader = png_reader(bytes)?;
+        past_still_image(&mut reader)?;
+        self.reader = reader;
+        self.canvas.pixels.fill(0);
+        self.left = self.frames;
+        self.last = None;
+        Ok(())
+    }
+
+    /// Draws the next frame on the canvas as its control asks, and gives how long it was written
+    /// to stand; `None` where the play has given every frame.
+    fn next_frame(&mut self) -> Result<Option<Duration>, Undecoded> {
+        let wrong = |reason: &str| Undecoded::Malformed {
+            format: Format::Png,
+            reason: reason.to_owned(),
+        };
+        if self.left == 0 {
+            return Ok(None);
+        }
+        if let Some(last) = self.last.take() {
+            last.undo(&mut self.canvas);
+        }
+        let drawn = self
+            .reader
+            .next_frame(&mut self.frame)
+            .map_err(|error| malformed(Format::Png)(&error))?;
+        let control = self
+            .reader
+            .info()
+            .frame_control
+            .ok_or_else(|| wrong("a frame has no control"))?;
+        let layout = png_layout(drawn.color_type)?;
+        let place = Place::within(
+            (control.x_offset, control.y_offset),
+            (drawn.width, drawn.height),
+            (self.canvas.width, self.canvas.height),
+        )
+        .ok_or_else(|| wrong("a frame lies outside the picture"))?;
+        let then = control.dispose_op;
+        let mut before = Vec::new();
+        if then == png::DisposeOp::Previous {
+            for row in place.rows(self.canvas.stride) {
+                let held = self
+                    .canvas
+                    .pixels
+                    .get(row)
+                    .ok_or_else(|| wrong("a frame lies outside the picture"))?;
+                before
+                    .try_reserve(held.len())
+                    .map_err(|_| Undecoded::NoRoom(Format::Png))?;
+                before.extend_from_slice(held);
+            }
+        }
+        let bytes = layout.bytes();
+        for (row, target) in place.rows(self.canvas.stride).enumerate() {
+            let source = row
+                .checked_mul(drawn.line_size)
+                .and_then(|start| self.frame.get(start..)?.get(..place.width * bytes));
+            let (Some(source), Some(target)) = (source, self.canvas.pixels.get_mut(target)) else {
+                return Err(wrong("a frame is shorter than its place"));
+            };
+            for (source, target) in source
+                .chunks_exact(bytes)
+                .zip(target.as_chunks_mut::<4>().0)
+            {
+                let source = layout.rgba(source);
+                *target = match control.blend_op {
+                    png::BlendOp::Source => source,
+                    png::BlendOp::Over => over(source, *target),
+                };
+            }
+        }
+        self.last = Some(Disposal {
+            place,
+            then,
+            before,
+        });
+        self.left -= 1;
+        // A delay written over nought hundredths is read as hundredths, as APNG writes it.
+        let over_seconds = match control.delay_den {
+            0 => 100,
+            den => u64::from(den),
+        };
+        Ok(Some(Duration::from_nanos(
+            u64::from(control.delay_num) * 1_000_000_000 / over_seconds,
+        )))
+    }
+}
+
+impl Disposal {
+    /// Does to the canvas what the frame drawn last asked of its place.
+    fn undo(self, canvas: &mut Decoded) {
+        match self.then {
+            png::DisposeOp::None => {}
+            png::DisposeOp::Background => {
+                for row in self.place.rows(canvas.stride) {
+                    if let Some(row) = canvas.pixels.get_mut(row) {
+                        row.fill(0);
+                    }
+                }
+            }
+            png::DisposeOp::Previous => {
+                let width = self.place.width * 4;
+                for (row, before) in self
+                    .place
+                    .rows(canvas.stride)
+                    .zip(self.before.chunks_exact(width.max(1)))
+                {
+                    if let Some(row) = canvas.pixels.get_mut(row) {
+                        row.copy_from_slice(before);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `source` laid over `target`, each red, green, blue and alpha with no colour multiplied by its
+/// alpha, as PNG blends them.
+fn over(source: [u8; 4], target: [u8; 4]) -> [u8; 4] {
+    let [.., source_alpha] = source;
+    let [.., target_alpha] = target;
+    if source_alpha == u8::MAX || target_alpha == 0 {
+        return source;
+    }
+    if source_alpha == 0 {
+        return target;
+    }
+    let source_alpha = f32::from(source_alpha) / 255.0;
+    let target_alpha = f32::from(target_alpha) / 255.0 * (1.0 - source_alpha);
+    let alpha = source_alpha + target_alpha;
+    let mixed = |source: u8, target: u8| {
+        byte((f32::from(source) * source_alpha + f32::from(target) * target_alpha) / 255.0 / alpha)
+    };
+    let [red, green, blue, _] = source;
+    let [under_red, under_green, under_blue, _] = target;
+    [
+        mixed(red, under_red),
+        mixed(green, under_green),
+        mixed(blue, under_blue),
+        byte(alpha),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Fit, Format, Header, Picture, Turn, Undecoded, turn_of};
+    use std::time::Duration;
+
+    use super::{Fit, Format, Frames, Header, Picture, Turn, Undecoded, turn_of};
 
     /// IEEE CRC-32, which PNG's chunks carry.
     fn crc32(bytes: &[u8]) -> u32 {
@@ -1378,5 +1882,313 @@ mod tests {
             assert_eq!(turn_of(Some(&unread)), Turn(1), "{unread:?}");
         }
         assert_eq!(turn_of(None), Turn(1));
+    }
+
+    /// One frame of a moving picture as a fixture writes it: its place `(x, y, width, height)`,
+    /// its delay over a second as `(numerator, denominator)`, what is done with its place after it
+    /// (APNG's dispose), whether it is laid over what is under it (APNG's blend), and its RGBA
+    /// pixels.
+    struct Written<'a> {
+        place: (u32, u32, u32, u32),
+        delay: (u16, u16),
+        then: png::DisposeOp,
+        over: bool,
+        rgba: &'a [u8],
+    }
+
+    /// A moving PNG `width` by `height` of `frames`, played `plays` times (nought: without end),
+    /// with a still image of `still` written apart from them where given.
+    fn apng(
+        width: u32,
+        height: u32,
+        plays: u32,
+        frames: &[Written<'_>],
+        still: Option<&[u8]>,
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .set_animated(u32::try_from(frames.len()).unwrap(), plays)
+            .unwrap();
+        encoder.set_sep_def_img(still.is_some()).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        if let Some(still) = still {
+            writer.write_image_data(still).unwrap();
+        }
+        for frame in frames {
+            let (x, y, across, down) = frame.place;
+            writer.set_frame_dimension(across, down).unwrap();
+            writer.set_frame_position(x, y).unwrap();
+            writer
+                .set_frame_delay(frame.delay.0, frame.delay.1)
+                .unwrap();
+            writer.set_dispose_op(frame.then).unwrap();
+            writer
+                .set_blend_op(if frame.over {
+                    png::BlendOp::Over
+                } else {
+                    png::BlendOp::Source
+                })
+                .unwrap();
+            writer.write_image_data(frame.rgba).unwrap();
+        }
+        writer.finish().unwrap();
+        bytes
+    }
+
+    /// A RIFF chunk of `fourcc` holding `body`, padded to an even length.
+    fn riff_chunk(fourcc: [u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut chunk = fourcc.to_vec();
+        chunk.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+        chunk.extend_from_slice(body);
+        if body.len() % 2 == 1 {
+            chunk.push(0);
+        }
+        chunk
+    }
+
+    /// Three little-endian bytes of `value`.
+    fn three(value: u32) -> [u8; 3] {
+        let [a, b, c, _] = value.to_le_bytes();
+        [a, b, c]
+    }
+
+    /// A moving WebP `width` by `height`, played `plays` times (nought: without end), of frames
+    /// each covering the whole canvas, of `(milliseconds, RGBA pixels)`, each drawn over nothing.
+    fn moving_webp(width: u32, height: u32, plays: u16, frames: &[(u32, &[u8])]) -> Vec<u8> {
+        let mut vp8x = vec![0b0001_0010, 0, 0, 0];
+        vp8x.extend_from_slice(&three(width - 1));
+        vp8x.extend_from_slice(&three(height - 1));
+        let mut anim = vec![0; 4];
+        anim.extend_from_slice(&plays.to_le_bytes());
+        let mut body = b"WEBP".to_vec();
+        body.extend(riff_chunk(*b"VP8X", &vp8x));
+        body.extend(riff_chunk(*b"ANIM", &anim));
+        for &(milliseconds, rgba) in frames {
+            // A still WebP's image chunk, after its twelve bytes of RIFF header.
+            let still = webp(width, height, rgba, None);
+            let mut anmf = [three(0), three(0), three(width - 1), three(height - 1)].concat();
+            anmf.extend_from_slice(&three(milliseconds));
+            anmf.push(0b10);
+            anmf.extend_from_slice(&still[12..]);
+            body.extend(riff_chunk(*b"ANMF", &anmf));
+        }
+        riff_chunk(*b"RIFF", &body)
+    }
+
+    /// Each frame's pixels and how long it stands, as many as `frames` gives up to ten.
+    fn played<B: AsRef<[u8]> + Clone>(
+        frames: Frames<B>,
+    ) -> Vec<Result<(Vec<u8>, Duration), Undecoded>> {
+        frames
+            .take(10)
+            .map(|frame| frame.map(|frame| (frame.picture().pixels().to_vec(), frame.stands())))
+            .collect()
+    }
+
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+
+    /// Pixels in Windows' order, blue, green, red and alpha, of opaque RGBA `pixels`.
+    fn shown(pixels: &[[u8; 4]]) -> Vec<u8> {
+        pixels
+            .iter()
+            .flat_map(|&[red, green, blue, alpha]| [blue, green, red, alpha])
+            .collect()
+    }
+
+    fn milliseconds(count: u64) -> Duration {
+        Duration::from_millis(count)
+    }
+
+    #[test]
+    fn a_moving_webp_plays_its_frames_for_their_delays_as_many_times_as_it_is_written_to() {
+        let bytes = moving_webp(
+            2,
+            1,
+            2,
+            &[
+                (40, &[RED, RED].concat()),
+                (10, &[BLUE, BLUE].concat()),
+                (11, &[GREEN, GREEN].concat()),
+            ],
+        );
+        let play = [
+            Ok((shown(&[RED, RED]), milliseconds(40))),
+            // Written to stand 10 ms: it stands 100 ms. Written 11 ms: it stands 11 ms.
+            Ok((shown(&[BLUE, BLUE]), milliseconds(100))),
+            Ok((shown(&[GREEN, GREEN]), milliseconds(11))),
+        ];
+        assert_eq!(
+            played(Frames::decode(bytes.as_slice(), Fit::OWN).unwrap()),
+            [play.clone(), play].concat()
+        );
+    }
+
+    #[test]
+    fn a_moving_png_draws_each_frame_on_its_canvas_as_its_control_asks() {
+        let half_green = [0, 255, 0, 128];
+        let bytes = apng(
+            2,
+            1,
+            1,
+            &[
+                Written {
+                    place: (0, 0, 2, 1),
+                    delay: (1, 25),
+                    then: png::DisposeOp::None,
+                    over: false,
+                    rgba: &[RED, RED].concat(),
+                },
+                // Put back after it stands: the next frame finds red under its place again.
+                Written {
+                    place: (1, 0, 1, 1),
+                    delay: (3, 0),
+                    then: png::DisposeOp::Previous,
+                    over: false,
+                    rgba: &BLUE,
+                },
+                // Laid over the red, then cleared.
+                Written {
+                    place: (0, 0, 1, 1),
+                    delay: (1, 100),
+                    then: png::DisposeOp::Background,
+                    over: true,
+                    rgba: &half_green,
+                },
+                Written {
+                    place: (1, 0, 1, 1),
+                    delay: (11, 1000),
+                    then: png::DisposeOp::None,
+                    over: false,
+                    rgba: &WHITE,
+                },
+            ],
+            None,
+        );
+        assert_eq!(
+            played(Frames::decode(bytes.as_slice(), Fit::OWN).unwrap()),
+            [
+                Ok((shown(&[RED, RED]), milliseconds(40))),
+                // Three over nought hundredths of a second.
+                Ok((shown(&[RED, BLUE]), milliseconds(30))),
+                // Half green over red: the red halved and the green half, opaque.
+                Ok((
+                    [[0, 128, 127, 255], [0, 0, 255, 255]].concat(),
+                    milliseconds(100)
+                )),
+                Ok((
+                    [[0, 0, 0, 0], [255, 255, 255, 255]].concat(),
+                    milliseconds(11)
+                )),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_play_of_a_moving_png_begins_on_a_clear_canvas() {
+        let frame = |rgba, over| Written {
+            place: (0, 0, 1, 1),
+            delay: (1, 10),
+            then: png::DisposeOp::None,
+            over,
+            rgba,
+        };
+        let half_green = [0, 255, 0, 128];
+        let bytes = apng(
+            1,
+            1,
+            2,
+            &[frame(&half_green, true), frame(&RED, false)],
+            None,
+        );
+        // Half green over nothing, as blue, green, red and alpha with green halved; laid over
+        // the red the first play left, it would be opaque.
+        let play = [
+            Ok((vec![0, 128, 0, 128], milliseconds(100))),
+            Ok((shown(&[RED]), milliseconds(100))),
+        ];
+        assert_eq!(
+            played(Frames::decode(bytes.as_slice(), Fit::OWN).unwrap()),
+            [play.clone(), play].concat()
+        );
+    }
+
+    #[test]
+    fn a_moving_png_stands_at_its_first_frame_not_at_a_still_image_written_apart() {
+        let bytes = apng(
+            1,
+            1,
+            1,
+            &[Written {
+                place: (0, 0, 1, 1),
+                delay: (1, 10),
+                then: png::DisposeOp::None,
+                over: false,
+                rgba: &RED,
+            }],
+            Some(&WHITE),
+        );
+        assert!(Header::read(&bytes).unwrap().moving());
+        assert_eq!(
+            Picture::decode(&bytes, Fit::OWN).unwrap().pixels(),
+            shown(&[RED])
+        );
+        assert_eq!(
+            played(Frames::decode(bytes.as_slice(), Fit::OWN).unwrap()),
+            [Ok((shown(&[RED]), milliseconds(100)))]
+        );
+    }
+
+    #[test]
+    fn a_still_picture_gives_one_frame() {
+        let bytes = png(1, 1, png::ColorType::Rgba, &GREEN, None);
+        assert_eq!(
+            played(Frames::decode(bytes.as_slice(), Fit::OWN).unwrap()),
+            [Ok((shown(&[GREEN]), Duration::ZERO))]
+        );
+    }
+
+    #[test]
+    fn a_moving_picture_written_to_play_without_end_plays_on() {
+        let bytes = moving_webp(1, 1, 0, &[(50, &RED), (50, &BLUE)]);
+        assert_eq!(
+            played(Frames::decode(bytes.as_slice(), Fit::OWN).unwrap()).len(),
+            10
+        );
+    }
+
+    #[test]
+    fn a_frame_that_does_not_decode_is_given_as_the_error_and_ends_the_frames() {
+        let frame = |rgba| Written {
+            place: (0, 0, 1, 1),
+            delay: (1, 10),
+            then: png::DisposeOp::None,
+            over: false,
+            rgba,
+        };
+        let whole = apng(1, 1, 0, &[frame(&RED), frame(&BLUE)], None);
+        // Cut inside the second frame's data, which follows the first's `fdAT` or `IDAT`.
+        let cut = &whole[..whole.len() - 16];
+        let frames = played(Frames::decode(cut, Fit::OWN).unwrap());
+        assert_eq!(frames.len(), 2, "{frames:?}");
+        assert_eq!(
+            frames.first(),
+            Some(&Ok((shown(&[RED]), milliseconds(100))))
+        );
+        assert!(
+            matches!(
+                frames.get(1),
+                Some(Err(Undecoded::Malformed {
+                    format: Format::Png,
+                    ..
+                }))
+            ),
+            "{frames:?}"
+        );
     }
 }
