@@ -16,8 +16,8 @@ use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, IntoRawHandle as _, OwnedHandle};
 use std::path::Path;
 use std::ptr::{self, null, null_mut};
-use std::sync::OnceLock;
 use std::sync::mpsc;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -55,9 +55,13 @@ const SAID_EXITED: u32 = 7;
 const SAID_EXITED_ABNORMALLY: u32 = 8;
 /// `JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT`, `winnt/mod.rs:6098`.
 const SAID_OVERRAN: u32 = 9;
-/// `ERROR_NOT_ENOUGH_QUOTA`, `winerror/mod.rs:3302`: the code Windows ends a job's processes with
-/// when the job's work has passed.
-const NOT_ENOUGH_QUOTA: u32 = 1816;
+/// `STATUS_QUOTA_EXCEEDED`, `ntstatus/mod.rs:2114`: the code Windows ends a job's processes with
+/// when the job's work has passed, as the look machine showed. Microsoft's page for the limit names
+/// `ERROR_NOT_ENOUGH_QUOTA` (`winerror/mod.rs:3302`), the same failure's Win32 code.
+const QUOTA_EXCEEDED: u32 = 0xC000_0044;
+/// `ERROR_ALREADY_EXISTS` (`winerror/mod.rs:930`) as an `HRESULT`: the answer of
+/// `CreateAppContainerProfile` where the profile stands.
+const PROFILE_STANDS: i32 = 0x8007_00B7_u32.cast_signed();
 /// `JobObjectBasicUIRestrictions`, `winnt/mod.rs:6145`.
 const UI_INFORMATION: i32 = 4;
 /// `JobObjectAssociateCompletionPortInformation`, `winnt/mod.rs:6140`.
@@ -111,7 +115,9 @@ const READ_AND_RUN: u32 = 0x8000_0000 | 0x2000_0000;
 /// another process holds open never ends otherwise.
 const GRACE: Duration = Duration::from_secs(2);
 
-/// How long the job's port is listened to for the child's exit once its process has ended.
+/// How long the job's port is listened to for the child's exit once its process has ended of
+/// itself. Where the job was ended, by the program or by its work passing, Windows tells no exit,
+/// and the port gives only what it holds.
 const HEARD: Duration = Duration::from_secs(2);
 
 /// `winnt/mod.rs:5670`.
@@ -321,6 +327,15 @@ unsafe extern "system" {
 unsafe extern "system" {
     /// `userenv/mod.rs:11`.
     fn DeriveAppContainerSidFromAppContainerName(name: *const u16, sid: *mut *mut c_void) -> i32;
+    /// `userenv/mod.rs:2`.
+    fn CreateAppContainerProfile(
+        name: *const u16,
+        display: *const u16,
+        description: *const u16,
+        capabilities: *const c_void,
+        count: u32,
+        sid: *mut *mut c_void,
+    ) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -473,14 +488,36 @@ fn container_name(program: &Path) -> Vec<u16> {
     wide(OsStr::new(&format!("Pamba.Bounded.{hash:016x}")))
 }
 
-/// The SID of this program's app container, derived from its name with no profile made, so that the
-/// child has no storage of its own; freed on drop.
+/// The SID of this program's app container, whose profile is made where it does not stand already:
+/// Windows refuses to start a process in a container with no profile; freed on drop.
 struct Container(*mut c_void);
 
 impl Container {
     fn sid(program: &Path) -> Result<Self, i32> {
+        // Two children started together for a profile not yet made: Windows answers the second
+        // making with `ERROR_BAD_ENVIRONMENT`, not `ERROR_ALREADY_EXISTS`, and refuses its start.
+        static MAKING: Mutex<()> = Mutex::new(());
+        let _making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
         let name = container_name(program);
         let mut sid = null_mut();
+        // SAFETY: the name is nul-ended and lives for the call, which reads no capabilities where
+        // their count is 0; the SID is written by the call.
+        let made = unsafe {
+            CreateAppContainerProfile(
+                name.as_ptr(),
+                name.as_ptr(),
+                name.as_ptr(),
+                null(),
+                0,
+                &raw mut sid,
+            )
+        };
+        if made >= 0 {
+            return Ok(Self(sid));
+        }
+        if made != PROFILE_STANDS {
+            return Err(made);
+        }
         // SAFETY: the name is nul-ended and lives for the call; the SID is written by the call.
         let derived =
             unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &raw mut sid) };
@@ -588,7 +625,9 @@ fn grant(container: &Container, file: &Path) -> Result<(), i32> {
 }
 
 /// The environment a bounded child is given: Windows' own folder, without which a process cannot
-/// load its system libraries, and nothing of the program's.
+/// load its system libraries; her local application data folder, without which Windows refuses to
+/// start a process in an app container (`ERROR_ENVVAR_NOT_FOUND`); and nothing else of the
+/// program's. A folder the program lacks is left out, and the start refuses.
 fn environment() -> Vec<u16> {
     let mut block: Vec<u16> = OsStr::new("SystemRoot=").encode_wide().collect();
     block.extend(
@@ -596,7 +635,13 @@ fn environment() -> Vec<u16> {
             .unwrap_or_else(|| OsString::from(r"C:\Windows"))
             .encode_wide(),
     );
-    block.extend([0, 0]);
+    block.push(0);
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        block.extend(OsStr::new("LOCALAPPDATA=").encode_wide());
+        block.extend(local.encode_wide());
+        block.push(0);
+    }
+    block.push(0);
     block
 }
 
@@ -1063,7 +1108,7 @@ pub(super) fn run(
     }
     let read = within_grace(&reader, &answer).unwrap_or(Err(Unanswered::Torn));
     let _ = within_grace(&writer, &written);
-    let (overran, out_of_work) = told(&port, HEARD);
+    let (overran, out_of_work) = told(&port, if out_of_time { Duration::ZERO } else { HEARD });
     let end = End {
         overran,
         out_of_work,
@@ -1178,12 +1223,14 @@ impl Pulled {
             let _ = ended(&self.process, GRACE);
             cancel(self.exchange.thread());
         }
-        let (overran, out_of_work) = told(&self.port, HEARD);
         let code = exit_code(&self.process);
+        let job_ended = ended_here || code == Some(QUOTA_EXCEEDED);
+        let (overran, out_of_work) =
+            told(&self.port, if job_ended { Duration::ZERO } else { HEARD });
         let end = End {
             overran,
             // A job whose work passed is ended by Windows with this code, and says nothing on its port.
-            out_of_work: out_of_work || code == Some(NOT_ENOUGH_QUOTA),
+            out_of_work: out_of_work || code == Some(QUOTA_EXCEEDED),
             ending: if ended_here {
                 Ending::Here
             } else {
