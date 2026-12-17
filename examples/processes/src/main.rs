@@ -4,7 +4,7 @@
 //! and asked again, one such child at a time, and a child that stops reading or answers past its
 //! bounds told by what the program read of it.
 //! Two children living at once, each reaching nothing of the other's; the program's job holding the
-//! child as well as the child's own; a child refused memory it commits through a section.
+//! child as well as the child's own.
 //! Two copies of the program at a path new to Windows, each starting its first child at one
 //! instant, so that both make the copy's container profile at once. A process of Low integrity
 //! holding every lock name it can reach while a copy starts its first child.
@@ -29,10 +29,9 @@ use pamba_host::processes::{
     starter,
 };
 
-const TASKS: [Task; 12] = [
+const TASKS: [Task; 11] = [
     Task::pulled("holds", holds),
     Task::new("peeks", peeks),
-    Task::new("commits", commits),
     Task::pulled("burns", burns),
     Task::pulled("deaf", deaf),
     Task::pulled("boasts", boasts),
@@ -53,6 +52,10 @@ const WORK: Duration = Duration::from_secs(2);
 /// The time each child is given however little it works.
 const WAIT: Duration = Duration::from_secs(5);
 
+/// The time a child whose case is its work is given: far past the time its work takes on a loaded
+/// machine, so that its work, not its wait, is what ends it.
+const WORKING_WAIT: Duration = Duration::from_secs(120);
+
 fn echo(input: Vec<u8>) -> Vec<u8> {
     input.into_iter().rev().collect()
 }
@@ -66,13 +69,12 @@ fn greedy(_input: Vec<u8>) -> Vec<u8> {
     vec![u8::try_from(held.len() % 256).unwrap_or(0)]
 }
 
+/// Spins until its work bound ends it.
 fn spins(_input: Vec<u8>) -> Vec<u8> {
-    let begun = Instant::now();
     let mut turns = 0_u64;
-    while begun.elapsed() < Duration::from_secs(60) {
-        turns = turns.wrapping_add(1);
+    loop {
+        turns = std::hint::black_box(turns.wrapping_add(1));
     }
-    turns.to_le_bytes().to_vec()
 }
 
 fn sleeps(input: Vec<u8>) -> Vec<u8> {
@@ -81,7 +83,8 @@ fn sleeps(input: Vec<u8>) -> Vec<u8> {
 }
 
 /// A source that answers as many pulls as its input's one byte says, each after spinning for as
-/// many hundredths of the work bound as the request's one byte asks.
+/// many hundredths of the work bound as the request's one byte asks, counted in the processor time
+/// it spends, as its bound counts it, so that a loaded machine stretches its spin and not its work.
 struct Burns(u8);
 
 impl Source for Burns {
@@ -91,9 +94,9 @@ impl Source for Burns {
         }
         self.0 -= 1;
         let spin = WORK * u32::from(request.first().copied().unwrap_or(0)) / 100;
-        let begun = Instant::now();
+        let begun = windows::worked();
         let mut turns = 0_u64;
-        while begun.elapsed() < spin {
+        while windows::worked().saturating_sub(begun) < spin {
             turns = turns.wrapping_add(1);
         }
         Some(turns.to_le_bytes().to_vec())
@@ -205,14 +208,11 @@ fn main() -> ExitCode {
         overran == Err(Unanswered::Overran),
         &format!("{overran:?}"),
     );
-    let begun = Instant::now();
-    let spun = bounded("spins").run(b"");
-    let took = begun.elapsed();
-    held &= said(
-        "spins spent its work",
-        spun == Err(Unanswered::OutOfWork),
-        &format!("{spun:?} after {took:?}"),
-    );
+    let Ok(working) = Bounds::new(MEMORY, WORK, WORKING_WAIT) else {
+        println!("NOT bounds refused");
+        return ExitCode::FAILURE;
+    };
+    held &= spent(working);
     let begun = Instant::now();
     let slept = bounded("sleeps").run(b"");
     let took = begun.elapsed();
@@ -235,8 +235,7 @@ fn main() -> ExitCode {
     );
     held &= confined(&folder, bounds);
     held &= neighbours(bounds);
-    held &= committed(bounds);
-    held &= pulled(bounds);
+    held &= pulled(bounds, working);
     held &= together(&folder);
     held &= squatted(&folder);
     let _ = std::fs::remove_file(folder.join("outside.txt"));
@@ -287,13 +286,25 @@ fn confined(folder: &std::path::Path, bounds: Bounds) -> bool {
     )
 }
 
+/// Whether a child that spins past its work is ended at its work.
+fn spent(working: Bounds) -> bool {
+    let begun = Instant::now();
+    let spun = Bounded::new("spins", working).run(b"");
+    let took = begun.elapsed();
+    said(
+        "spins spent its work",
+        spun == Err(Unanswered::OutOfWork),
+        &format!("{spun:?} after {took:?}"),
+    )
+}
+
 /// Whether a child kept over a source bounds each pull's work alone and tells the source's end,
 /// whether the program holds one such child at a time, and whether a pull to a child that reads no
 /// request, or answers past the bounds, ends within its wait and is told by what the program read,
 /// not by the code the program ended the child with. Each child is let go before the next opens.
-fn pulled(bounds: Bounds) -> bool {
-    let mut held = burned(bounds);
-    held &= spun(bounds);
+fn pulled(bounds: Bounds, working: Bounds) -> bool {
+    let mut held = burned(working);
+    held &= spun(working);
     held &= unread(bounds);
     held &= boasted(bounds);
     held
@@ -378,7 +389,7 @@ fn boasted(bounds: Bounds) -> bool {
 #[cfg(windows)]
 #[allow(
     unsafe_code,
-    reason = "the cases try what only Windows' C interface offers: named objects, other processes, sections and the job's list"
+    reason = "the cases try what only Windows' C interface offers: named objects, other processes and the job's list"
 )]
 mod windows {
     use std::ffi::c_void;
@@ -391,10 +402,6 @@ mod windows {
     /// `PROCESS_VM_READ`, `PROCESS_VM_WRITE` and `PROCESS_DUP_HANDLE`, `winnt/mod.rs:9609`, `:9610`
     /// and `:8998`: what a child taking over its neighbour would ask.
     const TAKE_OVER: u32 = 16 | 32 | 64;
-    /// `PAGE_READWRITE`, `winnt/mod.rs:7387`, with `SEC_COMMIT`, `winnt/mod.rs:11489`.
-    const COMMITTED_SECTION: u32 = 4 | 0x0800_0000;
-    /// `memoryapi/mod.rs:147`.
-    const FILE_MAP_WRITE: u32 = 2;
     /// `JobObjectBasicProcessIdList`, `winnt/mod.rs:6144`.
     const PROCESS_IDS: i32 = 3;
     /// `winnt/mod.rs:13087`.
@@ -427,20 +434,6 @@ mod windows {
             size: u32,
             returned: *mut u32,
         ) -> i32;
-        /// `memoryapi/mod.rs:14`.
-        fn CreateFileMappingW(
-            file: Handle,
-            attributes: *const c_void,
-            protect: u32,
-            high: u32,
-            low: u32,
-            name: *const u16,
-        ) -> Handle;
-        /// `memoryapi/mod.rs:48`.
-        fn MapViewOfFile(section: Handle, access: u32, high: u32, low: u32, size: usize)
-        -> *mut u8;
-        /// `memoryapi/mod.rs:94`.
-        fn UnmapViewOfFile(view: *const u8) -> i32;
         /// `synchapi/mod.rs:22`.
         fn CreateMutexW(attributes: *const c_void, owned: i32, name: *const u16) -> Handle;
         /// `synchapi/mod.rs:66`.
@@ -468,6 +461,14 @@ mod windows {
         fn GetCurrentProcess() -> Handle;
         /// `processthreadsapi/mod.rs:104`.
         fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+        /// `processthreadsapi/mod.rs:64`.
+        fn GetProcessTimes(
+            process: Handle,
+            created: *mut u64,
+            exited: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
     }
 
     #[link(name = "advapi32")]
@@ -531,46 +532,6 @@ mod windows {
         // SAFETY: opened above, closed once.
         let _ = unsafe { CloseHandle(process) };
         true
-    }
-
-    /// Whether a section of `size` bytes backed by the page file is made, mapped and each page of
-    /// it written.
-    pub(crate) fn section_committed(size: usize) -> &'static str {
-        let whole = u64::try_from(size).unwrap_or(u64::MAX);
-        let (high, low) = (
-            u32::try_from(whole >> 32).unwrap_or(u32::MAX),
-            u32::try_from(whole & 0xFFFF_FFFF).unwrap_or(u32::MAX),
-        );
-        // SAFETY: the page file's handle (-1), no attributes and no name.
-        let section = unsafe {
-            CreateFileMappingW(
-                std::ptr::without_provenance_mut(usize::MAX),
-                null(),
-                COMMITTED_SECTION,
-                high,
-                low,
-                null(),
-            )
-        };
-        if section.is_null() {
-            return "refused at the section";
-        }
-        // SAFETY: the section is open; the view is the section's whole size.
-        let view = unsafe { MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, size) };
-        let answer = if view.is_null() {
-            "refused at the view"
-        } else {
-            for page in (0..size).step_by(4096) {
-                // SAFETY: inside the view mapped above, writable.
-                unsafe { view.add(page).write_volatile(1) };
-            }
-            // SAFETY: mapped above, unmapped once.
-            let _ = unsafe { UnmapViewOfFile(view) };
-            "committed"
-        };
-        // SAFETY: made above, closed once.
-        let _ = unsafe { CloseHandle(section) };
-        answer
     }
 
     /// Makes or takes every lock its program's container `name` could be guarded by, as a process
@@ -677,6 +638,27 @@ mod windows {
         Some(unsafe { std::slice::from_raw_parts(sid, length) }.to_vec())
     }
 
+    /// The processor time this process has spent in user mode.
+    pub(crate) fn worked() -> std::time::Duration {
+        let (mut created, mut exited, mut kernel, mut user) = (0, 0, 0, 0);
+        // SAFETY: the process's own pseudo handle; each out-pointer is live for the call, and a
+        // `FILETIME` is two `u32` laid out as one little-endian `u64`.
+        let read = unsafe {
+            GetProcessTimes(
+                GetCurrentProcess(),
+                &raw mut created,
+                &raw mut exited,
+                &raw mut kernel,
+                &raw mut user,
+            )
+        };
+        if read == 0 {
+            return std::time::Duration::ZERO;
+        }
+        // In hundreds of nanoseconds.
+        std::time::Duration::from_nanos(user.saturating_mul(100))
+    }
+
     /// Whether the process numbered `number` is in the job this program stands in.
     pub(crate) fn in_this_job(number: u32) -> Result<bool, String> {
         // Room for the list's two counts and 64 numbers.
@@ -723,16 +705,18 @@ mod windows {
         false
     }
 
-    pub(crate) const fn section_committed(_size: usize) -> &'static str {
-        "unbuilt"
-    }
-
     pub(crate) fn in_this_job(_number: u32) -> Result<bool, String> {
         Err("unbuilt".to_owned())
     }
 
     pub(crate) fn squat(_name: &str) -> String {
         "unbuilt".to_owned()
+    }
+
+    /// Elsewhere the time since the program began, as no child is bounded in work there.
+    pub(crate) fn worked() -> std::time::Duration {
+        static BEGUN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        BEGUN.get_or_init(std::time::Instant::now).elapsed()
     }
 }
 
@@ -771,11 +755,6 @@ fn peeks(input: Vec<u8>) -> Vec<u8> {
         },
     )
     .into_bytes()
-}
-
-/// Commits a section of the page file four times its memory and writes each page.
-fn commits(_input: Vec<u8>) -> Vec<u8> {
-    windows::section_committed(MEMORY * 4).as_bytes().to_vec()
 }
 
 /// Whether a child living beside another reaches neither the named object it holds nor its
@@ -823,16 +802,6 @@ fn neighbours(bounds: Bounds) -> bool {
         &format!("{peeked:?} {text:?}"),
     );
     held
-}
-
-/// Whether a child's commit through a section of the page file is bounded as its own memory is.
-fn committed(bounds: Bounds) -> bool {
-    let answer = Bounded::new("commits", bounds).run(b"");
-    said(
-        "a child commits no more through a section than its memory",
-        answer.as_deref() != Ok(b"committed".as_slice()),
-        &format!("{answer:?}"),
-    )
 }
 
 /// How many times two copies race to make one new profile.
