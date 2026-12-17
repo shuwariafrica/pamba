@@ -360,25 +360,36 @@ fn doors(folder: &Path, me: &Path) -> bool {
 /// whole.
 fn door_list(name_file: &Path) -> bool {
     let pipe = std::fs::read_to_string(name_file).unwrap_or_default();
-    let read = std::process::Command::new("powershell")
-        .args([
-            "-NoProfile",
-            "-Command",
-            &format!(
-                "(Get-Acl -LiteralPath '{pipe}').Access | ForEach-Object {{ \
-                 $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + $_.FileSystemRights }}"
-            ),
-        ])
-        .output()
-        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
-    let entries: Vec<String> = read
-        .as_deref()
-        .unwrap_or_default()
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect();
+    // A read that comes back empty is made again a short while later, and what refused it kept.
+    let mut entries = Vec::new();
+    let mut refusal = String::new();
+    for _ in 0..10 {
+        let read = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                &format!(
+                    "(Get-Acl -LiteralPath '{pipe}').Access | ForEach-Object {{ \
+                     $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + $_.FileSystemRights }}"
+                ),
+            ])
+            .output();
+        if let Ok(output) = read {
+            entries = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.len() > 2)
+                .map(str::to_owned)
+                .collect();
+            String::from_utf8_lossy(&output.stderr)
+                .trim()
+                .clone_into(&mut refusal);
+        }
+        if !entries.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(300));
+    }
     let her = std::env::var("USERNAME").unwrap_or_default();
     said(
         "the door's list names her and the system alone, each allowed whole",
@@ -392,7 +403,7 @@ fn door_list(name_file: &Path) -> bool {
             && entries
                 .iter()
                 .any(|entry| !her.is_empty() && entry.contains(&format!("\\{her}|"))),
-        &format!("{entries:?}"),
+        &format!("{entries:?} {refusal:?}"),
     )
 }
 
