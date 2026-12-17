@@ -1079,6 +1079,88 @@ pub fn end_with_this_one() -> Result<(), Unjoined> {
     }
 }
 
+/// The step of forgetting the program's profiles that the platform refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForgetStep {
+    /// The program's own path was not read.
+    Named,
+    /// The lock a profile is made and forgotten under was not taken.
+    Locked,
+    /// The profile was not deleted.
+    Deleted,
+    /// This platform has no side to forget them.
+    Unbuilt,
+}
+
+/// Why the program's profiles were not all forgotten: the first step the platform refused, with
+/// its code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unforgotten {
+    /// What was refused.
+    pub step: ForgetStep,
+    /// The platform's code for it.
+    pub code: i32,
+}
+
+impl fmt::Display for Unforgotten {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let step = match self.step {
+            ForgetStep::Named => "found, as the program's path was not read",
+            ForgetStep::Locked => "locked",
+            ForgetStep::Deleted => "deleted",
+            ForgetStep::Unbuilt => "found on this platform",
+        };
+        write!(
+            formatter,
+            "a profile of the program's bounded children could not be {step} ({:#010x})",
+            self.code
+        )
+    }
+}
+
+impl Error for Unforgotten {}
+
+/// Deletes what the platform keeps for the program's bounded children: on Windows, the profile of
+/// each of its app containers, with its folder and key. A bounded child started later makes its
+/// profile again. The profiles are those of the program at this executable's path: a copy of it
+/// elsewhere forgets its own.
+///
+/// # Errors
+///
+/// [`Unforgotten`] for the first profile the platform refused, after every one was tried. After
+/// [`ForgetStep::Deleted`] what that profile holds is undetermined, and a second call completes it.
+/// A bounded child is refused, as is a platform with no side for it.
+pub fn forget_profiles() -> Result<(), Unforgotten> {
+    #[cfg(windows)]
+    {
+        windows::forget_profiles()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Unforgotten {
+            step: ForgetStep::Unbuilt,
+            code: 0,
+        })
+    }
+}
+
+/// Forgets the profile of each of the program's slots, whatever the one before it answered, so that
+/// one refusal leaves no other profile standing; the first refusal.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side forgets the profiles, and the rule is tested on every platform"
+    )
+)]
+fn each_forgotten(
+    mut forget: impl FnMut(usize) -> Result<(), Unforgotten>,
+) -> Result<(), Unforgotten> {
+    (0..MOST_CHILDREN)
+        .map(&mut forget)
+        .fold(Ok(()), Result::and)
+}
+
 /// Whether a process started outside the program's job may wait on the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Waits {
@@ -1237,9 +1319,10 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        Bounds, Children, ENDED, End, Ending, Exchange, Frame, MOST_CHILDREN, Room, Routed, Source,
-        StartStep, Stop, Task, Unanswered, Unbounded, exchange, quoted, read_answer, read_frame,
-        routed, serve_pulls, verdict, waits_on, waits_on_argument, write_framed,
+        Bounds, Children, ENDED, End, Ending, Exchange, ForgetStep, Frame, MOST_CHILDREN, Room,
+        Routed, Source, StartStep, Stop, Task, Unanswered, Unbounded, Unforgotten, each_forgotten,
+        exchange, quoted, read_answer, read_frame, routed, serve_pulls, verdict, waits_on,
+        waits_on_argument, write_framed,
     };
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -1731,5 +1814,26 @@ mod tests {
             read_frame(Trickle(&whole[..]), 300),
             Ok(Frame::Body(body.to_vec()))
         );
+    }
+
+    #[test]
+    fn every_slot_is_forgotten_past_a_refusal_and_the_first_refusal_answered() {
+        let refused = |slot: usize| Unforgotten {
+            step: ForgetStep::Deleted,
+            code: i32::try_from(slot).unwrap_or(-1) + 1,
+        };
+        let mut tried = Vec::new();
+        let answer = each_forgotten(|slot| {
+            tried.push(slot);
+            Err(refused(slot))
+        });
+        assert_eq!(tried, (0..MOST_CHILDREN).collect::<Vec<_>>());
+        assert_eq!(answer, Err(refused(0)));
+        let mut tried = 0;
+        let answer = each_forgotten(|_| {
+            tried += 1;
+            Ok(())
+        });
+        assert_eq!((tried, answer), (MOST_CHILDREN, Ok(())));
     }
 }

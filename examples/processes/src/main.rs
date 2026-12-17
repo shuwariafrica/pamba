@@ -4,7 +4,8 @@
 //! and asked again, one such child at a time, and a child that stops reading or answers past its
 //! bounds told by what the program read of it.
 //! Two children living at once, each reaching nothing of the other's; the program's job holding the
-//! child as well as the child's own.
+//! child as well as the child's own. The program's profiles forgotten, each container's folder
+//! gone, and a child started after it answering.
 //! Two copies of the program at a path new to Windows, each starting its first child at one
 //! instant, so that both make the copy's container profile at once. A process of Low integrity
 //! holding every lock name it can reach while a copy starts its first child.
@@ -25,8 +26,8 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pamba_host::processes::{
-    Bounded, Bounds, Source, Task, Unanswered, Waits, end_with_this_one, serve, start_outside,
-    starter,
+    Bounded, Bounds, Source, Task, Unanswered, Waits, end_with_this_one, forget_profiles, serve,
+    start_outside, starter,
 };
 
 const TASKS: [Task; 11] = [
@@ -235,6 +236,7 @@ fn main() -> ExitCode {
     );
     held &= confined(&folder, bounds);
     held &= neighbours(bounds);
+    held &= forgotten(bounds);
     held &= pulled(bounds, working);
     held &= together(&folder);
     held &= squatted(&folder);
@@ -804,6 +806,61 @@ fn neighbours(bounds: Bounds) -> bool {
     held
 }
 
+/// How many children the program holds at once, as `pamba-host` bounds them: one container each.
+const SLOTS: usize = 2;
+
+/// Whether, with a profile made for each of the program's containers, forgetting them answers, the
+/// folder Windows keeps for each is gone, and a child started after it answers.
+fn forgotten(bounds: Bounds) -> bool {
+    let folders = std::env::var_os("LOCALAPPDATA")
+        .ok_or_else(|| "no LOCALAPPDATA".to_owned())
+        .and_then(|data| {
+            std::env::current_exe()
+                .and_then(std::fs::canonicalize)
+                .map(|program| {
+                    (0..SLOTS)
+                        .map(|slot| {
+                            PathBuf::from(&data)
+                                .join("Packages")
+                                .join(container_name(&program, slot))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .map_err(|error| error.to_string())
+        });
+    let Ok(folders) = folders else {
+        return said(
+            "the program's containers' folders",
+            false,
+            &format!("{folders:?}"),
+        );
+    };
+    let standing = |folders: &[PathBuf]| folders.iter().filter(|folder| folder.is_dir()).count();
+    let mut held = said(
+        "each of the program's containers has its folder",
+        standing(&folders) == SLOTS,
+        &format!("{folders:?}"),
+    );
+    let forgot = forget_profiles();
+    held &= said(
+        "the program's profiles are forgotten",
+        forgot.is_ok(),
+        &format!("{forgot:?}"),
+    );
+    held &= said(
+        "no container of the program's keeps its folder",
+        standing(&folders) == 0,
+        &format!("{} of {SLOTS} stand", standing(&folders)),
+    );
+    let answered = Bounded::new("echo", bounds).run(b"abc");
+    held &= said(
+        "a child started after its profile was forgotten answers",
+        answered.as_deref() == Ok(b"cba".as_slice()),
+        &format!("{answered:?}"),
+    );
+    held
+}
+
 /// How many times two copies race to make one new profile.
 const RACES: u32 = 3;
 
@@ -915,7 +972,7 @@ fn squatted_start(folder: &std::path::Path) -> Result<(String, String), String> 
     let squatting = low.join("processes.exe");
     std::fs::copy(&copy, &squatting).map_err(|error| error.to_string())?;
     let name = std::fs::canonicalize(&copy)
-        .map(|program| container_name(&program))
+        .map(|program| container_name(&program, 0))
         .map_err(|error| error.to_string())?;
     let labelled = Command::new("icacls")
         .arg(&squatting)
@@ -967,9 +1024,9 @@ fn squat(name: Option<std::ffi::OsString>) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The name of the container of `program`'s first slot, as `pamba-host` forms it: FNV-1a 64 over
-/// the path's UTF-16 units.
-fn container_name(program: &std::path::Path) -> String {
+/// The name of the container of `program`'s `slot`, as `pamba-host` forms it: FNV-1a 64 over the
+/// path's UTF-16 units.
+fn container_name(program: &std::path::Path, slot: usize) -> String {
     #[cfg(windows)]
     let units: Vec<u16> =
         std::os::windows::ffi::OsStrExt::encode_wide(program.as_os_str()).collect();
@@ -980,7 +1037,7 @@ fn container_name(program: &std::path::Path) -> String {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
-    format!("Pamba.Bounded.{hash:016x}.0")
+    format!("Pamba.Bounded.{hash:016x}.{slot}")
 }
 
 /// The start outside: waits for the program that started it, then writes what it saw.

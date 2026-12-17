@@ -22,8 +22,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    Bounds, End, Ending, Exchange, Frame, JobStep, StartStep, Stop, Unanswered, Unjoined,
-    Unstarted, Waits, quoted, read_answer, verdict, waits_on_argument,
+    Bounds, End, Ending, Exchange, ForgetStep, Frame, JobStep, StartStep, Stop, Unanswered,
+    Unforgotten, Unjoined, Unstarted, Waits, quoted, read_answer, verdict, waits_on_argument,
 };
 
 type Handle = *mut c_void;
@@ -403,6 +403,8 @@ unsafe extern "system" {
         count: u32,
         sid: *mut *mut c_void,
     ) -> i32;
+    /// `userenv/mod.rs:7`.
+    fn DeleteAppContainerProfile(name: *const u16) -> i32;
     /// `userenv/mod.rs:32`.
     fn GetAppContainerFolderPath(sid: *const u16, path: *mut *mut u16) -> i32;
 }
@@ -643,6 +645,34 @@ impl Container {
         let _ = unsafe { LocalFree(text.cast()) };
         Ok(owned)
     }
+}
+
+pub(super) fn forget_profiles() -> Result<(), Unforgotten> {
+    let named = |error: io::Error| Unforgotten {
+        step: ForgetStep::Named,
+        code: io_code(&error),
+    };
+    let program = std::fs::canonicalize(std::env::current_exe().map_err(named)?).map_err(named)?;
+    super::each_forgotten(|slot| forget(&container_name(&program, slot)))
+}
+
+/// Deletes the profile of the container `name`, under the lock it is made under, so that no making
+/// is cut through.
+fn forget(name: &str) -> Result<(), Unforgotten> {
+    let _making = Making::taken(name).map_err(|code| Unforgotten {
+        step: ForgetStep::Locked,
+        code,
+    })?;
+    let name = wide(OsStr::new(name));
+    // SAFETY: the name is nul-ended and lives for the call.
+    let deleted = unsafe { DeleteAppContainerProfile(name.as_ptr()) };
+    if deleted < 0 {
+        return Err(Unforgotten {
+            step: ForgetStep::Deleted,
+            code: deleted,
+        });
+    }
+    Ok(())
 }
 
 /// One making of a container's profile at a time, across every thread and process of the user's

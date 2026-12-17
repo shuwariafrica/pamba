@@ -5,6 +5,11 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.8
+
+- `pamba_host::processes::forget_profiles` deletes the profiles Windows keeps for the program's
+  bounded children; `Unforgotten` says which step was refused.
+
 ## 0.5.0-alpha.7
 
 - `pamba::Voice::read` reads an Ogg Opus voice note from bytes and refuses one it cannot play with
