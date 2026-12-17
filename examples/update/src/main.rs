@@ -3,7 +3,8 @@
 //! start answered within its bound and one ended at it; a start watched to its first act, to its
 //! end before it, and past its wait; a file replaced while a reader holds it, and a folder kept to
 //! her; a door knocked at by another copy; her places, her Start entry and her registry; a process
-//! waited on to its end. Each verdict is a line on standard output, and the program exits with 0
+//! waited on to its end; a progress dialog shown while its work runs and closed at its end, which
+//! the build's windowless manifest lets Windows show. Each verdict is a line on standard output, and the program exits with 0
 //! where every one is as named.
 //!
 //! ```text
@@ -18,7 +19,7 @@ use std::time::Duration;
 use pamba_host::door::{self, Door, Foreground};
 use pamba_host::processes::{self, Answer, FirstAct};
 use pamba_host::registry::{self, Value};
-use pamba_host::{files, places, trust};
+use pamba_host::{dialog, files, places, trust};
 
 /// The variable a watched start hands its event in.
 const STARTED: &str = "PAMBA_UPDATE_STARTED";
@@ -66,6 +67,7 @@ fn main() -> ExitCode {
     held &= placed(&folder, &me);
     held &= registered(&me);
     held &= waited(&me);
+    held &= shown();
     if held {
         ExitCode::SUCCESS
     } else {
@@ -438,5 +440,27 @@ fn waited(me: &Path) -> bool {
         "a process is waited on to its end; one that does not stand has ended; one still running has not",
         ended && gone && !not_yet,
         &format!("{ended} {gone} {not_yet}"),
+    )
+}
+
+fn shown() -> bool {
+    let told = dialog::Told {
+        title: "Update example",
+        instruction: Some("Working"),
+        words: "Three seconds of work, then the dialog closes.",
+        tone: dialog::Tone::Plain,
+        press: dialog::Press::Close,
+    };
+    let progressed = dialog::progress(&told, |progress| {
+        for step in 1..=30 {
+            std::thread::sleep(Duration::from_millis(100));
+            progress.set(step * 1000 / 30);
+        }
+        progress.asked_to_stop()
+    });
+    said(
+        "a progress dialog is shown while its work runs, and closes at its end",
+        progressed.unshown.is_none() && !progressed.value,
+        &format!("{progressed:?}"),
     )
 }

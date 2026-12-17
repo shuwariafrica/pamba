@@ -30,6 +30,8 @@ so. -->
 - `pamba_host::registry` keeps values under her own hive, and `registry::name_activator` names
   the program Windows starts for a notification.
 - `WindowHandle::close_as_she_does` asks a window to close as her own close does.
+- `pamba_windows_build::windowless` marks a program with no window, such as a launcher or a setup,
+  to load Windows' Common Controls 6, which its task dialog needs.
 
 ## 0.5.0-alpha.7
 

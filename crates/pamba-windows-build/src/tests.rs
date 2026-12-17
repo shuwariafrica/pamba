@@ -805,3 +805,26 @@ fn the_folder_beside_the_executable_is_found_from_either_form_cargo_gives_out_di
     let other = root.join("profiling").join("counter").join("out");
     assert_eq!(beside_executable(&other), None);
 }
+
+#[test]
+fn a_windowless_program_asks_common_controls_6_alone_and_has_it_embedded() {
+    let build = Build::new();
+    let directives = windowless_directives(&build.vars("windows")).unwrap();
+    let manifest = build.out.join("windowless.manifest");
+    assert_eq!(
+        directives,
+        link_args(Toolchain::Msvc, &manifest).to_vec(),
+        "the linker is not told to embed the windowless manifest"
+    );
+    let written = fs::read_to_string(&manifest).unwrap();
+    assert_eq!(written.matches(COMMON_CONTROLS).count(), 1);
+    assert!(!written.contains(SELF_CONTAINED_MARK));
+    assert_eq!(
+        names(&build.out),
+        BTreeSet::from(["windowless.manifest".to_owned()])
+    );
+    assert_eq!(
+        windowless_directives(&build.vars("linux")).unwrap(),
+        Vec::<String>::new()
+    );
+}
