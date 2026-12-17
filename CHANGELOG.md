@@ -13,6 +13,12 @@ so. -->
 - `Flow::gaps` sets the room between a flow's parts, and `FlowPart::alone` stands a part on a row
   of its own.
 - `pamba::lay` breaks measured parts into rows for a platform's panel.
+- `attach_files` shows Windows' open dialog for choosing any number of files and answers each as
+  a `pamba::Attachment`, reading none of them.
+- `pamba::Attachment` holds a file's name, `Media` by its name, size and `Kept` place; `Kept::open`
+  opens it to send, or says `Unkept::Gone` or `Unkept::Changed`.
+- `pamba_host::files::standing` reads a file's `Identity` and size without fetching a cloud
+  placeholder.
 
 ## 0.5.0-alpha.8
 

@@ -9,6 +9,61 @@ use crate::Refused;
 #[cfg(windows)]
 pub(crate) mod windows;
 
+/// What tells a file from every other on the computer, and from itself before its last write: the
+/// serial number of its volume, its number on that volume, and when it was last written, in the
+/// platform's own units (100 ns since 1601 on Windows, nanoseconds since 1970 elsewhere). Where a
+/// volume numbers no file 128 bits wide, as FAT32 and some network shares do not, `volume` and
+/// `file` are 0, and the time alone tells the file from itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Identity {
+    pub volume: u64,
+    pub file: u128,
+    pub written: i64,
+}
+
+/// A file as it stands: its [`Identity`] and its length in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Standing {
+    pub identity: Identity,
+    pub size: u64,
+}
+
+/// How `file` stands, read without reading any of it. On Windows it is read from a handle opened
+/// for the file's attributes alone and asking no cloud provider to fetch it, so a file a sync
+/// client keeps as a placeholder is not downloaded.
+///
+/// # Errors
+///
+/// What the platform answered to the open or the read; [`io::ErrorKind::Unsupported`] on a
+/// platform with neither Windows' nor Unix's reading.
+pub fn standing(file: &Path) -> io::Result<Standing> {
+    #[cfg(windows)]
+    {
+        windows::standing(file)
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        let found = std::fs::metadata(file)?;
+        Ok(Standing {
+            identity: Identity {
+                volume: found.dev(),
+                file: u128::from(found.ino()),
+                written: found
+                    .mtime()
+                    .saturating_mul(1_000_000_000)
+                    .saturating_add(found.mtime_nsec()),
+            },
+            size: found.len(),
+        })
+    }
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = file;
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
 /// Moves `new` over `over` in one step: a reader opening `over` meanwhile finds the old file or the
 /// new one, never no file, and a reader holding the old file open keeps reading it. Both stand on
 /// one volume.

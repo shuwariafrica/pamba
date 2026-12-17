@@ -22,6 +22,9 @@
 //! confined child of the program where [`Picture::decode_confined`] asks; [`TASKS`] are what that
 //! child answers.
 //!
+//! An [`Attachment`] is a file attached to a draft, read nothing of until [`Kept::open`] opens it
+//! to send it.
+//!
 //! [`lay`] breaks a flow's parts into rows by the widths a platform measured, for that platform's
 //! panel to place.
 //!
@@ -29,6 +32,7 @@
 
 #![forbid(unsafe_code)]
 
+mod attach;
 mod child;
 mod files;
 mod flow;
@@ -42,10 +46,12 @@ mod program;
 mod run;
 mod voice;
 
+pub use attach::{Attachment, Kept, Media, Reopened, Unattached, Unkept};
 pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use flow::{Gaps, Laid, Measured, lay};
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
+pub use pamba_host::files::Identity;
 pub use performer::{Performer, Running};
 pub use picture::{ConfinedFrames, Fit, Format, Frame, Frames, Header, Picture, Undecoded};
 pub use places::{

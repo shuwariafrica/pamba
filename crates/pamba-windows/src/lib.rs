@@ -80,7 +80,7 @@ pub use document::{
     Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
     Stage, Unprinted, Unshown, document, print,
 };
-pub use files::{open_file, save_file};
+pub use files::{attach_files, open_file, save_file};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{Caret, Nameable, focus, focus_with};
