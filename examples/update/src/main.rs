@@ -1,14 +1,19 @@
 //! The calls an update, its launcher and its setup make, each tried on the platform: a signed
 //! file's signature read and an unsigned one's; a file mapped as an image and a text refused; a
 //! start answered within its bound and one ended at it; a start watched to its first act, to its
-//! end before it, and past its wait; a file replaced while a reader holds it, and a folder kept to
-//! her; a door knocked at by another copy; her places, her Start entry and her registry; a process
-//! waited on to its end; a progress dialog shown while its work runs and closed at its end, which
-//! the build's windowless manifest lets Windows show. Each verdict is a line on standard output, and the program exits with 0
-//! where every one is as named.
+//! end before it, and past its wait, and passing no handle of this program's but its own event; a
+//! file replaced while a reader holds it, and a folder kept to her; a door knocked at by another
+//! copy, whose list names her and the system alone; her places, her Start entry and her registry;
+//! a process waited on to its end; a progress dialog shown while its work runs and closed at its
+//! end, which the build's windowless manifest lets Windows show. Each verdict is a line on standard
+//! output, and the program exits with 0 where every one is as named.
+//!
+//! With `tell` after a log's path it shows Windows' task dialog until she presses OK, and writes to
+//! the log how long it stood.
 //!
 //! ```text
 //! update <folder> <signed file>
+//! update <log> tell
 //! ```
 
 use std::ffi::OsStr;
@@ -45,13 +50,18 @@ fn main() -> ExitCode {
         Some("exit7") => return ExitCode::from(7),
         Some("act") => return act(arguments.next().map(PathBuf::from)),
         Some("knock") => return knock(arguments.next().map(PathBuf::from)),
+        Some("alone") => return alone(&arguments.collect::<Vec<_>>()),
         _ => {}
     }
-    let folder = PathBuf::from(first);
-    let Some(signed) = arguments.next().map(PathBuf::from) else {
+    let Some(second) = arguments.next() else {
         println!("usage: update <folder> <signed file>");
         return ExitCode::from(2);
     };
+    if second == "tell" {
+        return tell(&PathBuf::from(first));
+    }
+    let folder = PathBuf::from(first);
+    let signed = PathBuf::from(second);
     let Ok(me) = std::env::current_exe() else {
         println!("NOT this program's path read");
         return ExitCode::FAILURE;
@@ -190,7 +200,58 @@ fn watched(folder: &Path, me: &Path) -> bool {
         loading == Ok(FirstAct::StillLoading),
         &format!("{loading:?}"),
     );
-    held
+    held & passed_alone(folder, me)
+}
+
+/// A handle this process made inheritable reaches no watched start: the start passes its own
+/// event alone.
+fn passed_alone(folder: &Path, me: &Path) -> bool {
+    let told = folder.join("alone.txt");
+    let _ = std::fs::remove_file(&told);
+    let name = format!(r"Local\PambaUpdateAlone{}", std::process::id());
+    let Some(event) = marks::Event::inheritable(&name) else {
+        return said("an inheritable event is made", false, "refused");
+    };
+    let value = event.value().to_string();
+    let ended = processes::start_watched(
+        me,
+        &[
+            OsStr::new("alone"),
+            told.as_os_str(),
+            OsStr::new(&name),
+            OsStr::new(&value),
+        ],
+        folder,
+        OsStr::new(STARTED),
+        &[],
+    )
+    .map(|watched| watched.first_act(Duration::from_secs(30)));
+    let found = std::fs::read_to_string(&told).unwrap_or_default();
+    said(
+        "a watched start holds no other handle this program made inheritable",
+        ended == Ok(FirstAct::Exited(0)) && found == "not passed",
+        &format!("{ended:?} {found:?}"),
+    )
+}
+
+/// A watched start's side: whether the value its starter names is the starter's event, by name.
+fn alone(arguments: &[std::ffi::OsString]) -> ExitCode {
+    let [told, name, value] = arguments else {
+        return ExitCode::from(2);
+    };
+    let Some(value) = value.to_str().and_then(|value| value.parse::<usize>().ok()) else {
+        return ExitCode::from(2);
+    };
+    let word = match marks::is_event(value, &name.to_string_lossy()) {
+        Some(true) => "passed",
+        Some(false) => "not passed",
+        None => "no event",
+    };
+    if std::fs::write(told, word).is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }
 
 /// A watched start's side: its first act, then what it finds of the two variables.
@@ -285,12 +346,53 @@ fn doors(folder: &Path, me: &Path) -> bool {
         .arg(&name_file)
         .output()
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
-    said(
+    let held = said(
         "another copy knocks, is answered, and hands the door's program the foreground or is refused it",
         knocked.as_ref().is_ok_and(|line| {
             line.starts_with("answered shown") && !line.contains("NotThisProgram")
         }),
         &format!("{knocked:?}"),
+    );
+    held & door_list(&name_file)
+}
+
+/// The door's list, as Windows reads it from outside: her and the system alone, each allowed
+/// whole.
+fn door_list(name_file: &Path) -> bool {
+    let pipe = std::fs::read_to_string(name_file).unwrap_or_default();
+    let read = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-Command",
+            &format!(
+                "(Get-Acl -LiteralPath '{pipe}').Access | ForEach-Object {{ \
+                 $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + $_.FileSystemRights }}"
+            ),
+        ])
+        .output()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    let entries: Vec<String> = read
+        .as_deref()
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let her = std::env::var("USERNAME").unwrap_or_default();
+    said(
+        "the door's list names her and the system alone, each allowed whole",
+        entries.len() == 2
+            && entries
+                .iter()
+                .all(|entry| entry.ends_with("|Allow|FullControl"))
+            && entries
+                .iter()
+                .any(|entry| entry.starts_with("NT AUTHORITY\\SYSTEM|"))
+            && entries
+                .iter()
+                .any(|entry| !her.is_empty() && entry.contains(&format!("\\{her}|"))),
+        &format!("{entries:?}"),
     )
 }
 
@@ -443,6 +545,25 @@ fn waited(me: &Path) -> bool {
     )
 }
 
+/// The dialog shown until she presses its one press: how long it stood is written to `log` when it
+/// closes, so the hand's press after its wait reads as a stand of at least that wait.
+fn tell(log: &Path) -> ExitCode {
+    let began = std::time::Instant::now();
+    let told = dialog::tell(&dialog::Told {
+        title: "Update example",
+        instruction: Some("The update is ready"),
+        words: "It takes its place when you next start the program.",
+        tone: dialog::Tone::Information,
+        press: dialog::Press::Ok,
+    });
+    let line = format!("told {told:?} after {} ms\n", began.elapsed().as_millis());
+    if std::fs::write(log, line).is_ok() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn shown() -> bool {
     let told = dialog::Told {
         title: "Update example",
@@ -463,4 +584,113 @@ fn shown() -> bool {
         progressed.unshown.is_none() && !progressed.value,
         &format!("{progressed:?}"),
     )
+}
+
+/// What the handle list's case needs of Windows beyond Pamba: an inheritable event made by name,
+/// and whether a handle value names the event of that name.
+#[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "Windows' calls for the case's own event, each named at its declaration"
+)]
+mod marks {
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+
+    #[repr(C)]
+    struct SecurityAttributes {
+        length: u32,
+        descriptor: *mut c_void,
+        inherit: i32,
+    }
+
+    /// `SYNCHRONIZE`: as little as opening an event by name needs.
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateEventW(
+            attributes: *const SecurityAttributes,
+            manual: i32,
+            initial: i32,
+            name: *const u16,
+        ) -> *mut c_void;
+        fn OpenEventW(access: u32, inherit: i32, name: *const u16) -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    #[link(name = "kernelbase", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn CompareObjectHandles(first: *mut c_void, second: *mut c_void) -> i32;
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// An event this process holds, made inheritable, closed when dropped.
+    pub(super) struct Event(*mut c_void);
+
+    impl Event {
+        pub(super) fn inheritable(name: &str) -> Option<Self> {
+            let attributes = SecurityAttributes {
+                length: u32::try_from(size_of::<SecurityAttributes>()).unwrap_or(u32::MAX),
+                descriptor: null_mut(),
+                inherit: 1,
+            };
+            let name = wide(name);
+            // SAFETY: the attributes and the name outlive the call; a null descriptor is the
+            // default one.
+            let made = unsafe { CreateEventW(&raw const attributes, 1, 0, name.as_ptr()) };
+            (!made.is_null()).then_some(Self(made))
+        }
+
+        pub(super) fn value(&self) -> usize {
+            self.0.addr()
+        }
+    }
+
+    impl Drop for Event {
+        fn drop(&mut self) {
+            // SAFETY: the handle is this value's own, closed once.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    /// Whether `value` names, in this process, the event called `name`; `None` where no event
+    /// of that name stands.
+    pub(super) fn is_event(value: usize, name: &str) -> Option<bool> {
+        let name = wide(name);
+        // SAFETY: the name outlives the call.
+        let opened = unsafe { OpenEventW(SYNCHRONIZE, 0, name.as_ptr()) };
+        if opened.is_null() {
+            return None;
+        }
+        // SAFETY: both are handle values; Windows answers false for one this process does not
+        // hold, and neither is used after.
+        let same = unsafe { CompareObjectHandles(null_mut::<c_void>().with_addr(value), opened) };
+        // SAFETY: `opened` is this function's own, closed once.
+        let _ = unsafe { CloseHandle(opened) };
+        Some(same != 0)
+    }
+}
+
+/// Off Windows the case has no event to make.
+#[cfg(not(windows))]
+mod marks {
+    pub(super) enum Event {}
+
+    impl Event {
+        pub(super) fn inheritable(_name: &str) -> Option<Self> {
+            None
+        }
+
+        pub(super) fn value(&self) -> usize {
+            match *self {}
+        }
+    }
+
+    pub(super) fn is_event(_value: usize, _name: &str) -> Option<bool> {
+        None
+    }
 }
