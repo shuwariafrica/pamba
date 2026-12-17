@@ -26,6 +26,8 @@
       file PATH       writes whether a file is at PATH, and its size
       fill N PATH     writes a file of N bytes at PATH
       picture NAME    writes the screen as <take>-NAME.png beside the answers
+      clip TEXT       puts TEXT on the clipboard as the whole of it
+      clipboard       writes the formats the clipboard holds, in Windows' order, and its text
 
 .PARAMETER Steps
     The file of steps, one to a line.
@@ -205,6 +207,12 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 try { $drawn.CopyFromScreen($screen.Left, $screen.Top, 0, 0, $shot.Size) } finally { $drawn.Dispose() }
                 $shot.Save("$take-$rest.png", [System.Drawing.Imaging.ImageFormat]::Png)
             } finally { $shot.Dispose() }
+        }
+        'clip' { [System.Windows.Forms.Clipboard]::SetText($rest) }
+        'clipboard' {
+            $held = [System.Windows.Forms.Clipboard]::GetDataObject()
+            $formats = if ($null -eq $held) { @() } else { $held.GetFormats($false) }
+            $answers.Add("clipboard: $($formats -join ', ') | `"$([System.Windows.Forms.Clipboard]::GetText())`"")
         }
         default { throw "a step this script does not know: $step" }
     }

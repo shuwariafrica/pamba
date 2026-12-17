@@ -9,9 +9,11 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use pamba::{Fit, Header, Picture, Undecoded};
+use pamba::{ConfinedFrames, Fit, Header, Picture, Undecoded};
 use windows_reactor::{
     Border, Brush, Button, Callback, Component, ComponentContext, ElementRef, Grid, GridLength,
     Image, IntoUnitCallback, KeyEventInfo, Orientation, RoutedCallback, ScrollView,
@@ -43,6 +45,9 @@ thread_local! {
     /// What a decoding on another thread is delivered to, by its number, on the window's thread.
     static DECODINGS: RefCell<HashMap<u64, Callback<Result<Picture, Undecoded>>>> =
         RefCell::new(HashMap::new());
+    /// What each moving picture playing on another thread shows its frames through, by its number,
+    /// on the window's thread.
+    static PLAYING: RefCell<HashMap<u64, Callback<Picture>>> = RefCell::new(HashMap::new());
     /// The tag of the picture in a row whose larger view stands, so that the keyboard goes back
     /// to it as the view closes.
     static OPENED_FROM: RefCell<Option<Rc<str>>> = const { RefCell::new(None) };
@@ -54,8 +59,8 @@ fn next() -> u64 {
     number
 }
 
-/// Decodes `bytes` to `fit` on a thread of its own, and gives `done` what came of it on the window's
-/// thread, where the window still stands.
+/// Decodes `bytes` to `fit` in a confined child, waited on from a thread of its own, and gives
+/// `done` what came of it on the window's thread, where the window still stands.
 fn decode(bytes: Arc<[u8]>, fit: Fit, done: Callback<Result<Picture, Undecoded>>) {
     let number = next();
     DECODINGS.with_borrow_mut(|decodings| decodings.insert(number, done));
@@ -63,7 +68,7 @@ fn decode(bytes: Arc<[u8]>, fit: Fit, done: Callback<Result<Picture, Undecoded>>
     let started = thread::Builder::new()
         .name("pamba-picture".to_owned())
         .spawn(move || {
-            let decoded = Picture::decode(&bytes, fit);
+            let decoded = Picture::decode_confined(&bytes, fit);
             let _ = window.run(move |_| {
                 let done = DECODINGS.with_borrow_mut(|decodings| decodings.remove(&number));
                 if let Some(done) = done {
@@ -73,6 +78,72 @@ fn decode(bytes: Arc<[u8]>, fit: Fit, done: Callback<Result<Picture, Undecoded>>
         });
     if started.is_err() {
         DECODINGS.with_borrow_mut(|decodings| decodings.remove(&number));
+    }
+}
+
+/// Plays the moving picture `bytes` hold from a confined child kept while it plays, waited on from
+/// a thread of its own: each frame after the first, which is shown already, is given to `shown` on
+/// the window's thread once the frame before it has stood its time, and none is queued behind
+/// another. Where the program has no room for the child, the picture stands still at its first
+/// frame. Gives what stops it, ending its child: called as the view closes.
+fn play(bytes: Arc<[u8]>, shown: Callback<Picture>) -> Box<dyn FnOnce()> {
+    let number = next();
+    PLAYING.with_borrow_mut(|playing| playing.insert(number, shown));
+    let stopped = Arc::new(AtomicBool::new(false));
+    let stopping = Arc::clone(&stopped);
+    let window = WindowThread::current();
+    let started = thread::Builder::new()
+        .name("pamba-moving-picture".to_owned())
+        .spawn(move || {
+            let Ok(frames) = ConfinedFrames::decode(&bytes, Fit::OWN) else {
+                return;
+            };
+            for (index, frame) in frames.enumerate() {
+                let Ok(frame) = frame else {
+                    return;
+                };
+                if stopping.load(Ordering::Acquire) {
+                    return;
+                }
+                let stands = frame.stands();
+                if index > 0 {
+                    let picture = frame.into_picture();
+                    let given = window.run(move |_| {
+                        let shown = PLAYING.with_borrow(|playing| playing.get(&number).cloned());
+                        if let Some(shown) = shown {
+                            shown.call(picture);
+                        }
+                    });
+                    if given.is_err() {
+                        return;
+                    }
+                }
+                if !rested(&stopping, stands) {
+                    return;
+                }
+            }
+        });
+    if started.is_err() {
+        PLAYING.with_borrow_mut(|playing| playing.remove(&number));
+    }
+    Box::new(move || {
+        stopped.store(true, Ordering::Release);
+        PLAYING.with_borrow_mut(|playing| playing.remove(&number));
+    })
+}
+
+/// Waits `time` unless `stopped` is set first; whether it was not.
+fn rested(stopped: &AtomicBool, time: Duration) -> bool {
+    let until = Instant::now() + time;
+    loop {
+        if stopped.load(Ordering::Acquire) {
+            return false;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        thread::sleep(left.min(Duration::from_millis(50)));
     }
 }
 
@@ -477,6 +548,8 @@ enum LargerMessage {
     Scale(f64),
     /// A decode ended, with the number of the ask it answers.
     Decoded(u64, Result<Picture, Undecoded>),
+    /// A moving picture's next frame came due, with the number of the ask it plays.
+    Frame(u64, Picture),
 }
 
 /// The larger view as drawn.
@@ -489,6 +562,8 @@ struct Larger {
     header: Result<Header, Undecoded>,
     scale: Option<f64>,
     decoded: Option<Result<Rc<Picture>, Undecoded>>,
+    /// The frame a moving picture shows now, past its first.
+    frame: Option<Rc<Picture>>,
     /// The number of the decode last asked for; an answer to an earlier one is dropped.
     asked: u64,
     /// The bytes the picture is decoded from.
@@ -522,6 +597,7 @@ impl Component for Larger {
             header: Header::read(&input.bytes.0),
             scale: None,
             decoded: None,
+            frame: None,
             asked: 0,
             bytes: input.bytes.clone(),
             _gone: Gone(Rc::clone(&tag)),
@@ -538,6 +614,7 @@ impl Component for Larger {
         self.bytes = input.bytes.clone();
         self.header = Header::read(&input.bytes.0);
         self.decoded = None;
+        self.frame = None;
         self.asked = self.asked.wrapping_add(1);
     }
 
@@ -547,6 +624,11 @@ impl Component for Larger {
             LargerMessage::Decoded(asked, decoded) => {
                 if asked == self.asked {
                     self.decoded = Some(decoded.map(Rc::new));
+                }
+            }
+            LargerMessage::Frame(asked, frame) => {
+                if asked == self.asked {
+                    self.frame = Some(Rc::new(frame));
                 }
             }
         }
@@ -612,6 +694,7 @@ impl Component for Larger {
                 },
             );
         }
+        self.played(input, context);
         let menu = input.acts.clone();
         if !menu.is_empty() {
             let tag = Rc::clone(&self.tag);
@@ -659,6 +742,35 @@ impl Component for Larger {
 }
 
 impl Larger {
+    /// A moving picture played once its first frame is shown, while Windows' animation effects
+    /// are on, and each frame it gives shown as it comes.
+    fn played(&self, input: &LargerGiven, context: &mut ViewContext<Self>) {
+        let moving = self.header.as_ref().is_ok_and(Header::moving);
+        if let (true, Some(Ok(_))) = (moving, &self.decoded) {
+            let asked = self.asked;
+            let (bytes, shown) = (
+                Arc::clone(&input.bytes.0),
+                context.callback(move |frame| LargerMessage::Frame(asked, frame)),
+            );
+            context.use_effect("pamba-windows: a moving picture played", asked, move || {
+                crate::motion::shown().then(|| play(bytes, shown))
+            });
+        }
+        if let Some(frame) = &self.frame {
+            let (image, frame) = (self.image.clone(), Rc::clone(frame));
+            context.use_effect(
+                "pamba-windows: a moving picture's frame",
+                Rc::as_ptr(&frame).cast::<u8>() as usize,
+                move || {
+                    if let Ok(source) = native::source(&frame) {
+                        let _ = image.request_set_native_source(Some(source), |_| {});
+                    }
+                    None
+                },
+            );
+        }
+    }
+
     /// The picture at its own size once that is known, or the words that stand for it where it
     /// cannot be read.
     fn picture(&self, input: &LargerGiven, own: Option<(f64, f64)>) -> View {

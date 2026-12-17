@@ -1,4 +1,4 @@
-//! A picture whose bytes came from outside the program, read and decoded in its process.
+//! A picture whose bytes came from outside the program, read and decoded.
 //!
 //! PNG, JPEG and WebP are read, each by a decoder that holds no unsafe code. A picture's size is
 //! read from its header and refused there when it is larger than [`Picture::MOST_EDGE`] on a side
@@ -13,9 +13,15 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use image_webp::{LoopCount, WebPDecoder};
+use pamba_host::processes::Unanswered;
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
+
+mod confined;
+
+pub use confined::ConfinedFrames;
+pub(crate) use confined::{FRAMES, TASK};
 
 /// The most bytes a decoder may take for its own work on one picture, beside the pixels it
 /// gives: the pixels of the largest picture read, four bytes each, once again.
@@ -516,6 +522,8 @@ pub enum Undecoded {
     },
     /// No memory was left for the picture's pixels.
     NoRoom(Format),
+    /// The child it was decoded in gave no answer whole, for the reason given.
+    Unanswered(Unanswered),
 }
 
 impl fmt::Display for Undecoded {
@@ -543,11 +551,24 @@ impl fmt::Display for Undecoded {
                 "no memory was left for the {} picture's pixels",
                 format.extension()
             ),
+            Self::Unanswered(unanswered) => {
+                write!(
+                    formatter,
+                    "the picture's decoding gave no answer: {unanswered}"
+                )
+            }
         }
     }
 }
 
-impl Error for Undecoded {}
+impl Error for Undecoded {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unanswered(unanswered) => Some(unanswered),
+            _ => None,
+        }
+    }
+}
 
 /// Refuses a picture of `width` by `height` that is larger than is read.
 fn bounded(format: Format, width: u32, height: u32) -> Result<(), Undecoded> {
@@ -1342,7 +1363,7 @@ fn over(source: [u8; 4], target: [u8; 4]) -> [u8; 4] {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::time::Duration;
 
     use super::{Fit, Format, Frames, Header, Picture, Turn, Undecoded, turn_of};
@@ -1957,7 +1978,12 @@ mod tests {
 
     /// A moving WebP `width` by `height`, played `plays` times (nought: without end), of frames
     /// each covering the whole canvas, of `(milliseconds, RGBA pixels)`, each drawn over nothing.
-    fn moving_webp(width: u32, height: u32, plays: u16, frames: &[(u32, &[u8])]) -> Vec<u8> {
+    pub(crate) fn moving_webp(
+        width: u32,
+        height: u32,
+        plays: u16,
+        frames: &[(u32, &[u8])],
+    ) -> Vec<u8> {
         let mut vp8x = vec![0b0001_0010, 0, 0, 0];
         vp8x.extend_from_slice(&three(width - 1));
         vp8x.extend_from_slice(&three(height - 1));
@@ -1988,8 +2014,8 @@ mod tests {
             .collect()
     }
 
-    const RED: [u8; 4] = [255, 0, 0, 255];
-    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    pub(crate) const RED: [u8; 4] = [255, 0, 0, 255];
+    pub(crate) const BLUE: [u8; 4] = [0, 0, 255, 255];
     const GREEN: [u8; 4] = [0, 255, 0, 255];
     const WHITE: [u8; 4] = [255, 255, 255, 255];
 

@@ -36,3 +36,4 @@ pub use crate::keys::{Keyed, keyed};
 pub use crate::lines::{FactLine, fact_line};
 pub use crate::pictures::{LargerPicture, ShownPicture, larger_picture, picture};
 pub use crate::scroll::{EndAnchor, EndAnchored, InsetContent, ScrollViewer};
+pub use crate::voice::{VoiceNote, voice_note};

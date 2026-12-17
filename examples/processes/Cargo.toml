@@ -1,0 +1,15 @@
+[package]
+name = "processes"
+description = "A confined child bounded in memory, work and time, each bound and the confinement tried, and a start that outlives its starter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-host.workspace = true
+
+[lints]
+workspace = true

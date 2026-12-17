@@ -1,0 +1,39 @@
+// What Pamba's Windows layer reads of Windows itself to play a voice note's decoded sound through Windows' audio engine,
+// in shared mode, on a thread of its own. One name to a line, bare: the generator finds it in whichever namespace of
+// the metadata holds it, and a name given in full is not found. A constant of an enumeration is named on its own.
+
+// The default output and its changes.
+IMMDeviceEnumerator
+MMDeviceEnumerator
+IMMDevice
+EDataFlow
+eRender
+ERole
+eConsole
+CoTaskMemFree
+
+// The stream: shared, its buffer signalled by an event, the sound converted to the engine's own form.
+IAudioClient
+IAudioRenderClient
+AUDCLNT_SHAREMODE
+AUDCLNT_STREAMFLAGS_EVENTCALLBACK
+AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+AUDCLNT_E_DEVICE_INVALIDATED
+WAVEFORMATEX
+WAVE_FORMAT_IEEE_FLOAT
+CreateEventW
+WaitForSingleObject
+CloseHandle
+WAIT_OBJECT_0
+
+// The thread's place among Windows' audio work, so a busy machine does not starve it.
+AvSetMmThreadCharacteristicsW
+AvRevertMmThreadCharacteristics
+
+// Its apartment.
+CoCreateInstance
+CoInitializeEx
+CoUninitialize
+CLSCTX
+COINIT

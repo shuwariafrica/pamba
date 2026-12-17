@@ -5,18 +5,20 @@
     reason = "the clipboard is reached through Windows' C interface, and nothing safe beneath this crate offers it"
 )]
 
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::ffi::c_void;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::iter::once;
 use std::sync::Arc;
-use std::thread::sleep;
+use std::thread::{self, sleep};
 use std::time::Duration;
 
 use pamba::{Fit, Picture, Undecoded};
+use pamba_host::processes::{StartStep, Stop, Unanswered};
 
-use crate::beside;
+use crate::{WindowThread, beside};
 
 /// Text in UTF-16, as the clipboard names it.
 const UNICODE_TEXT: u32 = 13;
@@ -59,19 +61,13 @@ unsafe extern "system" {
     fn GetLastError() -> u32;
 }
 
-/// What a copy puts on the clipboard: her text or a picture, and whether Windows may keep it beyond
-/// the clipboard.
+/// What a copy puts on the clipboard: words, a picture with its words, and whether Windows may keep
+/// it beyond the clipboard.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Copied {
-    content: Content,
+    words: Box<str>,
+    picture: Option<Bytes>,
     kept: Kept,
-}
-
-/// What is copied.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Content {
-    Text(Box<str>),
-    Picture(Bytes),
 }
 
 /// A picture's bytes, one copy told from another by the bytes it holds, not by what they say:
@@ -113,7 +109,8 @@ impl Copied {
     /// where she has turned either on, as it does any copy: a figure, a time, a document's number.
     pub fn plain(text: impl Into<Box<str>>) -> Self {
         Self {
-            content: Content::Text(text.into()),
+            words: text.into(),
+            picture: None,
             kept: Kept::AsAny,
         }
     }
@@ -123,27 +120,31 @@ impl Copied {
     /// next person at a shared desk. It stays on the clipboard until something else is copied.
     pub fn protected(text: impl Into<Box<str>>) -> Self {
         Self {
-            content: Content::Text(text.into()),
+            words: text.into(),
+            picture: None,
             kept: Kept::Here,
         }
     }
 
-    /// The picture `bytes` hold, kept as any copy is, as [`plain`](Self::plain) text is: put on
-    /// the clipboard as a bitmap with alpha and as PNG, at its own size, turned as its writer asked.
-    #[must_use]
-    pub fn plain_picture(bytes: Arc<[u8]>) -> Self {
+    /// The picture `bytes` hold and its `words`, kept as any copy is, as [`plain`](Self::plain)
+    /// text is: the picture put on the clipboard as a bitmap with alpha and as PNG, at its own
+    /// size, turned as its writer asked, with `words` as text beside it, or alone where the picture
+    /// is not read.
+    pub fn plain_picture(bytes: Arc<[u8]>, words: impl Into<Box<str>>) -> Self {
         Self {
-            content: Content::Picture(Bytes(bytes)),
+            words: words.into(),
+            picture: Some(Bytes(bytes)),
             kept: Kept::AsAny,
         }
     }
 
-    /// The picture `bytes` hold, kept on the clipboard alone, as [`protected`](Self::protected)
-    /// text is: a picture a client sent, which shows her or what is hers.
-    #[must_use]
-    pub fn protected_picture(bytes: Arc<[u8]>) -> Self {
+    /// The picture `bytes` hold and its `words`, kept on the clipboard alone, as
+    /// [`protected`](Self::protected) text is: a picture a client sent, which shows her or what is
+    /// hers.
+    pub fn protected_picture(bytes: Arc<[u8]>, words: impl Into<Box<str>>) -> Self {
         Self {
-            content: Content::Picture(Bytes(bytes)),
+            words: words.into(),
+            picture: Some(Bytes(bytes)),
             kept: Kept::Here,
         }
     }
@@ -162,7 +163,7 @@ impl Copied {
     }
 }
 
-/// Why nothing was put on the clipboard.
+/// Why a copy was not put on the clipboard whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Uncopied {
     /// No window of the program stands on the thread that asked.
@@ -171,7 +172,8 @@ pub enum Uncopied {
     Held,
     /// Windows refused, with its own code for why.
     Refused(u32),
-    /// The picture's bytes were not read, for the reason given; the clipboard was left as it was.
+    /// The picture's bytes were not read, for the reason given: its words were put on the clipboard
+    /// alone, and where it had none, the clipboard was left as it was.
     Picture(Undecoded),
 }
 
@@ -184,7 +186,10 @@ impl fmt::Display for Uncopied {
                 write!(formatter, "Windows refused the clipboard (error {code})")
             }
             Self::Picture(undecoded) => {
-                write!(formatter, "the picture was not copied: {undecoded}")
+                write!(
+                    formatter,
+                    "the picture was left out of the copy: {undecoded}"
+                )
             }
         }
     }
@@ -229,28 +234,36 @@ enum Format {
     Named(&'static str),
 }
 
-/// What `content` puts on the clipboard, each in its format, made before the clipboard is opened,
-/// so that a picture that is not read leaves the clipboard as it was.
-fn formats(content: &Content) -> Result<Vec<(Format, Vec<u8>)>, Uncopied> {
-    match content {
-        Content::Text(text) => {
-            let wide: Vec<u16> = text.encode_utf16().chain(once(0)).collect();
-            Ok(vec![(
-                Format::Standard(UNICODE_TEXT),
-                wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect(),
-            )])
-        }
-        Content::Picture(bytes) => {
-            let picture = Picture::decode(&bytes.0, Fit::OWN).map_err(Uncopied::Picture)?;
-            Ok(vec![
-                (Format::Standard(DIBV5), bitmap(&picture)),
-                (
-                    Format::Named(PNG),
-                    png(&picture).map_err(Uncopied::Picture)?,
-                ),
-            ])
-        }
+/// What `copied` puts on the clipboard, each in its format, all made before the clipboard is
+/// opened: its words, where it has any or no picture, then its picture's formats as `pictured`
+/// gives them; and the reason the picture was left out, where it was.
+fn formats(
+    copied: &Copied,
+    pictured: Result<Vec<(Format, Vec<u8>)>, Undecoded>,
+) -> (Vec<(Format, Vec<u8>)>, Option<Undecoded>) {
+    let mut formats = Vec::new();
+    if !copied.words.is_empty() || copied.picture.is_none() {
+        let wide: Vec<u16> = copied.words.encode_utf16().chain(once(0)).collect();
+        formats.push((
+            Format::Standard(UNICODE_TEXT),
+            wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect(),
+        ));
     }
+    match pictured {
+        Ok(picture) => {
+            formats.extend(picture);
+            (formats, None)
+        }
+        Err(undecoded) => (formats, Some(undecoded)),
+    }
+}
+
+/// `picture` in the formats the clipboard is given: a bitmap with alpha, then PNG.
+fn pictured(picture: &Picture) -> Result<Vec<(Format, Vec<u8>)>, Undecoded> {
+    Ok(vec![
+        (Format::Standard(DIBV5), bitmap(picture)),
+        (Format::Named(PNG), png(picture)?),
+    ])
 }
 
 /// A colour as written beside its alpha, from one multiplied by it.
@@ -385,44 +398,156 @@ fn set(format: u32, bytes: &[u8]) -> Result<(), Uncopied> {
     Ok(())
 }
 
-/// Puts `copied` on the clipboard as its whole content, for the program's window: what a menu's
-/// Copy does, as Ctrl+C does on a place that [`copies`](crate::copies) gives.
+/// A copy whose picture is read off the window's thread, and what it does once the picture is.
+struct Pending {
+    /// Told from any other copy's answer.
+    number: u64,
+    copied: Copied,
+    /// Ends the child reading the picture.
+    stop: Stop,
+    done: Box<dyn FnOnce(Result<(), Uncopied>)>,
+}
+
+thread_local! {
+    /// The copy of the window on this thread still reading its picture, where one is.
+    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
+    /// How many copies with a picture the window on this thread has made.
+    static PICTURED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Lets the copy still reading its picture go, where one is: its child is ended, and nothing of it
+/// is written nor its `done` called.
+fn let_go() {
+    if let Some(pending) = PENDING.with_borrow_mut(Option::take) {
+        pending.stop.stop();
+    }
+}
+
+/// The window has gone: a copy still reading its picture is let go with it.
+pub(crate) fn gone() {
+    let_go();
+}
+
+/// The copy numbered `number`, taken where it is still the one reading its picture.
+fn answering(number: u64) -> Option<Pending> {
+    PENDING.with_borrow_mut(|pending| {
+        if pending
+            .as_ref()
+            .is_some_and(|pending| pending.number == number)
+        {
+            pending.take()
+        } else {
+            None
+        }
+    })
+}
+
+/// Writes `copied`, with its picture as `pictured` gives it, as the clipboard's whole content for
+/// `window`, in one write; where there is nothing to write, the clipboard is left as it was.
+fn written(
+    window: *mut c_void,
+    copied: &Copied,
+    pictured: Result<Vec<(Format, Vec<u8>)>, Undecoded>,
+) -> Result<(), Uncopied> {
+    let (formats, left_out) = formats(copied, pictured);
+    if !formats.is_empty() {
+        open(window)?;
+        let put = put(copied, &formats);
+        // SAFETY: this thread opened the clipboard just above and closes it once.
+        unsafe {
+            CloseClipboard();
+        }
+        put?;
+    }
+    left_out.map_or(Ok(()), |undecoded| Err(Uncopied::Picture(undecoded)))
+}
+
+/// Puts `copied` on the clipboard as its whole content, for the program's window, and gives `done`
+/// what came of it: what a menu's Copy does, as Ctrl+C does on a place that
+/// [`copies`](crate::copies) gives.
 ///
-/// It is called where a program's effects are performed: on the window's thread, while the
-/// window stands. Where another program holds the clipboard open it asks again for at most
-/// forty milliseconds.
+/// Called while an effect is performed, on the window's thread. A copy of words alone is written
+/// before this returns, and `done` called then. A copy with a picture reads the picture in a
+/// confined child off the window's thread, then writes its words and its picture together and
+/// calls `done` on the window's thread; until then the clipboard holds what it held. Each copy
+/// lets an earlier one still reading its picture go: that child is ended, nothing of it is written
+/// and its `done` is dropped uncalled, as it is where the window goes first. Where another program
+/// holds the clipboard open, the write asks again for at most forty milliseconds. Send what `done`
+/// is given on as a message of the program's.
 ///
 /// ```no_run
-/// # use pamba_windows::Copied;
+/// # use pamba::Sender;
+/// # use pamba_windows::{Copied, Uncopied};
 /// # enum Effect { CopyNumber(String) }
-/// # enum Message { Copied(Result<(), pamba_windows::Uncopied>) }
-/// # fn perform(effect: Effect) -> Message {
+/// # enum Message { Copied(Result<(), Uncopied>) }
+/// # fn perform(effect: Effect, messages: &Sender<Message>) {
 /// match effect {
 ///     // A client's number names a person: kept out of clipboard history.
-///     Effect::CopyNumber(number) => Message::Copied(pamba_windows::copy(&Copied::protected(number))),
+///     Effect::CopyNumber(number) => {
+///         let messages = messages.clone();
+///         pamba_windows::copy(&Copied::protected(number), move |copied| {
+///             let _ = messages.send(Message::Copied(copied));
+///         });
+///     }
 /// }
 /// # }
 /// ```
 ///
 /// # Errors
 ///
-/// [`Uncopied::NoWindow`] where no window of the program stands on this thread;
-/// [`Uncopied::Held`] where another program kept the clipboard open throughout; and
-/// [`Uncopied::Refused`] with Windows' code where it refused a step.
-pub fn copy(copied: &Copied) -> Result<(), Uncopied> {
-    let window = beside::window().ok_or(Uncopied::NoWindow)?;
-    let formats = formats(&copied.content)?;
-    open(window)?;
-    let put = put(copied, &formats);
-    // SAFETY: this thread opened the clipboard just above and closes it once.
-    unsafe {
-        CloseClipboard();
+/// `done` is given [`Uncopied::NoWindow`] where no window of the program stands on this thread;
+/// [`Uncopied::Held`] where another program kept the clipboard open throughout;
+/// [`Uncopied::Refused`] with Windows' code where it refused a step; and [`Uncopied::Picture`]
+/// where the picture was not read and its words were written alone.
+pub fn copy(copied: &Copied, done: impl FnOnce(Result<(), Uncopied>) + 'static) {
+    let_go();
+    let Some(window) = beside::window() else {
+        done(Err(Uncopied::NoWindow));
+        return;
+    };
+    let Some(bytes) = copied.picture.clone() else {
+        done(written(window, copied, Ok(Vec::new())));
+        return;
+    };
+    let number = PICTURED.get().wrapping_add(1);
+    PICTURED.set(number);
+    let stop = Stop::new();
+    let reading = stop.clone();
+    let thread = WindowThread::current();
+    let read = thread::Builder::new()
+        .name("pamba picture copy".to_owned())
+        .spawn(move || {
+            let pictured = Picture::decode_confined_until(&bytes.0, Fit::OWN, &reading)
+                .and_then(|picture| pictured(&picture));
+            // Where the window has gone, the picture is dropped with its copy.
+            let _ = thread.run(move |_| {
+                if let (Some(pending), Some(window)) = (answering(number), beside::window()) {
+                    (pending.done)(written(window, &pending.copied, pictured));
+                }
+            });
+        });
+    match read {
+        Ok(_) => PENDING.set(Some(Pending {
+            number,
+            copied: copied.clone(),
+            stop,
+            done: Box::new(done),
+        })),
+        Err(error) => done(written(
+            window,
+            copied,
+            Err(Undecoded::Unanswered(Unanswered::Unstarted {
+                step: StartStep::Started,
+                code: error.raw_os_error().unwrap_or(-1),
+            })),
+        )),
     }
-    put
 }
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use super::*;
 
     #[test]
@@ -454,9 +579,21 @@ mod tests {
         bytes.into()
     }
 
+    fn decoded(bytes: &[u8]) -> Result<Vec<(Format, Vec<u8>)>, Undecoded> {
+        pictured(&Picture::decode(bytes, Fit::OWN)?)
+    }
+
+    fn text(words: &str) -> Vec<u8> {
+        words
+            .encode_utf16()
+            .chain(once(0))
+            .flat_map(u16::to_ne_bytes)
+            .collect()
+    }
+
     #[test]
     fn a_picture_is_copied_as_a_bitmap_with_alpha_and_as_png() {
-        let formats = formats(&Copied::plain_picture(two_pixels()).content).unwrap();
+        let formats = decoded(&two_pixels()).unwrap();
         assert_eq!(formats.len(), 2);
         let (Format::Standard(DIBV5), bitmap) = &formats[0] else {
             panic!("the first format is not the bitmap");
@@ -494,25 +631,118 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_not_read_is_refused_before_the_clipboard_is_touched() {
-        let unread = formats(&Copied::protected_picture(Arc::from(&b"not a picture"[..])).content);
-        assert!(matches!(unread, Err(Uncopied::Picture(Undecoded::Unknown))));
+    fn a_picture_and_its_words_are_written_together_in_one_write() {
+        let copied = Copied::protected_picture(two_pixels(), "Amina's receipt");
+        let (formats, left_out) = formats(&copied, decoded(&two_pixels()));
+        assert_eq!(left_out, None);
+        let kinds: Vec<_> = formats.iter().map(|(format, _)| format).collect();
+        assert!(
+            matches!(
+                kinds[..],
+                [
+                    Format::Standard(UNICODE_TEXT),
+                    Format::Standard(DIBV5),
+                    Format::Named(PNG)
+                ]
+            ),
+            "{} formats",
+            kinds.len()
+        );
+        assert_eq!(formats[0].1, text("Amina's receipt"));
+    }
+
+    #[test]
+    fn a_picture_not_read_leaves_its_words_to_be_written_alone_and_says_why() {
+        let copied = Copied::protected_picture(Arc::from(&b"not a picture"[..]), "a receipt");
+        let (formats, left_out) = formats(&copied, decoded(b"not a picture"));
+        assert_eq!(left_out, Some(Undecoded::Unknown));
+        assert_eq!(formats.len(), 1, "formats beside the words");
+        assert_eq!(formats[0].1, text("a receipt"));
+        let wordless = Copied::plain_picture(Arc::from(&b"not a picture"[..]), "");
+        let (formats, left_out) = formats_of(&wordless);
+        assert_eq!(left_out, Some(Undecoded::Unknown));
+        assert!(
+            formats.is_empty(),
+            "a picture with no words wrote something"
+        );
+    }
+
+    fn formats_of(copied: &Copied) -> (Vec<(Format, Vec<u8>)>, Option<Undecoded>) {
+        formats(copied, decoded(b"not a picture"))
+    }
+
+    #[test]
+    fn words_alone_are_written_whatever_they_hold() {
+        for words in ["0712 345 678", ""] {
+            let (formats, left_out) = formats(&Copied::plain(words), Ok(Vec::new()));
+            assert_eq!(left_out, None);
+            assert_eq!(formats.len(), 1);
+            assert_eq!(formats[0].1, text(words));
+        }
+    }
+
+    /// A copy still reading its picture, whose `done` says whether it was called.
+    fn pending(number: u64, called: &Rc<Cell<bool>>) -> (Pending, Stop) {
+        let stop = Stop::new();
+        let called = Rc::clone(called);
+        let pending = Pending {
+            number,
+            copied: Copied::plain_picture(two_pixels(), "a receipt"),
+            stop: stop.clone(),
+            done: Box::new(move |_| called.set(true)),
+        };
+        (pending, stop)
+    }
+
+    #[test]
+    fn a_later_copy_lets_the_earlier_go_unwritten_and_ends_its_child() {
+        let called = Rc::new(Cell::new(false));
+        let (earlier, stop) = pending(1, &called);
+        PENDING.set(Some(earlier));
+        let_go();
+        assert!(
+            stop.is_stopped(),
+            "the earlier copy's child was left running"
+        );
+        assert!(
+            answering(1).is_none(),
+            "the earlier copy's picture would be written"
+        );
+        assert!(!called.get(), "the earlier copy was told");
+        let (later, _) = pending(2, &called);
+        PENDING.set(Some(later));
+        assert!(
+            answering(1).is_none(),
+            "an earlier copy's answer took the later's place"
+        );
+        assert!(answering(2).is_some());
+    }
+
+    #[test]
+    fn the_window_s_end_ends_a_copy_s_child_and_writes_nothing() {
+        let called = Rc::new(Cell::new(false));
+        let (copy, stop) = pending(7, &called);
+        PENDING.set(Some(copy));
+        gone();
+        assert!(stop.is_stopped(), "the child was left running");
+        assert!(answering(7).is_none(), "the picture would be written");
+        assert!(!called.get());
     }
 
     #[test]
     fn two_copies_of_one_picture_are_one_copy_and_of_equal_bytes_two() {
         let bytes = two_pixels();
         assert_eq!(
-            Copied::plain_picture(Arc::clone(&bytes)),
-            Copied::plain_picture(Arc::clone(&bytes))
+            Copied::plain_picture(Arc::clone(&bytes), "a"),
+            Copied::plain_picture(Arc::clone(&bytes), "a")
         );
         assert_ne!(
-            Copied::plain_picture(bytes.clone()),
-            Copied::plain_picture(Arc::from(&*bytes))
+            Copied::plain_picture(bytes.clone(), "a"),
+            Copied::plain_picture(Arc::from(&*bytes), "a")
         );
         assert_ne!(
-            Copied::plain_picture(Arc::clone(&bytes)),
-            Copied::protected_picture(bytes)
+            Copied::plain_picture(Arc::clone(&bytes), "a"),
+            Copied::protected_picture(bytes, "a")
         );
     }
 

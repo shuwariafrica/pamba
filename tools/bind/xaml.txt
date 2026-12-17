@@ -278,3 +278,9 @@ Microsoft.UI.Xaml.Input.Pointer::get_PointerDeviceType
 Microsoft.UI.Input.PointerDeviceType
 Windows.Foundation.Point
 Microsoft.UI.Xaml.Input.PointerEventHandler
+
+// A voice note's position: the step one arrow key moves it, no tooltip of its raw value over the thumb, and its place
+// as a screen reader reads the slider, none of which the reactor's slider sets.
+Microsoft.UI.Xaml.Controls.Primitives.RangeBase::{put_SmallChange, put_LargeChange}
+Microsoft.UI.Xaml.Controls.Slider::put_IsThumbToolTipEnabled
+Microsoft.UI.Xaml.Automation.AutomationProperties::SetItemStatus

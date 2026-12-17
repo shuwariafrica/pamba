@@ -936,6 +936,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         named::gone();
         arrive::gone();
         copies::gone();
+        crate::clipboard::gone();
         keys::gone();
         window_thread::gone();
         document::gone();
@@ -950,6 +951,13 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
 /// `effects` are the ones the program's construction asked for. `view` is called after every
 /// step, and what it returns is brought onto the screen by changing only what differs. What
 /// in a drawing ends the program is in [`ui`](crate::ui)'s own documentation.
+///
+/// Where this process is a confined child the program started to decode a picture, `run` answers
+/// it and ends the process before any window. The child runs `main` up to `run` first, confined,
+/// so what `main` does before it is done there too: a program that serves tasks of its own, or
+/// does more than read its settings before `run`, calls
+/// [`end_if_served`](pamba_host::processes::end_if_served) with [`pamba::TASKS`] and its own
+/// tasks first.
 ///
 /// A panic while it runs leaves its place and its first words in the report Windows keeps of the
 /// process's end (the keys `Panic1At` and `Panic1Said`, then `Panic2...` for the next), and the
@@ -969,6 +977,7 @@ where
     W: Performer<P> + 'static,
     V: Fn(&P, &Messages<P::Message>) -> Window + 'static,
 {
+    pamba_host::processes::end_if_served(pamba::TASKS);
     let _kept = crate::ended::keep();
     windows_reactor::on_refused(crate::refusal::heard);
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
