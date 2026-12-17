@@ -31,6 +31,11 @@ it is drawn.
   told by. `src/generated.rs` declares its event, `src/native/generated.rs` wires it as `KeyUp`
   is wired, and `src/native/bindings.rs` binds `UIElement`'s `KeyDown` as it binds `KeyUp`, in
   the slots the release left unbound.
+- `src/flow.rs` is added: `compose_flow_with`, by which the host gives the thread the panel a
+  `Flow` is made as. `src/generated.rs` declares `Flow` as a visual kind with children, after
+  every kind the release declares; `src/generated_declarations.rs` declares its builder; and
+  `src/native/generated.rs` makes it through that panel and reaches its children as a panel's.
+  `src/nameless.rs` reads it as a container.
 - `src/declaration.rs`: `GridLength::Pixel`, `Star`, `min` and `max`, and
   `ResourceOverrides::set` for a thickness or a radius, record their value.
 - `src/window.rs`: `WindowVisuals::client_size`, `initial_placement` and `constraints`, and

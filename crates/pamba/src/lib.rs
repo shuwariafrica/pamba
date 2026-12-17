@@ -22,12 +22,16 @@
 //! confined child of the program where [`Picture::decode_confined`] asks; [`TASKS`] are what that
 //! child answers.
 //!
+//! [`lay`] breaks a flow's parts into rows by the widths a platform measured, for that platform's
+//! panel to place.
+//!
 //! The Windows layer, which draws a program with WinUI 3, is the crate `pamba-windows`.
 
 #![forbid(unsafe_code)]
 
 mod child;
 mod files;
+mod flow;
 mod mailbox;
 mod manual;
 mod performer;
@@ -39,6 +43,7 @@ mod run;
 mod voice;
 
 pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
+pub use flow::{Gaps, Laid, Measured, lay};
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use performer::{Performer, Running};

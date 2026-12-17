@@ -980,6 +980,7 @@ where
     pamba_host::processes::end_if_served(pamba::TASKS);
     let _kept = crate::ended::keep();
     windows_reactor::on_refused(crate::refusal::heard);
+    windows_reactor::compose_flow_with(crate::xaml::flow::composed);
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,

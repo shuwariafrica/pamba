@@ -32,6 +32,7 @@ pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::contrast::Contrast;
 pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
 pub use crate::deck::{Deck, Part, deck};
+pub use crate::flow::{Flow, FlowPart, flow};
 pub use crate::keys::{Keyed, keyed};
 pub use crate::lines::{FactLine, fact_line};
 pub use crate::pictures::{LargerPicture, ShownPicture, larger_picture, picture};

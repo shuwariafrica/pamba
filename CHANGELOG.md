@@ -8,6 +8,11 @@ so. -->
 ## 0.5.0-alpha.9
 
 - A row of acts' menu mark shows its own name as its tip, where it showed "See more".
+- `ui::flow(parts)` lays parts beside one another while a row holds them, as Windows measures
+  each, and scrolls across to a part wider than the work.
+- `Flow::gaps` sets the room between a flow's parts, and `FlowPart::alone` stands a part on a row
+  of its own.
+- `pamba::lay` breaks measured parts into rows for a platform's panel.
 
 ## 0.5.0-alpha.8
 

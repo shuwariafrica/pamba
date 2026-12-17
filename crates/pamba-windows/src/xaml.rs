@@ -71,6 +71,7 @@ mod arrival;
 mod calendar;
 pub(crate) mod deck;
 pub(crate) mod fields;
+pub(crate) mod flow;
 pub(crate) mod lines;
 pub(crate) mod pictures;
 pub(crate) mod seen;

@@ -129,6 +129,7 @@ fn reached(kind: ObjectType, declaration: &Declaration) -> Reached {
         | K::Border
         | K::Grid
         | K::StackPanel
+        | K::Flow
         | K::Canvas
         | K::ScrollViewer
         | K::Viewbox

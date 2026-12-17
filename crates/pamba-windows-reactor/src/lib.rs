@@ -5,6 +5,7 @@
 mod application;
 mod component;
 mod declaration;
+mod flow;
 mod generated;
 mod ir;
 // Pamba's addition: controls a person reaches that have no name a screen reader can say.
@@ -38,6 +39,7 @@ pub(crate) use sealed::Sealed;
 
 pub use component::*;
 pub use declaration::*;
+pub use flow::compose_flow_with;
 use generated::*;
 use ir::*;
 pub use nameless::*;

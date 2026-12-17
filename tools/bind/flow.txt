@@ -1,0 +1,25 @@
+// A panel of Pamba's own that lays its children by Windows' measure of each: WinUI's panel composed from Rust, its
+// measure and arrange overridden, its children and their sizes read and placed. One filter to a line.
+
+// The panel composed, its children, and the overrides Windows calls in its layout pass.
+Microsoft.UI.Xaml.Controls.Panel::{CreateInstance, get_Children}
+Microsoft.UI.Xaml.IFrameworkElementOverrides
+Microsoft.UI.Xaml.Controls.UIElementCollection::{get_Size, GetAt}
+
+// Each child measured, its desired size read, and placed; the panel measured again where its drawing changes the gaps
+// or which parts stand alone.
+Microsoft.UI.Xaml.UIElement::{Measure, Arrange, get_DesiredSize, InvalidateMeasure}
+
+// The panel's automation id, by which the layer keeps its gaps; and the scroller it stands in, which measures it at no bound
+// across: the width the nearest ancestor measured within a bound was offered, less each margin, border and padding
+// between it and the panel, is the width the rows hold.
+Microsoft.UI.Xaml.FrameworkElement::{get_Parent, get_Margin}
+Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
+Microsoft.UI.Xaml.Controls.Control::{get_Padding, get_BorderThickness}
+Microsoft.UI.Xaml.Controls.Border::{get_Padding, get_BorderThickness}
+Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation::GetAvailableSize
+Microsoft.UI.Xaml.Thickness
+
+Windows.Foundation.Size
+Windows.Foundation.Rect
+Windows.Foundation.Point

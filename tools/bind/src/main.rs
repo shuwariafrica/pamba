@@ -13,6 +13,7 @@
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
 //!
 //! The sets:
@@ -34,6 +35,10 @@
 //!   metadata is `Windows.Win32.winmd` of the same `windows-default`, and the set moves with it.
 //! - `audio`: Windows' audio engine, for a voice note's sound played. Its metadata is the `files`
 //!   set's, and it moves with it.
+//! - `flow`: XAML's panel, composed by a Rust type whose measure and arrange lay a flow's parts.
+//!   Its metadata is the `xaml` set's, and it moves with it. The generator composes a class only
+//!   in bindings that take their types from `windows-core`, so this set is written without the
+//!   generator's `full`, which it refuses beside `compose`.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -78,6 +83,10 @@ struct Set {
     filter: &'static str,
     /// The file written, from the workspace's root.
     output: &'static str,
+    /// The interfaces the set's Rust types implement for Windows to call.
+    implement: &'static [&'static str],
+    /// The composable classes the set's Rust types derive from.
+    compose: &'static [&'static str],
 }
 
 const SETS: &[Set] = &[
@@ -109,6 +118,8 @@ const SETS: &[Set] = &[
         ],
         filter: "xaml.txt",
         output: "crates/pamba-windows/src/xaml/bindings.rs",
+        implement: &[],
+        compose: &[],
     },
     Set {
         name: "document",
@@ -120,6 +131,8 @@ const SETS: &[Set] = &[
         )],
         filter: "document.txt",
         output: "crates/pamba-windows/src/document/bindings.rs",
+        implement: &[],
+        compose: &[],
     },
     Set {
         name: "printers",
@@ -131,6 +144,8 @@ const SETS: &[Set] = &[
         )],
         filter: "printers.txt",
         output: "crates/pamba-windows/src/printers/bindings.rs",
+        implement: &[],
+        compose: &[],
     },
     Set {
         name: "files",
@@ -142,6 +157,8 @@ const SETS: &[Set] = &[
         )],
         filter: "files.txt",
         output: "crates/pamba-windows/src/files/bindings.rs",
+        implement: &[],
+        compose: &[],
     },
     Set {
         name: "audio",
@@ -152,6 +169,8 @@ const SETS: &[Set] = &[
         )],
         filter: "audio.txt",
         output: "crates/pamba-windows/src/audio/bindings.rs",
+        implement: &[],
+        compose: &[],
     },
     Set {
         name: "presses",
@@ -172,6 +191,30 @@ const SETS: &[Set] = &[
         ],
         filter: "presses.txt",
         output: "examples/presses/src/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "flow",
+        // Microsoft's repository at 63a5e3d9b9afbd57c382d0a4f5a367f134e9dc25, the lock's commit.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "flow.txt",
+        output: "crates/pamba-windows/src/xaml/flow/bindings.rs",
+        implement: &["Microsoft.UI.Xaml.IFrameworkElementOverrides"],
+        compose: &["Microsoft.UI.Xaml.Controls.Panel"],
     },
 ];
 
@@ -226,13 +269,19 @@ fn main() -> ExitCode {
     }
     // Written beside the set, so that a set refused leaves the committed one as it was.
     let written = output.with_extension("rs.written");
-    windows_bindgen::builder()
+    let mut builder = windows_bindgen::builder();
+    builder
         .inputs(&inputs)
         .input_default()
         .output(&written)
-        .full()
         .filter_file(here.join(set.filter))
-        .write();
+        .implements(set.implement)
+        .composes(set.compose);
+    // The generator composes a class only in bindings that name `windows-core` for its types.
+    if set.compose.is_empty() {
+        builder.full();
+    }
+    builder.write();
     let outcome = fs::read_to_string(&written)
         .map_err(|error| format!("`{}` could not be read: {error}", written.display()))
         .and_then(|text| correct::corrected(&text).map_err(|refused| refused.to_string()))

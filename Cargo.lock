@@ -209,6 +209,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flow"
+version = "0.5.0-alpha.8"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "forward"
 version = "0.5.0-alpha.8"
 dependencies = [
