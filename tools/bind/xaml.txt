@@ -227,6 +227,11 @@ Microsoft.UI.Xaml.Controls.AppBarSeparator::CreateInstance
 // an act that is its own item: the layer hears the change begin, to land the keyboard on the act that held it.
 Microsoft.UI.Xaml.Controls.CommandBar::{add_DynamicOverflowItemsChanging, remove_DynamicOverflowItemsChanging}
 Microsoft.UI.Xaml.Controls.DynamicOverflowItemsChangingEventArgs
+// Windows gives a row's menu mark the tip "See more" or "See less" and a name of its own each time the menu opens or
+// closes, then raises the opening or closing: the layer writes the mark's name as its tip there, so the two agree.
+Microsoft.UI.Xaml.Controls.AppBar::{add_Opening, remove_Opening, add_Closing, remove_Closing}
+Microsoft.UI.Xaml.Controls.ToolTipService::SetToolTip
+Microsoft.UI.Xaml.Automation.AutomationProperties::GetName
 Microsoft.UI.Xaml.Controls.Button::CreateInstance
 Microsoft.UI.Xaml.Controls.ContentControl::{put_Content, get_Content}
 Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}

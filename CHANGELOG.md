@@ -5,6 +5,10 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.9
+
+- A row of acts' menu mark shows its own name as its tip, where it showed "See more".
+
 ## 0.5.0-alpha.8
 
 - `pamba_host::processes::forget_profiles` deletes the profiles Windows keeps for the program's

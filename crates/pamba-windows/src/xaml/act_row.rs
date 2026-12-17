@@ -12,12 +12,12 @@ use windows_core::{HSTRING, IInspectable, Interface as _};
 use windows_reactor::{Brush, Callback, ElementRef};
 
 use super::bindings::{
-    AppBarButton, AppBarElementContainer, AppBarSeparator, AppBarToggleButton,
+    AppBar, AppBarButton, AppBarElementContainer, AppBarSeparator, AppBarToggleButton,
     AutomationProperties, Border, ButtonBase, CommandBar, CommandBarDefaultLabelPosition,
     ContentControl, Control, DependencyObject, FocusManager, FocusState, FrameworkElement,
     HorizontalAlignment, ICommandBarElement, IconElement, MenuFlyout, MenuFlyoutItem,
-    MenuFlyoutItemBase, Panel, ToggleButton, UIElement, VerticalAlignment, Visibility,
-    VisualTreeHelper, XamlReader,
+    MenuFlyoutItemBase, Panel, ToggleButton, ToolTipService, UIElement, VerticalAlignment,
+    Visibility, VisualTreeHelper, XamlReader,
 };
 use super::{lay_out, onward, root, seen, tagged, when_reached};
 use crate::acts::{Act, Given, Item, Sign, SignValue, Submenu, Target};
@@ -97,6 +97,8 @@ struct Held {
     presses: HashMap<Rc<str>, Callback<()>>,
     open: HashMap<Rc<str>, bool>,
     orders: Vec<i32>,
+    /// Whether the menu mark's tip has been written since Windows applied the bar's template.
+    tipped: bool,
 }
 
 thread_local! {
@@ -345,7 +347,52 @@ fn made_bar(tag: &Rc<str>, border: &Border) -> windows_core::Result<CommandBar> 
     std::mem::forget(bar.DynamicOverflowItemsChanging(move |bar, _| {
         refolding(&refolded, bar.as_ref());
     })?);
+    let opening = tag.to_string();
+    std::mem::forget(bar.cast::<AppBar>()?.Opening(move |_, _| {
+        if let Some(bar) = bar_of(&opening) {
+            tip_as_named(&opening, &bar);
+        }
+    })?);
+    let closing = tag.to_string();
+    std::mem::forget(bar.cast::<AppBar>()?.Closing(move |_, _| {
+        if let Some(bar) = bar_of(&closing) {
+            tip_as_named(&closing, &bar);
+        }
+    })?);
     Ok(bar)
+}
+
+/// Writes the name Windows gives the menu mark of the row tagged `tag` as the mark's tip. Windows
+/// writes its own tip, "See more" or "See less", as it applies the bar's template, and as the menu
+/// opens or closes just before it raises the opening or closing (`AppBar_Partial.cpp` 364,
+/// 624-639 and 687-702 at `microsoft-ui-xaml` 7cc6dcc): a person reading the tip would meet
+/// another name than the one a screen reader says.
+fn tip_as_named(tag: &str, bar: &CommandBar) {
+    let Some(mark) = more_mark(bar) else {
+        return;
+    };
+    let Ok(name) = AutomationProperties::GetName(&mark) else {
+        return;
+    };
+    if name.is_empty() {
+        return;
+    }
+    let tip: IInspectable = windows_reference::IReference::from(name).into();
+    if ToolTipService::SetToolTip(&mark, &tip).is_ok() {
+        ROWS.with_borrow_mut(|rows| {
+            if let Some(held) = rows.get_mut(tag) {
+                held.tipped = true;
+            }
+        });
+    }
+}
+
+/// The bar of the row tagged `tag`.
+fn bar_of(tag: &str) -> Option<CommandBar> {
+    tagged(tag)
+        .and_then(|border| border.cast::<Border>().ok())
+        .and_then(|border| border.Child().ok())
+        .and_then(|child| child.cast::<CommandBar>().ok())
 }
 
 /// Windows begins to fold the acts of the row tagged `tag` or to put them back, which takes each
@@ -700,14 +747,13 @@ fn toggle_mark(toggle: &AppBarToggleButton) -> Option<UIElement> {
 
 /// A row's layout changed: its acts may have folded or come back, and their marks with them.
 fn laid_out(tag: &str) {
-    let Some(bar) = tagged(tag)
-        .and_then(|border| border.cast::<Border>().ok())
-        .and_then(|border| border.Child().ok())
-        .and_then(|child| child.cast::<CommandBar>().ok())
-    else {
+    let Some(bar) = bar_of(tag) else {
         return;
     };
     marks(tag, &bar);
+    if !ROWS.with_borrow(|rows| rows.get(tag).is_some_and(|held| held.tipped)) {
+        tip_as_named(tag, &bar);
+    }
     let refolded = REFOLDING.with_borrow(|held| {
         held.as_ref()
             .filter(|(row, _)| &**row == tag)
