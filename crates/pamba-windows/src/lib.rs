@@ -71,7 +71,7 @@ mod window_thread;
 mod xaml;
 
 pub use arrive::{announce, bring_into_view, place};
-pub use beside::{Behind, WindowHandle};
+pub use beside::{Behind, Unclosed, WindowHandle};
 pub use clipboard::{Copied, Uncopied, copy};
 pub use copies::copies;
 pub use document::{

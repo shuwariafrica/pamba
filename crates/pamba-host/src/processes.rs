@@ -18,6 +18,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use crate::Refused;
+
 #[cfg(windows)]
 mod windows;
 
@@ -1202,6 +1204,237 @@ pub fn start_outside(
     }
 }
 
+/// What came of a start answered within its bound.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// It ended within the bound, with this code.
+    Exited(u32),
+    /// It had not ended at the bound, and was ended there.
+    NoExit,
+}
+
+/// Starts `program` with `arguments`, with no window and nothing inherited, and waits up to `bound`
+/// for it to end: a program asks a file whether it runs at all, before it relies on it.
+///
+/// # Errors
+///
+/// [`Refused::Platform`] with the platform's code and words where it refused the start, as a
+/// policy refusing the file does.
+pub fn answer(program: &Path, arguments: &[&OsStr], bound: Duration) -> Result<Answer, Refused> {
+    #[cfg(windows)]
+    {
+        windows::answer(program, arguments, bound)
+    }
+    #[cfg(not(windows))]
+    {
+        answer_elsewhere(program, arguments, bound)
+    }
+}
+
+#[cfg(not(windows))]
+fn answer_elsewhere(
+    program: &Path,
+    arguments: &[&OsStr],
+    bound: Duration,
+) -> Result<Answer, Refused> {
+    let refused = |error: io::Error| Refused::Platform {
+        code: error.raw_os_error().unwrap_or(-1),
+        words: error.to_string(),
+    };
+    let mut child = std::process::Command::new(program)
+        .args(arguments)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(refused)?;
+    let until = std::time::Instant::now() + bound;
+    loop {
+        if let Some(status) = child.try_wait().map_err(refused)? {
+            return Ok(Answer::Exited(
+                status.code().map_or(u32::MAX, i32::cast_unsigned),
+            ));
+        }
+        if std::time::Instant::now() >= until {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(Answer::NoExit);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// What came first of a watched start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstAct {
+    /// The started program made its first act ([`act_first`]).
+    Acted,
+    /// It ended before its first act, with this code: on Windows the loader's status where its
+    /// load failed.
+    Exited(u32),
+    /// Neither came within the wait: it is still loading, and its start goes on.
+    StillLoading,
+}
+
+/// A program started by [`start_watched`], waited on for its first act.
+#[derive(Debug)]
+pub struct Watched {
+    #[cfg(windows)]
+    side: windows::Watched,
+    #[cfg(not(windows))]
+    side: std::convert::Infallible,
+}
+
+impl Watched {
+    /// Waits up to `wait` for the started program's first act or its end, whichever comes first.
+    #[must_use]
+    pub fn first_act(&self, wait: Duration) -> FirstAct {
+        #[cfg(windows)]
+        {
+            self.side.first_act(wait)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = wait;
+            match self.side {}
+        }
+    }
+}
+
+/// Starts `program` with `arguments` in `folder`, handing it one event, inheritable and the only
+/// handle it inherits, its value in the environment variable `variable`, beside the program's own
+/// environment and each of `also`. The started program sets it at its first act with
+/// [`act_first`], so the starter learns that its load passed before anything of the started
+/// program ran.
+///
+/// # Errors
+///
+/// [`Refused::Platform`] with the platform's code and words where it refused the event or the
+/// start; [`Refused::Unbuilt`] off Windows.
+pub fn start_watched(
+    program: &Path,
+    arguments: &[&OsStr],
+    folder: &Path,
+    variable: &OsStr,
+    also: &[(&OsStr, &OsStr)],
+) -> Result<Watched, Refused> {
+    #[cfg(windows)]
+    {
+        windows::start_watched(program, arguments, folder, variable, also)
+            .map(|side| Watched { side })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (program, arguments, folder, variable, also);
+        Err(Refused::Unbuilt)
+    }
+}
+
+/// The started program's first act: where `variable` names the event [`start_watched`] handed it,
+/// the variable is taken out of this program's environment, so that nothing it starts inherits it,
+/// the event is set and its handle let go. Whether it was set; a program started otherwise holds
+/// no such variable and does nothing.
+#[must_use]
+pub fn act_first(variable: &OsStr) -> bool {
+    #[cfg(windows)]
+    {
+        windows::act_first(variable)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = variable;
+        false
+    }
+}
+
+/// The environment a watched start is given: this program's own, `set` standing once each with the
+/// value given whatever the program's own held under that name, case aside, in the order Windows
+/// reads a block in, by name with case aside.
+#[cfg_attr(
+    not(any(windows, test)),
+    expect(
+        dead_code,
+        reason = "a platform's side starts the program, and the rule is tested on every platform"
+    )
+)]
+fn watched_environment(
+    own: impl IntoIterator<Item = (OsString, OsString)>,
+    set: &[(&OsStr, &OsStr)],
+) -> Vec<(OsString, OsString)> {
+    let folded = |name: &OsStr| name.to_string_lossy().to_uppercase();
+    let replaced: Vec<String> = set.iter().map(|(name, _)| folded(name)).collect();
+    let mut block: Vec<(OsString, OsString)> = own
+        .into_iter()
+        .filter(|(name, _)| !replaced.contains(&folded(name)))
+        .chain(
+            set.iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+        )
+        .collect();
+    block.sort_by_cached_key(|(name, _)| folded(name));
+    block.dedup_by(|later, earlier| folded(&later.0) == folded(&earlier.0));
+    block
+}
+
+/// Has every library this program loads later found in the system folder alone, so that a file
+/// left beside it is never loaded.
+///
+/// # Errors
+///
+/// [`Refused::Platform`] with the platform's code and words where it refused;
+/// [`Refused::Unbuilt`] off Windows.
+pub fn load_from_system_folder() -> Result<(), Refused> {
+    #[cfg(windows)]
+    {
+        windows::load_from_system_folder()
+    }
+    #[cfg(not(windows))]
+    {
+        Err(Refused::Unbuilt)
+    }
+}
+
+/// Has the platform's critical-error boxes go to this program instead of standing over her desktop,
+/// for this program and every program it starts, which inherit it. Nothing off Windows.
+pub fn critical_errors_to_this_program() {
+    #[cfg(windows)]
+    windows::critical_errors_to_this_program();
+}
+
+/// Waits up to `wait` for the process numbered `number` to end; whether it has. A process that no
+/// longer stands has ended; one this program may not wait on has not been seen to end.
+#[must_use]
+pub fn wait_for_end(number: u32, wait: Duration) -> bool {
+    #[cfg(windows)]
+    {
+        windows::wait_for_end(number, wait)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (number, wait);
+        false
+    }
+}
+
+/// Hands the process numbered `number` the right to bring its window to the front, which the
+/// person's own launch of this program gave it.
+///
+/// # Errors
+///
+/// [`Refused::Platform`] with the platform's code and words where it refused, as where this
+/// program holds no such right; [`Refused::Unbuilt`] off Windows.
+pub fn hand_foreground(number: u32) -> Result<(), Refused> {
+    #[cfg(windows)]
+    {
+        windows::hand_foreground(number)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = number;
+        Err(Refused::Unbuilt)
+    }
+}
+
 /// Whether this process runs confined as a bounded child is: on Windows, in an app container.
 fn confined() -> bool {
     #[cfg(windows)]
@@ -1322,7 +1555,7 @@ mod tests {
         Bounds, Children, ENDED, End, Ending, Exchange, ForgetStep, Frame, MOST_CHILDREN, Room,
         Routed, Source, StartStep, Stop, Task, Unanswered, Unbounded, Unforgotten, each_forgotten,
         exchange, quoted, read_answer, read_frame, routed, serve_pulls, verdict, waits_on,
-        waits_on_argument, write_framed,
+        waits_on_argument, watched_environment, write_framed,
     };
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -1835,5 +2068,31 @@ mod tests {
             Ok(())
         });
         assert_eq!((tried, answer), (MOST_CHILDREN, Ok(())));
+    }
+
+    #[test]
+    fn a_watched_start_holds_each_set_variable_once_with_its_value_in_windows_order() {
+        let own = [("zeta", "z"), ("Azkaban_Started", "7"), ("PATH", "p")]
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)));
+        let block = watched_environment(
+            own,
+            &[
+                (OsStr::new("AZKABAN_STARTED"), OsStr::new("42")),
+                (OsStr::new("AZKABAN_FELL_BACK"), OsStr::new("press")),
+            ],
+        );
+        let block: Vec<(&str, &str)> = block
+            .iter()
+            .filter_map(|(name, value)| Some((name.to_str()?, value.to_str()?)))
+            .collect();
+        assert_eq!(
+            block,
+            [
+                ("AZKABAN_FELL_BACK", "press"),
+                ("AZKABAN_STARTED", "42"),
+                ("PATH", "p"),
+                ("zeta", "z"),
+            ]
+        );
     }
 }

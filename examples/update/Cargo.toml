@@ -1,0 +1,15 @@
+[package]
+name = "update"
+description = "The calls an update and its launcher make: a signature read, a file judged, a start answered and watched, a file replaced under its reader, a door knocked at, her places and her registry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-host.workspace = true
+
+[lints]
+workspace = true

@@ -9,6 +9,27 @@ so. -->
 
 - `pamba_host::processes::forget_profiles` deletes the profiles Windows keeps for the program's
   bounded children; `Unforgotten` says which step was refused.
+- `pamba_host::Refused` says what the platform refused, with its code and its own words.
+- `pamba_host::trust::read` reads a file's signature as Windows judges it, fetching nothing, with
+  its signer's name and key; `trust::map_as_image` says whether Windows would load the file.
+- `pamba_host::processes::answer` starts a program with no window and waits a bound for its end.
+- `processes::start_watched` tells its starter when the started program calls
+  `processes::act_first`, or ends before it.
+- `processes::load_from_system_folder` has later loads search the system folder alone, and
+  `processes::critical_errors_to_this_program` keeps Windows' critical-error boxes off her desktop.
+- `processes::wait_for_end` waits for a process by its number, and `processes::hand_foreground`
+  hands it the right to come to the front.
+- `pamba_host::files::replace` moves a file over another while readers that opened it with
+  `files::open_shared` hold it; `files::keep_to_her` keeps a folder to her account.
+- `pamba_host::dialog::tell` and `dialog::progress` show Windows' task dialog, which needs Common
+  Controls 6 in the program's manifest.
+- `pamba_host::door::Door` and `door::knock` let a later launch reach the running program and hand
+  it the right to come to the front.
+- `pamba_host::places` names her programs, Start menu and local data folders, reads the room free
+  to her, and writes and reads her Start entry.
+- `pamba_host::registry` keeps values under her own hive, and `registry::name_activator` names
+  the program Windows starts for a notification.
+- `WindowHandle::close_as_she_does` asks a window to close as her own close does.
 
 ## 0.5.0-alpha.7
 
