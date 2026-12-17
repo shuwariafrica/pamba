@@ -5,26 +5,57 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.7
+
+- `pamba::Voice::read` reads an Ogg Opus voice note from bytes and refuses one it cannot play with
+  an `Unplayed`; `Voice::samples` gives its sound from a position at a `Speed`, its pitch kept.
+- `voice_note(bytes, name)` draws a voice note in its row, played from its press at the place and
+  speed she left it; `on_unheard` tells an `Unheard` where no output takes its sound.
+- `larger_picture` plays a moving picture while Windows' animation effects are on, and holds it at
+  its first frame otherwise.
+- `pamba::Picture::decode_confined` and `Picture::decode_confined_until` decode as
+  `Picture::decode` does, in a confined child of the program bounded in memory, work and time;
+  `Undecoded::Unanswered` says the child gave no whole answer.
+- `pamba::ConfinedFrames::decode` and `Voice::samples_confined` decode a moving picture's frames
+  and a voice note's sound in a confined child kept while they play; `ConfinedSamples::rest` lets
+  the child go.
+- `picture`, `larger_picture`, `voice_note` and a copied picture decode their bytes in such a
+  child.
+- A program's `main` runs again in each such child up to `run`, which answers the child, as
+  `pamba::TASKS` names its tasks, before it opens a window.
+- `Copied::plain_picture` and `Copied::protected_picture` take the picture's words, copied as text
+  beside it, or alone where the picture is not read.
+- `copy(copied, done)` gives `done` what came of the copy on the window's thread, and returns
+  nothing; a later copy leaves an earlier one still reading uncalled.
+- `pamba_host::processes::Bounded::run` and `Bounded::run_until` run a named task over bytes in a
+  copy of the program confined on Windows to an AppContainer of its own with no capabilities,
+  bounded by `Bounds` in memory, work and time, and tell how it ended in an `Unanswered`.
+- `Bounded::open` starts a child kept over a `Source`, which `Pulled::pull` asks for each answer,
+  each bounded alone; a second such child while one stands is refused with
+  `Unanswered::Crowded`.
+- `processes::serve` and `processes::end_if_served` answer such a task when called first in
+  `main`, and only inside its confinement.
+- `processes::end_with_this_one` ends every process the program starts when it ends.
+- `processes::start_outside` starts a program outside the program's job, which can wait on this
+  program through `processes::starter`.
+- On Windows a program that starts such children makes two AppContainer profiles for its path,
+  which stay until its removal deletes them.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.7, https://docs.rs/pamba/0.5.0-alpha.7
+and https://docs.rs/pamba-host/0.5.0-alpha.7.
+
 ## 0.5.0-alpha.6
 
 - `pamba::Picture::decode` reads a PNG, JPEG or WebP picture from bytes at the size it is shown,
   and refuses one it cannot read with an `Undecoded`.
 - `pamba::Frames` gives a moving PNG or WebP picture's frames, each with how long it stands.
-- `pamba::ConfinedFrames::decode` gives those frames decoded in a confined child of the program
-  kept while they are shown, and refuses with `Unanswered::Crowded` where the program holds as
-  many such children as it may.
-- `pamba::Voice::read` reads an Ogg Opus voice note from bytes, refusing one it cannot play with
-  an `Unplayed`, and `Voice::samples` gives its sound from a position, at a `Speed` with its pitch
-  kept.
-- `Voice::samples_confined` gives that sound decoded in a confined child of the program kept while
-  the note plays, `ConfinedSamples::rest` lets the child go, and `Unplayed::Unanswered` says where
-  the child gave no answer whole.
 - `picture(bytes, words)` draws a picture from bytes in its row, named for a screen reader by
   `words`.
 - `larger_picture(bytes, words, close_words, closed)` draws a picture over its pane, fitted, and
   zooms it up to its own size by Ctrl+plus, Ctrl+minus, Ctrl+0, Ctrl and the wheel, or fingers.
 - `Copied::plain_picture` and `Copied::protected_picture` copy a picture to the clipboard as a
   bitmap with alpha and as PNG.
+- `Uncopied` gains `Picture`, which says a picture's bytes were not read, and is no longer `Copy`.
 - `ScrollView::anchored_at_end` opens a scrolling area at its end and follows new content while
   she stands there; `on_at_end` tells whether it stands at its end, and `scroll_to_end_on` scrolls
   there.
