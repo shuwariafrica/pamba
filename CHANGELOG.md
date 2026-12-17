@@ -29,11 +29,14 @@ so. -->
   to her, and writes and reads her Start entry.
 - `pamba_host::registry` keeps values under her own hive, and `registry::name_activator` names
   the program Windows starts for a notification.
-- `WindowHandle::close_as_she_does` asks a window to close as her own close does.
+- `pamba_windows::WindowHandle::close_as_she_does` asks a window to close as her own close does.
 - `pamba_windows_build::windowless` marks a program with no window, such as a launcher or a setup,
   to load Windows' Common Controls 6, which its task dialog needs.
 - `pamba_windows::ui::wheeled` tells each wheel turned or tilted over an element as a `Wheel`: its
   delta, whether it is horizontal, and the keys held.
+
+API documentation: https://docs.rs/pamba-host/0.5.0-alpha.8,
+https://docs.rs/pamba-windows/0.5.0-alpha.8 and https://docs.rs/pamba-windows-build/0.5.0-alpha.8.
 
 ## 0.5.0-alpha.7
 
