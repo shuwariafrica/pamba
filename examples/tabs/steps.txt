@@ -1,0 +1,11 @@
+front tabs
+wait 800
+press O2
+keys ^{F4}
+wait 400
+press C2
+keys ^{F4}
+wait 400
+press K2
+keys ^{F4}
+wait 600

@@ -28,6 +28,8 @@
                           Automation holds it off the screen, as a scrolling area does what it scrolls away
       wheel CLICKS        the wheel turned where the pointer stands, by whole clicks; a positive number turns it
                           away from the person, which scrolls up
+      tilt CLICKS         the wheel tilted where the pointer stands, by whole clicks; a positive number tilts it right
+      shift-wheel CLICKS  the wheel turned as for wheel, with Shift held down across the turn
 
 .PARAMETER Steps
     The file of steps, one to a line.
@@ -55,6 +57,7 @@ Add-Type -Namespace Pamba -Name Hand -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern System.IntPtr LoadCursor(System.IntPtr module, System.IntPtr name);
 
 [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
@@ -196,6 +199,21 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
             # flag 0x0800 is the wheel.
             $turn = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]([int] $rest * 120)), 0)
             [Pamba.Hand]::mouse_event(0x0800, 0, 0, $turn, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 300
+        }
+        'tilt' {
+            # As for the wheel; the flag 0x1000 is its tilt.
+            $turn = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]([int] $rest * 120)), 0)
+            [Pamba.Hand]::mouse_event(0x1000, 0, 0, $turn, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 300
+        }
+        'shift-wheel' {
+            # Shift's key, 0x10, down and then up (flag 2) around the turn.
+            $turn = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int32]([int] $rest * 120)), 0)
+            [Pamba.Hand]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero)
+            [Pamba.Hand]::mouse_event(0x0800, 0, 0, $turn, [UIntPtr]::Zero)
+            Start-Sleep -Milliseconds 100
+            [Pamba.Hand]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero)
             Start-Sleep -Milliseconds 300
         }
         'move' { Move-Pointer -X $places[0] -Y $places[1] }

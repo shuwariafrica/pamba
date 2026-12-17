@@ -5803,6 +5803,10 @@ impl TabView {
         );
         self
     }
+    /// Tells the key of the tab she closed. A tab given by [`TabView::tab_items`] is told by its
+    /// position among them in the drawing she closed it in, equal to `Key::from(position)`;
+    /// [`TabView::keyed_tab_items`] tells each tab's own key, which stays with it when the tabs
+    /// move.
     pub fn on_close_requested(mut self, callback: impl IntoPayloadCallback<Key>) -> Self {
         self.0 = self.0.event(
             EventId::TabCloseRequested,
@@ -5810,6 +5814,9 @@ impl TabView {
         );
         self
     }
+    /// Tells the tabs' keys in the order she left them. A tab given by [`TabView::tab_items`] is
+    /// told by its position in the drawing before the move, as for
+    /// [`on_close_requested`](TabView::on_close_requested).
     pub fn on_reordered(mut self, callback: impl IntoPayloadCallback<Vec<Key>>) -> Self {
         self.0 = self.0.event(
             EventId::TabItemsChanged,

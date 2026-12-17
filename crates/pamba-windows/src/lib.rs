@@ -66,6 +66,7 @@ pub mod ui;
 mod unfilled;
 mod voice;
 mod watch;
+mod wheel;
 mod window;
 mod window_thread;
 mod xaml;

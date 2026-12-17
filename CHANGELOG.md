@@ -32,6 +32,8 @@ so. -->
 - `WindowHandle::close_as_she_does` asks a window to close as her own close does.
 - `pamba_windows_build::windowless` marks a program with no window, such as a launcher or a setup,
   to load Windows' Common Controls 6, which its task dialog needs.
+- `pamba_windows::ui::wheeled` tells each wheel turned or tilted over an element as a `Wheel`: its
+  delta, whether it is horizontal, and the keys held.
 
 ## 0.5.0-alpha.7
 

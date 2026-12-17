@@ -27,7 +27,8 @@ it is drawn.
   and makes the crate empty off Windows.
 - `src/generated_declarations.rs`: the 37 setters that asserted a range record their value;
   `on_key_down` is added beside `on_key_up`, a key going down that no element inside has
-  handled. `src/generated.rs` declares its event, `src/native/generated.rs` wires it as `KeyUp`
+  handled; `TabView`'s `on_close_requested` and `on_reordered` say which key an unkeyed tab is
+  told by. `src/generated.rs` declares its event, `src/native/generated.rs` wires it as `KeyUp`
   is wired, and `src/native/bindings.rs` binds `UIElement`'s `KeyDown` as it binds `KeyUp`, in
   the slots the release left unbound.
 - `src/declaration.rs`: `GridLength::Pixel`, `Star`, `min` and `max`, and
