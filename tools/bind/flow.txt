@@ -10,14 +10,18 @@ Microsoft.UI.Xaml.Controls.UIElementCollection::{get_Size, GetAt}
 // or which parts stand alone.
 Microsoft.UI.Xaml.UIElement::{Measure, Arrange, get_DesiredSize, InvalidateMeasure}
 
-// The panel's automation id, by which the layer keeps its gaps; and the scroller it stands in, which measures it at no bound
-// across: the width the nearest ancestor measured within a bound was offered, less each margin, border and padding
-// between it and the panel, is the width the rows hold.
+// The panel's automation id, by which the layer keeps its gaps; and the elements between it and the scroller it stands
+// in, whose margins, borders and padding the rows' width is less.
 Microsoft.UI.Xaml.FrameworkElement::{get_Parent, get_Margin}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 Microsoft.UI.Xaml.Controls.Control::{get_Padding, get_BorderThickness}
 Microsoft.UI.Xaml.Controls.Border::{get_Padding, get_BorderThickness}
-Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation::GetAvailableSize
+// The scroller's room across, as it was last laid out, and its changes, on which the panel lays again: a scroller
+// measures what it holds at no bound across, so the panel's own measure never changes with it.
+Microsoft.UI.Xaml.Controls.ScrollViewer::get_ViewportWidth
+Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged}
+Microsoft.UI.Xaml.SizeChangedEventHandler
+Microsoft.UI.Xaml.SizeChangedEventArgs::{get_PreviousSize, get_NewSize}
 Microsoft.UI.Xaml.Thickness
 
 Windows.Foundation.Size

@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use pamba::{Gaps, Measured, lay};
@@ -33,7 +34,7 @@ mod bindings;
 
 use bindings::{
     AutomationProperties, Border, Control, FrameworkElement, IFrameworkElementOverrides,
-    IFrameworkElementOverrides_Impl, LayoutInformation, Panel, Rect, Size, Thickness, UIElement,
+    IFrameworkElementOverrides_Impl, Panel, Rect, ScrollViewer, Size, Thickness, UIElement,
 };
 
 /// What a flow's drawing gives its panel: the gaps, and which of its parts stand alone.
@@ -77,6 +78,7 @@ pub(crate) fn gone(tag: &str) {
 pub(crate) fn composed() -> Result<IInspectable> {
     Panel::compose(Flowing {
         places: Mutex::new(Vec::new()),
+        watching: AtomicBool::new(false),
     })?
     .cast()
 }
@@ -86,6 +88,8 @@ struct Flowing {
     /// Where measure placed each part, which arrange keeps: WinUI arranges a panel at no less than
     /// its desired width, which may pass the work's.
     places: Mutex<Vec<(f32, f32)>>,
+    /// Whether the panel watches its scroller's width.
+    watching: AtomicBool,
 }
 
 impl Flowing_Impl {
@@ -113,11 +117,12 @@ fn across(thickness: Thickness) -> f64 {
     thickness.left + thickness.right
 }
 
-/// The width a work `available` wide offers the rows of `panel`. A scroller that scrolls across
-/// measures what it holds at no bound; then the width is the one its nearest ancestor measured
-/// within a bound was offered, less each margin, border and padding between that ancestor and the
-/// panel. With none such, every part stands on one row.
-fn work_width(panel: &Panel, available: f32) -> f32 {
+/// The width the rows of `panel`, measured at `available`, hold. A scroller measures what it holds
+/// at no bound across; inside one, it is the width of the scroller's view less each margin,
+/// border and padding between the scroller and the panel, as the scroller was last laid out, and
+/// the panel watches the scroller so that it lays again when that width changes. Before the
+/// scroller has been laid out at all, every part stands on one row until it has.
+fn work_width(this: &Flowing_Impl, panel: &Panel, available: f32) -> f32 {
     if available.is_finite() {
         return available;
     }
@@ -130,10 +135,23 @@ fn work_width(panel: &Panel, available: f32) -> f32 {
         let Ok(element) = at.clone() else {
             break;
         };
+        if let Ok(scroller) = element.cast::<ScrollViewer>() {
+            watch(this, panel, &scroller);
+            let view = scroller.ViewportWidth().unwrap_or(0.0);
+            if view <= 0.0 {
+                break;
+            }
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "a width on the screen is far inside an `f32`'s range"
+            )]
+            let left = (view - taken) as f32;
+            return left.max(0.0);
+        }
         let Ok(framed) = element.cast::<FrameworkElement>() else {
             break;
         };
-        let inside = framed.Margin().map_or(0.0, across)
+        taken += framed.Margin().map_or(0.0, across)
             + element.cast::<Control>().map_or_else(
                 |_| {
                     element.cast::<Border>().map_or(0.0, |border| {
@@ -146,20 +164,38 @@ fn work_width(panel: &Panel, available: f32) -> f32 {
                         + control.BorderThickness().map_or(0.0, across)
                 },
             );
-        let offered =
-            LayoutInformation::GetAvailableSize(&framed).map_or(f32::INFINITY, |size| size.width);
-        if offered.is_finite() {
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "a width on the screen is far inside an `f32`'s range"
-            )]
-            let left = (f64::from(offered) - inside - taken) as f32;
-            return left.max(0.0);
-        }
-        taken += inside;
         at = framed.Parent();
     }
     f32::INFINITY
+}
+
+/// Has `panel` measured again whenever the width of `scroller` changes: its own measure, at no
+/// bound, never changes with it. Done once for a panel; the handler finds the panel by its tag, so
+/// the scroller keeps nothing of it alive.
+fn watch(this: &Flowing_Impl, panel: &Panel, scroller: &ScrollViewer) {
+    let Ok(tag) = AutomationProperties::GetAutomationId(panel) else {
+        return;
+    };
+    if tag.is_empty() || this.watching.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let watched = scroller.cast::<FrameworkElement>().and_then(|scroller| {
+        scroller.SizeChanged(move |_, changed| {
+            let widened = changed.as_ref().is_some_and(|changed| {
+                let (was, now) = (changed.PreviousSize(), changed.NewSize());
+                !matches!((was, now), (Ok(was), Ok(now)) if (was.width - now.width).abs() < 0.5)
+            });
+            if widened && let Some(panel) = super::tagged(&tag) {
+                let _ = panel
+                    .cast::<UIElement>()
+                    .and_then(|panel| panel.InvalidateMeasure());
+            }
+        })
+    });
+    // The handler lives as long as the scroller, and the panel stands inside it.
+    if let Ok(revoker) = watched {
+        std::mem::forget(revoker);
+    }
 }
 
 impl IFrameworkElementOverrides_Impl for Flowing_Impl {
@@ -182,7 +218,11 @@ impl IFrameworkElementOverrides_Impl for Flowing_Impl {
                 .unwrap_or(false);
             parts.push(if alone { part.alone() } else { part });
         }
-        let laid = lay(&parts, work_width(&panel, available.width), spacing.gaps);
+        let laid = lay(
+            &parts,
+            work_width(self, &panel, available.width),
+            spacing.gaps,
+        );
         *self.places.lock().unwrap_or_else(PoisonError::into_inner) = laid.places;
         Ok(Size {
             width: laid.width,
