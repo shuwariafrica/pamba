@@ -13,6 +13,7 @@
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- storage <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- taskbar <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
@@ -37,6 +38,9 @@
 //!   written into `crates/pamba-windows-reactor/src`.
 //! - `files`: Windows' common item dialogs, for a file she chooses to save to or to open. Its
 //!   metadata is `Windows.Win32.winmd` of the same `windows-default`, and the set moves with it.
+//! - `taskbar`: Windows' taskbar button's mark and flash, its type for the mark's figures and the
+//!   window's messages heard beside the reactor, for what waits for her while the window is
+//!   behind. Its metadata is the `files` set's, and it moves with it.
 //! - `audio`: Windows' audio engine, for a voice note's sound played. Its metadata is the `files`
 //!   set's, and it moves with it.
 //! - `flow`: XAML's panel, composed by a Rust type whose measure and arrange lay a flow's parts.
@@ -173,6 +177,18 @@ const SETS: &[Set] = &[
         )],
         filter: "files.txt",
         output: "crates/pamba-windows/src/files/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "taskbar",
+        // `Windows.Win32.winmd` of `windows-default` 0.101.0, as for `files`.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "taskbar.txt",
+        output: "crates/pamba-windows/src/taskbar/bindings.rs",
         implement: &[],
         compose: &[],
     },

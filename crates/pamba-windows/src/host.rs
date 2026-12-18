@@ -884,6 +884,7 @@ where
         if let Some(title) = window.title {
             context.window_title(title);
         }
+        crate::taskbar::declare(window.needs);
         if let Some(visuals) = window.visuals {
             context.window_visuals(visuals);
         }
@@ -945,6 +946,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         arrive::gone();
         copies::gone();
         crate::clipboard::gone();
+        crate::taskbar::gone();
         keys::gone();
         window_thread::gone();
         document::gone();

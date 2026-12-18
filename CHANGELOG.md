@@ -13,6 +13,9 @@ so. -->
   box, writing a picture into `folder` as PNG; words paste as before.
 - `Unattached` gains `Unwritten`, `Undropped`, `Unkept`, `ClipboardHeld`, `ClipboardRefused` and
   `Unpictured`.
+- `Window::needs(Needs::count(n, words))` marks the window's taskbar button with the count and
+  flashes it once when the count rises while the window is behind; `Needs::none()` takes the mark
+  away.
 - `DragDropAction::pathless_into` copies a dropped file with no path of its own into a folder, and
   `DroppedStorageItem::kept` says how each dropped file came to stand where it is.
 

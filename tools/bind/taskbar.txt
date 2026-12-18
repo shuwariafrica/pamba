@@ -1,0 +1,62 @@
+// What Pamba's Windows layer calls of Windows itself for what waits for her, marked on the window's taskbar button
+// while the window is behind. One name to a line, bare: the generator finds it in whichever namespace of the metadata
+// holds it, and a name given in full is not found. A constant of an enumeration is named on its own.
+
+// The taskbar button's mark and its description, and the button's flash.
+ITaskbarList
+ITaskbarList3
+TaskbarList
+CoCreateInstance
+CLSCTX
+FlashWindowEx
+FLASHWINFO
+FLASHW_TRAY
+FLASHW_STOP
+GetForegroundWindow
+
+// The mark drawn: Windows' own type for its figures, the icon made of the pixels, and the size of a small icon at the
+// window's scale.
+CreateIconIndirect
+ICONINFO
+DestroyIcon
+CreateDIBSection
+CreateBitmap
+BITMAPINFO
+BITMAPINFOHEADER
+DIB_RGB_COLORS
+BI_RGB
+DeleteObject
+CreateCompatibleDC
+DeleteDC
+SelectObject
+GdiFlush
+CreateFontW
+FW_SEMIBOLD
+ANTIALIASED_QUALITY
+DEFAULT_CHARSET
+OUT_TT_PRECIS
+CLIP_DEFAULT_PRECIS
+DEFAULT_PITCH
+SetTextColor
+SetBkMode
+TRANSPARENT
+DrawTextW
+DT_CENTER
+DT_VCENTER
+DT_SINGLELINE
+DT_NOPREFIX
+GetDpiForWindow
+GetSystemMetricsForDpi
+SM_CXSMICON
+GetSysColor
+COLOR_HIGHLIGHT
+COLOR_HIGHLIGHTTEXT
+
+// The window's messages heard beside the reactor: the taskbar button made, the scale and the theme changed.
+SetWindowSubclass
+DefSubclassProc
+RemoveWindowSubclass
+RegisterWindowMessageW
+WM_DPICHANGED
+WM_SETTINGCHANGE
+WM_THEMECHANGED

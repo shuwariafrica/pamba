@@ -7,6 +7,7 @@ use windows_reactor::{Callback, View, WindowPlacement, WindowSize, WindowVisuals
 use crate::appearance::Appearance;
 use crate::begins::Begins;
 use crate::clipboard::Uncopied;
+use crate::taskbar::Needs;
 use crate::told::Told;
 
 /// One window as a program's present state has it: what it holds, and what it says of itself.
@@ -33,6 +34,7 @@ pub struct Window {
     pub(crate) placed: Option<Callback<WindowPlacement>>,
     pub(crate) told: Option<Callback<Told>>,
     pub(crate) copied: Option<Callback<Result<(), Uncopied>>>,
+    pub(crate) needs: Needs,
 }
 
 impl Window {
@@ -48,6 +50,7 @@ impl Window {
             placed: None,
             told: None,
             copied: None,
+            needs: Needs::none(),
         }
     }
 
@@ -65,6 +68,16 @@ impl Window {
     #[must_use]
     pub fn begins_at<K: Hash + Eq + Debug + 'static>(mut self, name: K) -> Self {
         self.begin = Some(Begins::new(name, Location::caller()));
+        self
+    }
+
+    /// What needs her: while anything does, the window's taskbar button carries a mark with the
+    /// count, `9+` past nine, which Windows says in the program's words; when more need her while
+    /// the window is not in front, the button flashes once and stays lit until she brings the
+    /// window forward. [`Needs::none`], as a window that names nothing, takes the mark away.
+    #[must_use]
+    pub fn needs(mut self, needs: Needs) -> Self {
+        self.needs = needs;
         self
     }
 
