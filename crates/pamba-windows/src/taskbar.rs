@@ -109,24 +109,47 @@ const CRITICAL: [u8; 3] = [0xC4, 0x2B, 0x1C];
 /// The figures on it.
 const WHITE: [u8; 3] = [0xFF, 0xFF, 0xFF];
 
+/// The mark's colours, red, green and blue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Colours {
+    /// The circle.
+    fill: [u8; 3],
+    /// The figures.
+    ink: [u8; 3],
+    /// A ring at the circle's edge, in a contrast theme, where the lit button behind it takes the
+    /// circle's own colour.
+    ring: Option<[u8; 3]>,
+}
+
 /// The mark's pixels, `side` by `side`, blue, green, red and alpha, the colours not multiplied by
-/// it: a circle across the whole side in `fill`, its edge smoothed over a pixel, with the figures
-/// whose coverage `ink_cover` holds, a byte a pixel, in `ink`.
-fn painted(side: usize, ink_cover: &[u8], fill: [u8; 3], ink: [u8; 3]) -> Vec<u8> {
+/// it: a circle across the whole side in `colours.fill`, its edge smoothed over a pixel, ringed
+/// where `colours.ring` gives a ring, a sixteenth of the side wide, with the figures whose
+/// coverage `ink_cover` holds, a byte a pixel, in `colours.ink`.
+fn painted(side: usize, ink_cover: &[u8], colours: Colours) -> Vec<u8> {
+    let Colours { fill, ink, ring } = colours;
     #[allow(
         clippy::cast_precision_loss,
         reason = "a side is a few dozen pixels, which a float holds exactly"
     )]
     let radius = side as f32 / 2.0;
+    // A small icon is sixteen pixels at a scale of one.
+    #[allow(clippy::cast_precision_loss, reason = "as `radius`")]
+    let ring_width = side as f32 / 16.0;
     let mut out = Vec::with_capacity(side * side * 4);
     for row in 0..side {
         for column in 0..side {
             #[allow(clippy::cast_precision_loss, reason = "as `radius`")]
             let (x, y) = (column as f32 + 0.5 - radius, row as f32 + 0.5 - radius);
-            let inside = (radius - x.hypot(y) + 0.5).clamp(0.0, 1.0);
+            let distance = x.hypot(y);
+            let inside = (radius - distance + 0.5).clamp(0.0, 1.0);
+            let ringed = ring.map_or(0.0, |_| {
+                (distance - (radius - ring_width) + 0.5).clamp(0.0, 1.0)
+            });
+            let ring = ring.unwrap_or(fill);
             let cover = f32::from(ink_cover.get(row * side + column).copied().unwrap_or(0)) / 255.0;
-            let mix = |fill: u8, ink: u8| {
-                let value = f32::from(fill) * (1.0 - cover) + f32::from(ink) * cover;
+            let mix = |fill: u8, ring: u8, ink: u8| {
+                let ground = f32::from(fill) * (1.0 - ringed) + f32::from(ring) * ringed;
+                let value = ground * (1.0 - cover) + f32::from(ink) * cover;
                 #[allow(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss,
@@ -142,9 +165,9 @@ fn painted(side: usize, ink_cover: &[u8], fill: [u8; 3], ink: [u8; 3]) -> Vec<u8
             )]
             let alpha = (inside * 255.0).round() as u8;
             out.extend_from_slice(&[
-                mix(fill[2], ink[2]),
-                mix(fill[1], ink[1]),
-                mix(fill[0], ink[0]),
+                mix(fill[2], ring[2], ink[2]),
+                mix(fill[1], ring[1], ink[1]),
+                mix(fill[0], ring[0], ink[0]),
                 alpha,
             ]);
         }
@@ -152,11 +175,15 @@ fn painted(side: usize, ink_cover: &[u8], fill: [u8; 3], ink: [u8; 3]) -> Vec<u8
     out
 }
 
-/// The mark's colours, fill and ink, red, green and blue: Windows' critical colour with white
-/// figures, or in a contrast theme the theme's highlight and its text.
-fn colours() -> ([u8; 3], [u8; 3]) {
+/// The mark's colours: Windows' critical colour with white figures, or in a contrast theme the
+/// theme's highlight with its text's colour for the figures and the ring.
+fn colours() -> Colours {
     if crate::contrast::read().is_none() {
-        return (CRITICAL, WHITE);
+        return Colours {
+            fill: CRITICAL,
+            ink: WHITE,
+            ring: None,
+        };
     }
     let rgb = |index: i32| {
         // SAFETY: the call takes a colour's index and reads the system's colour for it.
@@ -164,7 +191,12 @@ fn colours() -> ([u8; 3], [u8; 3]) {
         let [red, green, blue, _] = colour.to_le_bytes();
         [red, green, blue]
     };
-    (rgb(COLOR_HIGHLIGHT), rgb(COLOR_HIGHLIGHTTEXT))
+    let text = rgb(COLOR_HIGHLIGHTTEXT);
+    Colours {
+        fill: rgb(COLOR_HIGHLIGHT),
+        ink: text,
+        ring: Some(text),
+    }
 }
 
 /// Windows' own type's coverage of `text`, centred in a square of `side`, a byte a pixel: white
@@ -391,10 +423,9 @@ fn mark() {
         // SAFETY: the calls read the window's scale and the small icon's size at it.
         let side = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(window)) };
         let cover = ink_cover(&text, side)?;
-        let (fill, ink) = colours();
         icon(
             side,
-            &painted(usize::try_from(side).ok()?, &cover, fill, ink),
+            &painted(usize::try_from(side).ok()?, &cover, colours()),
         )
     });
     let words = HSTRING::from(shown.words.as_str());
@@ -470,7 +501,7 @@ pub(crate) fn gone() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Flash, Needs, figures, flash, painted};
+    use super::{Colours, Flash, Needs, figures, flash, painted};
 
     #[test]
     fn a_count_of_nought_needs_nothing() {
@@ -502,7 +533,15 @@ mod tests {
         let side = 16;
         let mut cover = vec![0_u8; side * side];
         cover[8 * side + 8] = 255;
-        let pixels = painted(side, &cover, [0xC4, 0x2B, 0x1C], [0xFF, 0xFF, 0xFF]);
+        let pixels = painted(
+            side,
+            &cover,
+            Colours {
+                fill: [0xC4, 0x2B, 0x1C],
+                ink: [0xFF, 0xFF, 0xFF],
+                ring: None,
+            },
+        );
         let at = |row: usize, column: usize| &pixels[(row * side + column) * 4..][..4];
         // The corner lies outside the circle, the middle inside, an edge pixel part way.
         assert_eq!(at(0, 0)[3], 0);
@@ -510,5 +549,28 @@ mod tests {
         assert_eq!(at(8, 8), [0xFF, 0xFF, 0xFF, 255]);
         let edge = at(8, 0)[3];
         assert!(edge > 0 && edge < 255, "edge alpha {edge}");
+    }
+
+    #[test]
+    fn in_a_contrast_theme_the_circle_is_ringed_in_the_figures_colour() {
+        let side = 32;
+        let cover = vec![0_u8; side * side];
+        let fill = [0x8E, 0xE3, 0xF0];
+        let text = [0x26, 0x3B, 0x50];
+        let pixels = painted(
+            side,
+            &cover,
+            Colours {
+                fill,
+                ink: text,
+                ring: Some(text),
+            },
+        );
+        let at = |row: usize, column: usize| &pixels[(row * side + column) * 4..][..4];
+        // Two pixels wide at this side, across the middle row: the pixel inside the circle's
+        // smoothed edge is wholly the ring's, and from the fourth inward the circle's own.
+        assert_eq!(at(16, 1), [0x50, 0x3B, 0x26, 255]);
+        assert_eq!(at(16, 3), [0xF0, 0xE3, 0x8E, 255]);
+        assert_eq!(at(16, 16), [0xF0, 0xE3, 0x8E, 255]);
     }
 }
