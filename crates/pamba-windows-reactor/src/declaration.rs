@@ -720,6 +720,8 @@ impl Tooltip {
 pub struct Flyout {
     content: Box<View>,
     placement: FlyoutPlacement,
+    on_opened: Option<Callback<()>>,
+    on_closed: Option<Callback<()>>,
 }
 
 impl Flyout {
@@ -731,11 +733,26 @@ impl Flyout {
         Self {
             content: Box::new(content.into()),
             placement: FlyoutPlacement::Top,
+            on_opened: None,
+            on_closed: None,
         }
     }
 
     pub fn placement(mut self, placement: FlyoutPlacement) -> Self {
         self.placement = placement;
+        self
+    }
+
+    /// Called each time the flyout opens, by its button's press or the keyboard.
+    pub fn on_opened(mut self, callback: impl IntoUnitCallback) -> Self {
+        self.on_opened = Some(callback.into_unit_callback());
+        self
+    }
+
+    /// Called each time the flyout closes, however it closes: a press outside it, Escape, its
+    /// button pressed again, or its window losing the keyboard.
+    pub fn on_closed(mut self, callback: impl IntoUnitCallback) -> Self {
+        self.on_closed = Some(callback.into_unit_callback());
         self
     }
 }
@@ -1754,6 +1771,8 @@ impl DeclaredTooltip {
 pub(crate) struct DeclaredFlyout {
     pub content: Box<DeclaredNode>,
     pub placement: FlyoutPlacement,
+    pub on_opened: Option<Callback<()>>,
+    pub on_closed: Option<Callback<()>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2316,6 +2335,8 @@ pub trait FlyoutExt: Into<View> + Sized {
         let flyout = DeclaredFlyout {
             content: Box::new(flyout.content.0),
             placement: flyout.placement,
+            on_opened: flyout.on_opened,
+            on_closed: flyout.on_closed,
         };
         visual
             .0

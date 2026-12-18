@@ -30,7 +30,7 @@ use crate::press::{
     same_gesture,
 };
 use crate::threads::Threads;
-use crate::told::{Told, Unarrived};
+use crate::told::{Told, Unarrived, Unreached, Waiting};
 use crate::watch;
 use crate::window::Window;
 use crate::window_thread;
@@ -380,6 +380,9 @@ impl<M> fmt::Debug for Messages<M> {
     }
 }
 
+/// How long a step's ask for the keyboard waits before the window is told it still waits.
+const ASK_TOLD_WAITING: Duration = Duration::from_secs(2);
+
 pub(crate) enum Event<M> {
     /// What a person did in the window.
     Did(M),
@@ -390,13 +393,12 @@ pub(crate) enum Event<M> {
     Woken,
     /// The window stands.
     Opened,
-    /// Windows refused the keyboard to a named control it does not show yet: the ask is made
-    /// again after a pause.
-    Pause,
-    /// That pause is over.
-    Paused,
     /// The window's content is to be checked against the window.
     Check,
+    /// A step's ask for the keyboard, by its name, came as it says.
+    Asked(String, Came),
+    /// The step's ask carried out two seconds ago, by its name, still waits.
+    StillAsked(String),
     /// A hand-over of work asked of the window's thread has run.
     Ran,
     /// A press is held for what the person entered before it.
@@ -437,11 +439,11 @@ struct Host<P: Program, W: Performer<P>, V> {
     /// Told whenever a control of the window takes the keyboard; the same callback at every
     /// drawing.
     took: Callback<FocusEventInfo>,
-    /// The pause before a refused ask of a named control is made again, while it runs: dropped,
-    /// it is cancelled.
-    pause: Option<ComponentTimer>,
     /// The pause before the window's content is next checked, while it runs.
     fill: Option<ComponentTimer>,
+    /// The two seconds since the step's ask was carried out, while it waits: dropped, they are
+    /// cancelled.
+    asked: Option<ComponentTimer>,
     /// The pause until the next held press will have waited two seconds, while one is held.
     long: Option<ComponentTimer>,
     /// How many drawings have been made: the fields a drawing took out are read once it stands.
@@ -682,20 +684,18 @@ where
         // Before the loop starts: an effect of the program's construction may ask where the
         // keyboard stands at the start, or for a document to be printed.
         let sender = context.sender();
-        named::stands(
-            move || {
-                // Refused only once the window has gone, and its names with it.
-                let _ = sender.send(Event::Pause);
-            },
-            |asked, came| match came {
+        named::stands(move |asked, came| {
+            match came {
                 Came::Carried => {
                     typing::carried();
                     xaml::seen::scrolling();
                 }
                 Came::Arrived => typing::arrived(asked),
-                Came::GivenUp => typing::given_up(Some(asked)),
-            },
-        );
+                Came::GivenUp | Came::Unreached => typing::given_up(Some(asked)),
+            }
+            // Refused only once the window has gone, and its names with it.
+            let _ = sender.send(Event::Asked(format!("{asked:?}"), came));
+        });
         let sender = context.sender();
         typing::stands(move || {
             let _ = sender.send(Event::Typed);
@@ -741,8 +741,8 @@ where
             view: parts.view,
             threads,
             took: Callback::new(|_: FocusEventInfo| named::took()),
-            pause: None,
             fill: None,
+            asked: None,
             long: None,
             drawings: Cell::new(0),
             checked: Sequence::default(),
@@ -791,13 +791,21 @@ where
             }
             // More may wait: a burst beyond one hand-over, or work asked from inside work.
             Event::Ran => Self::hand(context),
-            // One ask is retried at a time: a pause still running is for an ask since replaced.
-            Event::Pause => {
-                self.pause = Some(context.set_timeout(named::PAUSE, Event::Paused));
+            Event::Asked(asked, came) => {
+                self.asked = match came {
+                    Came::Carried => {
+                        Some(context.set_timeout(ASK_TOLD_WAITING, Event::StillAsked(asked)))
+                    }
+                    Came::Unreached => {
+                        self.tell(Told::Unreached(Unreached { asked }));
+                        None
+                    }
+                    Came::Arrived | Came::GivenUp => None,
+                };
             }
-            Event::Paused => {
-                self.pause = None;
-                named::retry();
+            Event::StillAsked(asked) => {
+                self.asked = None;
+                self.tell(Told::Waiting(Waiting { asked }));
             }
             // Counted by a timer on the window's queue from when the press was first held, so
             // that a stall before the layer took the press does not count toward it.
@@ -980,6 +988,7 @@ where
     pamba_host::processes::end_if_served(pamba::TASKS);
     let _kept = crate::ended::keep();
     windows_reactor::on_refused(crate::refusal::heard);
+    windows_reactor::compose_flow_with(crate::xaml::flow::composed);
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,
@@ -1048,12 +1057,12 @@ pub fn slips<P, M: 'static>(
 ///
 /// ```
 /// use pamba::Slip;
-/// use pamba_windows::ui::{Border, Button, StackPanel};
+/// use pamba_windows::ui::{Button, StackPanel};
 /// use pamba_windows::{Messages, Nameable as _, Window, place, slips_asking};
 ///
 /// fn view(_: &(), _: &Messages<()>) -> Window {
 ///     let pay = Button::new().content("Pay").named("pay");
-///     let till = place("till", Border::new());
+///     let till = place("till", Button::new().content("Till 2"));
 ///     Window::new(StackPanel::new().children([pay, till.into()]))
 /// }
 ///
@@ -1103,13 +1112,45 @@ pub(crate) struct Drawn<T> {
     pub(crate) slips: Vec<Slip>,
 }
 
+/// What a drawing makes, read for the controls its asks name.
+pub(crate) trait Made {
+    /// What it declares, where it declares the window's content.
+    fn declared(&self) -> Option<&View>;
+}
+
+impl Made for Window {
+    fn declared(&self) -> Option<&View> {
+        Some(&self.content)
+    }
+}
+
+impl Made for View {
+    fn declared(&self) -> Option<&View> {
+        Some(self)
+    }
+}
+
+impl Made for deck::Deck {
+    fn declared(&self) -> Option<&View> {
+        None
+    }
+}
+
 /// Makes one drawing with `draw`, which gives the window's names, places, keys, copies, documents
 /// and decks.
-pub(crate) fn drawn<T>(draw: impl FnOnce() -> T) -> Drawn<T> {
+pub(crate) fn drawn<T: Made>(draw: impl FnOnce() -> T) -> Drawn<T> {
     let (((((drawn, asks, mut slips), arrivals), keyed), (prints, documented)), fronts) =
         deck::drawing(|| {
             document::drawing(|| keys::drawing(|| arrive::drawing(|| named::drawing(draw))))
         });
+    // The drawing that first follows an ask draws what it names so that it can take the keyboard.
+    if let Some((reference, mut slip)) = named::judged()
+        && let Some(view) = drawn.declared()
+        && let Some(why) = windows_reactor::unable(view, &reference)
+    {
+        slip.why = cannot_take(why);
+        slips.push(Slip::AskedCannotTake(slip));
+    }
     slips.extend(keyed.into_iter().map(Slip::from));
     slips.extend(documented);
     slips.extend(fronts.into_iter().map(Slip::from));
@@ -1119,6 +1160,14 @@ pub(crate) fn drawn<T>(draw: impl FnOnce() -> T) -> Drawn<T> {
         arrivals,
         prints,
         slips,
+    }
+}
+
+fn cannot_take(why: windows_reactor::Unable) -> pamba::CannotTake {
+    match why {
+        windows_reactor::Unable::Disabled { at } => pamba::CannotTake::Disabled { at },
+        windows_reactor::Unable::OutOfSight { at } => pamba::CannotTake::OutOfSight { at },
+        windows_reactor::Unable::NothingInside => pamba::CannotTake::NothingInside,
     }
 }
 
@@ -1139,8 +1188,8 @@ mod tests {
 
     use pamba::{GivenTo, Refused, Slip};
     use windows_reactor::{
-        Border, Button, Callback, Grid, Key, KeyedView, Menu, MenuExt as _, MenuItem, StackPanel,
-        TextBlock, TextBox, Thickness, View, WindowVisuals,
+        Border, Button, Callback, Expander, Grid, Key, KeyedView, Menu, MenuExt as _, MenuItem,
+        StackPanel, TextBlock, TextBox, Thickness, View, WindowVisuals,
     };
 
     use super::{Messages, slips};
@@ -1270,6 +1319,89 @@ mod tests {
         );
     }
 
+    /// Why the drawing `view` makes after an ask for `asked` cannot take the keyboard there, as
+    /// its slips say; none where it can. `view` is called inside the drawing, where the names it
+    /// gives are given.
+    #[track_caller]
+    fn cannot_take(asked: &'static str, view: impl FnOnce() -> View) -> Option<pamba::CannotTake> {
+        let told = super::slips_asking(&(), asked, move |(), _: &Messages<()>| Window::new(view()));
+        let mut unable = told.into_iter().filter_map(|slip| match slip {
+            Slip::AskedCannotTake(unable) => Some(unable.why),
+            _ => None,
+        });
+        let why = unable.next();
+        assert!(unable.next().is_none(), "one ask was told twice");
+        why
+    }
+
+    #[test]
+    fn an_ask_for_a_control_declared_not_enabled_is_a_slip() {
+        let why = cannot_take("pay", || {
+            Button::new().content("Pay").is_enabled(false).named("pay")
+        });
+        assert!(
+            matches!(why, Some(pamba::CannotTake::Disabled { .. })),
+            "{why:?}"
+        );
+    }
+
+    #[test]
+    fn an_ask_for_a_control_inside_one_declared_not_enabled_is_a_slip_naming_the_outer() {
+        let why = cannot_take("amount", || {
+            Button::new()
+                .is_enabled(false)
+                .content(TextBox::new().named("amount"))
+                .into()
+        });
+        let Some(pamba::CannotTake::Disabled { at }) = why else {
+            unreachable!("{why:?}");
+        };
+        assert!(!at.contains("TextBox"), "the inner control was named: {at}");
+    }
+
+    #[test]
+    fn an_ask_for_a_control_inside_a_collapsed_expander_is_a_slip() {
+        let folded = |open: bool| -> View {
+            Expander::new()
+                .header("Details")
+                .is_expanded(open)
+                .content(TextBox::new().named("note"))
+                .into()
+        };
+        let why = cannot_take("note", || folded(false));
+        assert!(
+            matches!(why, Some(pamba::CannotTake::OutOfSight { .. })),
+            "{why:?}"
+        );
+        assert_eq!(cannot_take("note", || folded(true)), None);
+    }
+
+    #[test]
+    fn an_ask_for_a_border_that_is_no_tab_stop_and_holds_nothing_that_takes_it_is_a_slip() {
+        let stop = |is: bool| -> View { Border::new().is_tab_stop(is).named("total") };
+        assert_eq!(
+            cannot_take("total", || stop(false)),
+            Some(pamba::CannotTake::NothingInside)
+        );
+        assert_eq!(cannot_take("total", || stop(true)), None);
+    }
+
+    #[test]
+    fn an_ask_for_a_place_holding_nothing_that_takes_the_keyboard_is_a_slip() {
+        let words = || crate::place("till", TextBlock::new().text("Till 2")).into();
+        assert_eq!(
+            cannot_take("till", words),
+            Some(pamba::CannotTake::NothingInside)
+        );
+        let press = || crate::place("till", Button::new().content("Pay")).into();
+        assert_eq!(cannot_take("till", press), None);
+    }
+
+    #[test]
+    fn an_ask_for_a_control_that_takes_the_keyboard_is_no_slip() {
+        assert_eq!(cannot_take("pay", || press("pay")), None);
+    }
+
     #[test]
     fn a_drawing_that_gives_each_name_once_slips_on_nothing() {
         let slipped = slips(&(), |(), _: &Messages<()>| {
@@ -1306,7 +1438,7 @@ mod tests {
 
     #[test]
     fn a_drawing_with_no_window_leaves_the_standing_window_s_names_and_asks() {
-        named::stands(|| (), |_, _| ());
+        named::stands(|_, _| ());
         let pay = || {
             let _ = press("pay");
             named::reference(&"pay")
@@ -1350,7 +1482,7 @@ mod tests {
 
     #[test]
     fn a_name_keeps_its_mark_from_drawing_to_drawing_and_the_mark_finds_the_newest_control() {
-        named::stands(|| (), |_, _| ());
+        named::stands(|_, _| ());
         let draw = || {
             let _ = TextBox::new().named("phone");
             let _ = Border::new().named("summary");
@@ -1380,7 +1512,7 @@ mod tests {
 
     #[test]
     fn a_mark_finds_nothing_once_a_drawing_gives_its_name_to_no_control() {
-        named::stands(|| (), |_, _| ());
+        named::stands(|_, _| ());
         let (given, _, _) = named::drawing(|| {
             let _ = press("pay");
             mark_of("pay", 4)
@@ -1400,7 +1532,7 @@ mod tests {
 
     #[test]
     fn a_second_control_given_a_name_carries_a_mark_of_its_own() {
-        named::stands(|| (), |_, _| ());
+        named::stands(|_, _| ());
         let (marks, _, _) = named::drawing(|| {
             let _ = press("pay");
             let _ = press("pay");

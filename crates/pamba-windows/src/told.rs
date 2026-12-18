@@ -60,6 +60,50 @@ pub enum Told {
     Lost(Unarrived),
     /// A step of hosting a document view.
     Hosting(Hosting),
+    /// A step's ask for the keyboard Windows refused while what it names stood where she could see
+    /// it take the keyboard: given up, with the keys she struck for it.
+    Unreached(Unreached),
+    /// A step's ask for the keyboard still waiting two seconds after it was carried out, for what
+    /// it names to be shown: told once, while it goes on waiting.
+    Waiting(Waiting),
+}
+
+/// A step's ask for the keyboard that Windows refused while what it names stood in the active
+/// window, laid out and shown, enabled and a tab stop, and refused again after the next layout.
+/// It is given up; the keys she struck while it waited are told as [`Told::Lost`], and none of
+/// them acts where she did not see the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unreached {
+    /// The name asked for, as its `Debug` writes it.
+    pub asked: String,
+}
+
+impl fmt::Display for Unreached {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the keyboard was asked for at {}, which stood able to take it, and Windows refused it: the ask was given up",
+            self.asked
+        )
+    }
+}
+
+/// A step's ask for the keyboard still waiting, two seconds after it was carried out, for what it
+/// names to be shown: a slow computer realising a form, or a drawing that never shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    /// The name asked for, as its `Debug` writes it.
+    pub asked: String,
+}
+
+impl fmt::Display for Waiting {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the keyboard asked for at {} has waited two seconds for it to be shown, and still waits",
+            self.asked
+        )
+    }
 }
 
 /// Keys the person typed that did not arrive: typed after her press and before the keyboard came
@@ -99,6 +143,8 @@ impl fmt::Display for Told {
             Self::Held(held) => held.fmt(formatter),
             Self::Lost(lost) => lost.fmt(formatter),
             Self::Hosting(hosting) => hosting.fmt(formatter),
+            Self::Unreached(unreached) => unreached.fmt(formatter),
+            Self::Waiting(waiting) => waiting.fmt(formatter),
         }
     }
 }

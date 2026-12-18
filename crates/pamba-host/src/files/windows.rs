@@ -17,6 +17,7 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
+use super::{Identity, Standing};
 use crate::Refused;
 use crate::refused::windows::{hresult, last, refused};
 
@@ -57,6 +58,60 @@ const TOKEN_QUERY: u32 = 8;
 const TOKEN_USER: i32 = 1;
 /// `winerror/mod.rs:2721`.
 const INVALID_NAME: u32 = 123;
+/// `winnt/mod.rs:2366`.
+const READ_ATTRIBUTES: u32 = 128;
+/// `winbase/mod.rs:1613`: the open asks no cloud provider to fetch the file.
+const OPEN_NO_RECALL: u32 = 1_048_576;
+
+/// What `GetFileInformationByHandleEx` reads into, by the class that reads it.
+trait Information: Copy {
+    const CLASS: i32;
+}
+
+/// `FILE_BASIC_INFO`, `winbase/mod.rs:1536`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Basic {
+    created: i64,
+    accessed: i64,
+    written: i64,
+    changed: i64,
+    attributes: u32,
+}
+
+/// `FileBasicInfo`, `minwinbase/mod.rs:121`.
+impl Information for Basic {
+    const CLASS: i32 = 0;
+}
+
+/// `FILE_STANDARD_INFO`, `winbase/mod.rs:1862`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Standard {
+    allocated: i64,
+    end: i64,
+    links: u32,
+    deleting: u8,
+    directory: u8,
+}
+
+/// `FileStandardInfo`, `minwinbase/mod.rs:141`.
+impl Information for Standard {
+    const CLASS: i32 = 1;
+}
+
+/// `FILE_ID_INFO`, `winbase/mod.rs:1732`, its `FILE_ID_128` (`winnt/mod.rs:2246`) as its bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Id {
+    volume: u64,
+    file: [u8; 16],
+}
+
+/// `FileIdInfo`, `minwinbase/mod.rs:134`.
+impl Information for Id {
+    const CLASS: i32 = 18;
+}
 
 /// `FILE_RENAME_INFO` (`winbase/mod.rs:1831`), its union (`FILE_RENAME_INFO_0`) given as the flags
 /// it holds for `FileRenameInfoEx`; the name runs on past its first unit.
@@ -85,6 +140,13 @@ unsafe extern "system" {
         file: Handle,
         class: i32,
         information: *const c_void,
+        size: u32,
+    ) -> i32;
+    /// `winbase/mod.rs:347`.
+    fn GetFileInformationByHandleEx(
+        file: Handle,
+        class: i32,
+        information: *mut c_void,
         size: u32,
     ) -> i32;
     /// `processthreadsapi/mod.rs:24`.
@@ -224,6 +286,50 @@ pub(crate) fn replace(new: &Path, over: &Path) -> Result<(), Refused> {
         return Err(last());
     }
     Ok(())
+}
+
+pub(crate) fn standing(file: &Path) -> io::Result<Standing> {
+    let opened = OpenOptions::new()
+        .access_mode(READ_ATTRIBUTES)
+        .share_mode(SHARE_READ | SHARE_WRITE | SHARE_DELETE)
+        .custom_flags(OPEN_NO_RECALL)
+        .open(file)?;
+    let basic = information::<Basic>(&opened)?;
+    let standard = information::<Standard>(&opened)?;
+    // FAT32 and some network shares number no file 128 bits wide, and refuse the class.
+    let (volume, number) =
+        information::<Id>(&opened).map_or((0, 0), |id| (id.volume, u128::from_le_bytes(id.file)));
+    Ok(Standing {
+        identity: Identity {
+            volume,
+            file: number,
+            written: basic.written,
+        },
+        size: u64::try_from(standard.end).unwrap_or(0),
+    })
+}
+
+/// What Windows reads of `file` into `T`.
+fn information<T: Information>(file: &File) -> io::Result<T> {
+    let mut read = std::mem::MaybeUninit::<T>::zeroed();
+    let size =
+        u32::try_from(size_of::<T>()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // SAFETY: `file`'s handle is open for as long as the borrow, and `read` is `size` writable
+    // bytes laid out as the class's structure.
+    let done = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            T::CLASS,
+            read.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if done == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the call succeeded, so Windows wrote the structure whole; its fields are integers,
+    // for which every bit pattern is a value, and it began zeroed.
+    Ok(unsafe { read.assume_init() })
 }
 
 pub(crate) fn open_shared(file: &Path) -> io::Result<File> {

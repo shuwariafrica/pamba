@@ -5,6 +5,7 @@
 mod application;
 mod component;
 mod declaration;
+mod flow;
 mod generated;
 mod ir;
 // Pamba's addition: controls a person reaches that have no name a screen reader can say.
@@ -12,6 +13,7 @@ mod nameless;
 mod native;
 mod reconcile;
 mod reference;
+mod unable;
 // Pamba's addition: values outside their range, and values WinUI refuses.
 mod refused;
 mod sealed {
@@ -38,6 +40,7 @@ pub(crate) use sealed::Sealed;
 
 pub use component::*;
 pub use declaration::*;
+pub use flow::compose_flow_with;
 use generated::*;
 use ir::*;
 pub use nameless::*;
@@ -46,6 +49,7 @@ pub use native::{App, ScreenPoint, WindowTitleBarHeight};
 use reconcile::*;
 pub use reference::*;
 pub use refused::*;
+pub use unable::*;
 pub use window::*;
 pub use windows_time::{DateTime, TimeSpan};
 

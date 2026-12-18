@@ -1,0 +1,29 @@
+// A panel of Pamba's own that lays its children by Windows' measure of each: WinUI's panel composed from Rust, its
+// measure and arrange overridden, its children and their sizes read and placed. One filter to a line.
+
+// The panel composed, its children, and the overrides Windows calls in its layout pass.
+Microsoft.UI.Xaml.Controls.Panel::{CreateInstance, get_Children}
+Microsoft.UI.Xaml.IFrameworkElementOverrides
+Microsoft.UI.Xaml.Controls.UIElementCollection::{get_Size, GetAt}
+
+// Each child measured, its desired size read, and placed; the panel measured again where its drawing changes the gaps
+// or which parts stand alone.
+Microsoft.UI.Xaml.UIElement::{Measure, Arrange, get_DesiredSize, InvalidateMeasure}
+
+// The panel's automation id, by which the layer keeps its gaps; and the elements between it and the scroller it stands
+// in, whose margins, borders and padding the rows' width is less.
+Microsoft.UI.Xaml.FrameworkElement::{get_Parent, get_Margin}
+Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
+Microsoft.UI.Xaml.Controls.Control::{get_Padding, get_BorderThickness}
+Microsoft.UI.Xaml.Controls.Border::{get_Padding, get_BorderThickness}
+// The scroller's room across, as it was last laid out, and its changes, on which the panel lays again: a scroller
+// measures what it holds at no bound across, so the panel's own measure never changes with it.
+Microsoft.UI.Xaml.Controls.ScrollViewer::get_ViewportWidth
+Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged}
+Microsoft.UI.Xaml.SizeChangedEventHandler
+Microsoft.UI.Xaml.SizeChangedEventArgs::{get_PreviousSize, get_NewSize}
+Microsoft.UI.Xaml.Thickness
+
+Windows.Foundation.Size
+Windows.Foundation.Rect
+Windows.Foundation.Point

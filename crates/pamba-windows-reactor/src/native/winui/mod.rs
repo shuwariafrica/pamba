@@ -595,7 +595,7 @@ pub struct WinUiAdapter {
     window_title_bar: Option<(ObjectId, WindowTitleBarHeight)>,
     tooltips: HashMap<ObjectId, (ObjectId, TooltipPlacement)>,
     tooltip_owners: HashMap<ObjectId, ObjectId>,
-    flyouts: HashMap<ObjectId, (native::Flyout, ObjectId, FlyoutPlacement)>,
+    flyouts: HashMap<ObjectId, NativeFlyout>,
     flyout_owners: HashMap<ObjectId, ObjectId>,
     menus: HashMap<ObjectId, NativeMenu>,
     command_bar_flyouts: HashMap<ObjectId, NativeCommandBarFlyout>,
@@ -662,8 +662,8 @@ impl Drop for WinUiAdapter {
         for target in self.command_bar_flyouts.keys().copied().collect::<Vec<_>>() {
             _ = self.set_command_bar_flyout(target, None, 0);
         }
-        for (target, (flyout, _, _)) in self.flyouts.drain() {
-            _ = flyout.SetContent(None::<&native::UIElement>);
+        for (target, attached) in self.flyouts.drain() {
+            _ = attached.flyout.SetContent(None::<&native::UIElement>);
             match self.handles.get(&target) {
                 Some(Handle::Generated(GeneratedHandle::Button(control))) => {
                     _ = control.value.SetFlyout(None::<&native::FlyoutBase>);

@@ -587,6 +587,7 @@ enum GeneratedHandle {
     WebView2(native::WebView2),
     SwapChainPanel(native::SwapChainPanel),
     SystemBackdropElement(native::SystemBackdropElement),
+    Flow(native::Panel),
 }
 impl GeneratedHandle {
     fn create(
@@ -2307,6 +2308,7 @@ impl GeneratedHandle {
             ObjectType::RichTextBlock => Self::RichTextBlock(native::RichTextBlock::new()?),
             ObjectType::WebView2 => Self::WebView2(native::WebView2::new()?),
             ObjectType::SwapChainPanel => Self::SwapChainPanel(native::SwapChainPanel::new()?),
+            ObjectType::Flow => Self::Flow(flow::composed()?.cast()?),
             ObjectType::SystemBackdropElement => {
                 Self::SystemBackdropElement(native::SystemBackdropElement::new()?)
             }
@@ -2394,6 +2396,7 @@ impl GeneratedHandle {
             Self::WebView2(_) => ObjectType::WebView2,
             Self::SwapChainPanel(_) => ObjectType::SwapChainPanel,
             Self::SystemBackdropElement(_) => ObjectType::SystemBackdropElement,
+            Self::Flow(_) => ObjectType::Flow,
         }
     }
     fn ui_element(&self) -> Result<native::UIElement, WinUiError> {
@@ -2477,6 +2480,7 @@ impl GeneratedHandle {
             Self::WebView2(value) => Ok(value.cast()?),
             Self::SwapChainPanel(value) => Ok(value.cast()?),
             Self::SystemBackdropElement(value) => Ok(value.cast()?),
+            Self::Flow(value) => Ok(value.cast()?),
         }
     }
     fn owned_collection(
@@ -2485,6 +2489,17 @@ impl GeneratedHandle {
     ) -> Option<Result<GeneratedCollection, WinUiError>> {
         match (self, relation) {
             (Self::Grid(value), RelationId::Children) => Some(
+                value
+                    .cast::<native::IPanel>()
+                    .map_err(Into::into)
+                    .and_then(|object| {
+                        object
+                            .Children()
+                            .map_err(Into::into)
+                            .map(GeneratedCollection::Visual)
+                    }),
+            ),
+            (Self::Flow(value), RelationId::Children) => Some(
                 value
                     .cast::<native::IPanel>()
                     .map_err(Into::into)
@@ -5988,6 +6003,16 @@ impl GeneratedHandle {
             }),
             (Self::ToolTip(object), RelationId::Content) => Some(
                 object
+                    .cast::<native::IContentControl>()
+                    .map_err(Into::into)
+                    .and_then(|object| match child {
+                        Some(child) => object.SetContent(child).map_err(Into::into),
+                        None => object.SetContent(None::<&IInspectable>).map_err(Into::into),
+                    }),
+            ),
+            (Self::TeachingTip(object), RelationId::Content) => Some(
+                object
+                    .value
                     .cast::<native::IContentControl>()
                     .map_err(Into::into)
                     .and_then(|object| match child {

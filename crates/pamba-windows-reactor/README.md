@@ -31,6 +31,21 @@ it is drawn.
   told by. `src/generated.rs` declares its event, `src/native/generated.rs` wires it as `KeyUp`
   is wired, and `src/native/bindings.rs` binds `UIElement`'s `KeyDown` as it binds `KeyUp`, in
   the slots the release left unbound.
+- `src/flow.rs` is added: `compose_flow_with`, by which the host gives the thread the panel a
+  `Flow` is made as. `src/generated.rs` declares `Flow` as a visual kind with children, after
+  every kind the release declares; `src/generated_declarations.rs` declares its builder; and
+  `src/native/generated.rs` makes it through that panel and reaches its children as a panel's.
+  `src/nameless.rs` reads it as a container.
+- `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
+  element reference names can take the keyboard as declared. `src/lib.rs` declares it.
+- `Flyout` tells its program it opened and closed: `src/declaration.rs` declares
+  `Flyout::on_opened` and `on_closed`, `src/reconcile/` carries them with the flyout's mutation,
+  `src/native/winui/attachments.rs` hears `Opened` and `Closed` on the flyout it makes, and
+  `src/native/bindings.rs` binds `FlyoutBase`'s `Opened` as it binds `Closed`, in the slots the
+  release left unbound.
+- `TeachingTip` takes content: `src/generated.rs` declares its `Content` relation as
+  `ContentDialog`'s, `src/native/generated.rs` sets it as `ContentDialog`'s is set, and
+  `src/generated_declarations.rs` declares `TeachingTip::content`.
 - `src/declaration.rs`: `GridLength::Pixel`, `Star`, `min` and `max`, and
   `ResourceOverrides::set` for a thickness or a radius, record their value.
 - `src/window.rs`: `WindowVisuals::client_size`, `initial_placement` and `constraints`, and

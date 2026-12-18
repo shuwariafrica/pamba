@@ -146,7 +146,9 @@ impl WinUiAdapter {
                     target,
                     content,
                     placement,
-                } => self.set_flyout(*target, *content, *placement)?,
+                    on_opened,
+                    on_closed,
+                } => self.set_flyout(*target, *content, *placement, on_opened, on_closed)?,
                 Mutation::SetMenu {
                     target,
                     menu,

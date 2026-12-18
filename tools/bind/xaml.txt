@@ -227,6 +227,11 @@ Microsoft.UI.Xaml.Controls.AppBarSeparator::CreateInstance
 // an act that is its own item: the layer hears the change begin, to land the keyboard on the act that held it.
 Microsoft.UI.Xaml.Controls.CommandBar::{add_DynamicOverflowItemsChanging, remove_DynamicOverflowItemsChanging}
 Microsoft.UI.Xaml.Controls.DynamicOverflowItemsChangingEventArgs
+// Windows gives a row's menu mark the tip "See more" or "See less" and a name of its own each time the menu opens or
+// closes, then raises the opening or closing: the layer writes the mark's name as its tip there, so the two agree.
+Microsoft.UI.Xaml.Controls.AppBar::{add_Opening, remove_Opening, add_Closing, remove_Closing}
+Microsoft.UI.Xaml.Controls.ToolTipService::SetToolTip
+Microsoft.UI.Xaml.Automation.AutomationProperties::GetName
 Microsoft.UI.Xaml.Controls.Button::CreateInstance
 Microsoft.UI.Xaml.Controls.ContentControl::{put_Content, get_Content}
 Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
@@ -291,3 +296,22 @@ Microsoft.UI.Xaml.UIElement::get_PointerWheelChangedEvent
 Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::get_KeyModifiers
 Microsoft.UI.Input.PointerPointProperties::{get_MouseWheelDelta, get_IsHorizontalMouseWheel}
 Windows.System.VirtualKeyModifiers
+
+// A teaching tip that holds a table, as wide as its content up to its window's room: Windows' template caps the width
+// and height of two grids of its own, which stand only in the tip's popup while it is open, found there by the content
+// the popup shows; and the window's room, read again whenever the window changes.
+Microsoft.UI.Xaml.Controls.TeachingTip::{}
+Microsoft.UI.Xaml.FrameworkElement::{put_MaxWidth, put_MaxHeight}
+Microsoft.UI.Xaml.Controls.ContentPresenter::get_Content
+Microsoft.UI.Xaml.XamlRoot::{get_Size, add_Changed, remove_Changed}
+Microsoft.UI.Xaml.XamlRootChangedEventArgs
+
+// A row of acts at a table row's compact size: Windows' own buttons the layer keeps in view as the row's slot holds
+// them, read from the slot its parent gives it, the rest in a menu its mark opens, with the menu's lines, its menus of
+// acts and its checked items.
+Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation::GetLayoutSlot
+Windows.Foundation.Rect
+Microsoft.UI.Xaml.Controls.Button::put_Flyout
+Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator::CreateInstance
+Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::{CreateInstance, get_Items, put_Text, put_Icon}
+Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem::{CreateInstance, put_IsChecked}

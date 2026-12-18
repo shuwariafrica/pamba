@@ -45,6 +45,7 @@ mod document;
 mod ended;
 mod files;
 mod fill;
+mod flow;
 mod hold;
 mod host;
 mod keep;
@@ -61,6 +62,7 @@ mod scroll;
 mod spooler;
 mod tell;
 mod threads;
+mod tips;
 mod told;
 pub mod ui;
 mod unfilled;
@@ -79,13 +81,13 @@ pub use document::{
     Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
     Stage, Unprinted, Unshown, document, print,
 };
-pub use files::{open_file, save_file};
+pub use files::{attach_files, open_file, save_file};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{Caret, Nameable, focus, focus_with};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;
-pub use told::{Told, Unarrived};
+pub use told::{Told, Unarrived, Unreached, Waiting};
 pub use unfilled::Unfilled;
 pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};

@@ -5,6 +5,42 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.9
+
+- A row of acts' menu mark shows its own name as its tip, where it showed "See more".
+- `ui::flow(parts)` lays parts beside one another while a row holds them, as Windows measures
+  each, and scrolls across to a part wider than the work.
+- `Flow::gaps` sets the room between a flow's parts, and `FlowPart::alone` stands a part on a row
+  of its own.
+- `pamba::lay` breaks measured parts into rows for a platform's panel.
+- `attach_files` shows Windows' open dialog for choosing any number of files and answers each as
+  a `pamba::Attachment`, reading none of them.
+- `pamba::Attachment` holds a file's name, `Media` by its name, size and `Kept` place; `Kept::open`
+  opens it to send, or says `Unkept::Gone` or `Unkept::Changed`.
+- `pamba_host::files::standing` reads a file's `Identity` and size without fetching a cloud
+  placeholder.
+- `TeachingTip::content` gives a teaching tip any view.
+- An ask for the keyboard by `focus` waits however long what it names takes to be shown, retried
+  as the window lays out and draws.
+- An ask is given up where a dialog, flyout, menu, tip or list opened over the window takes the
+  keyboard, and where what it names stood able to take the keyboard and Windows refused it twice.
+- `Told::Unreached` tells an ask given up as refused, and `Told::Waiting` an ask still waiting two
+  seconds after it was carried out.
+- `Slip::AskedCannotTake` says a drawing draws what a step asked for so that it cannot take the
+  keyboard, with `pamba::CannotTake` saying why.
+- `Places::with_retries` is replaced by `Places::retrying`, which keeps an ask until it is carried
+  out or given up; `Places::judging` and `Places::cannot_take` read and tell a drawing's asked
+  target.
+- `WideToContent::wide_to_content` makes a teaching tip as wide and as tall as its content up to
+  its window's room.
+- `ActRow::compact` draws a row of acts 24 epx high.
+- `pamba::fold` gives which of a row's measured acts its width keeps in view beside its menu mark.
+- `Flyout::on_opened` and `Flyout::on_closed` are called each time a flyout opens and closes,
+  however it closes.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.9, https://docs.rs/pamba/0.5.0-alpha.9,
+https://docs.rs/pamba-host/0.5.0-alpha.9 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.9.
+
 ## 0.5.0-alpha.8
 
 - `pamba_host::processes::forget_profiles` deletes the profiles Windows keeps for the program's

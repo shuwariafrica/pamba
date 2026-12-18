@@ -13,9 +13,11 @@
 //! stays collapsed until the expander's opening begins, and that is after the expander has
 //! told of being opened (`microsoft-ui-xaml`, `Expander.cpp`, `OnIsExpandedPropertyChanged`,
 //! and the state `ExpandDown` of `Expander.xaml`). A control that is not shown cannot take the
-//! keyboard, and Windows refuses the ask. So an ask Windows refuses is made again after a
-//! [`PAUSE`], [`RETRIES`] times at most, and is given up when the person moves on by her own hand,
-//! by a pointer's press or a key that moves the keyboard, or the program asks for another place. A
+//! keyboard, and Windows refuses the ask; a slow computer can take seconds to show what she opened.
+//! So an ask Windows refuses is made again each time the window's content is laid out anew or a
+//! drawing stands, however long that takes, and is given up only when the person moves on by her
+//! own hand, by a pointer's press or a key that moves the keyboard, when the program asks for
+//! another place, or when the newest drawing gives its name to nothing. A
 //! key that types, a key that presses and a key that is nothing by itself give nothing up, since
 //! what she types before the keyboard comes is given to the place when it does. A control taking
 //! the keyboard gives nothing up either: Windows moves the keyboard by itself too, as it puts it
@@ -27,21 +29,11 @@ use std::fmt::Debug;
 use std::hash::Hash;
 use std::panic::Location;
 use std::rc::Rc;
-use std::time::Duration;
 
-use pamba::{Asked, Giving, Places, Slip};
+use pamba::{Asked, AskedCannotTake, CannotTake, Giving, Places, Slip};
 use windows_reactor::{ElementRef, View};
 
 use crate::again;
-
-/// How many times an ask Windows refuses is made again, where the person's own hand has not given
-/// it up first. With [`PAUSE`] it bounds the wait at about a quarter of a second: Windows shows
-/// what was opened within a frame or two, and a slow computer takes several.
-pub(crate) const RETRIES: u8 = 6;
-
-/// How long after Windows refuses an ask it is made again: two or three frames, in which a press or
-/// a key of the person's gives it up.
-pub(crate) const PAUSE: Duration = Duration::from_millis(40);
 
 struct Named {
     places: Places<Holder>,
@@ -56,14 +48,15 @@ struct Named {
     /// The control of an ask Windows refused before any control had held the keyboard, with the
     /// ask: asked once more when one first does.
     waits: Option<(ElementRef, Asked)>,
-    /// Asks the window to call [`retry`] after a [`PAUSE`].
-    pause: Rc<dyn Fn()>,
     /// Told how each ask ended.
     ended: Ended,
     /// How many asks had been made at the last drawing.
     drawn_asks: u64,
     /// Where the caret stands once the newest ask brings the keyboard to a field, with that ask.
     caret: Option<(Asked, Caret)>,
+    /// Whether Windows has refused the ask last taken while what it names stood able to take the
+    /// keyboard.
+    refused_able: bool,
 }
 
 /// Where the caret stands in a field the program's ask brings the keyboard to, counted in the
@@ -123,16 +116,16 @@ struct Marked {
 }
 
 impl Named {
-    fn new(pause: Rc<dyn Fn()>, ended: Ended) -> Self {
+    fn new(ended: Ended) -> Self {
         Self {
-            places: Places::with_retries(RETRIES),
+            places: Places::retrying(),
             last: 0,
             marked: Vec::new(),
             taken: false,
             waits: None,
             drawn_asks: 0,
             caret: None,
-            pause,
+            refused_able: false,
             ended,
         }
     }
@@ -157,8 +150,11 @@ pub(crate) enum Came {
     /// The keyboard came where it sent it.
     Arrived,
     /// It will not be carried out: it was given up, it came to nothing in the drawing that
-    /// followed it, Windows refused it to the last retry, or the program asked for another place.
+    /// followed it, or the program asked for another place.
     GivenUp,
+    /// It will not be carried out: Windows refused it while what it names stood where it can take
+    /// the keyboard ([`crate::xaml::stands_able`]), and again after the next layout.
+    Unreached,
 }
 
 /// Told how an ask ended.
@@ -171,8 +167,8 @@ type Then = Rc<RefCell<Option<Box<dyn FnOnce()>>>>;
 enum Next {
     /// The control is asked once more, now.
     Now(ElementRef, Asked),
-    /// The ask is made again after a pause.
-    Pause(Rc<dyn Fn()>),
+    /// The ask is made again once the window has changed what it shows.
+    Later,
     /// The window's content is laid out, and the control asked once more, now.
     LaidOut(ElementRef, Asked),
 }
@@ -180,13 +176,22 @@ enum Next {
 thread_local! {
     /// The names of the window that stands on this thread; none where no window does.
     static NAMED: RefCell<Option<Named>> = const { RefCell::new(None) };
+    /// Of the last drawing made, where it was the first to follow an ask and gave the ask's name:
+    /// the reference it gave it, and the slip to tell where what it stands for cannot take the
+    /// keyboard as drawn.
+    static JUDGED: RefCell<Option<(ElementRef, AskedCannotTake)>> = const { RefCell::new(None) };
 }
 
-/// The window stands on this thread. `pause` asks it to call [`retry`] after a [`PAUSE`], and
-/// `ended` is told how each ask ended.
-pub(crate) fn stands(pause: impl Fn() + 'static, ended: impl Fn(&Asked, Came) + 'static) {
+/// Takes, once, the reference the last drawing gave the ask it was the first to follow, with the
+/// slip to tell, its reason given, where what the reference stands for cannot take the keyboard.
+pub(crate) fn judged() -> Option<(ElementRef, AskedCannotTake)> {
+    JUDGED.take()
+}
+
+/// The window stands on this thread, and `ended` is told how each ask ended.
+pub(crate) fn stands(ended: impl Fn(&Asked, Came) + 'static) {
     NAMED.with_borrow_mut(|named| {
-        *named = Some(Named::new(Rc::new(pause), Rc::new(ended)));
+        *named = Some(Named::new(Rc::new(ended)));
     });
 }
 
@@ -219,9 +224,9 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
             NAMED.with_borrow_mut(|named| *named = standing);
         }
     }
-    let _restore = Restore(NAMED.with_borrow_mut(|named| {
-        named.replace(Named::new(Rc::new(|| ()), Rc::new(|_: &Asked, _| ())))
-    }));
+    let _restore = Restore(
+        NAMED.with_borrow_mut(|named| named.replace(Named::new(Rc::new(|_: &Asked, _| ())))),
+    );
     make()
 }
 
@@ -242,6 +247,10 @@ pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64, Vec<Slip>) {
     let drawn = draw();
     let (asks, told, asked) = NAMED.with_borrow_mut(|named| {
         named.as_mut().map_or((0, Vec::new(), false), |named| {
+            let judging = named.places.judging().map(|holder| holder.reference);
+            // The reason is the reader's to give: the slip is made with one in its place.
+            let slip = named.places.cannot_take(CannotTake::NothingInside);
+            JUDGED.set(judging.zip(slip));
             let told = named.places.end();
             let asks = named.places.asks();
             // An ask given up since it was made, by her own move, has ended: no drawing follows
@@ -271,6 +280,7 @@ pub(crate) fn carry_out(then: impl FnOnce() + 'static) {
             return None;
         };
         let asked = named.places.taken().cloned()?;
+        named.refused_able = false;
         Some((control, named.taken, asked, Rc::clone(&named.ended)))
     });
     tell(nothing, Came::GivenUp);
@@ -334,7 +344,7 @@ pub(crate) fn request(control: &ElementRef, answer: impl Fn(bool) + 'static) -> 
 /// control Windows does not show yet. Where the content was not `laid` out for the ask, it may be
 /// one the drawing mounted with a scrolling area, which holds nothing until laid out: the content
 /// is laid out and the ask made again at once, before any frame shows the keyboard elsewhere.
-/// Refused after that, it is made again after a pause, [`RETRIES`] times at most.
+/// Refused after that, it is made again once the window has changed what it shows ([`pause`]).
 fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: bool, laid: bool) {
     let mut came = None;
     let next = NAMED.with_borrow_mut(|named| {
@@ -350,11 +360,21 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
             return current.then(|| Next::LaidOut(control.clone(), asked.clone()));
         }
         if taken_when_asked {
+            // Refused while it stood able, and again after the layout that followed: no wait
+            // brings it, and her keys held for it are dropped as the ask is given up.
+            if current
+                && target_of(named, control).is_some_and(|tag| crate::xaml::stands_able(&tag))
+                && std::mem::replace(&mut named.refused_able, true)
+            {
+                named.places.give_up();
+                came = Some((Rc::clone(&named.ended), Came::Unreached));
+                return None;
+            }
             let again = named.places.retry_later();
             if !again && current {
                 came = Some((Rc::clone(&named.ended), Came::GivenUp));
             }
-            return again.then(|| Next::Pause(Rc::clone(&named.pause)));
+            return again.then_some(Next::Later);
         }
         if named.places.is_asked() {
             // The program has asked for another place since.
@@ -377,14 +397,14 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
             crate::xaml::lay_out();
             ask_again(&control, asked, true);
         }
-        // Not borrowed while the window is told: it is told through the reactor.
-        Some(Next::Pause(pause)) => pause(),
+        Some(Next::Later) => pause(),
         None => {}
     }
 }
 
-/// The pause after a refused ask or beginning is over: the beginning that waits is asked again,
-/// and the ask is made again, of the control the newest drawing gives its name, else the place.
+/// The window has changed what it shows since an ask or a beginning was refused: the beginning that
+/// waits is asked again, and the ask is made again, of the control the newest drawing gives its
+/// name, else the place.
 pub(crate) fn retry() {
     crate::xaml::beginning_paused();
     let mut nothing = None;
@@ -446,12 +466,29 @@ pub(crate) fn by_hand() -> Option<Asked> {
     NAMED.with_borrow_mut(|named| named.as_mut()?.places.give_up())
 }
 
-/// Asks the window to call [`retry`] after a [`PAUSE`], where a window stands on this thread.
+/// The tag the window's content finds what `control` refers to by: a named control's mark, else a
+/// place's tag.
+fn target_of(named: &Named, control: &ElementRef) -> Option<Rc<str>> {
+    named
+        .marked
+        .iter()
+        .find(|marked| &marked.reference == control)
+        .map(|marked| Rc::clone(&marked.mark))
+        .or_else(|| crate::arrive::tag_of(control))
+}
+
+/// Whether what `control` refers to stands where it can take the keyboard
+/// ([`crate::xaml::stands_able`]).
+pub(crate) fn stands_able(control: &ElementRef) -> bool {
+    let tag = NAMED.with_borrow(|named| named.as_ref().and_then(|named| target_of(named, control)));
+    tag.is_some_and(|tag| crate::xaml::stands_able(&tag))
+}
+
+/// Has [`retry`] called once the window's content is next laid out or a drawing next stands,
+/// whichever comes first: what Windows did not show yet shows only after one or the other, and a
+/// window that changes nothing does no work meanwhile.
 pub(crate) fn pause() {
-    let pause = NAMED.with_borrow(|named| named.as_ref().map(|named| Rc::clone(&named.pause)));
-    if let Some(pause) = pause {
-        pause();
-    }
+    crate::xaml::retry_when_changed();
 }
 
 /// How many asks have been made.
@@ -751,13 +788,25 @@ nameable!(
 /// control of the place. A flyout shown with no attachment (`ShowAt` alone) holds the keyboard
 /// outside every place.
 ///
-/// The control may also be one Windows shows a moment after the step, as it shows what an
-/// expander holds once the expander's opening begins. Windows refuses the keyboard to a control
-/// it does not show, so a refused ask is made again 40 milliseconds later, six times at most, of
-/// what the newest drawing then gives the name. It is given up when the person moves on by her own
-/// hand, by a pointer's press or a key that moves the keyboard, as Tab does, and when the program
-/// asks for another place. Her move also gives up the ask a press she made before it has yet to
-/// make.
+/// The control may also be one Windows shows after the step, as it shows what an expander holds
+/// once the expander's opening begins, however long that takes on her computer. Windows refuses
+/// the keyboard to a control it does not show, so a refused ask is made again each time the
+/// window's content is laid out anew or a drawing stands, of what the newest drawing then gives
+/// the name. No time gives it up: only the person moving on by her own hand, by a pointer's press
+/// or a key that moves the keyboard, as Tab does, a dialog, flyout, menu, tip or list opened over
+/// the window taking the keyboard, the program asking for another place, or the newest drawing
+/// giving the name to nothing. Windows moving the keyboard between controls of the window by
+/// itself gives nothing up. Her move also gives up the ask a press she made before it has yet to
+/// make. The window's [`on_told`](crate::Window::on_told) is told
+/// [`Waiting`](crate::Told::Waiting) once where the ask still waits two seconds after it was
+/// carried out.
+///
+/// Where what the name stands for is drawn so that it cannot take the keyboard, not enabled, out
+/// of sight, or a place holding nothing that takes it, the drawing's slips say so
+/// ([`AskedCannotTake`](pamba::AskedCannotTake)). Where it stands in the active window, laid out,
+/// shown, enabled and a tab stop, and Windows refuses it the keyboard there and again after the
+/// next layout, the ask is given up and the window is told
+/// [`Unreached`](crate::Told::Unreached).
 ///
 /// What she types after her press and before the keyboard comes where its step asked it reaches no
 /// control: the window keeps it, and once the keyboard comes to a text box of one line, or the box
@@ -785,8 +834,7 @@ nameable!(
 /// own, so Enter after it within her double-press time presses what it brought under her hand.
 ///
 /// The keyboard stays where it is where no window of the program stands on this thread, where a
-/// place holds nothing that takes the keyboard, and where nothing asked can take it within that
-/// time. Where the drawing that follows gives the name to nothing, the program is told of it as a
+/// place holds nothing that takes the keyboard, and while what was asked cannot take it yet. Where the drawing that follows gives the name to nothing, the program is told of it as a
 /// slip, [`AskedNotDrawn`](pamba::AskedNotDrawn), and the keyboard stays where it is; where that
 /// drawing also took out the control that held the keyboard, the keyboard goes where the window
 /// [begins](crate::Window::begins_at).
@@ -868,7 +916,7 @@ mod tests {
 
     #[test]
     fn a_caret_asked_with_the_keyboard_stands_for_that_ask_alone() {
-        stands(|| (), |_, _| ());
+        stands(|_, _| ());
         focus_with(Reply, Caret::End);
         let reply = asked().expect("the ask with a caret was not made");
         assert_eq!(caret_for(&reply), Some(Caret::End));
@@ -885,7 +933,7 @@ mod tests {
 
     #[test]
     fn a_drawing_after_an_ask_waits_for_it() {
-        stands(|| (), |_, _| ());
+        stands(|_, _| ());
         ask_at(Form, Location::caller());
         let _ = drawing(|| ());
         assert!(
@@ -897,7 +945,7 @@ mod tests {
 
     #[test]
     fn a_drawing_after_an_ask_given_up_by_her_move_waits_for_nothing() {
-        stands(|| (), |_, _| ());
+        stands(|_, _| ());
         ask_at(Form, Location::caller());
         assert!(by_hand().is_some(), "her move gave up no ask");
         let _ = drawing(|| ());

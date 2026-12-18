@@ -84,6 +84,7 @@ pub enum ObjectType {
     WebView2,
     SwapChainPanel,
     SystemBackdropElement,
+    Flow,
 }
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PropertyId {
@@ -361,6 +362,7 @@ pub fn object_category(kind: ObjectType) -> ObjectCategory {
         ObjectType::Border => ObjectCategory::Visual,
         ObjectType::Grid => ObjectCategory::Visual,
         ObjectType::StackPanel => ObjectCategory::Visual,
+        ObjectType::Flow => ObjectCategory::Visual,
         ObjectType::Canvas => ObjectCategory::Visual,
         ObjectType::ScrollViewer => ObjectCategory::Visual,
         ObjectType::Viewbox => ObjectCategory::Visual,
@@ -673,6 +675,7 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
         ],
         ObjectType::Grid => &[],
         ObjectType::StackPanel => &[],
+        ObjectType::Flow => &[],
         ObjectType::Canvas => &[],
         ObjectType::ScrollViewer => &[],
         ObjectType::Viewbox => &[],
@@ -2964,6 +2967,7 @@ pub(crate) const ALL_OBJECT_TYPES: &[ObjectType] = &[
     ObjectType::WebView2,
     ObjectType::SwapChainPanel,
     ObjectType::SystemBackdropElement,
+    ObjectType::Flow,
 ];
 #[cfg(test)]
 pub(crate) const ALL_PROPERTY_IDS: &[PropertyId] = &[
@@ -3241,6 +3245,7 @@ pub(crate) fn object_index(kind: ObjectType) -> usize {
         ObjectType::WebView2 => 79,
         ObjectType::SwapChainPanel => 80,
         ObjectType::SystemBackdropElement => 81,
+        ObjectType::Flow => 82,
     }
 }
 pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
@@ -3287,6 +3292,14 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             realization: Realization::Owned,
         }],
         ObjectType::StackPanel => &[RelationContract {
+            id: RelationId::Children,
+            child: ObjectCategory::Visual,
+            allowed_objects: &[],
+            cardinality: Cardinality::Many,
+            identity: Identity::Keyed,
+            realization: Realization::Owned,
+        }],
+        ObjectType::Flow => &[RelationContract {
             id: RelationId::Children,
             child: ObjectCategory::Visual,
             allowed_objects: &[],
@@ -3709,7 +3722,14 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Positional,
             realization: Realization::Owned,
         }],
-        ObjectType::TeachingTip => &[],
+        ObjectType::TeachingTip => &[RelationContract {
+            id: RelationId::Content,
+            child: ObjectCategory::Visual,
+            allowed_objects: &[],
+            cardinality: Cardinality::One,
+            identity: Identity::Positional,
+            realization: Realization::Owned,
+        }],
         ObjectType::DropDownButton => &[RelationContract {
             id: RelationId::Content,
             child: ObjectCategory::Visual,

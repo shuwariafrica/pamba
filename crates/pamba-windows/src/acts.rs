@@ -8,8 +8,8 @@ use std::panic::Location;
 use std::rc::Rc;
 
 use windows_reactor::{
-    AppBarButton, Border, Brush, Callback, CommandBar, Component, ComponentContext, ElementRef,
-    Key, Symbol, View, ViewContext,
+    AppBarButton, Border, Brush, Button, Callback, CommandBar, Component, ComponentContext,
+    ElementRef, Key, Orientation, StackPanel, Symbol, View, ViewContext,
 };
 
 use crate::keys::{self, Twice};
@@ -268,6 +268,7 @@ impl Submenu {
 pub struct ActRow {
     acts: Vec<Act>,
     menu: Vec<Item>,
+    compact: bool,
     name: Option<Rc<str>>,
     reference: Option<ElementRef>,
     mark: Option<ElementRef>,
@@ -281,6 +282,7 @@ pub fn act_row(acts: impl IntoIterator<Item = Act>) -> ActRow {
     ActRow {
         acts: acts.into_iter().collect(),
         menu: Vec::new(),
+        compact: false,
         name: None,
         reference: None,
         mark: None,
@@ -314,6 +316,15 @@ impl ActRow {
         self
     }
 
+    /// The row on a table row's line: each act Windows' own button at its compact size, 24 epx
+    /// high and centred on the line, and the menu mark a button opening the same menu, so that a
+    /// line 32 epx high holds the row whole. Everything else is as the row draws it.
+    #[must_use]
+    pub const fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+
     /// What a screen reader calls the row.
     #[must_use]
     pub fn automation_name(mut self, name: impl AsRef<str>) -> Self {
@@ -340,6 +351,7 @@ pub(crate) struct Given {
     pub(crate) tag: Option<Rc<str>>,
     pub(crate) acts: Rc<[Act]>,
     pub(crate) menu: Rc<[Item]>,
+    pub(crate) compact: bool,
     pub(crate) name: Option<Rc<str>>,
 }
 
@@ -423,13 +435,14 @@ impl From<ActRow> for View {
             keys::tell_foremost(row.at, foremost);
         }
         if crate::refusal::reading() {
-            crate::refusal::inside(|| "Act row".to_owned(), &read(&acts), true);
+            crate::refusal::inside(|| "Act row".to_owned(), &read(&acts, row.compact), true);
         }
         let tag = routes(&acts, &menu, row.mark.as_ref());
         let shown = Self::component::<Shown>(Given {
             tag,
             acts: acts.into(),
             menu: menu.into(),
+            compact: row.compact,
             name: row.name,
         });
         match row.reference {
@@ -440,10 +453,26 @@ impl From<ActRow> for View {
     }
 }
 
-/// The bar Windows draws of `acts`, each by the name a screen reader says for it, for a reading
-/// of the drawing: the row draws its own bar once it is applied. The menu's items stand in a menu
-/// closed until she opens it.
-fn read(acts: &[Act]) -> View {
+/// The bar Windows draws of `acts`, or the buttons where the row is `compact`, each by the name a
+/// screen reader says for it, for a reading of the drawing: the row draws its own once it is
+/// applied. The menu's items stand in a menu closed until she opens it.
+fn read(acts: &[Act], compact: bool) -> View {
+    if compact {
+        let presses: Vec<View> = acts
+            .iter()
+            .map(|act| {
+                let press = Button::new().content(&*act.words);
+                match act.name.as_deref().filter(|name| !name.is_empty()) {
+                    Some(name) => press.automation_name(name).into(),
+                    None => press.into(),
+                }
+            })
+            .collect();
+        return StackPanel::new()
+            .orientation(Orientation::Horizontal)
+            .children(presses)
+            .into();
+    }
     let commands: Vec<View> = acts
         .iter()
         .map(|act| {

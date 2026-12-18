@@ -295,6 +295,12 @@ pub(crate) fn asking() -> Asking {
     }
 }
 
+/// Whether the keyboard, come to `element`, came there by a move the layer did not ask for, into
+/// what an open popup shows: a dialog, flyout, menu, tip or list opened over the window.
+pub(crate) fn came_into_popup_unasked(element: &windows_core::IInspectable) -> bool {
+    SEEN.with_borrow(|seen| seen.asking == 0) && in_popup(element.cast::<DependencyObject>().ok())
+}
+
 /// What put the keyboard where it stands, where a move of it has been heard.
 pub(crate) fn keyboard_put() -> Option<Put> {
     SEEN.with_borrow(|seen| seen.keyboard.map(|came| came.by))

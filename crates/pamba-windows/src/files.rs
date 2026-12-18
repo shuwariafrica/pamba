@@ -17,15 +17,15 @@ use std::os::windows::ffi::OsStringExt as _;
 use std::path::PathBuf;
 use std::thread::{self, LocalKey};
 
-use pamba::{FileType, Open, Opened, Save, Unchosen, Unopened};
+use pamba::{Attachment, FileType, Open, Opened, Save, Unattached, Unchosen, Unopened};
 use windows_core::{HRESULT, HSTRING, IUnknown, PCWSTR, PWSTR};
 
 use self::bindings::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, COMDLG_FILTERSPEC,
-    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, FOS_FILEMUSTEXIST,
-    FOS_FORCEFILESYSTEM, FOS_NOREADONLYRETURN, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
-    FOS_STRICTFILETYPES, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog,
-    IFileSaveDialog, SIGDN_FILESYSPATH,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, FOS_ALLOWMULTISELECT,
+    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOREADONLYRETURN, FOS_OVERWRITEPROMPT,
+    FOS_PATHMUSTEXIST, FOS_STRICTFILETYPES, FileOpenDialog, FileSaveDialog, IFileDialog,
+    IFileOpenDialog, IFileSaveDialog, IShellItem, SIGDN_FILESYSPATH,
 };
 use crate::{WindowThread, beside};
 
@@ -65,12 +65,16 @@ type Slot<T> = LocalKey<RefCell<Option<Done<T>>>>;
 type Saved = Result<Option<PathBuf>, Unchosen>;
 /// What came of an open dialog.
 type Read = Result<Option<Opened>, Unopened>;
+/// What came of an open dialog choosing files to attach.
+type Attached = Result<Vec<Attachment>, Unattached>;
 
 thread_local! {
     /// The ask of the save dialog standing over the window on this thread, where one does.
     static SAVING: RefCell<Option<Done<Saved>>> = const { RefCell::new(None) };
     /// The ask of the open dialog standing over the window on this thread, where one does.
     static OPENING: RefCell<Option<Done<Read>>> = const { RefCell::new(None) };
+    /// The ask of the open dialog choosing files to attach, where one stands.
+    static ATTACHING: RefCell<Option<Done<Attached>>> = const { RefCell::new(None) };
 }
 
 /// Shows Windows' dialog for saving a file over the window, and gives `done` the path she chose,
@@ -136,6 +140,36 @@ pub fn open_file(open: &Open, done: impl FnOnce(Result<Option<Opened>, Unopened>
     );
 }
 
+/// Shows Windows' open dialog over the program's window, she choosing any number of files of the
+/// kinds `open` offers, and hands `done` each she chose as an [`Attachment`], reading nothing of
+/// any: a file a sync client keeps as a placeholder is not fetched. An empty list says she closed
+/// the dialog on none. [`Open::most`] bounds no attachment: nothing is read until it is sent.
+///
+/// # Errors
+///
+/// `done` is given [`Unattached::Unchosen`] where the dialog was not shown, as for [`open_file`],
+/// and [`Unattached::Unread`] where how a file she chose stands could not be read.
+pub fn attach_files(open: &Open, done: impl FnOnce(Result<Vec<Attachment>, Unattached>) + 'static) {
+    let kinds = Kinds::of(open.types());
+    ask(
+        &ATTACHING,
+        Box::new(done),
+        |unchosen| Err(Unattached::Unchosen(unchosen)),
+        move |owner| match chosen_to_attach(owner, &kinds) {
+            Ok(paths) => paths
+                .into_iter()
+                .map(|path| {
+                    Attachment::of_file(path.clone()).map_err(|error| Unattached::Unread {
+                        path,
+                        kind: error.kind(),
+                    })
+                })
+                .collect(),
+            Err(code) => Err(Unattached::Unchosen(Unchosen::Refused(code.0))),
+        },
+    );
+}
+
 /// The program's window, as the dialog's owner, carried to the dialog's thread.
 ///
 /// A window's handle names it to Windows from any thread; the dialog asks nothing of it but to be
@@ -157,7 +191,10 @@ fn ask<T: Send + 'static>(
     unchosen: impl FnOnce(Unchosen) -> T,
     chosen: impl FnOnce(Owner) -> T + Send + 'static,
 ) {
-    if SAVING.with_borrow(Option::is_some) || OPENING.with_borrow(Option::is_some) {
+    if SAVING.with_borrow(Option::is_some)
+        || OPENING.with_borrow(Option::is_some)
+        || ATTACHING.with_borrow(Option::is_some)
+    {
         done(unchosen(Unchosen::Open));
         return;
     }
@@ -359,6 +396,48 @@ fn chosen(dialog: &IFileDialog, owner: Owner) -> windows_core::Result<Option<Pat
     shown.ok()?;
     // SAFETY: the dialog was closed on a choice, so it holds one.
     let item = unsafe { dialog.GetResult() }?;
+    path_of(&item).map(Some)
+}
+
+/// Shows the open dialog over `owner`, letting her choose any number of files, and answers with
+/// the path of each she chose, none where she closed it on none.
+fn chosen_to_attach(owner: Owner, kinds: &Kinds) -> Result<Vec<PathBuf>, HRESULT> {
+    let attaching = || -> windows_core::Result<Vec<PathBuf>> {
+        // SAFETY: on the dialog's own apartment thread; the class and interface are Windows' own.
+        let dialog: IFileOpenDialog = unsafe {
+            CoCreateInstance(
+                &FileOpenDialog,
+                None::<&IUnknown>,
+                CLSCTX_INPROC_SERVER.cast_unsigned(),
+            )
+        }?;
+        let common: &IFileDialog = &dialog;
+        with_options(
+            common,
+            FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT,
+        )?;
+        kinds.offer(common)?;
+        // SAFETY: `owner` names the program's window, which the dialog only takes as its owner.
+        let shown = unsafe { common.Show(Some(owner.handle())) };
+        if shown == CANCELLED {
+            return Ok(Vec::new());
+        }
+        shown.ok()?;
+        // SAFETY: the dialog was closed on a choice, so it holds one or more.
+        let items = unsafe { dialog.GetResults() }?;
+        let mut count = 0;
+        // SAFETY: `count` is written by the call before it returns.
+        unsafe { items.GetCount(&raw mut count) }.ok()?;
+        (0..count)
+            // SAFETY: each index is below the count the array gave.
+            .map(|index| unsafe { items.GetItemAt(index) }.and_then(|item| path_of(&item)))
+            .collect()
+    };
+    attaching().map_err(|error| error.code())
+}
+
+/// The path in the file system of `item`, which the dialog's options keep to files there.
+fn path_of(item: &IShellItem) -> windows_core::Result<PathBuf> {
     let mut path = PWSTR::null();
     // SAFETY: `path` is written by the call; Windows allocates it, and it is freed below.
     unsafe { item.GetDisplayName(SIGDN_FILESYSPATH, &raw mut path) }.ok()?;
@@ -366,7 +445,7 @@ fn chosen(dialog: &IFileDialog, owner: Owner) -> windows_core::Result<Option<Pat
     let wide = OsString::from_wide(unsafe { path.as_wide() });
     // SAFETY: `path` was allocated by Windows' task allocator for this call, and is freed once.
     unsafe { CoTaskMemFree(path.as_ptr().cast()) };
-    Ok(Some(PathBuf::from(wide)))
+    Ok(PathBuf::from(wide))
 }
 
 /// Reads the file at `path` where it holds no more than `most` bytes.
@@ -428,9 +507,11 @@ mod tests {
     use std::io::{self, ErrorKind, Read};
     use std::rc::Rc;
 
-    use pamba::{FileType, Open, Save, Unchosen, Unopened};
+    use pamba::{FileType, Open, Save, Unattached, Unchosen, Unopened};
 
-    use super::{Bounded, SAVING, bounded, open_file, patterns, save_file};
+    use super::{
+        ATTACHING, Bounded, SAVING, attach_files, bounded, open_file, patterns, save_file,
+    };
 
     #[test]
     fn a_kind_offers_each_of_its_extensions_as_a_pattern() {
@@ -524,5 +605,29 @@ mod tests {
         });
         SAVING.set(None);
         assert_eq!(answer.take(), Some(Err(Unopened::Unchosen(Unchosen::Open))));
+    }
+
+    #[test]
+    fn attaching_stands_as_a_dialog_beside_the_others() {
+        ATTACHING.set(Some(Box::new(|_| {})));
+        let opened = Rc::new(RefCell::new(None));
+        let told = Rc::clone(&opened);
+        open_file(&Open::new(16), move |answer| {
+            *told.borrow_mut() = Some(answer);
+        });
+        ATTACHING.set(None);
+        assert_eq!(opened.take(), Some(Err(Unopened::Unchosen(Unchosen::Open))));
+
+        SAVING.set(Some(Box::new(|_| {})));
+        let attached = Rc::new(RefCell::new(None));
+        let told = Rc::clone(&attached);
+        attach_files(&Open::new(16), move |answer| {
+            *told.borrow_mut() = Some(answer);
+        });
+        SAVING.set(None);
+        assert_eq!(
+            attached.take(),
+            Some(Err(Unattached::Unchosen(Unchosen::Open)))
+        );
     }
 }

@@ -5942,6 +5942,17 @@ impl TeachingTip {
         );
         self
     }
+    /// ```compile_fail
+    /// use pamba_windows_reactor::*;
+    /// let _ = TeachingTip::new().content(TreeNode::new("node", "Node"));
+    /// ```
+    pub fn content(mut self, content: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Content,
+            RelationValue::One(Some(Rc::new(content.into().0))),
+        );
+        self
+    }
     visual_methods!();
     pub fn on_closed(mut self, callback: impl IntoUnitCallback) -> Self {
         self.0 = self.0.event(
@@ -7036,6 +7047,50 @@ impl Default for SystemBackdropElement {
 }
 impl From<SystemBackdropElement> for View {
     fn from(value: SystemBackdropElement) -> Self {
+        Self(DeclaredNode::Object(value.0))
+    }
+}
+/// A panel that lays its children by WinUI's measure of each, through the panel the host has
+/// given [`compose_flow_with`]: each beside the one before while a row holds it, else beneath.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Flow(Declaration);
+impl Flow {
+    pub fn new() -> Self {
+        let declaration = Declaration::new(ObjectType::Flow);
+        Self(declaration)
+    }
+    visual_methods!();
+    pub fn children(mut self, children: impl IntoViews) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children
+                    .into_visuals()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, child)| child.0.positional_key(index))
+                    .collect(),
+            )),
+        );
+        self
+    }
+    pub fn keyed_children(mut self, children: impl IntoIterator<Item = KeyedView>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children.into_iter().map(|child| child.0.0).collect(),
+            )),
+        );
+        self
+    }
+}
+impl Default for Flow {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl From<Flow> for View {
+    fn from(value: Flow) -> Self {
         Self(DeclaredNode::Object(value.0))
     }
 }
