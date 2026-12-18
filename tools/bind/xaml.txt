@@ -321,3 +321,13 @@ Microsoft.UI.Xaml.Controls.Button::put_Flyout
 Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator::CreateInstance
 Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::{CreateInstance, get_Items, put_Text, put_Icon}
 Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem::{CreateInstance, put_IsChecked}
+
+// A letter for each control the program draws that takes a press, which Windows shows on Alt and tells as the
+// control's access key: the letter written, and the words of a menu's item, a tab and an act, and of a control whose
+// content is a string.
+Microsoft.UI.Xaml.UIElement::put_AccessKey
+Microsoft.UI.Xaml.Controls.MenuFlyoutItem::get_Text
+Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::get_Text
+Microsoft.UI.Xaml.Controls.TabViewItem::get_Header
+Microsoft.UI.Xaml.Controls.AppBarToggleButton::get_Label
+Windows.Foundation.IPropertyValue::GetString

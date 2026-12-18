@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 
-use pamba::{Refused, Slip};
+use pamba::{AccessKeyTaken, Refused, Slip};
 
 use windows_reactor::View;
 
@@ -33,6 +33,25 @@ fn slip(refused: windows_reactor::Refused, inside: &str) -> Slip {
         why: refused.reason.to_string(),
         at,
     })
+}
+
+/// The slips of the letters `view` names for access keys that an element before it in the same
+/// scope names too, where it stands inside what `inside` says.
+fn named_twice(view: &View, inside: &str) -> impl Iterator<Item = Slip> {
+    let inside = inside.to_owned();
+    windows_reactor::access_keys_named_twice(view)
+        .into_iter()
+        .map(move |twice| {
+            Slip::AccessKeyTaken(AccessKeyTaken {
+                letter: twice.letter,
+                control: twice.element,
+                at: if inside.is_empty() {
+                    twice.at
+                } else {
+                    format!("{inside} / {}", twice.at)
+                },
+            })
+        })
 }
 
 /// What the reactor tells of a value it did not write. The program is told from the window's
@@ -94,6 +113,7 @@ pub(crate) fn read(draw: impl FnOnce() -> (Window, Vec<Slip>)) -> Vec<Slip> {
             .map(|refused| slip(refused, "")),
     );
     slips.extend(crate::nameless::read(&window.content, ""));
+    slips.extend(named_twice(&window.content, ""));
     for (what, view, in_sight) in inside {
         slips.extend(
             windows_reactor::refused(&view)
@@ -102,6 +122,7 @@ pub(crate) fn read(draw: impl FnOnce() -> (Window, Vec<Slip>)) -> Vec<Slip> {
         );
         if in_sight {
             slips.extend(crate::nameless::read(&view, &what));
+            slips.extend(named_twice(&view, &what));
         }
     }
     if let Some(visuals) = &window.visuals {
@@ -112,4 +133,91 @@ pub(crate) fn read(draw: impl FnOnce() -> (Window, Vec<Slip>)) -> Vec<Slip> {
         );
     }
     slips
+}
+
+#[cfg(test)]
+mod tests {
+    use pamba::{AccessKeyTaken, Slip};
+    use windows_reactor::{Button, Flyout, FlyoutExt as _, StackPanel, TabView, TabViewItem, View};
+
+    use crate::window::Window;
+    use crate::{Messages, slips};
+
+    /// The letters one drawing of `view` names twice, as `slips` tells them.
+    fn twice(view: impl Fn() -> View) -> Vec<AccessKeyTaken> {
+        slips(&(), |(), _: &Messages<()>| Window::new(view()))
+            .into_iter()
+            .filter_map(|slip| match slip {
+                Slip::AccessKeyTaken(taken) => Some(taken),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn press(words: &str, letter: char) -> View {
+        Button::new().content(words).access_key(letter).into()
+    }
+
+    #[test]
+    fn a_letter_named_twice_in_a_scope_is_told_of_the_second_whatever_its_case() {
+        let told = twice(|| {
+            StackPanel::new()
+                .children(vec![
+                    press("Keep for later", 'k'),
+                    press("Send reminder", 'K'),
+                ])
+                .into()
+        });
+        assert_eq!(
+            told,
+            [AccessKeyTaken {
+                letter: 'K',
+                control: "Button".to_owned(),
+                at: "StackPanel.Children[1] / Button".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_flyout_names_its_letters_in_a_scope_of_its_own() {
+        let told = twice(|| {
+            StackPanel::new()
+                .children(vec![
+                    press("Copy", 'C'),
+                    Button::new().content("More").flyout_with(Flyout::rich(
+                        StackPanel::new()
+                            .children(vec![press("Cancel visit", 'C'), press("Call client", 'C')]),
+                    )),
+                ])
+                .into()
+        });
+        let ats: Vec<&str> = told.iter().map(|taken| taken.at.as_str()).collect();
+        assert_eq!(
+            ats,
+            ["StackPanel.Children[1] / Button.Flyout / StackPanel.Children[1] / Button"]
+        );
+    }
+
+    #[test]
+    fn a_tab_not_chosen_names_nothing_in_sight() {
+        let told = twice(|| {
+            StackPanel::new()
+                .children(vec![
+                    press("Today's list", 'T'),
+                    TabView::new()
+                        .selected_index(0)
+                        .tab_items(vec![
+                            View::from(TabViewItem::new().header("Day").content(press("Day", 'D'))),
+                            View::from(
+                                TabViewItem::new()
+                                    .header("Week")
+                                    .content(press("Take", 'T')),
+                            ),
+                        ])
+                        .into(),
+                ])
+                .into()
+        });
+        assert_eq!(told, []);
+    }
 }

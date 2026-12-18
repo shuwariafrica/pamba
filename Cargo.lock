@@ -291,6 +291,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "letters"
+version = "0.5.0-alpha.9"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

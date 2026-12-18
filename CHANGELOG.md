@@ -16,6 +16,11 @@ so. -->
 - `Window::needs(Needs::count(n, words))` marks the window's taskbar button with the count and
   flashes it once when the count rises while the window is behind; `Needs::none()` takes the mark
   away.
+- Every press, act, menu item and tab takes an access key from its words, unique in its window or
+  in the open flyout, menu or dialog that holds it, shown on Alt and told to screen readers; a
+  control keeps its letter while it stands, and presses showing the same words take none.
+- `access_key('C')` on any control names its letter, and `access_key(None)` gives it none.
+- `Slip::AccessKeyTaken` tells of a letter named for a second control of one scope.
 - `DragDropAction::pathless_into` copies a dropped file with no path of its own into a folder, and
   `DroppedStorageItem::kept` says how each dropped file came to stand where it is.
 

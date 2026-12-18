@@ -89,6 +89,7 @@ pub enum ObjectType {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PropertyId {
     AcceptsReturn,
+    AccessKey,
     ActionButtonContent,
     AllowDrop,
     AllowFocusOnInteraction,
@@ -1019,6 +1020,12 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
                 });
             }
             PropertyId::AutomationId => {
+                return Some(PropertyContract {
+                    id,
+                    value: ValueType::String,
+                });
+            }
+            PropertyId::AccessKey => {
                 return Some(PropertyContract {
                     id,
                     value: ValueType::String,
@@ -2590,6 +2597,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
             PropertyId::Opacity => return 27,
             PropertyId::IsHitTestVisible => return 28,
             PropertyId::Transitions => return 29,
+            PropertyId::AccessKey => return 47,
             _ => {}
         }
     }
@@ -2972,6 +2980,7 @@ pub(crate) const ALL_OBJECT_TYPES: &[ObjectType] = &[
 #[cfg(test)]
 pub(crate) const ALL_PROPERTY_IDS: &[PropertyId] = &[
     PropertyId::AcceptsReturn,
+    PropertyId::AccessKey,
     PropertyId::ActionButtonContent,
     PropertyId::AllowDrop,
     PropertyId::AllowFocusOnInteraction,

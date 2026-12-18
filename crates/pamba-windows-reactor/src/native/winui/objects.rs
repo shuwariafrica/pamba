@@ -88,6 +88,10 @@ impl WinUiAdapter {
             }
         };
         self.handles.insert(object, handle);
+        // Pamba: the layer letters only the elements made here.
+        if let Ok(element) = self.ui_element(object) {
+            access_keys::made(object, com_identity(&element)?);
+        }
         if kind == ObjectType::ContentDialog {
             let Some(Handle::Generated(GeneratedHandle::ContentDialog(value))) =
                 self.handles.get(&object)
@@ -363,6 +367,7 @@ impl WinUiAdapter {
         object: ObjectId,
         handle: Handle,
     ) -> Result<(), WinUiError> {
+        access_keys::gone(object);
         self.release_image(object);
         self.live_regions.remove(&object);
         self.resource_override_keys.remove(&object);
@@ -579,6 +584,17 @@ pub(super) fn set_properties(
         )
         .filter(|(id, _)| !is_implicit_transition(*id));
     for (property, value) in properties {
+        // Pamba: an access key is written to no member: the layer reads what was chosen.
+        if property == PropertyId::AccessKey {
+            if let Some(element) = element.as_ref() {
+                let letter = match value {
+                    Some(PropertyValue::String(letter)) => Some(&**letter),
+                    _ => None,
+                };
+                access_keys::declared(com_identity(element)?, letter);
+            }
+            continue;
+        }
         // Pamba: a value outside its range is not written, and is told.
         if let Some(value) = value
             && let Some((range, told)) = outside(kind, property, value)

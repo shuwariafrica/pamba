@@ -37,6 +37,7 @@ mod child;
 mod files;
 mod flow;
 mod fold;
+pub mod letters;
 mod mailbox;
 mod manual;
 mod performer;
@@ -57,8 +58,8 @@ pub use pamba_host::files::Identity;
 pub use performer::{Performer, Running};
 pub use picture::{ConfinedFrames, Fit, Format, Frame, Frames, Header, Picture, Undecoded};
 pub use places::{
-    Asked, AskedCannotTake, AskedNotDrawn, Asks, BeginningNotDrawn, CannotTake, FrontNotGiven,
-    GivenTo, GivenTwice, Giving, Nameless, Places, Refused, Slip, Within,
+    AccessKeyTaken, Asked, AskedCannotTake, AskedNotDrawn, Asks, BeginningNotDrawn, CannotTake,
+    FrontNotGiven, GivenTo, GivenTwice, Giving, Nameless, Places, Refused, Slip, Within,
 };
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};

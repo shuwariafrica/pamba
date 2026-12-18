@@ -178,7 +178,7 @@ fn reached(kind: ObjectType, declaration: &Declaration) -> Reached {
     }
 }
 
-fn property(declaration: &Declaration, id: PropertyId) -> Option<&PropertyValue> {
+pub(crate) fn property(declaration: &Declaration, id: PropertyId) -> Option<&PropertyValue> {
     declaration
         .properties
         .as_slice()
@@ -244,7 +244,7 @@ fn said(declaration: &Declaration, named: &Named) -> Option<String> {
 
 /// Whether a relation of `kind` is in sight, with `declaration`'s state: what a collapsed expander
 /// or a closed pane holds is not.
-fn shown(kind: ObjectType, declaration: &Declaration, id: RelationId) -> bool {
+pub(crate) fn shown(kind: ObjectType, declaration: &Declaration, id: RelationId) -> bool {
     match (kind, id) {
         (ObjectType::Expander, RelationId::Content) => flag(declaration, PropertyId::IsExpanded),
         (ObjectType::SplitView, RelationId::Pane) => flag(declaration, PropertyId::IsPaneOpen),
@@ -257,7 +257,7 @@ fn shown(kind: ObjectType, declaration: &Declaration, id: RelationId) -> bool {
 }
 
 /// Of a control that shows one of its items, which: its selection, else the first.
-fn selected(declaration: &Declaration) -> usize {
+pub(crate) fn selected(declaration: &Declaration) -> usize {
     match property(declaration, PropertyId::SelectedIndex) {
         Some(PropertyValue::SelectionIndex(Some(index))) => *index,
         _ => 0,

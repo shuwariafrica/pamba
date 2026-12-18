@@ -73,6 +73,7 @@ mod compact;
 pub(crate) mod deck;
 pub(crate) mod fields;
 pub(crate) mod flow;
+pub(crate) mod letters;
 pub(crate) mod lines;
 pub(crate) mod pasting;
 pub(crate) mod pictures;
@@ -174,6 +175,7 @@ pub(crate) fn stands(reached: fn()) {
         fields::heard(element);
         if let Some(getting) = getting.as_ref() {
             arrival::getting(getting);
+            letters::getting(getting);
             typing::got();
             seen::getting(getting);
             typing::getting(getting);

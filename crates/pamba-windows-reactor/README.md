@@ -36,6 +36,14 @@ it is drawn.
   every kind the release declares; `src/generated_declarations.rs` declares its builder; and
   `src/native/generated.rs` makes it through that panel and reaches its children as a panel's.
   `src/nameless.rs` reads it as a container.
+- `src/access_keys.rs` is added: `declared_access_key`, by which the layer knows each element the
+  crate made and the access key its declaration chose, and `access_keys_named_twice`, the read of a
+  declaration for a letter two elements of one scope name. `src/lib.rs` declares it.
+  `src/generated.rs` declares `AccessKey` as a property of every visual kind, sorted after every
+  other; `src/generated_declarations.rs` declares `access_key` beside `automation_id`; and
+  `src/native/winui/objects.rs` records each element made, released and given an access key, and
+  writes the access key to no member. `src/nameless.rs` lends the read its rules for what is in
+  sight.
 - `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
   element reference names can take the keyboard as declared. `src/lib.rs` declares it.
 - `Flyout` tells its program it opened and closed: `src/declaration.rs` declares

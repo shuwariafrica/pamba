@@ -865,6 +865,7 @@ where
             || {
                 xaml::fields::drawn();
                 xaml::seen::drawn();
+                xaml::letters::drawn();
                 xaml::drawing_stood();
                 None
             },
