@@ -22,8 +22,8 @@ use std::thread;
 use std::time::Duration;
 
 use super::{
-    Bounds, End, Ending, Exchange, Frame, JobStep, StartStep, Stop, Unanswered, Unjoined,
-    Unstarted, Waits, quoted, read_answer, verdict, waits_on_argument,
+    Bounds, End, Ending, Exchange, ForgetStep, Frame, JobStep, StartStep, Stop, Unanswered,
+    Unforgotten, Unjoined, Unstarted, Waits, quoted, read_answer, verdict, waits_on_argument,
 };
 
 type Handle = *mut c_void;
@@ -403,6 +403,8 @@ unsafe extern "system" {
         count: u32,
         sid: *mut *mut c_void,
     ) -> i32;
+    /// `userenv/mod.rs:7`.
+    fn DeleteAppContainerProfile(name: *const u16) -> i32;
     /// `userenv/mod.rs:32`.
     fn GetAppContainerFolderPath(sid: *const u16, path: *mut *mut u16) -> i32;
 }
@@ -643,6 +645,34 @@ impl Container {
         let _ = unsafe { LocalFree(text.cast()) };
         Ok(owned)
     }
+}
+
+pub(super) fn forget_profiles() -> Result<(), Unforgotten> {
+    let named = |error: io::Error| Unforgotten {
+        step: ForgetStep::Named,
+        code: io_code(&error),
+    };
+    let program = std::fs::canonicalize(std::env::current_exe().map_err(named)?).map_err(named)?;
+    super::each_forgotten(|slot| forget(&container_name(&program, slot)))
+}
+
+/// Deletes the profile of the container `name`, under the lock it is made under, so that no making
+/// is cut through.
+fn forget(name: &str) -> Result<(), Unforgotten> {
+    let _making = Making::taken(name).map_err(|code| Unforgotten {
+        step: ForgetStep::Locked,
+        code,
+    })?;
+    let name = wide(OsStr::new(name));
+    // SAFETY: the name is nul-ended and lives for the call.
+    let deleted = unsafe { DeleteAppContainerProfile(name.as_ptr()) };
+    if deleted < 0 {
+        return Err(Unforgotten {
+            step: ForgetStep::Deleted,
+            code: deleted,
+        });
+    }
+    Ok(())
 }
 
 /// One making of a container's profile at a time, across every thread and process of the user's
@@ -1741,4 +1771,213 @@ pub(super) fn confined() -> bool {
         )
     };
     read != 0 && is != 0
+}
+
+/// `winbase/mod.rs:2743`.
+const SEM_FAILCRITICALERRORS: u32 = 1;
+/// `libloaderapi/mod.rs:106`.
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 2048;
+/// `winerror/mod.rs:2730`: `OpenProcess`'s answer for a number no process stands at.
+const ERROR_INVALID_PARAMETER: u32 = 87;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    /// `synchapi/mod.rs:14`.
+    fn CreateEventW(
+        attributes: *const c_void,
+        manual: i32,
+        initial: i32,
+        name: *const u16,
+    ) -> Handle;
+    /// `synchapi/mod.rs:84`.
+    fn SetEvent(event: Handle) -> i32;
+    /// `synchapi/mod.rs:104`.
+    fn WaitForMultipleObjects(
+        count: u32,
+        handles: *const Handle,
+        all: i32,
+        milliseconds: u32,
+    ) -> u32;
+    /// `processenv/mod.rs:36`.
+    fn SetEnvironmentVariableW(name: *const u16, value: *const u16) -> i32;
+    /// `libloaderapi/mod.rs:64`.
+    fn SetDefaultDllDirectories(flags: u32) -> i32;
+    /// `errhandlingapi/mod.rs:24`.
+    fn SetErrorMode(mode: u32) -> u32;
+    /// `errhandlingapi/mod.rs:10`.
+    fn GetErrorMode() -> u32;
+    /// `processthreadsapi/mod.rs:102`.
+    fn OpenProcess(access: u32, inherit: i32, number: u32) -> Handle;
+    /// `handleapi/mod.rs:2`.
+    fn CloseHandle(handle: Handle) -> i32;
+}
+
+/// `winuser/mod.rs:12`.
+type AllowForeground = unsafe extern "system" fn(u32) -> i32;
+
+/// Milliseconds as a wait takes them, short of the infinite wait.
+fn milliseconds(time: Duration) -> u32 {
+    u32::try_from(time.as_millis()).map_or(INFINITE - 1, |ms| ms.min(INFINITE - 1))
+}
+
+pub(super) fn answer(
+    program: &Path,
+    arguments: &[&OsStr],
+    bound: Duration,
+) -> Result<super::Answer, crate::Refused> {
+    let started = start(&Start {
+        program,
+        arguments,
+        folder: None,
+        flags: CREATE_NO_WINDOW,
+        inherited: &[],
+        standard: None,
+        container: None,
+        environment: None,
+    })
+    .map_err(crate::refused::windows::refused)?;
+    if ended(&started.process, bound) {
+        return Ok(super::Answer::Exited(
+            exit_code(&started.process).unwrap_or(u32::MAX),
+        ));
+    }
+    // SAFETY: the process is open; ending it leaves nothing of the start standing.
+    let _ = unsafe { TerminateProcess(started.process.as_raw_handle(), 1) };
+    Ok(super::Answer::NoExit)
+}
+
+/// A started program and the event it sets at its first act.
+#[derive(Debug)]
+pub(super) struct Watched {
+    event: OwnedHandle,
+    process: OwnedHandle,
+}
+
+impl Watched {
+    pub(super) fn first_act(&self, wait: Duration) -> super::FirstAct {
+        let handles = [self.event.as_raw_handle(), self.process.as_raw_handle()];
+        // SAFETY: both handles are open; the array lives for the call.
+        let waited = unsafe {
+            WaitForMultipleObjects(
+                u32::try_from(handles.len()).unwrap_or(2),
+                handles.as_ptr(),
+                0,
+                milliseconds(wait),
+            )
+        };
+        match waited {
+            WAIT_OBJECT_0 => super::FirstAct::Acted,
+            1 => super::FirstAct::Exited(exit_code(&self.process).unwrap_or(u32::MAX)),
+            _ => super::FirstAct::StillLoading,
+        }
+    }
+}
+
+pub(super) fn start_watched(
+    program: &Path,
+    arguments: &[&OsStr],
+    folder: &Path,
+    variable: &OsStr,
+    also: &[(&OsStr, &OsStr)],
+) -> Result<Watched, crate::Refused> {
+    let refused = crate::refused::windows::refused;
+    // SAFETY: no attributes and no name: an event no other process can open but by inheriting it.
+    let event = owned(unsafe { CreateEventW(null(), 1, 0, null()) }).map_err(refused)?;
+    let value = OsString::from(event.as_raw_handle().addr().to_string());
+    let mut set: Vec<(&OsStr, &OsStr)> = vec![(variable, value.as_os_str())];
+    set.extend_from_slice(also);
+    let mut block: Vec<u16> = Vec::new();
+    for (name, value) in super::watched_environment(std::env::vars_os(), &set) {
+        block.extend(name.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(value.encode_wide());
+        block.push(0);
+    }
+    block.push(0);
+    if block.len() == 1 {
+        block.push(0);
+    }
+    // The event is passed on only for the start itself.
+    inheritable(&event, true).map_err(refused)?;
+    let started = start(&Start {
+        program,
+        arguments,
+        folder: Some(folder),
+        flags: 0,
+        inherited: &[event.as_raw_handle()],
+        standard: None,
+        container: None,
+        environment: Some(&block),
+    });
+    let _ = inheritable(&event, false);
+    let started = started.map_err(refused)?;
+    Ok(Watched {
+        event,
+        process: started.process,
+    })
+}
+
+pub(super) fn act_first(variable: &OsStr) -> bool {
+    let Some(handle) = std::env::var_os(variable)
+        .and_then(|value| value.into_string().ok())
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value != 0)
+    else {
+        return false;
+    };
+    let name = wide(variable);
+    // SAFETY: the name is nul-ended and lives for the call; a null value takes the variable out.
+    // Windows serialises its environment's reads and writes, so no other thread's read races it.
+    let _ = unsafe { SetEnvironmentVariableW(name.as_ptr(), null()) };
+    let event: Handle = ptr::without_provenance_mut(handle);
+    // SAFETY: the value names the event the starter handed this program; a value that is no event
+    // of this process's is refused by the call, and is then neither used again nor closed.
+    if unsafe { SetEvent(event) } == 0 {
+        return false;
+    }
+    // SAFETY: the event this process inherited, used by nothing else, let go once.
+    let _ = unsafe { CloseHandle(event) };
+    true
+}
+
+pub(super) fn load_from_system_folder() -> Result<(), crate::Refused> {
+    // SAFETY: a flag value; no pointer is passed.
+    if unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) } == 0 {
+        return Err(crate::refused::windows::last());
+    }
+    Ok(())
+}
+
+pub(super) fn critical_errors_to_this_program() {
+    // SAFETY: flag values alone; the modes Windows already held are kept.
+    let _ = unsafe { SetErrorMode(GetErrorMode() | SEM_FAILCRITICALERRORS) };
+}
+
+pub(super) fn wait_for_end(number: u32, wait: Duration) -> bool {
+    // SAFETY: a number and an access right; the handle answered is owned below.
+    let process = unsafe { OpenProcess(SYNCHRONIZE, 0, number) };
+    if process.is_null() {
+        return io::Error::last_os_error().raw_os_error()
+            == i32::try_from(ERROR_INVALID_PARAMETER).ok();
+    }
+    // SAFETY: Windows' own handle, just opened, owned here alone.
+    let process = unsafe { OwnedHandle::from_raw_handle(process) };
+    ended(&process, wait)
+}
+
+pub(super) fn hand_foreground(number: u32) -> Result<(), crate::Refused> {
+    let user32 =
+        crate::found::Library::system("user32.dll").ok_or_else(crate::refused::windows::last)?;
+    let allow = user32
+        .function(c"AllowSetForegroundWindow")
+        // SAFETY: the function's declaration, cited at its type, states this type.
+        .map(|function| unsafe {
+            std::mem::transmute::<unsafe extern "system" fn(), AllowForeground>(function)
+        })
+        .ok_or_else(crate::refused::windows::last)?;
+    // SAFETY: a number alone; Windows keeps nothing of it.
+    if unsafe { allow(number) } == 0 {
+        return Err(crate::refused::windows::last());
+    }
+    Ok(())
 }

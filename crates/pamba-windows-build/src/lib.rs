@@ -102,6 +102,64 @@ pub fn self_contained() {
     }
 }
 
+/// Marks the executable of a program that draws no window of WinUI's, such as a launcher or a
+/// setup, to load Windows' common controls 6, which its task dialog needs, and stages nothing
+/// beside it. A program that calls [`self_contained`] has them already.
+///
+/// It does nothing where the target is not Windows, so a program's build script calls it on
+/// every platform its workspace is checked on.
+///
+/// # Panics
+///
+/// Where Cargo gives the build script no `OUT_DIR`, the target's toolchain is neither MSVC nor
+/// LLVM's GNU, or the manifest cannot be written there.
+#[expect(
+    clippy::panic,
+    reason = "a build script fails its build by panicking, and Cargo shows the message"
+)]
+pub fn windowless() {
+    match windowless_directives(&|name| env::var_os(name)) {
+        Ok(directives) => directives
+            .iter()
+            .for_each(|directive| println!("{directive}")),
+        Err(unstaged) => panic!("{unstaged}"),
+    }
+}
+
+/// The manifest of a program that draws no window of WinUI's: Windows' common controls 6 alone.
+fn windowless_manifest() -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
+         <assembly manifestVersion=\"1.0\" xmlns=\"urn:schemas-microsoft-com:asm.v1\">\
+         {COMMON_CONTROLS}</assembly>\n"
+    )
+}
+
+/// Writes the windowless manifest for the build `vars` describes, and gives the directives for
+/// Cargo.
+fn windowless_directives(
+    vars: &impl Fn(&str) -> Option<OsString>,
+) -> Result<Vec<String>, Unstaged> {
+    if text(vars, "CARGO_CFG_TARGET_OS")? != "windows" {
+        return Ok(Vec::new());
+    }
+    let abi = match vars("CARGO_CFG_TARGET_ABI") {
+        None => String::new(),
+        Some(abi) => abi
+            .into_string()
+            .map_err(|_| Unstaged::VariableNotText("CARGO_CFG_TARGET_ABI"))?,
+    };
+    let toolchain = toolchain(&text(vars, "CARGO_CFG_TARGET_ENV")?, &abi)?;
+    let out_dir = PathBuf::from(vars("OUT_DIR").ok_or(Unstaged::NoVariable("OUT_DIR"))?);
+    let manifest = out_dir.join("windowless.manifest");
+    fs::write(&manifest, windowless_manifest()).map_err(|error| Unstaged::File {
+        act: "write",
+        path: manifest.clone(),
+        error,
+    })?;
+    Ok(link_args(toolchain, &manifest).into())
+}
+
 /// The machine the build script runs on, which is not the target's.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Host {

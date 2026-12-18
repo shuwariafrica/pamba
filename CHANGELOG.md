@@ -5,6 +5,39 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.8
+
+- `pamba_host::processes::forget_profiles` deletes the profiles Windows keeps for the program's
+  bounded children; `Unforgotten` says which step was refused.
+- `pamba_host::Refused` says what the platform refused, with its code and its own words.
+- `pamba_host::trust::read` reads a file's signature as Windows judges it, fetching nothing, with
+  its signer's name and key; `trust::map_as_image` says whether Windows would load the file.
+- `pamba_host::processes::answer` starts a program with no window and waits a bound for its end.
+- `processes::start_watched` tells its starter when the started program calls
+  `processes::act_first`, or ends before it.
+- `processes::load_from_system_folder` has later loads search the system folder alone, and
+  `processes::critical_errors_to_this_program` keeps Windows' critical-error boxes off her desktop.
+- `processes::wait_for_end` waits for a process by its number, and `processes::hand_foreground`
+  hands it the right to come to the front.
+- `pamba_host::files::replace` moves a file over another while readers that opened it with
+  `files::open_shared` hold it; `files::keep_to_her` keeps a folder to her account.
+- `pamba_host::dialog::tell` and `dialog::progress` show Windows' task dialog, which needs Common
+  Controls 6 in the program's manifest.
+- `pamba_host::door::Door` and `door::knock` let a later launch reach the running program and hand
+  it the right to come to the front.
+- `pamba_host::places` names her programs, Start menu and local data folders, reads the room free
+  to her, and writes and reads her Start entry.
+- `pamba_host::registry` keeps values under her own hive, and `registry::name_activator` names
+  the program Windows starts for a notification.
+- `pamba_windows::WindowHandle::close_as_she_does` asks a window to close as her own close does.
+- `pamba_windows_build::windowless` marks a program with no window, such as a launcher or a setup,
+  to load Windows' Common Controls 6, which its task dialog needs.
+- `pamba_windows::ui::wheeled` tells each wheel turned or tilted over an element as a `Wheel`: its
+  delta, whether it is horizontal, and the keys held.
+
+API documentation: https://docs.rs/pamba-host/0.5.0-alpha.8,
+https://docs.rs/pamba-windows/0.5.0-alpha.8 and https://docs.rs/pamba-windows-build/0.5.0-alpha.8.
+
 ## 0.5.0-alpha.7
 
 - `pamba::Voice::read` reads an Ogg Opus voice note from bytes and refuses one it cannot play with

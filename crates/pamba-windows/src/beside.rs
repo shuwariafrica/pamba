@@ -26,7 +26,14 @@ unsafe extern "system" {
     fn IsIconic(window: *mut c_void) -> i32;
     fn ShowWindow(window: *mut c_void, show: i32) -> i32;
     fn SetForegroundWindow(window: *mut c_void) -> i32;
+    /// `winuser/mod.rs:1021` of `windows-sys` at the commit `Cargo.lock` names.
+    fn PostMessageW(window: *mut c_void, message: u32, word: usize, long: isize) -> i32;
 }
+
+/// `WM_SYSCOMMAND`, `winuser/mod.rs:6696`.
+const SYSTEM_COMMAND: u32 = 274;
+/// `SC_CLOSE`, `winuser/mod.rs:5186`.
+const CLOSE: usize = 61_536;
 
 thread_local! {
     /// The window that stands on this thread, by Windows' handle; null where none does.
@@ -139,7 +146,36 @@ impl WindowHandle<'_> {
             Ok(())
         }
     }
+
+    /// Asks the window to close as her own closing of it does: the system command its caption's
+    /// close button and Alt+F4 send, which the window's own handling then carries out, so that
+    /// what the program does at her close is done. It closes at the loop's next turn.
+    ///
+    /// # Errors
+    ///
+    /// [`Unclosed`] where Windows refused the command, the window having gone.
+    pub fn close_as_she_does(self) -> Result<(), Unclosed> {
+        // SAFETY: `PostMessageW` takes any value for a handle and keeps nothing of it; one no
+        // longer a window's is refused.
+        if unsafe { PostMessageW(self.raw, SYSTEM_COMMAND, CLOSE, 0) } == 0 {
+            Err(Unclosed)
+        } else {
+            Ok(())
+        }
+    }
 }
+
+/// The window was not asked to close: it had gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unclosed;
+
+impl fmt::Display for Unclosed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("the window had gone, so it was not asked to close")
+    }
+}
+
+impl Error for Unclosed {}
 
 /// The window was not brought forward: Windows kept it behind the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

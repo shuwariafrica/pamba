@@ -284,3 +284,10 @@ Microsoft.UI.Xaml.Input.PointerEventHandler
 Microsoft.UI.Xaml.Controls.Primitives.RangeBase::{put_SmallChange, put_LargeChange}
 Microsoft.UI.Xaml.Controls.Slider::put_IsThumbToolTipEnabled
 Microsoft.UI.Xaml.Automation.AutomationProperties::SetItemStatus
+
+// A wheel turned or tilted over an element, and what a precision touchpad's pan becomes where Windows makes wheel turns
+// of it: how far, along which axis, and which of Shift, Ctrl and Alt were held.
+Microsoft.UI.Xaml.UIElement::get_PointerWheelChangedEvent
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::get_KeyModifiers
+Microsoft.UI.Input.PointerPointProperties::{get_MouseWheelDelta, get_IsHorizontalMouseWheel}
+Windows.System.VirtualKeyModifiers
