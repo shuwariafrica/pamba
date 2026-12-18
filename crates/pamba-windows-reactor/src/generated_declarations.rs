@@ -5942,6 +5942,17 @@ impl TeachingTip {
         );
         self
     }
+    /// ```compile_fail
+    /// use pamba_windows_reactor::*;
+    /// let _ = TeachingTip::new().content(TreeNode::new("node", "Node"));
+    /// ```
+    pub fn content(mut self, content: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Content,
+            RelationValue::One(Some(Rc::new(content.into().0))),
+        );
+        self
+    }
     visual_methods!();
     pub fn on_closed(mut self, callback: impl IntoUnitCallback) -> Self {
         self.0 = self.0.event(

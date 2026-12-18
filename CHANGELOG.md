@@ -19,6 +19,9 @@ so. -->
   opens it to send, or says `Unkept::Gone` or `Unkept::Changed`.
 - `pamba_host::files::standing` reads a file's `Identity` and size without fetching a cloud
   placeholder.
+- `TeachingTip::content` gives a teaching tip any view, such as a table.
+- `WideToContent::wide_to_content` makes a teaching tip as wide and as tall as its content up to
+  its window's room, where Windows caps every tip at a width for prose.
 
 ## 0.5.0-alpha.8
 

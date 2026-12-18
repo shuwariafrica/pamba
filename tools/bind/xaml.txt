@@ -296,3 +296,12 @@ Microsoft.UI.Xaml.UIElement::get_PointerWheelChangedEvent
 Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::get_KeyModifiers
 Microsoft.UI.Input.PointerPointProperties::{get_MouseWheelDelta, get_IsHorizontalMouseWheel}
 Windows.System.VirtualKeyModifiers
+
+// A teaching tip that holds a table, as wide as its content up to its window's room: Windows' template caps the width
+// and height of two grids of its own, which stand only in the tip's popup while it is open, found there by the content
+// the popup shows; and the window's room, read again whenever the window changes.
+Microsoft.UI.Xaml.Controls.TeachingTip::{}
+Microsoft.UI.Xaml.FrameworkElement::{put_MaxWidth, put_MaxHeight}
+Microsoft.UI.Xaml.Controls.ContentPresenter::get_Content
+Microsoft.UI.Xaml.XamlRoot::{get_Size, add_Changed, remove_Changed}
+Microsoft.UI.Xaml.XamlRootChangedEventArgs

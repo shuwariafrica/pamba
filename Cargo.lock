@@ -507,6 +507,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tips"
+version = "0.5.0-alpha.8"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "tones"
 version = "0.5.0-alpha.8"
 dependencies = [

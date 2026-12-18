@@ -75,6 +75,7 @@ pub(crate) mod flow;
 pub(crate) mod lines;
 pub(crate) mod pictures;
 pub(crate) mod seen;
+pub(crate) mod tips;
 pub(crate) mod typing;
 pub(crate) mod voice;
 pub(crate) mod wheel;

@@ -36,6 +36,9 @@ it is drawn.
   every kind the release declares; `src/generated_declarations.rs` declares its builder; and
   `src/native/generated.rs` makes it through that panel and reaches its children as a panel's.
   `src/nameless.rs` reads it as a container.
+- `TeachingTip` takes content: `src/generated.rs` declares its `Content` relation as
+  `ContentDialog`'s, `src/native/generated.rs` sets it as `ContentDialog`'s is set, and
+  `src/generated_declarations.rs` declares `TeachingTip::content`.
 - `src/declaration.rs`: `GridLength::Pixel`, `Star`, `min` and `max`, and
   `ResourceOverrides::set` for a thickness or a radius, record their value.
 - `src/window.rs`: `WindowVisuals::client_size`, `initial_placement` and `constraints`, and

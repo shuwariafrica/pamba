@@ -6010,6 +6010,16 @@ impl GeneratedHandle {
                         None => object.SetContent(None::<&IInspectable>).map_err(Into::into),
                     }),
             ),
+            (Self::TeachingTip(object), RelationId::Content) => Some(
+                object
+                    .value
+                    .cast::<native::IContentControl>()
+                    .map_err(Into::into)
+                    .and_then(|object| match child {
+                        Some(child) => object.SetContent(child).map_err(Into::into),
+                        None => object.SetContent(None::<&IInspectable>).map_err(Into::into),
+                    }),
+            ),
             (Self::ContentDialog(object), RelationId::Content) => Some(
                 object
                     .value

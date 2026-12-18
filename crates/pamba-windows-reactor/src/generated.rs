@@ -3722,7 +3722,14 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Positional,
             realization: Realization::Owned,
         }],
-        ObjectType::TeachingTip => &[],
+        ObjectType::TeachingTip => &[RelationContract {
+            id: RelationId::Content,
+            child: ObjectCategory::Visual,
+            allowed_objects: &[],
+            cardinality: Cardinality::One,
+            identity: Identity::Positional,
+            realization: Realization::Owned,
+        }],
         ObjectType::DropDownButton => &[RelationContract {
             id: RelationId::Content,
             child: ObjectCategory::Visual,

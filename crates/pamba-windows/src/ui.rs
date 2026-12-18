@@ -37,5 +37,6 @@ pub use crate::keys::{Keyed, keyed};
 pub use crate::lines::{FactLine, fact_line};
 pub use crate::pictures::{LargerPicture, ShownPicture, larger_picture, picture};
 pub use crate::scroll::{EndAnchor, EndAnchored, InsetContent, ScrollViewer};
+pub use crate::tips::{WideTip, WideToContent};
 pub use crate::voice::{VoiceNote, voice_note};
 pub use crate::wheel::{Wheel, Wheeled, wheeled};

@@ -62,6 +62,7 @@ mod scroll;
 mod spooler;
 mod tell;
 mod threads;
+mod tips;
 mod told;
 pub mod ui;
 mod unfilled;
