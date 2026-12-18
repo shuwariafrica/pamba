@@ -16,6 +16,7 @@
 //! cargo run -p bind -- taskbar <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- items <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
 //!
 //! The sets:
@@ -47,6 +48,9 @@
 //!   Its metadata is the `xaml` set's, and it moves with it. The generator composes a class only
 //!   in bindings that take their types from `windows-core`, so this set is written without the
 //!   generator's `full`, which it refuses beside `compose`.
+//! - `items`: a list's item containers as each is given an item and given back for reuse, for
+//!   what belongs to an item to be set on the container that shows it. Its metadata is the `xaml`
+//!   set's, and it moves with it; it is written into `crates/pamba-windows-reactor/src`.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -164,6 +168,28 @@ const SETS: &[Set] = &[
         )],
         filter: "storage.txt",
         output: "crates/pamba-windows-reactor/src/native/storage.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "items",
+        // Microsoft's repository at 63a5e3d9b9afbd57c382d0a4f5a367f134e9dc25, as for `xaml`.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "items.txt",
+        output: "crates/pamba-windows-reactor/src/native/items.rs",
         implement: &[],
         compose: &[],
     },

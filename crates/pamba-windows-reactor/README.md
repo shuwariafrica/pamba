@@ -74,6 +74,15 @@ it is drawn.
 - `src/native/winui/window/mod.rs`: a window applies its visuals and its policy as `applied`
   gives them, keeping the values outside their range it told last, so that each is told once
   while it stands.
+- A list item is shown by one container at a time and carries its own menu:
+  `src/native/winui/containers.rs` is added; the list template in `src/native/winui/relations.rs`
+  names its content's presenter where the release binds it; `src/native/winui/objects.rs` hears
+  each list's `ContainerContentChanging` and gives the container its item's content and menu,
+  taking the content from the container that showed it before; `src/native/winui/attachments.rs`
+  holds a data item's menu in the item; `src/generated_declarations.rs` declares `DataItem::menu`
+  and `src/ir.rs` admits it; and `src/native/items.rs`, written by Pamba's `tools/bind` from
+  Windows' metadata, binds the list's containers. In the release, a list item drawn with content
+  and dragged to another place ends the process.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.
@@ -85,7 +94,8 @@ Everything else is the release as published.
 It is kept in step with each release of `windows-reactor` Pamba takes, as the same changes at the
 same places. It is retired once `windows-reactor` itself neither panics on such a value in its
 setters nor ends the process where WinUI refuses a value it writes, telling it through a hook or
-by fallible setters instead, and Pamba then takes `windows-reactor` again. The request to
+by fallible setters instead, carries every other change above, and Pamba then takes
+`windows-reactor` again. The request to
 `windows-reactor` for both is
 [microsoft/windows-rs#5551](https://github.com/microsoft/windows-rs/issues/5551).
 

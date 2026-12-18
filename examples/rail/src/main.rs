@@ -1,6 +1,9 @@
 //! A rail of ways she reorders by dragging, on a desktop: Windows' list moves the way she drags,
 //! and the program is told the ways' keys in their new order, keeps that order and draws it. Each
-//! order told, and each drawn, is appended, a line each, to the file the first argument names.
+//! way is drawn as a view and carries its own menu, opened by the right button anywhere on the way
+//! or by Shift+F10 or the menu key while the way holds the keyboard. Each order told, each way
+//! selected and each menu item chosen is appended, a line each, to the file the first argument
+//! names.
 //!
 //! ```text
 //! rail <log>
@@ -25,7 +28,9 @@ mod shown {
     use std::path::PathBuf;
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
-    use pamba_windows::ui::{DataItem, Key, ListView, Thickness};
+    use pamba_windows::ui::{
+        Button, DataItem, Key, ListView, Menu, MenuItem, StackPanel, TextBlock, Thickness,
+    };
     use pamba_windows::{Fault, Messages, Window};
 
     struct Rail {
@@ -35,6 +40,9 @@ mod shown {
     #[derive(Clone, Debug)]
     enum Message {
         Reordered(Vec<String>),
+        Selected(Option<usize>),
+        Chosen(String, String),
+        Pressed(&'static str),
     }
 
     impl Program for Rail {
@@ -44,9 +52,20 @@ mod shown {
         type Moment = ();
 
         fn update(&mut self, message: Message, _now: &()) -> Vec<String> {
-            let Message::Reordered(told) = message;
-            let line = format!("told {}", told.join(","));
-            self.ways = told;
+            let line = match message {
+                Message::Reordered(told) => {
+                    let line = format!("told {}", told.join(","));
+                    self.ways = told;
+                    line
+                }
+                Message::Selected(at) => format!(
+                    "selected {}",
+                    at.and_then(|at| self.ways.get(at))
+                        .map_or("none", String::as_str)
+                ),
+                Message::Chosen(way, item) => format!("menu {way} {item}"),
+                Message::Pressed(press) => format!("pressed {press}"),
+            };
             vec![line]
         }
     }
@@ -86,15 +105,46 @@ mod shown {
                     .collect(),
             )
         });
+        let way_item = |way: &String| {
+            let chosen = {
+                let way = way.clone();
+                messages.callback_press(move |item: Key| {
+                    Message::Chosen(way.clone(), item.as_str().unwrap_or_default().to_owned())
+                })
+            };
+            DataItem::new(way.as_str(), way)
+                .content(TextBlock::new().text(way))
+                .menu(Menu::new(
+                    [
+                        MenuItem::item("up", "Move up"),
+                        MenuItem::item("down", "Move down"),
+                    ],
+                    chosen,
+                ))
+        };
+        let press = |words: &'static str| {
+            Button::new()
+                .automation_name(words)
+                .content(words)
+                .on_click(messages.press(Message::Pressed(words)))
+        };
+        let list = ListView::new()
+            .automation_name("Ways")
+            .can_drag_items(true)
+            .can_reorder_items(true)
+            .allow_drop(true)
+            .items(rail.ways.iter().map(way_item))
+            .on_selection_changed(messages.callback(Message::Selected))
+            .on_reordered(told);
         Window::new(
-            ListView::new()
-                .automation_name("Ways")
+            StackPanel::new()
                 .margin(Thickness::uniform(16.0))
-                .can_drag_items(true)
-                .can_reorder_items(true)
-                .allow_drop(true)
-                .items(rail.ways.iter().map(|way| DataItem::new(way.as_str(), way)))
-                .on_reordered(told),
+                .spacing(8.0)
+                .children(vec![
+                    press("Before").into(),
+                    list.into(),
+                    press("After").into(),
+                ]),
         )
         .title("Rail")
     }

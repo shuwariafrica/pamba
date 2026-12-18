@@ -5,6 +5,7 @@ use super::*;
 mod adapter;
 mod attachments;
 mod automation;
+mod containers;
 mod content_dialog;
 mod dependency;
 mod event_queue;
@@ -587,6 +588,11 @@ pub struct WinUiAdapter {
     data_content_key: HSTRING,
     data_text_key: HSTRING,
     data_text_visibility_key: HSTRING,
+    /// The key a data item's menu is held under in its map, so the menu goes wherever the item's
+    /// object goes and every container that shows the item can take it.
+    data_menu_key: HSTRING,
+    /// Each list's hearing of its item containers being given an item and given back for reuse.
+    item_containers: HashMap<ObjectId, windows_core::EventRevoker>,
     event_queue: Rc<NativeEventQueue>,
     virtual_items: HashMap<ObjectId, NativeVirtualItems>,
     observations: HashMap<(ObjectId, u64), ObservationSubscription>,
@@ -625,6 +631,8 @@ impl Default for WinUiAdapter {
             data_content_key: HSTRING::from("Content"),
             data_text_key: HSTRING::from("Text"),
             data_text_visibility_key: HSTRING::from("TextVisibility"),
+            data_menu_key: HSTRING::from("Menu"),
+            item_containers: HashMap::new(),
             event_queue: Rc::new(NativeEventQueue::default()),
             virtual_items: HashMap::new(),
             observations: HashMap::new(),

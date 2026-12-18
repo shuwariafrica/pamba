@@ -3414,6 +3414,15 @@ impl DataItem {
         );
         self
     }
+    /// The item's own menu, opened on the item wherever it is shown: by the right button anywhere
+    /// on it, a long press, or Shift+F10 or the menu key while the item holds the keyboard.
+    pub fn menu(mut self, menu: Menu) -> Self {
+        self.0
+            .attachments
+            .get_or_insert_with(Default::default)
+            .menu = Some(DeclaredMenu { menu });
+        self
+    }
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct HyperlinkButton(Declaration);

@@ -20,6 +20,24 @@ impl WinUiAdapter {
                 list.value
                     .cast::<native::IItemsControl>()?
                     .SetItemTemplate(&self.list_template()?)?;
+                let keys = self.item_keys();
+                let revoker = list
+                    .value
+                    .cast::<items::ListViewBase>()?
+                    .ContainerContentChanging(local::handler(
+                        move |_,
+                              args: windows_core::InRef<
+                            '_,
+                            items::ContainerContentChangingEventArgs,
+                        >| {
+                            if let Ok(args) = args.ok() {
+                                // Nothing called this to be told: a container that could not take
+                                // its item is put right the next time the list gives it one.
+                                _ = Self::give_container_its_item(&keys, args);
+                            }
+                        },
+                    ))?;
+                self.item_containers.insert(object, revoker);
             }
             Handle::Generated(handle)
         } else {
@@ -373,6 +391,7 @@ impl WinUiAdapter {
         self.resource_override_keys.remove(&object);
         self.style_states.remove(&object);
         self.virtual_items.remove(&object);
+        self.item_containers.remove(&object);
         self.observations
             .retain(|(observed, _), _| *observed != object);
         if let Some(initialization) = self.webview_initializations.borrow_mut().remove(&object) {

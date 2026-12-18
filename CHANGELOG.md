@@ -23,6 +23,9 @@ so. -->
 - `Slip::AccessKeyTaken` tells of a letter named for a second control of one scope.
 - `DragDropAction::pathless_into` copies a dropped file with no path of its own into a folder, and
   `DroppedStorageItem::kept` says how each dropped file came to stand where it is.
+- `DataItem::menu(menu)` gives a list item its own menu, opened by the right button anywhere on
+  the item, a long press, or Shift+F10 or the menu key while the item holds the keyboard.
+- Dragging a list item drawn with content to another place no longer ends the program.
 
 ## 0.5.0-alpha.9
 
