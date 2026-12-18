@@ -119,11 +119,16 @@ mod tests {
     // The hook is the process's, so the cases that change it run one at a time.
     static HOOK: Mutex<()> = Mutex::new(());
 
+    /// Counts the panics of this test's own thread: the hook is the process's, and another test
+    /// panicking meanwhile reaches it too.
     fn counting() -> Arc<AtomicUsize> {
         let calls = Arc::new(AtomicUsize::new(0));
         let counted = Arc::clone(&calls);
+        let this = std::thread::current().id();
         panic::set_hook(Box::new(move |_| {
-            counted.fetch_add(1, Ordering::Relaxed);
+            if std::thread::current().id() == this {
+                counted.fetch_add(1, Ordering::Relaxed);
+            }
         }));
         calls
     }

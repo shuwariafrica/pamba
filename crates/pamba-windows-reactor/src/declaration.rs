@@ -1398,6 +1398,10 @@ pub enum DragDropOperation {
 pub struct DragDropAction {
     pub operation: DragDropOperation,
     pub caption: Option<String>,
+    /// Where a dropped file with no path of its own, as a browser or a mail program drags one, is
+    /// read into a file before the drop is told; such a file is told [`DroppedKept::Pathless`]
+    /// where none.
+    pub pathless_into: Option<PathBuf>,
 }
 
 impl DragDropAction {
@@ -1405,11 +1409,20 @@ impl DragDropAction {
         Self {
             operation,
             caption: None,
+            pathless_into: None,
         }
     }
 
     pub fn caption(mut self, caption: impl Into<String>) -> Self {
         self.caption = Some(caption.into());
+        self
+    }
+
+    /// Reads each dropped file with no path of its own into a new file of `folder`, named
+    /// `dropped <n>.part`, while the drop is held open, so that what its source keeps only for the
+    /// drop is read in time; the item's name is told beside the file's path.
+    pub fn pathless_into(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.pathless_into = Some(folder.into());
         self
     }
 }
@@ -1447,7 +1460,23 @@ impl DragDropPolicy {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DroppedStorageItem {
     pub name: String,
+    /// Where it stands: its own path, or its copy's, as `kept` says; empty where it has neither.
     pub path: String,
+    pub kept: DroppedKept,
+}
+
+/// How a dropped item came to stand at its path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DroppedKept {
+    /// The path is its own.
+    Own,
+    /// It had no path of its own and was read into a file where
+    /// [`DragDropAction::pathless_into`] says.
+    Copied,
+    /// It has no path of its own, and its action names nowhere to copy it.
+    Pathless,
+    /// It has no path of its own and was not read, with Windows' code for why.
+    Uncopied(i32),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

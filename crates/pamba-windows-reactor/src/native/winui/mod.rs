@@ -1,4 +1,5 @@
 use super::bindings as native;
+use super::storage;
 use super::*;
 
 mod adapter;

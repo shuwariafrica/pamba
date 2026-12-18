@@ -28,6 +28,12 @@ Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs::{}
 Windows.Foundation.TypedEventHandler
 Microsoft.UI.Xaml.Controls.ComboBox::{}
 
+// A box that attaches the files or the picture pasted into it: its paste, raised before the text box pastes, and
+// taken there where the clipboard holds files or a picture.
+Microsoft.UI.Xaml.Controls.TextBox::{add_Paste, remove_Paste}
+Microsoft.UI.Xaml.Controls.TextControlPasteEventHandler
+Microsoft.UI.Xaml.Controls.TextControlPasteEventArgs::{get_Handled, put_Handled}
+
 // The walk from the root to a place, by the tag its border holds, and from the place up through what scrolls it.
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId

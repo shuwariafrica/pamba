@@ -6090,8 +6090,13 @@ pub struct ITextBox_Vtbl {
     RemoveSelectionChanged: usize,
     ContextMenuOpening: usize,
     RemoveContextMenuOpening: usize,
-    Paste: usize,
-    RemovePaste: usize,
+    pub Paste: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemovePaste:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
     TextCompositionStarted: usize,
     RemoveTextCompositionStarted: usize,
     TextCompositionChanged: usize,
@@ -6168,6 +6173,20 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ITextChangedEventArgs_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    ITextControlPasteEventArgs,
+    ITextControlPasteEventArgs_Vtbl,
+    0xfc5e567e_3aa9_5c57_88d4_834ad3b62e9e,
+    b"Microsoft.UI.Xaml.Controls.ITextControlPasteEventArgs"
+);
+#[repr(C)]
+pub struct ITextControlPasteEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Handled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub SetHandled:
+        unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IToggleButton,
@@ -10570,6 +10589,34 @@ impl TextBox {
             ))
         }
     }
+    pub fn Paste<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<TextControlPasteEventArgs>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <TextControlPasteEventHandler>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).Paste)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemovePaste,
+            ))
+        }
+    }
     pub fn BeforeTextChanging<F>(
         &self,
         handler: F,
@@ -10826,6 +10873,146 @@ impl<
         unsafe {
             let this = &*(this as *mut *mut core::ffi::c_void
                 as *mut windows_core::imp::DelegateBox<TextChangedEventHandler, F>);
+            (this.invoke)(
+                core::mem::transmute_copy(&sender),
+                core::mem::transmute_copy(&e),
+            )
+            .into()
+        }
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TextControlPasteEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    TextControlPasteEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl TextControlPasteEventArgs {
+    pub fn Handled(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Handled)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetHandled(&self, value: bool) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetHandled)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for TextControlPasteEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ITextControlPasteEventArgs>();
+}
+unsafe impl windows_core::Interface for TextControlPasteEventArgs {
+    type Vtable = <ITextControlPasteEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ITextControlPasteEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for TextControlPasteEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.TextControlPasteEventArgs";
+}
+unsafe impl Send for TextControlPasteEventArgs {}
+unsafe impl Sync for TextControlPasteEventArgs {}
+windows_core::imp::define_interface!(
+    TextControlPasteEventHandler,
+    TextControlPasteEventHandler_Vtbl,
+    0xddf3a6c0_5ab1_5d74_8289_892c0614658f
+);
+impl windows_core::RuntimeType for TextControlPasteEventHandler {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::new()
+        .push_slice(b"delegate(")
+        .push_other(windows_core::imp::ConstBuffer::for_interface::<Self>())
+        .push_slice(b")");
+}
+impl TextControlPasteEventHandler {
+    pub fn new<
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<TextControlPasteEventArgs>,
+            ) -> windows_core::Result<()>
+            + Send
+            + Sync
+            + 'static,
+    >(
+        invoke: F,
+    ) -> Self {
+        let com = windows_core::imp::DelegateBox::<Self, F>::new(
+            &TextControlPasteEventHandlerBox::<F>::VTABLE,
+            invoke,
+        );
+        unsafe { core::mem::transmute(windows_core::imp::box_new(com)) }
+    }
+    pub fn Invoke<P0, P1>(&self, sender: P0, e: P1) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+        P1: windows_core::Param<TextControlPasteEventArgs>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).Invoke)(
+                windows_core::Interface::as_raw(self),
+                sender.param().abi(),
+                e.param().abi(),
+            )
+            .ok()
+        }
+    }
+}
+#[repr(C)]
+pub struct TextControlPasteEventHandler_Vtbl {
+    base__: windows_core::IUnknown_Vtbl,
+    Invoke: unsafe extern "system" fn(
+        this: *mut core::ffi::c_void,
+        sender: *mut core::ffi::c_void,
+        e: *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+struct TextControlPasteEventHandlerBox<
+    F: Fn(
+            windows_core::Ref<windows_core::IInspectable>,
+            windows_core::Ref<TextControlPasteEventArgs>,
+        ) -> windows_core::Result<()>
+        + Send
+        + Sync
+        + 'static,
+>(core::marker::PhantomData<(fn() -> F,)>);
+impl<
+    F: Fn(
+            windows_core::Ref<windows_core::IInspectable>,
+            windows_core::Ref<TextControlPasteEventArgs>,
+        ) -> windows_core::Result<()>
+        + Send
+        + Sync
+        + 'static,
+> TextControlPasteEventHandlerBox<F>
+{
+    const VTABLE: TextControlPasteEventHandler_Vtbl = TextControlPasteEventHandler_Vtbl {
+        base__: windows_core::IUnknown_Vtbl {
+            QueryInterface:
+                windows_core::imp::DelegateBox::<TextControlPasteEventHandler, F>::QueryInterface,
+            AddRef: windows_core::imp::DelegateBox::<TextControlPasteEventHandler, F>::AddRef,
+            Release: windows_core::imp::DelegateBox::<TextControlPasteEventHandler, F>::Release,
+        },
+        Invoke: Self::Invoke,
+    };
+    unsafe extern "system" fn Invoke(
+        this: *mut core::ffi::c_void,
+        sender: *mut core::ffi::c_void,
+        e: *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            let this = &*(this as *mut *mut core::ffi::c_void
+                as *mut windows_core::imp::DelegateBox<TextControlPasteEventHandler, F>);
             (this.invoke)(
                 core::mem::transmute_copy(&sender),
                 core::mem::transmute_copy(&e),

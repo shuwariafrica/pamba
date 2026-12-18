@@ -18,6 +18,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "attach"
+version = "0.5.0-alpha.9"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "bind"
 version = "0.5.0-alpha.9"
 dependencies = [

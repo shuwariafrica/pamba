@@ -7,21 +7,29 @@
 
 use std::cell::{Cell, RefCell};
 use std::error::Error;
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::iter::once;
+use std::os::windows::ffi::OsStringExt as _;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread::{self, sleep};
 use std::time::Duration;
 
-use pamba::{Fit, Picture, Undecoded};
+use pamba::{Fit, Picture, Unattached, Undecoded};
 use pamba_host::processes::{StartStep, Stop, Unanswered};
 
 use crate::{WindowThread, beside};
 
 /// Text in UTF-16, as the clipboard names it.
 const UNICODE_TEXT: u32 = 13;
+/// The files a copy in Explorer leaves, as a list of their paths.
+const HDROP: u32 = 15;
+/// A picture as a device-independent bitmap with its header's first form.
+const DIB: u32 = 8;
+/// What every PNG begins with.
+const PNG_START: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// A picture as a device-independent bitmap with its header's fifth form, which carries alpha.
 const DIBV5: u32 = 17;
 /// The registered format programs read a PNG picture from.
@@ -50,6 +58,8 @@ unsafe extern "system" {
     fn SetClipboardData(format: u32, data: *mut c_void) -> *mut c_void;
     fn CloseClipboard() -> i32;
     fn RegisterClipboardFormatW(name: *const u16) -> u32;
+    fn IsClipboardFormatAvailable(format: u32) -> i32;
+    fn GetClipboardData(format: u32) -> *mut c_void;
 }
 
 #[link(name = "kernel32")]
@@ -59,6 +69,7 @@ unsafe extern "system" {
     fn GlobalUnlock(block: *mut c_void) -> i32;
     fn GlobalFree(block: *mut c_void) -> *mut c_void;
     fn GetLastError() -> u32;
+    fn GlobalSize(block: *mut c_void) -> usize;
 }
 
 /// What a copy puts on the clipboard: words, a picture with its words, and whether Windows may keep
@@ -544,6 +555,242 @@ pub fn copy(copied: &Copied, done: impl FnOnce(Result<(), Uncopied>) + 'static) 
     }
 }
 
+/// What the clipboard holds that a box which attaches takes in place of words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pastable {
+    /// Files, as a copy in Explorer leaves them.
+    Files,
+    /// A picture, as PNG or as a bitmap.
+    Picture,
+}
+
+/// What the clipboard holds that is attached rather than pasted as words: files before a picture,
+/// since Explorer's copy of a picture file is the file. Asks nothing of the program holding it.
+pub(crate) fn pastable() -> Option<Pastable> {
+    if holds(HDROP) {
+        Some(Pastable::Files)
+    } else if registered(PNG).is_ok_and(holds) || holds(DIBV5) || holds(DIB) {
+        Some(Pastable::Picture)
+    } else {
+        None
+    }
+}
+
+fn holds(format: u32) -> bool {
+    // SAFETY: the call takes a format's number and reads only whether the clipboard holds it.
+    unsafe { IsClipboardFormatAvailable(format) != 0 }
+}
+
+/// What was read of the clipboard to be attached.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Taken {
+    /// The paths of the files it holds.
+    Files(Vec<PathBuf>),
+    /// A picture as PNG, as its writer put it.
+    Png(Vec<u8>),
+    /// A picture as a device-independent bitmap, its header first.
+    Bitmap(Vec<u8>),
+}
+
+/// Copies out what the clipboard holds of `pastable`, opened for `window` for the copy alone: a
+/// picture's PNG where it holds one that begins as PNG does, else its bitmap with alpha, else its
+/// bitmap.
+pub(crate) fn take(window: *mut c_void, pastable: Pastable) -> Result<Taken, Unattached> {
+    open(window).map_err(|uncopied| match uncopied {
+        Uncopied::Held => Unattached::ClipboardHeld,
+        Uncopied::Refused(code) => Unattached::ClipboardRefused(code),
+        Uncopied::NoWindow | Uncopied::Picture(_) => {
+            unreachable!("the clipboard is refused as held or with a code alone")
+        }
+    })?;
+    let taken = match pastable {
+        Pastable::Files => bytes(HDROP).map(|list| Taken::Files(dropped_paths(&list))),
+        Pastable::Picture => registered(PNG)
+            .ok()
+            .filter(|&png| holds(png))
+            .and_then(|png| bytes(png).ok())
+            .filter(|png| png.starts_with(&PNG_START))
+            .map_or_else(
+                || {
+                    let bitmap = if holds(DIBV5) { DIBV5 } else { DIB };
+                    bytes(bitmap).map(Taken::Bitmap)
+                },
+                |png| Ok(Taken::Png(png)),
+            ),
+    };
+    // SAFETY: this thread opened the clipboard just above and closes it once.
+    unsafe {
+        CloseClipboard();
+    }
+    taken
+}
+
+/// A copy of the clipboard's `format`, the clipboard being held open by this thread.
+fn bytes(format: u32) -> Result<Vec<u8>, Unattached> {
+    let refused = || {
+        // SAFETY: the call reads this thread's last error and takes no argument.
+        Unattached::ClipboardRefused(unsafe { GetLastError() })
+    };
+    // SAFETY: the clipboard keeps the block it gives until it is next emptied or closed, and this
+    // thread holds it open across the copy; the block is read within the size Windows gives for
+    // it, between its lock and its unlock.
+    unsafe {
+        let block = GetClipboardData(format);
+        if block.is_null() {
+            return Err(refused());
+        }
+        let size = GlobalSize(block);
+        let from = GlobalLock(block).cast::<u8>();
+        if from.is_null() {
+            return Err(refused());
+        }
+        let copy = std::slice::from_raw_parts(from, size).to_vec();
+        GlobalUnlock(block);
+        Ok(copy)
+    }
+}
+
+/// The paths a drop-file list names: its header's offset to the list and whether the list is in
+/// UTF-16, then each path ended by a zero, and the list by another. Every program that copies
+/// files writes the list in UTF-16, so one in the system's code page is taken as naming none.
+fn dropped_paths(list: &[u8]) -> Vec<PathBuf> {
+    let word = |at: usize| {
+        list.get(at..at + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u32::from_le_bytes)
+    };
+    let (Some(start), Some(wide)) = (word(0), word(16)) else {
+        return Vec::new();
+    };
+    let Some(names) = usize::try_from(start)
+        .ok()
+        .and_then(|start| list.get(start..))
+    else {
+        return Vec::new();
+    };
+    if wide == 0 {
+        return Vec::new();
+    }
+    let units: Vec<u16> = names
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair))
+        .collect();
+    units
+        .split(|&unit| unit == 0)
+        .take_while(|name| !name.is_empty())
+        .map(|name| PathBuf::from(OsString::from_wide(name)))
+        .collect()
+}
+
+/// The device-independent bitmap `dib` holds, written as PNG: one of 24 or 32 bits a pixel, its
+/// colours in place or under masks of eight bits each, within [`Picture::MOST_EDGE`] and
+/// [`Picture::MOST_PIXELS`]; none for any other. A bitmap whose colours stand in place, or whose
+/// every alpha is nought, is opaque: a screen's picture leaves its fourth byte at nought.
+fn png_of_bitmap(dib: &[u8]) -> Option<Vec<u8>> {
+    let word = |at: usize| {
+        dib.get(at..at + 4)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u32::from_le_bytes)
+    };
+    let half = |at: usize| {
+        dib.get(at..at + 2)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u16::from_le_bytes)
+    };
+    let header = word(0)?;
+    if ![40, 52, 56, 108, 124].contains(&header) || half(12)? != 1 {
+        return None;
+    }
+    let (width, height) = (word(4)?.cast_signed(), word(8)?.cast_signed());
+    if width <= 0 || height == 0 {
+        return None;
+    }
+    let (wide, high) = (width.unsigned_abs(), height.unsigned_abs());
+    if wide > Picture::MOST_EDGE
+        || high > Picture::MOST_EDGE
+        || u64::from(wide) * u64::from(high) > Picture::MOST_PIXELS
+    {
+        return None;
+    }
+    let bits = half(14)?;
+    let header = usize::try_from(header).ok()?;
+    // The masks of a header's first form follow it; later forms hold them.
+    let (masks, after) = match (word(16)?, bits) {
+        (0, 24 | 32) => ([0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0], header),
+        (3, 32) if header == 40 => ([word(40)?, word(44)?, word(48)?, 0], 52),
+        (3, 32) => {
+            let alpha = if header >= 56 { word(52)? } else { 0 };
+            ([word(40)?, word(44)?, word(48)?, alpha], header)
+        }
+        _ => return None,
+    };
+    let shifts = masks.map(|mask| {
+        let shift = mask.trailing_zeros();
+        (mask == 0 || mask >> shift == 0xFF).then_some(shift)
+    });
+    let [Some(red), Some(green), Some(blue), Some(alpha)] = shifts else {
+        return None;
+    };
+    let colours = usize::try_from(word(32)?).ok()?;
+    let start = after.checked_add(colours.checked_mul(4)?)?;
+    let (wide, high) = (usize::try_from(wide).ok()?, usize::try_from(high).ok()?);
+    let step = usize::from(bits / 8);
+    let stride = (wide * usize::from(bits)).div_ceil(32) * 4;
+    let pixels = dib.get(start..start.checked_add(stride.checked_mul(high)?)?)?;
+    let mut rgba = Vec::with_capacity(wide * high * 4);
+    for row in 0..high {
+        let from = if height > 0 { high - 1 - row } else { row };
+        let line = pixels.get(from * stride..from * stride + wide * step)?;
+        for pixel in line.chunks_exact(step) {
+            let mut value = [0; 4];
+            value.get_mut(..step)?.copy_from_slice(pixel);
+            let value = u32::from_le_bytes(value);
+            let channel =
+                |mask: u32, shift: u32| u8::try_from((value & mask) >> shift).unwrap_or(u8::MAX);
+            rgba.extend_from_slice(&[
+                channel(masks[0], red),
+                channel(masks[1], green),
+                channel(masks[2], blue),
+                if masks[3] == 0 {
+                    u8::MAX
+                } else {
+                    channel(masks[3], alpha)
+                },
+            ]);
+        }
+    }
+    if masks[3] != 0 && rgba.iter().skip(3).step_by(4).all(|&alpha| alpha == 0) {
+        rgba.iter_mut()
+            .skip(3)
+            .step_by(4)
+            .for_each(|alpha| *alpha = u8::MAX);
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(
+        &mut out,
+        u32::try_from(wide).ok()?,
+        u32::try_from(high).ok()?,
+    );
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(&rgba).ok()?;
+    writer.finish().ok()?;
+    Some(out)
+}
+
+/// The clipboard's picture, read as [`take`] read it, written as PNG: a PNG as it stands, a
+/// bitmap as [`png_of_bitmap`] writes it.
+pub(crate) fn png_of(taken: Taken) -> Option<Vec<u8>> {
+    match taken {
+        Taken::Png(png) => Some(png),
+        Taken::Bitmap(dib) => png_of_bitmap(&dib),
+        Taken::Files(_) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
@@ -750,5 +997,139 @@ mod tests {
     fn a_plain_copy_carries_no_format_beside_its_text() {
         let none: [&str; 0] = [];
         assert_eq!(Copied::plain("3,500.00").protections(), none);
+    }
+
+    /// A bitmap's header of `size` bytes for a picture `width` by `height`, of `bits` a pixel and
+    /// `compression`, with `masks` after it where the header is the first form and they are given.
+    fn header(size: u32, width: i32, height: i32, bits: u16, compression: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&width.to_le_bytes());
+        out.extend_from_slice(&height.to_le_bytes());
+        out.extend_from_slice(&1_u16.to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
+        out.extend_from_slice(&compression.to_le_bytes());
+        out.resize(usize::try_from(size).unwrap(), 0);
+        out
+    }
+
+    /// The picture a PNG holds, as its width, height and red, green, blue and alpha.
+    fn read_png(png: &[u8]) -> (u32, u32, Vec<u8>) {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        pixels.truncate(info.buffer_size());
+        (info.width, info.height, pixels)
+    }
+
+    #[test]
+    fn a_bitmap_from_the_bottom_is_written_top_row_first_and_opaque() {
+        // Two by two, 24 bits a pixel: rows of six bytes padded to eight, the bottom row first.
+        let mut dib = header(40, 2, 2, 24, 0);
+        dib.extend_from_slice(&[0, 0, 255, 0, 255, 0, 0, 0]); // bottom: red, green
+        dib.extend_from_slice(&[255, 0, 0, 255, 255, 255, 0, 0]); // top: blue, white
+        let (width, height, rgba) = read_png(&png_of_bitmap(&dib).unwrap());
+        assert_eq!((width, height), (2, 2));
+        assert_eq!(
+            rgba,
+            [
+                0, 0, 255, 255, 255, 255, 255, 255, // top: blue, white
+                255, 0, 0, 255, 0, 255, 0, 255, // bottom: red, green
+            ]
+        );
+    }
+
+    #[test]
+    fn a_bitmap_from_the_top_keeps_its_order() {
+        let mut dib = header(40, 1, -2, 32, 0);
+        dib.extend_from_slice(&[0, 0, 255, 0]); // top: red, its fourth byte nought
+        dib.extend_from_slice(&[255, 0, 0, 0]); // bottom: blue
+        let (_, _, rgba) = read_png(&png_of_bitmap(&dib).unwrap());
+        assert_eq!(rgba, [255, 0, 0, 255, 0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn a_bitmap_with_an_alpha_mask_keeps_its_alpha() {
+        let mut dib = header(124, 1, 1, 32, 3);
+        for (at, mask) in [40, 44, 48, 52].into_iter().zip([
+            0x00FF_0000_u32,
+            0x0000_FF00,
+            0x0000_00FF,
+            0xFF00_0000,
+        ]) {
+            dib[at..at + 4].copy_from_slice(&mask.to_le_bytes());
+        }
+        dib.extend_from_slice(&[10, 20, 30, 128]);
+        let (_, _, rgba) = read_png(&png_of_bitmap(&dib).unwrap());
+        assert_eq!(rgba, [30, 20, 10, 128]);
+    }
+
+    #[test]
+    fn a_bitmap_whose_every_alpha_is_nought_is_opaque() {
+        let mut dib = header(124, 1, 1, 32, 3);
+        for (at, mask) in [40, 44, 48, 52].into_iter().zip([
+            0x00FF_0000_u32,
+            0x0000_FF00,
+            0x0000_00FF,
+            0xFF00_0000,
+        ]) {
+            dib[at..at + 4].copy_from_slice(&mask.to_le_bytes());
+        }
+        dib.extend_from_slice(&[10, 20, 30, 0]);
+        let (_, _, rgba) = read_png(&png_of_bitmap(&dib).unwrap());
+        assert_eq!(rgba, [30, 20, 10, 255]);
+    }
+
+    #[test]
+    fn a_first_form_header_takes_its_masks_after_it() {
+        let mut dib = header(40, 1, 1, 32, 3);
+        for mask in [0x0000_00FF_u32, 0x0000_FF00, 0x00FF_0000] {
+            dib.extend_from_slice(&mask.to_le_bytes());
+        }
+        dib.extend_from_slice(&[10, 20, 30, 0]);
+        let (_, _, rgba) = read_png(&png_of_bitmap(&dib).unwrap());
+        assert_eq!(rgba, [10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn a_bitmap_in_a_form_not_read_is_refused() {
+        let pixel = [0_u8; 4];
+        let with = |mut dib: Vec<u8>| {
+            dib.extend_from_slice(&pixel);
+            dib
+        };
+        // A palette's eight bits, a run-length coding, a header of no known size, too few bytes,
+        // a mask of other than eight bits, and a side past the most.
+        assert_eq!(png_of_bitmap(&with(header(40, 1, 1, 8, 0))), None);
+        assert_eq!(png_of_bitmap(&with(header(40, 1, 1, 32, 1))), None);
+        assert_eq!(png_of_bitmap(&with(header(64, 1, 1, 32, 0))), None);
+        assert_eq!(png_of_bitmap(&header(40, 2, 2, 32, 0)), None);
+        let mut five = header(40, 1, 1, 32, 3);
+        for mask in [0x0000_001F_u32, 0x0000_FF00, 0x00FF_0000] {
+            five.extend_from_slice(&mask.to_le_bytes());
+        }
+        assert_eq!(png_of_bitmap(&with(five)), None);
+        let edge = i32::try_from(Picture::MOST_EDGE).unwrap() + 1;
+        assert_eq!(png_of_bitmap(&with(header(40, edge, 1, 32, 0))), None);
+    }
+
+    #[test]
+    fn a_drop_list_names_each_path_it_holds() {
+        let mut list = Vec::new();
+        list.extend_from_slice(&20_u32.to_le_bytes());
+        list.extend_from_slice(&[0; 12]);
+        list.extend_from_slice(&1_u32.to_le_bytes());
+        for unit in "C:\\a.pdf\0D:\\b c.png\0\0".encode_utf16() {
+            list.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(
+            dropped_paths(&list),
+            [PathBuf::from("C:\\a.pdf"), PathBuf::from("D:\\b c.png")]
+        );
+        // A list in the system's code page names none.
+        list[16] = 0;
+        assert_eq!(dropped_paths(&list), Vec::<PathBuf>::new());
     }
 }

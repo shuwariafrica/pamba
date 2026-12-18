@@ -43,6 +43,11 @@ it is drawn.
   `src/native/winui/attachments.rs` hears `Opened` and `Closed` on the flyout it makes, and
   `src/native/bindings.rs` binds `FlyoutBase`'s `Opened` as it binds `Closed`, in the slots the
   release left unbound.
+- A dropped file with no path of its own is read: `src/declaration.rs` declares
+  `DragDropAction::pathless_into`, `DroppedStorageItem::kept` and `DroppedKept`;
+  `src/native/winui/events.rs` reads each dropped file with no path of its own into a numbered file
+  of that folder on Windows' thread pool while the drop is held open; and `src/native/storage.rs`,
+  written by Pamba's `tools/bind` from Windows' metadata, binds the file's stream.
 - `TeachingTip` takes content: `src/generated.rs` declares its `Content` relation as
   `ContentDialog`'s, `src/native/generated.rs` sets it as `ContentDialog`'s is set, and
   `src/generated_declarations.rs` declares `TeachingTip::content`.

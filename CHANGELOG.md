@@ -5,6 +5,17 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.10
+
+- `dropping(child, caption, folder, dropped)` attaches the files dropped on an element, copying
+  into `folder` a file dropped with no path of its own, as from a browser.
+- `pasting(child, folder, picture_name, pasted)` attaches the files or picture pasted into a text
+  box, writing a picture into `folder` as PNG; words paste as before.
+- `Unattached` gains `Unwritten`, `Undropped`, `Unkept`, `ClipboardHeld`, `ClipboardRefused` and
+  `Unpictured`.
+- `DragDropAction::pathless_into` copies a dropped file with no path of its own into a folder, and
+  `DroppedStorageItem::kept` says how each dropped file came to stand where it is.
+
 ## 0.5.0-alpha.9
 
 - A row of acts' menu mark shows its own name as its tip, where it showed "See more".

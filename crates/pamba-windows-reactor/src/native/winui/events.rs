@@ -1,4 +1,15 @@
 use super::*;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use windows_core::AgileReference;
+
+/// A dropped item as read where its drop is told.
+pub(super) struct ReadItem {
+    name: String,
+    path: String,
+    /// Where it has no path of its own, a reference another thread may copy it through.
+    pathless: Option<AgileReference<native::IStorageItem>>,
+}
 
 impl WinUiAdapter {
     pub(super) fn dispatch_pointer(
@@ -144,21 +155,25 @@ impl WinUiAdapter {
                 let operation = data.GetStorageItemsAsync()?;
                 let completion = callback.clone();
                 let completion_deferral = deferral.clone();
+                let pathless_into = action.pathless_into;
                 if let Err(error) = operation.when(move |items| {
-                    let value = items.and_then(|items| {
-                        let mut dropped = Vec::with_capacity(items.Size()? as usize);
-                        for index in 0..items.Size()? {
-                            let item = items.GetAt(index)?;
-                            dropped.push(DroppedStorageItem {
-                                name: item.Name()?,
-                                path: item.Path()?,
+                    let told = move |value| {
+                        *result.lock().unwrap() = Some(value);
+                        if !matches!(completion.try_wake(), Ok(true)) {
+                            _ = completion_deferral.Complete();
+                        }
+                    };
+                    match (pathless_into, items.and_then(|items| Self::read(&items))) {
+                        // A copy is waited for, which the window's thread may not do: `when` calls
+                        // back on it where the items were ready at once.
+                        (Some(folder), Ok(read))
+                            if read.iter().any(|item| item.pathless.is_some()) =>
+                        {
+                            windows_threading::submit(move || {
+                                told(Ok(Self::kept(read, Some(&folder))));
                             });
                         }
-                        Ok(DroppedData::StorageItems(dropped))
-                    });
-                    *result.lock().unwrap() = Some(value);
-                    if !matches!(completion.try_wake(), Ok(true)) {
-                        _ = completion_deferral.Complete();
+                        (_, read) => told(read.map(|read| Self::kept(read, None))),
                     }
                 }) {
                     callback.cancel();
@@ -185,6 +200,114 @@ impl WinUiAdapter {
             DragKind::Unsupported => unreachable!(),
         }
         Ok(())
+    }
+
+    /// Each dropped item's name and path, and, where it has no path of its own, a reference
+    /// another thread may copy it through.
+    fn read(items: &IVectorView<native::IStorageItem>) -> windows_core::Result<Vec<ReadItem>> {
+        let mut read = Vec::with_capacity(items.Size()? as usize);
+        for index in 0..items.Size()? {
+            let item = items.GetAt(index)?;
+            let path = item.Path()?;
+            let pathless = if path.is_empty() {
+                Some(AgileReference::new(&item)?)
+            } else {
+                None
+            };
+            read.push(ReadItem {
+                name: item.Name()?,
+                path,
+                pathless,
+            });
+        }
+        Ok(read)
+    }
+
+    /// The items `read` holds, each with its path; one with no path of its own read into a file of
+    /// `folder` where one is named, which waits on each read and so runs off the window's thread.
+    fn kept(read: Vec<ReadItem>, folder: Option<&Path>) -> DroppedData {
+        let dropped = read
+            .into_iter()
+            .map(
+                |ReadItem {
+                     name,
+                     path,
+                     pathless,
+                 }| {
+                    let (path, kept) = match (pathless, folder) {
+                        (None, _) => (path, DroppedKept::Own),
+                        (Some(_), None) => (path, DroppedKept::Pathless),
+                        (Some(item), Some(folder)) => match Self::copied(&item, folder) {
+                            Ok(copied) => (copied, DroppedKept::Copied),
+                            Err(error) => (String::new(), DroppedKept::Uncopied(error.code().0)),
+                        },
+                    };
+                    DroppedStorageItem { name, path, kept }
+                },
+            )
+            .collect();
+        DroppedData::StorageItems(dropped)
+    }
+
+    /// Reads `item` into a new file of `folder`, named `dropped <n>.part` for the first free `n`,
+    /// a part of its bytes at a time; gives the file's path. Nothing of the source's name is taken
+    /// into the path: whoever is told names the file.
+    fn copied(
+        item: &AgileReference<native::IStorageItem>,
+        folder: &Path,
+    ) -> windows_core::Result<String> {
+        const PART: u32 = 1 << 16;
+        let stream = item
+            .resolve()?
+            .cast::<storage::StorageFile>()?
+            .OpenSequentialReadAsync()?
+            .join()?;
+        let (path, mut file) = Self::created(folder)?;
+        let written = (|| -> windows_core::Result<()> {
+            loop {
+                let read = stream
+                    .ReadAsync(
+                        &storage::Buffer::Create(PART)?,
+                        PART,
+                        storage::InputStreamOptions::None,
+                    )?
+                    .join()?;
+                let length = read.Length()?;
+                if length == 0 {
+                    return Ok(());
+                }
+                let mut bytes = vec![0; length as usize];
+                storage::DataReader::FromBuffer(&read)?.ReadBytes(&mut bytes)?;
+                file.write_all(&bytes).map_err(windows_core::Error::from)?;
+            }
+        })();
+        if let Err(error) = written {
+            drop(file);
+            let _ = std::fs::remove_file(&path);
+            return Err(error);
+        }
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// A new file of `folder` for a dropped item's bytes, under the first free numbered name.
+    fn created(folder: &Path) -> windows_core::Result<(PathBuf, std::fs::File)> {
+        let mut number = 1_u32;
+        loop {
+            let path = folder.join(format!("dropped {number}.part"));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(file) => return Ok((path, file)),
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AlreadyExists && number < 1_000 =>
+                {
+                    number += 1;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 
     fn native_drag_operation(value: DragDropOperation) -> native::DataPackageOperation {

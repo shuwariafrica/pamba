@@ -42,6 +42,7 @@ mod copies;
 mod days;
 mod deck;
 mod document;
+mod dropping;
 mod ended;
 mod files;
 mod fill;
@@ -54,6 +55,7 @@ mod lines;
 mod motion;
 mod named;
 mod nameless;
+mod paste;
 mod pictures;
 mod press;
 mod printers;
@@ -81,10 +83,12 @@ pub use document::{
     Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
     Stage, Unprinted, Unshown, document, print,
 };
+pub use dropping::{Dropping, dropping};
 pub use files::{attach_files, open_file, save_file};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{Caret, Nameable, focus, focus_with};
+pub use paste::{Attached, Pasting, pasting};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;
 pub use told::{Told, Unarrived, Unreached, Waiting};

@@ -74,6 +74,7 @@ pub(crate) mod deck;
 pub(crate) mod fields;
 pub(crate) mod flow;
 pub(crate) mod lines;
+pub(crate) mod pasting;
 pub(crate) mod pictures;
 pub(crate) mod seen;
 pub(crate) mod tips;
@@ -169,6 +170,7 @@ pub(crate) fn stands(reached: fn()) {
             .map(IInspectable::from);
         // Before the keyboard lands, so that no key of hers selects what she may not copy.
         text_reached(element.clone());
+        pasting::reached(element.as_ref());
         fields::heard(element);
         if let Some(getting) = getting.as_ref() {
             arrival::getting(getting);
