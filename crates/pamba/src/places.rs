@@ -412,6 +412,56 @@ impl fmt::Display for AskedNotDrawn {
     }
 }
 
+/// A place a step asked for that the drawing following the ask draws so that it cannot take the
+/// keyboard: the drawing, not the moment, is at fault, and a person's keys would wait on it. The
+/// drawer still carries the ask out, and the program is told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AskedCannotTake {
+    /// The name asked for, as its `Debug` writes it.
+    pub name: String,
+    /// Where the program asked for it.
+    pub at: &'static Location<'static>,
+    /// Why what the drawing gave the name cannot take the keyboard.
+    pub why: CannotTake,
+}
+
+/// Why what a drawing gives an asked name cannot take the keyboard, as the drawing declares it.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CannotTake {
+    /// It is declared not enabled, or stands inside a control that is, where `at` says.
+    Disabled {
+        /// Where in the drawing the control declared not enabled stands.
+        at: String,
+    },
+    /// It stands where nothing is in sight, inside what `at` says: a collapsed or closed thing,
+    /// or an item not shown.
+    OutOfSight {
+        /// Where in the drawing the thing that keeps it out of sight stands.
+        at: String,
+    },
+    /// It takes the keyboard only through what it holds, as a place does, and nothing inside it
+    /// takes the keyboard.
+    NothingInside,
+}
+
+impl fmt::Display for AskedCannotTake {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a step asked at {} for {}, and the drawing that followed draws it so that it cannot take the keyboard: ",
+            self.at, self.name
+        )?;
+        match &self.why {
+            CannotTake::Disabled { at } => write!(formatter, "it is not enabled, by {at}"),
+            CannotTake::OutOfSight { at } => write!(formatter, "it is out of sight inside {at}"),
+            CannotTake::NothingInside => {
+                formatter.write_str("nothing inside it takes the keyboard")
+            }
+        }
+    }
+}
+
 /// A beginning a window or a part of one was given by a name, taken at a moment when no drawing
 /// gives that name where it may begin: to no control and no place, or, for a part, to none inside
 /// that part. The keyboard goes where it goes without a beginning, and the program is told, since
@@ -585,6 +635,9 @@ pub enum Slip {
     FrontNotGiven(FrontNotGiven),
     /// A place a step asked for that the drawing following the ask gave to nothing.
     AskedNotDrawn(AskedNotDrawn),
+    /// A place a step asked for that the drawing following the ask draws unable to take the
+    /// keyboard.
+    AskedCannotTake(AskedCannotTake),
     /// A beginning by a name that nothing drawn where it may begin holds, when it was taken.
     BeginningNotDrawn(BeginningNotDrawn),
     /// A value the platform takes no such value for, not drawn.
@@ -599,6 +652,7 @@ impl fmt::Display for Slip {
             Self::GivenTwice(twice) => twice.fmt(formatter),
             Self::FrontNotGiven(front) => front.fmt(formatter),
             Self::AskedNotDrawn(missed) => missed.fmt(formatter),
+            Self::AskedCannotTake(unable) => unable.fmt(formatter),
             Self::BeginningNotDrawn(missed) => missed.fmt(formatter),
             Self::Refused(refused) => refused.fmt(formatter),
             Self::Nameless(nameless) => nameless.fmt(formatter),
@@ -633,6 +687,12 @@ impl From<Nameless> for Slip {
 impl From<AskedNotDrawn> for Slip {
     fn from(missed: AskedNotDrawn) -> Self {
         Self::AskedNotDrawn(missed)
+    }
+}
+
+impl From<AskedCannotTake> for Slip {
+    fn from(unable: AskedCannotTake) -> Self {
+        Self::AskedCannotTake(unable)
     }
 }
 
@@ -708,23 +768,24 @@ impl<R: Clone> Held<R> {
 /// ```
 ///
 /// A platform may be unable to carry an ask out at once: the place is drawn, and the platform
-/// shows it a moment later, as it shows what a person has just opened. A drawer on such a
-/// platform makes its places [with retries](Self::with_retries), and where the platform cannot
-/// carry out the ask it took, it retries after a pause of its own choosing:
+/// shows it later, as it shows what a person has just opened, however long that takes on her
+/// computer. A drawer on such a platform makes its places [retrying](Self::retrying), and where
+/// the platform cannot carry out the ask it took, it retries whenever the platform may have
+/// changed what it shows:
 ///
 /// ```
 /// use std::panic::Location;
 ///
 /// use pamba::Places;
 ///
-/// let mut places = Places::with_retries(2);
+/// let mut places = Places::retrying();
 /// places.ask("the field in what she opened");
 /// places.begin();
 /// let field = places.named("the field in what she opened", Location::caller(), || "the control");
 /// assert!(places.end().is_empty());
 /// assert_eq!(places.take_asked(), Some(field));
-/// // The platform cannot stand the keyboard there yet: the ask is kept, and after a pause it is
-/// // taken again, by its name in the newest drawing.
+/// // The platform cannot stand the keyboard there yet: the ask is kept, and once the platform has
+/// // laid out what it shows anew it is taken again, by its name in the newest drawing.
 /// assert!(places.retry_later());
 /// assert_eq!(places.take_retry(), Some(field));
 /// ```
@@ -737,8 +798,8 @@ pub struct Places<R> {
     asked_at: &'static Location<'static>,
     judged: bool,
     asks: u64,
-    /// How many times an ask the platform cannot carry out yet is retried.
-    retries: u8,
+    /// Whether an ask the platform cannot carry out yet is kept to be retried.
+    retrying: bool,
     /// The ask last taken, while it may still be retried.
     taken: Option<Taken>,
     /// The names the drawing being made has given twice, where that is news.
@@ -748,8 +809,6 @@ pub struct Places<R> {
 /// An ask that was taken and may still be retried.
 struct Taken {
     name: Asked,
-    /// How many more times it may be retried.
-    left: u8,
     /// Whether a retry waits to be taken.
     waits: bool,
 }
@@ -759,13 +818,19 @@ impl<R> Places<R> {
     /// places can always take what is asked of them.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_retries(0)
+        Self::made(false)
     }
 
     /// No place named, and nothing asked, for a platform that cannot always carry an ask out at
-    /// once: an ask it cannot carry out yet is [retried](Self::retry_later) up to `times` times.
+    /// once: an ask it cannot carry out yet is [retried](Self::retry_later) for as long as it
+    /// takes. It is done with only once it is carried out, the program asks for another place,
+    /// the drawer [gives it up](Self::give_up), or the newest drawing gives its name to nothing.
     #[must_use]
-    pub fn with_retries(times: u8) -> Self {
+    pub fn retrying() -> Self {
+        Self::made(true)
+    }
+
+    fn made(retrying: bool) -> Self {
         Self {
             held: HashMap::new(),
             drawing: 0,
@@ -773,7 +838,7 @@ impl<R> Places<R> {
             asked_at: Location::caller(),
             judged: true,
             asks: 0,
-            retries: times,
+            retrying,
             taken: None,
             twice: Vec::new(),
         }
@@ -957,6 +1022,39 @@ impl<R> Places<R> {
         }
     }
 
+    /// The reference the drawing being made gives the waiting ask's name, its control's else its
+    /// place's, where it is the first drawing to follow the ask: a drawer reads, before it
+    /// [ends](Self::end) the drawing, whether what the reference stands for can take the keyboard as
+    /// drawn, and tells the program [`cannot_take`](Self::cannot_take)'s slip where it cannot.
+    #[must_use]
+    pub fn judging(&self) -> Option<R>
+    where
+        R: Clone,
+    {
+        if self.judged {
+            return None;
+        }
+        let held = self.held.get(self.asked.as_ref()?.found())?;
+        let drawn = |given: &&Given<R>| given.drawn == self.drawing;
+        held.control
+            .as_ref()
+            .filter(drawn)
+            .or_else(|| held.place.as_ref().filter(drawn))
+            .map(|given| given.reference.clone())
+    }
+
+    /// The slip for the waiting ask, whose drawing draws what it names so that it cannot take the
+    /// keyboard, for the reason `why`.
+    #[must_use]
+    pub fn cannot_take(&self, why: CannotTake) -> Option<AskedCannotTake> {
+        let asked = self.asked.as_ref()?;
+        Some(AskedCannotTake {
+            name: format!("{asked:?}"),
+            at: self.asked_at,
+            why,
+        })
+    }
+
     /// The drawing is made: of each name's control and place, the one it did not give is dropped
     /// with its reference, and a name it gave to neither is dropped.
     ///
@@ -1107,7 +1205,6 @@ impl<R> Places<R> {
         let reference = self.held.get(asked.found()).and_then(Held::asked);
         self.taken = reference.is_some().then_some(Taken {
             name: asked,
-            left: self.retries,
             waits: false,
         });
         reference
@@ -1115,15 +1212,13 @@ impl<R> Places<R> {
 
     /// The platform could not carry out the ask last taken: what the ask names is drawn, and
     /// cannot take what is asked of it yet. Keeps the ask to be retried and gives `true`; the
-    /// drawer then pauses for as long as its platform needs and [takes it](Self::take_retry).
+    /// drawer [takes it](Self::take_retry) once its platform may have changed what it shows.
     ///
-    /// Gives `false` where the ask is done with: it has been retried as often as these places
-    /// retry one, the program has asked for another place since, or the drawer
-    /// [gave it up](Self::give_up).
+    /// Gives `false` where the ask is done with: these places carry an ask out once, the program
+    /// has asked for another place since, or the drawer [gave it up](Self::give_up).
     pub fn retry_later(&mut self) -> bool {
         match &mut self.taken {
-            Some(taken) if taken.left > 0 => {
-                taken.left -= 1;
+            Some(taken) if self.retrying => {
                 taken.waits = true;
                 true
             }

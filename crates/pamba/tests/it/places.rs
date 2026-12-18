@@ -130,9 +130,9 @@ fn the_newest_ask_replaces_the_one_before_it() {
     assert_eq!(places.asks(), 2);
 }
 
-/// Places that retry `times` times, with `Pay` asked for, drawn and taken: its reference is 1.
-fn taken(times: u8) -> (Places<u32>, Made) {
-    let (mut places, made) = (Places::with_retries(times), Made::default());
+/// Places that retry, with `Pay` asked for, drawn and taken: its reference is 1.
+fn taken() -> (Places<u32>, Made) {
+    let (mut places, made) = (Places::retrying(), Made::default());
     places.ask(Place::Pay);
     draw(&mut places, &made, &[Place::Pay]);
     assert_eq!(places.take_asked(), Some(1));
@@ -140,27 +140,26 @@ fn taken(times: u8) -> (Places<u32>, Made) {
 }
 
 #[test]
-fn an_ask_the_platform_cannot_carry_out_yet_is_retried_as_often_as_the_drawer_said_and_no_more() {
-    let (mut places, _made) = taken(2);
+fn an_ask_the_platform_cannot_carry_out_yet_is_kept_however_often_it_is_refused() {
+    let (mut places, _made) = taken();
 
     assert_eq!(
         places.take_retry(),
         None,
         "a retry waits before one is asked for"
     );
-    let mut retried = 0;
-    while places.retry_later() {
-        retried += 1;
-        assert!(retried <= 2, "the ask is retried a third time of two");
-        assert_eq!(places.take_retry(), Some(1));
+    // A slow computer realises what she opened over many layouts, each refusing the ask.
+    for refused in 1..=10_000 {
+        assert!(
+            places.retry_later(),
+            "the ask was dropped at refusal {refused}"
+        );
+        assert_eq!(places.take_retry(), Some(1), "refusal {refused}");
         assert_eq!(places.take_retry(), None, "a retry is taken twice");
     }
-
-    assert_eq!(retried, 2);
-    assert_eq!(
-        places.take_retry(),
-        None,
-        "an ask that is done with is retried"
+    assert!(
+        places.taken().is_some(),
+        "an ask still refused lost its name"
     );
 }
 
@@ -180,7 +179,7 @@ fn places_made_plainly_carry_an_ask_out_once() {
 
 #[test]
 fn a_newer_ask_ends_the_retrying_of_the_one_before_it() {
-    let (mut places, made) = taken(3);
+    let (mut places, made) = taken();
     assert!(places.retry_later());
 
     places.ask(Place::Find);
@@ -203,7 +202,7 @@ fn a_newer_ask_ends_the_retrying_of_the_one_before_it() {
 
 #[test]
 fn an_ask_the_drawer_gives_up_is_not_retried() {
-    let (mut places, _made) = taken(3);
+    let (mut places, _made) = taken();
     assert!(places.retry_later());
 
     // The person has put the keyboard somewhere herself.
@@ -215,7 +214,7 @@ fn an_ask_the_drawer_gives_up_is_not_retried() {
 
 #[test]
 fn a_retry_reaches_what_the_newest_drawing_gives_the_name() {
-    let (mut places, made) = taken(3);
+    let (mut places, made) = taken();
     assert!(places.retry_later());
     // Two drawings are made during the pause: the first drops the name, the second gives it to
     // a new thing.
@@ -232,7 +231,7 @@ fn a_retry_reaches_what_the_newest_drawing_gives_the_name() {
 
 #[test]
 fn a_retry_for_a_name_the_newest_drawing_does_not_give_ends_the_ask() {
-    let (mut places, made) = taken(3);
+    let (mut places, made) = taken();
     assert!(places.retry_later());
     draw(&mut places, &made, &[Place::Find]);
 
@@ -249,7 +248,7 @@ fn a_retry_for_a_name_the_newest_drawing_does_not_give_ends_the_ask() {
 
 #[test]
 fn an_ask_for_a_place_that_is_not_drawn_is_never_retried() {
-    let (mut places, made) = (Places::with_retries(3), Made::default());
+    let (mut places, made) = (Places::retrying(), Made::default());
     places.ask(Place::Pay);
     draw(&mut places, &made, &[Place::Find]);
     assert_eq!(places.take_asked(), None);
@@ -350,7 +349,7 @@ fn a_name_given_to_a_control_and_a_place_asks_the_control_in_either_order_of_giv
 
 #[test]
 fn a_name_the_newest_drawing_gives_to_nothing_asks_nothing() {
-    let (mut places, made) = (Places::with_retries(3), Made::default());
+    let (mut places, made) = (Places::retrying(), Made::default());
     give(&mut places, &made, Place::Pay, Gives::Both);
     places.ask(Place::Pay);
     give(&mut places, &made, Place::Pay, Gives::Nothing);
@@ -385,7 +384,7 @@ fn the_newest_drawing_decides_whether_the_control_or_the_place_is_asked() {
 
 #[test]
 fn a_retry_settles_whether_the_control_or_the_place_is_asked_against_the_newest_drawing() {
-    let (mut places, made) = (Places::with_retries(3), Made::default());
+    let (mut places, made) = (Places::retrying(), Made::default());
     places.ask(Place::Pay);
     let (_, place) = give(&mut places, &made, Place::Pay, Gives::Place);
     assert_eq!(places.take_asked(), place);
@@ -401,26 +400,6 @@ fn a_retry_settles_whether_the_control_or_the_place_is_asked_against_the_newest_
     assert!(places.retry_later());
     give(&mut places, &made, Place::Pay, Gives::Nothing);
     assert_eq!(places.take_retry(), None);
-}
-
-#[test]
-fn an_ask_of_a_place_is_retried_as_often_as_the_drawer_said_and_no_more() {
-    let (mut places, made) = (Places::with_retries(2), Made::default());
-    places.ask(Place::Pay);
-    let (_, place) = give(&mut places, &made, Place::Pay, Gives::Place);
-    assert_eq!(places.take_asked(), place);
-
-    let mut retried = 0;
-    while places.retry_later() {
-        retried += 1;
-        assert!(
-            retried <= 2,
-            "the ask of a place is retried a third time of two"
-        );
-        assert_eq!(places.take_retry(), place);
-    }
-
-    assert_eq!(retried, 2);
 }
 
 #[test]
@@ -445,7 +424,7 @@ fn each_kind_keeps_its_reference_while_each_drawing_gives_it_and_takes_a_new_one
 
 #[test]
 fn an_ask_given_up_before_its_drawing_stands_is_not_carried_out() {
-    let (mut places, made) = (Places::with_retries(2), Made::default());
+    let (mut places, made) = (Places::retrying(), Made::default());
     places.ask(Place::Pay);
 
     let given_up = places.give_up();
@@ -464,7 +443,7 @@ fn an_ask_given_up_before_its_drawing_stands_is_not_carried_out() {
 
 #[test]
 fn giving_up_gives_the_newest_asks_name_and_ends_its_retries() {
-    let (mut places, made) = (Places::with_retries(2), Made::default());
+    let (mut places, made) = (Places::retrying(), Made::default());
     places.ask(Place::Pay);
     draw(&mut places, &made, &[Place::Pay, Place::Find]);
     assert_eq!(places.take_asked(), Some(1));
@@ -482,7 +461,7 @@ fn giving_up_gives_the_newest_asks_name_and_ends_its_retries() {
 
 #[test]
 fn the_ask_last_taken_keeps_its_name_until_it_is_done_with() {
-    let (mut places, made) = (Places::with_retries(1), Made::default());
+    let (mut places, made) = (Places::retrying(), Made::default());
     places.ask(Place::Pay);
     let asked = places.asked().cloned();
     draw(&mut places, &made, &[Place::Pay]);
@@ -496,6 +475,7 @@ fn the_ask_last_taken_keeps_its_name_until_it_is_done_with() {
     assert!(places.retry_later());
     assert!(places.taken().is_some(), "an ask to retry lost its name");
     assert_eq!(places.take_retry(), Some(1));
+    places.give_up();
     assert!(!places.retry_later());
     assert!(places.taken().is_none(), "an ask done with kept its name");
 }

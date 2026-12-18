@@ -55,8 +55,8 @@ pub use pamba_host::files::Identity;
 pub use performer::{Performer, Running};
 pub use picture::{ConfinedFrames, Fit, Format, Frame, Frames, Header, Picture, Undecoded};
 pub use places::{
-    Asked, AskedNotDrawn, Asks, BeginningNotDrawn, FrontNotGiven, GivenTo, GivenTwice, Giving,
-    Nameless, Places, Refused, Slip, Within,
+    Asked, AskedCannotTake, AskedNotDrawn, Asks, BeginningNotDrawn, CannotTake, FrontNotGiven,
+    GivenTo, GivenTwice, Giving, Nameless, Places, Refused, Slip, Within,
 };
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};

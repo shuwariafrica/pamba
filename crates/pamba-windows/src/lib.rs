@@ -87,7 +87,7 @@ pub use host::{Fault, Messages, run, slips, slips_asking};
 pub use named::{Caret, Nameable, focus, focus_with};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use tell::tell;
-pub use told::{Told, Unarrived};
+pub use told::{Told, Unarrived, Unreached, Waiting};
 pub use unfilled::Unfilled;
 pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};

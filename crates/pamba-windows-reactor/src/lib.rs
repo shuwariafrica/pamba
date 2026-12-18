@@ -13,6 +13,7 @@ mod nameless;
 mod native;
 mod reconcile;
 mod reference;
+mod unable;
 // Pamba's addition: values outside their range, and values WinUI refuses.
 mod refused;
 mod sealed {
@@ -48,6 +49,7 @@ pub use native::{App, ScreenPoint, WindowTitleBarHeight};
 use reconcile::*;
 pub use reference::*;
 pub use refused::*;
+pub use unable::*;
 pub use window::*;
 pub use windows_time::{DateTime, TimeSpan};
 

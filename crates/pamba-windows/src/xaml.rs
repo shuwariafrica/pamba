@@ -118,6 +118,22 @@ struct Held {
 thread_local! {
     /// What the window that stands on this thread has of XAML; nothing where no window does.
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+    /// Whether a refused ask or beginning waits for the window to change what it shows.
+    static RETRY_DUE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A refused ask or beginning is to be made again once the window's content is next laid out or a
+/// drawing next stands, whichever comes first.
+pub(crate) fn retry_when_changed() {
+    RETRY_DUE.set(true);
+}
+
+/// The window may show what it did not: a refused ask or beginning that waits is made again, at the
+/// dispatcher's next turn, outside the layout or the drawing that changed it.
+fn retry_due() {
+    if RETRY_DUE.replace(false) {
+        put(crate::named::retry);
+    }
 }
 
 /// The window stands on this thread: the root of its content is learnt the first time a control
@@ -206,6 +222,12 @@ fn took(focused: Option<&FocusManagerGotFocusEventArgs>) {
         .and_then(|focused| focused.NewFocusedElement().ok())
         .map(IInspectable::from);
     if let Some(element) = &element {
+        // A popup opened over the window has taken the keyboard: an ask still waiting, and the
+        // keys held for it, end as they do at her own move, so no key of hers is kept from what
+        // she sees holding the keyboard.
+        if crate::named::pending() && seen::came_into_popup_unasked(element) {
+            typing::moved(clock::now());
+        }
         arrival::arrived(element);
         deck::landed(element);
     }
@@ -565,7 +587,7 @@ pub(crate) fn begin_at(
         otherwise: Box::new(otherwise),
         after: Box::new(after),
         again: true,
-        left: crate::named::RETRIES,
+        refused_able: false,
     };
     let Some(begin) = begin else {
         beginning.end(false);
@@ -583,13 +605,13 @@ pub(crate) fn begin_at(
 }
 
 /// A beginning being asked for: what follows it, whether it may be asked once more at once, and
-/// how many times more after a pause.
+/// whether Windows has refused it while it stood able to take the keyboard.
 struct Beginning {
     asking: seen::Asking,
     otherwise: Box<dyn FnOnce()>,
     after: Box<dyn FnOnce()>,
     again: bool,
-    left: u8,
+    refused_able: bool,
 }
 
 impl Beginning {
@@ -597,7 +619,8 @@ impl Beginning {
     /// drawing mounted may not be held by the reactor yet, and is asked again at the dispatcher's
     /// next turn; one not yet laid out refuses, and is asked again once the content is laid out.
     /// Refused after that, as an act of a row whose bar was just made is until the bar lays it out,
-    /// it is asked again after a pause, as an ask is ([`crate::named::RETRIES`] times at most).
+    /// it is asked again once the window has changed what it shows, as an ask is, however long
+    /// that takes.
     fn ask(self, begin: &ElementRef) {
         let pending = Rc::new(RefCell::new(Some((self, begin.clone()))));
         let answered = Rc::clone(&pending);
@@ -610,11 +633,13 @@ impl Beginning {
             } else if std::mem::replace(&mut beginning.again, false) {
                 lay_out();
                 beginning.ask(&begin);
-            } else if let Some(left) = beginning.left.checked_sub(1) {
-                beginning.left = left;
-                beginning.wait(begin);
-            } else {
+            } else if crate::named::stands_able(&begin)
+                && std::mem::replace(&mut beginning.refused_able, true)
+            {
+                // Refused while it stood able, and again after the layout that followed.
                 beginning.end(false);
+            } else {
+                beginning.wait(begin);
             }
         });
         if !queued && let Some((mut beginning, begin)) = pending.borrow_mut().take() {
@@ -627,8 +652,9 @@ impl Beginning {
         }
     }
 
-    /// Waits for the pause after which `begin` is asked again. A beginning that waited before is
-    /// replaced: the newer drawing says where the keyboard begins, and the older moves nothing.
+    /// Waits for the window to change what it shows, after which `begin` is asked again. A
+    /// beginning that waited before is replaced: the newer drawing says where the keyboard begins,
+    /// and the older moves nothing.
     fn wait(self, begin: ElementRef) {
         let replaced = WAITING.replace(Some((self, begin)));
         crate::named::pause();
@@ -660,7 +686,7 @@ impl Beginning {
     }
 }
 
-/// The pause after a refused beginning is over: the beginning that waits is asked again.
+/// The window has changed what it shows since a beginning was refused: it is asked again.
 pub(crate) fn beginning_paused() {
     if let Some((beginning, begin)) = WAITING.take() {
         beginning.ask(&begin);
@@ -826,6 +852,7 @@ struct Left {
 /// Windows' move off the holder was held back while the drawing was applied, so a screen reader
 /// hears this move alone.
 pub(crate) fn drawing_stood() {
+    retry_due();
     if ASK_COMING.get() || deck::carry_waits() {
         return;
     }
@@ -871,7 +898,7 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
                 otherwise: Box::new(next),
                 after: Box::new(|| {}),
                 again: true,
-                left: crate::named::RETRIES,
+                refused_able: false,
             }
             .ask(&reference),
             None => next(),
@@ -1185,6 +1212,62 @@ fn tagged(tag: &str) -> Option<UIElement> {
             None
         }
     })
+}
+
+/// Whether what is tagged `tag` stands where it can take the keyboard, as the person would see it:
+/// its window the active one, the element in the window's content, laid out with a size, shown
+/// with every element round it, and, where it is a control, enabled and a tab stop, or where it is
+/// a place, holding a control that is. Windows refusing the keyboard to such an element is no
+/// matter of time.
+pub(crate) fn stands_able(tag: &str) -> bool {
+    if !crate::beside::active() {
+        return false;
+    }
+    let (Some(element), Some(content)) = (tagged(tag), root().and_then(|root| root.Content().ok()))
+    else {
+        return false;
+    };
+    let Ok(content) = content.cast::<DependencyObject>() else {
+        return false;
+    };
+    let laid_out = element.cast::<FrameworkElement>().is_ok_and(|sized| {
+        sized.ActualWidth().is_ok_and(|width| width > 0.0)
+            && sized.ActualHeight().is_ok_and(|height| height > 0.0)
+    });
+    if !laid_out {
+        return false;
+    }
+    // Shown with everything round it, up to the window's content.
+    let mut at = element.cast::<DependencyObject>().ok();
+    let mut inside = false;
+    while let Some(here) = at {
+        if here == content {
+            inside = true;
+            break;
+        }
+        let shown = here.cast::<UIElement>().is_ok_and(|shown| {
+            shown
+                .Visibility()
+                .is_ok_and(|seen| seen == Visibility::Visible)
+        });
+        if !shown {
+            return false;
+        }
+        at = VisualTreeHelper::GetParent(&here).ok();
+    }
+    if !inside {
+        return false;
+    }
+    let takes = |control: &XamlControl| {
+        control.IsEnabled().unwrap_or(false) && control.IsTabStop().unwrap_or(false)
+    };
+    match element.cast::<XamlControl>() {
+        Ok(control) => takes(&control),
+        Err(_) => FocusManager::FindFirstFocusableElement(&element)
+            .ok()
+            .and_then(|first| first.cast::<XamlControl>().ok())
+            .is_some_and(|first| takes(&first)),
+    }
 }
 
 /// Stands the keyboard on the element tagged `tag`, where it is drawn and can take it.
@@ -1764,6 +1847,7 @@ impl Hearing {
                 content.LayoutUpdated(|_, _| {
                     seen::laid_out();
                     deck::laid_out();
+                    retry_due();
                 })
             })
             .ok();

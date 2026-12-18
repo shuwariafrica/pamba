@@ -20,6 +20,17 @@ so. -->
 - `pamba_host::files::standing` reads a file's `Identity` and size without fetching a cloud
   placeholder.
 - `TeachingTip::content` gives a teaching tip any view, such as a table.
+- An ask for the keyboard by `focus` waits however long what it names takes to be shown, retried
+  as the window lays out and draws.
+- An ask is given up where a dialog, flyout, menu, tip or list opened over the window takes the
+  keyboard, and where what it names stood able to take the keyboard and Windows refused it twice.
+- `Told::Unreached` tells an ask given up as refused, and `Told::Waiting` an ask still waiting two
+  seconds after it was carried out.
+- `Slip::AskedCannotTake` says a drawing draws what a step asked for so that it cannot take the
+  keyboard, with `pamba::CannotTake` saying why.
+- `Places::with_retries` is replaced by `Places::retrying`, which keeps an ask until it is carried
+  out or given up; `Places::judging` and `Places::cannot_take` read and tell a drawing's asked
+  target.
 - `WideToContent::wide_to_content` makes a teaching tip as wide and as tall as its content up to
   its window's room, where Windows caps every tip at a width for prose.
 

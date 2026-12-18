@@ -36,6 +36,8 @@ it is drawn.
   every kind the release declares; `src/generated_declarations.rs` declares its builder; and
   `src/native/generated.rs` makes it through that panel and reaches its children as a panel's.
   `src/nameless.rs` reads it as a container.
+- `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
+  element reference names can take the keyboard as declared. `src/lib.rs` declares it.
 - `TeachingTip` takes content: `src/generated.rs` declares its `Content` relation as
   `ContentDialog`'s, `src/native/generated.rs` sets it as `ContentDialog`'s is set, and
   `src/generated_declarations.rs` declares `TeachingTip::content`.
