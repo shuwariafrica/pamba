@@ -35,6 +35,8 @@ so. -->
   its window's room, where Windows caps every tip at a width for prose.
 - `ActRow::compact` draws a row of acts 24 epx high, so that a table row 32 epx high holds it.
 - `pamba::fold` gives which of a row's measured acts its width keeps in view beside its menu mark.
+- `Flyout::on_opened` and `Flyout::on_closed` are called each time a flyout opens and closes,
+  however it closes.
 
 ## 0.5.0-alpha.8
 

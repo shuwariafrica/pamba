@@ -38,6 +38,11 @@ it is drawn.
   `src/nameless.rs` reads it as a container.
 - `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
   element reference names can take the keyboard as declared. `src/lib.rs` declares it.
+- `Flyout` tells its program it opened and closed: `src/declaration.rs` declares
+  `Flyout::on_opened` and `on_closed`, `src/reconcile/` carries them with the flyout's mutation,
+  `src/native/winui/attachments.rs` hears `Opened` and `Closed` on the flyout it makes, and
+  `src/native/bindings.rs` binds `FlyoutBase`'s `Opened` as it binds `Closed`, in the slots the
+  release left unbound.
 - `TeachingTip` takes content: `src/generated.rs` declares its `Content` relation as
   `ContentDialog`'s, `src/native/generated.rs` sets it as `ContentDialog`'s is set, and
   `src/generated_declarations.rs` declares `TeachingTip::content`.

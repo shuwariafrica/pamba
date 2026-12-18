@@ -181,6 +181,8 @@ impl Planner<'_> {
             target,
             content: None,
             placement: flyout.placement,
+            on_opened: None,
+            on_closed: None,
         });
     }
 
@@ -208,12 +210,16 @@ impl Planner<'_> {
         let flyout = RetainedFlyout {
             object,
             placement: desired.placement,
+            on_opened: desired.on_opened.clone(),
+            on_closed: desired.on_closed.clone(),
         };
         if replaced || previous.as_ref() != Some(&flyout) {
             self.mutations.push(Mutation::SetFlyout {
                 target,
                 content: Some(object),
                 placement: desired.placement,
+                on_opened: desired.on_opened.clone(),
+                on_closed: desired.on_closed.clone(),
             });
         }
         self.retained_attachments(target).flyout = Some(flyout);

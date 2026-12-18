@@ -7,6 +7,54 @@ pub(super) struct NativeMenu {
     pub(super) _revokers: Vec<windows_core::EventRevoker>,
 }
 
+/// A flyout attached to a button: its content and placement as last set, and what it tells the
+/// program as Windows opens and closes it, replaced at each drawing and read as each is raised.
+pub(super) struct NativeFlyout {
+    pub(super) flyout: native::Flyout,
+    content: ObjectId,
+    placement: FlyoutPlacement,
+    told: Rc<FlyoutTold>,
+    _revokers: Vec<windows_core::EventRevoker>,
+}
+
+#[derive(Default)]
+struct FlyoutTold {
+    opened: RefCell<Option<Callback<()>>>,
+    closed: RefCell<Option<Callback<()>>>,
+}
+
+impl FlyoutTold {
+    fn set(&self, opened: &Option<Callback<()>>, closed: &Option<Callback<()>>) {
+        self.opened.replace(opened.clone());
+        self.closed.replace(closed.clone());
+    }
+}
+
+/// Tells `told`'s callbacks as `flyout` opens and closes. `Closed` is raised however the flyout
+/// closes: light dismiss, Escape, its owner pressed again, `Hide`, or its window deactivated.
+fn heard(
+    flyout: &native::Flyout,
+    told: &Rc<FlyoutTold>,
+) -> Result<Vec<windows_core::EventRevoker>, WinUiError> {
+    let base = flyout.cast::<native::IFlyoutBase>()?;
+    let opened = Rc::clone(told);
+    let closed = Rc::clone(told);
+    Ok(vec![
+        base.Opened(local::handler(move |_, _| {
+            let callback = opened.opened.borrow().clone();
+            if let Some(callback) = callback {
+                callback.call(());
+            }
+        }))?,
+        base.Closed(local::handler(move |_, _| {
+            let callback = closed.closed.borrow().clone();
+            if let Some(callback) = callback {
+                callback.call(());
+            }
+        }))?,
+    ])
+}
+
 pub(super) struct NativeCommandBarFlyout {
     pub(super) flyout: CommandBarFlyout,
     pub(super) revision: u64,
@@ -74,7 +122,17 @@ impl WinUiAdapter {
         target: ObjectId,
         content: Option<ObjectId>,
         placement: FlyoutPlacement,
+        on_opened: &Option<Callback<()>>,
+        on_closed: &Option<Callback<()>>,
     ) -> Result<(), WinUiError> {
+        // A drawing that changes only what the flyout tells leaves the flyout as it stands.
+        if let Some(attached) = self.flyouts.get(&target)
+            && Some(attached.content) == content
+            && attached.placement == placement
+        {
+            attached.told.set(on_opened, on_closed);
+            return Ok(());
+        }
         if self.flyout_owners.contains_key(&target) {
             return Err(WinUiError::StillOwned(target));
         }
@@ -99,11 +157,12 @@ impl WinUiAdapter {
             .get(&target)
             .ok_or(WinUiError::InvalidObject(target))?;
         if let Some(content) = content {
-            let flyout = if let Some((flyout, previous, _)) = self.flyouts.get(&target) {
-                if *previous != content {
-                    flyout.SetContent(None::<&native::UIElement>)?;
+            let made = if let Some(attached) = self.flyouts.remove(&target) {
+                if attached.content != content {
+                    attached.flyout.SetContent(None::<&native::UIElement>)?;
                 }
-                flyout.clone()
+                self.flyout_owners.remove(&attached.content);
+                attached
             } else {
                 let flyout = native::Flyout::new()?;
                 match handle {
@@ -121,8 +180,18 @@ impl WinUiAdapter {
                     }
                     _ => return Err(WinUiError::InvalidObject(target)),
                 }
-                flyout
+                let told = Rc::new(FlyoutTold::default());
+                let revokers = heard(&flyout, &told)?;
+                NativeFlyout {
+                    flyout,
+                    content,
+                    placement,
+                    told,
+                    _revokers: revokers,
+                }
             };
+            made.told.set(on_opened, on_closed);
+            let flyout = made.flyout.clone();
             flyout.SetContent(content_element.as_ref().unwrap())?;
             flyout
                 .cast::<native::IFlyoutBase>()?
@@ -158,16 +227,19 @@ impl WinUiAdapter {
                     }
                     FlyoutPlacement::Auto => native::FlyoutPlacementMode::Auto,
                 })?;
-            if let Some((_, previous, _)) =
-                self.flyouts.insert(target, (flyout, content, placement))
-            {
-                self.flyout_owners.remove(&previous);
-            }
+            self.flyouts.insert(
+                target,
+                NativeFlyout {
+                    content,
+                    placement,
+                    ..made
+                },
+            );
             self.flyout_owners.insert(content, target);
         } else {
-            if let Some((flyout, previous, _)) = self.flyouts.remove(&target) {
-                flyout.SetContent(None::<&native::UIElement>)?;
-                self.flyout_owners.remove(&previous);
+            if let Some(attached) = self.flyouts.remove(&target) {
+                attached.flyout.SetContent(None::<&native::UIElement>)?;
+                self.flyout_owners.remove(&attached.content);
             }
             match handle {
                 Handle::Generated(GeneratedHandle::Button(control)) => {
