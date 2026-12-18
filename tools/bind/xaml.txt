@@ -305,3 +305,13 @@ Microsoft.UI.Xaml.FrameworkElement::{put_MaxWidth, put_MaxHeight}
 Microsoft.UI.Xaml.Controls.ContentPresenter::get_Content
 Microsoft.UI.Xaml.XamlRoot::{get_Size, add_Changed, remove_Changed}
 Microsoft.UI.Xaml.XamlRootChangedEventArgs
+
+// A row of acts at a table row's compact size: Windows' own buttons the layer keeps in view as the row's slot holds
+// them, read from the slot its parent gives it, the rest in a menu its mark opens, with the menu's lines, its menus of
+// acts and its checked items.
+Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation::GetLayoutSlot
+Windows.Foundation.Rect
+Microsoft.UI.Xaml.Controls.Button::put_Flyout
+Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator::CreateInstance
+Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::{CreateInstance, get_Items, put_Text, put_Icon}
+Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem::{CreateInstance, put_IsChecked}

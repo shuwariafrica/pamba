@@ -33,6 +33,8 @@ so. -->
   target.
 - `WideToContent::wide_to_content` makes a teaching tip as wide and as tall as its content up to
   its window's room, where Windows caps every tip at a width for prose.
+- `ActRow::compact` draws a row of acts 24 epx high, so that a table row 32 epx high holds it.
+- `pamba::fold` gives which of a row's measured acts its width keeps in view beside its menu mark.
 
 ## 0.5.0-alpha.8
 

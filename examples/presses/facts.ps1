@@ -32,6 +32,8 @@
                          the left button pressed at NAME's middle, KEYS sent as ahead sends them while it is held, and
                          the button released
       value NAME         writes what the element whose name begins with NAME holds, by UI Automation's value
+      toggled NAME       writes whether that element is on or off by UI Automation's toggle pattern, or that it is no
+                         toggle
       selection NAME     writes what UI Automation's text pattern says is selected in that element: each range's text,
                          empty where the range is a caret alone
       shot NAME          a picture of the front window, beside the answers file, named as it is with -NAME.png
@@ -297,7 +299,7 @@ function Send-Key {
     }
 }
 
-function Send-Keys {
+function Send-KeySequence {
     [CmdletBinding()]
     [OutputType([string])]
     param([Parameter(Mandatory)][string] $Keys, [Parameter(Mandatory)][int] $Gap)
@@ -394,7 +396,7 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 Start-Sleep -Milliseconds 40
                 [Pamba.Facts]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
                 $released = [Pamba.Facts]::GetTickCount64()
-                $sent = Send-Keys -Keys $keys -Gap ([int] $gap)
+                $sent = Send-KeySequence -Keys $keys -Gap ([int] $gap)
                 Write-Act -Text "left button up on $name at $released, then sent $keys $gap ms apart: $sent"
             }
             'held-in' {
@@ -403,7 +405,7 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 Move-Pointer -X $at.X -Y $at.Y
                 [Pamba.Facts]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
                 $pressed = [Pamba.Facts]::GetTickCount64()
-                $sent = Send-Keys -Keys $keys -Gap ([int] $gap)
+                $sent = Send-KeySequence -Keys $keys -Gap ([int] $gap)
                 [Pamba.Facts]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
                 Write-Act -Text "left button down on $name at $pressed, $keys sent $gap ms apart while it was held: $sent; released"
             }
@@ -412,6 +414,18 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 $element = $places[$rest].Element
                 $value = $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
                 $answer = "value: `"$rest`" holds `"$value`""
+                Write-Act -Text $answer
+                $answers.Add($answer)
+            }
+            'toggled' {
+                Find-Place -Name $rest
+                $element = $places[$rest].Element
+                $toggle = $null
+                $answer = if ($element.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern, [ref] $toggle)) {
+                    "toggled: `"$rest`" is $($toggle.Current.ToggleState)"
+                } else {
+                    "toggled: `"$rest`" is no toggle"
+                }
                 Write-Act -Text $answer
                 $answers.Add($answer)
             }

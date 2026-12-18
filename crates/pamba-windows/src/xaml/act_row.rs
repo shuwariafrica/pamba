@@ -27,7 +27,7 @@ const XAML: &str = "http://schemas.microsoft.com/winfx/2006/xaml";
 
 /// How an act stands in the row or its menu, which decides the element Windows draws it with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     Plain,
     Toggle,
     Foremost,
@@ -39,16 +39,16 @@ enum Kind {
 /// What of an item its element is made with: an element is written to in place while its shape
 /// stands, and made again where it changes.
 #[derive(Clone, Debug, PartialEq)]
-struct Shape {
-    kind: Kind,
-    words: Rc<str>,
+pub(super) struct Shape {
+    pub(super) kind: Kind,
+    pub(super) words: Rc<str>,
     sign: Option<Sign>,
     /// A submenu's acts, by their words and signs.
     beneath: Vec<(Rc<str>, Option<Sign>)>,
 }
 
 impl Shape {
-    fn of_act(act: &Act) -> Self {
+    pub(super) fn of_act(act: &Act) -> Self {
         let kind = match (act.foremost, act.open.is_some()) {
             (false, false) => Kind::Plain,
             (false, true) => Kind::Toggle,
@@ -114,21 +114,21 @@ thread_local! {
 
 /// Whether a row's acts are being made, or folded or put back by Windows.
 pub(crate) fn patching() -> bool {
-    PATCHING.get() || REFOLDING.with_borrow(Option::is_some)
+    PATCHING.get() || REFOLDING.with_borrow(Option::is_some) || super::compact::patching()
 }
 
 /// The act of a row that held the keyboard before a drawing made it anew: its place, its words and
 /// its name, as the drawing before gave them.
-struct Holding<'a> {
-    index: usize,
-    words: &'a str,
-    name: Option<&'a ElementRef>,
+pub(super) struct Holding<'a> {
+    pub(super) index: usize,
+    pub(super) words: &'a str,
+    pub(super) name: Option<&'a ElementRef>,
 }
 
 /// Which of the acts `now`, each by its words and its name, the keyboard goes to when a drawing
 /// made anew the act `held` that held it: the narrowest name first, so the act the drawing gives
 /// that act's name, else the act of its words, else the act now in its place, else the one before.
-fn landing(held: &Holding<'_>, now: &[(&str, Option<&ElementRef>)]) -> Option<usize> {
+pub(super) fn landing(held: &Holding<'_>, now: &[(&str, Option<&ElementRef>)]) -> Option<usize> {
     held.name
         .and_then(|name| now.iter().position(|(_, given)| *given == Some(name)))
         .or_else(|| now.iter().position(|(words, _)| *words == held.words))
@@ -163,7 +163,7 @@ fn holding(
 /// those from the row's end (`CommandBar_Partial.cpp`, `microsoft-ui-xaml` 7cc6dcc), so the acts
 /// given none are given orders past every given one, the last act the lowest, and the foremost act
 /// keeps none.
-fn orders(acts: &[Act]) -> Vec<i32> {
+pub(super) fn orders(acts: &[Act]) -> Vec<i32> {
     let own = |act: &Act| i32::from(act.fold_order);
     if !acts.iter().any(|act| act.foremost) {
         return acts.iter().map(own).collect();
@@ -192,6 +192,10 @@ fn orders(acts: &[Act]) -> Vec<i32> {
 /// first time: once the window's root is known, since the border is found from it. Does nothing
 /// where the border is not in the window's content.
 pub(crate) fn draw(tag: &str, given: &Given) {
+    if given.compact {
+        super::compact::draw(tag, given);
+        return;
+    }
     if root().is_none() {
         let (tag, given) = (tag.to_owned(), given.clone());
         when_reached(move || draw(&tag, &given));
@@ -201,16 +205,8 @@ pub(crate) fn draw(tag: &str, given: &Given) {
         return;
     };
     let tag: Rc<str> = Rc::from(tag);
-    let bar = match border
-        .Child()
-        .ok()
-        .and_then(|child| child.cast::<CommandBar>().ok())
-    {
-        Some(bar) => bar,
-        None => match made_bar(&tag, &border) {
-            Ok(bar) => bar,
-            Err(_) => return,
-        },
+    let Some(bar) = bar_in(&tag, &border) else {
+        return;
     };
     if let Ok(object) = bar.cast::<DependencyObject>() {
         let _ = AutomationProperties::SetName(
@@ -289,6 +285,21 @@ pub(crate) fn draw(tag: &str, given: &Given) {
     if let Some((index, _)) = made_anew {
         land(&tag, index, &held_acts, &held_names, given);
     }
+}
+
+/// The bar in `border`, made there where it holds none, letting go of what a row drawn compact
+/// there before kept.
+fn bar_in(tag: &Rc<str>, border: &Border) -> Option<CommandBar> {
+    if let Some(bar) = border
+        .Child()
+        .ok()
+        .and_then(|child| child.cast::<CommandBar>().ok())
+    {
+        return Some(bar);
+    }
+    super::compact::gone(tag);
+    ROWS.with_borrow_mut(|rows| rows.remove(tag));
+    made_bar(tag, border).ok()
 }
 
 /// The act at `index` that held the keyboard was made anew by the drawing `given`, which drew
@@ -418,7 +429,7 @@ fn refolding(tag: &str, bar: Option<&CommandBar>) {
 }
 
 /// Each act's press, by its words, in the row and its menus.
-fn presses(given: &Given) -> HashMap<Rc<str>, Callback<()>> {
+pub(super) fn presses(given: &Given) -> HashMap<Rc<str>, Callback<()>> {
     let mut presses: HashMap<Rc<str>, Callback<()>> = given
         .acts
         .iter()
@@ -796,6 +807,9 @@ fn land_again(tag: &str, bar: &CommandBar, words: Rc<str>) {
 /// row shows takes it, and the mark takes it for an act the row has folded. Gives whether it was
 /// taken.
 pub(crate) fn focus(tag: &str, target: &Target) -> bool {
+    if let Some(taken) = super::compact::focus(tag, target) {
+        return taken;
+    }
     let Some(bar) = tagged(tag)
         .and_then(|border| border.cast::<Border>().ok())
         .and_then(|border| border.Child().ok())
@@ -845,7 +859,7 @@ pub(crate) fn focus(tag: &str, target: &Target) -> bool {
 }
 
 /// The bar's menu mark: the part of Windows' template named `MoreButton`.
-fn more_mark(bar: &CommandBar) -> Option<UIElement> {
+pub(super) fn more_mark(bar: &CommandBar) -> Option<UIElement> {
     named_under(&bar.cast().ok()?, "MoreButton", 0)?.cast().ok()
 }
 
@@ -871,6 +885,7 @@ fn named_under(element: &DependencyObject, name: &str, depth: u32) -> Option<Dep
 
 /// The row tagged `tag` has gone with its drawing.
 pub(crate) fn gone(tag: &str) {
+    super::compact::gone(tag);
     ROWS.with_borrow_mut(|rows| {
         rows.remove(tag);
     });
@@ -881,7 +896,7 @@ pub(crate) fn gone(tag: &str) {
     });
 }
 
-const MARK_NAME: &str = "PambaOpenMark";
+pub(super) const MARK_NAME: &str = "PambaOpenMark";
 
 /// The mark beneath an open act: the bar Windows draws beneath the item in use of a row of peers,
 /// its top navigation's selection bar, in that bar's measure and colour
@@ -920,7 +935,7 @@ fn open_toggle() -> String {
 }
 
 /// A toggle in the accent's colours, checked or not.
-fn accent_keys() -> Vec<(String, String)> {
+pub(super) fn accent_keys() -> Vec<(String, String)> {
     ["Background", "Foreground", "BorderBrush"]
         .iter()
         .flat_map(|part| {
@@ -940,7 +955,7 @@ fn accent_keys() -> Vec<(String, String)> {
 
 /// An element's resources that draw each of `keys`' first brush as its second, in each of Windows'
 /// themes, so that a change of theme changes them with it.
-fn resources(element: &str, keys: &[(String, String)]) -> String {
+pub(super) fn resources(element: &str, keys: &[(String, String)]) -> String {
     let given = keys.iter().fold(String::new(), |mut given, (key, from)| {
         let _ = write!(
             given,
@@ -965,7 +980,7 @@ fn resources(element: &str, keys: &[(String, String)]) -> String {
 }
 
 /// A sign's element.
-fn icon(sign: Sign) -> windows_core::Result<IconElement> {
+pub(super) fn icon(sign: Sign) -> windows_core::Result<IconElement> {
     let xaml = format!("<Grid xmlns='{PRESENTATION}'>{}</Grid>", sign_xaml(sign));
     let grid: Panel = XamlReader::Load(&HSTRING::from(xaml))?.cast()?;
     let children = grid.Children()?;
@@ -978,7 +993,7 @@ fn icon(sign: Sign) -> windows_core::Result<IconElement> {
 /// A sign in XAML. A named sign is given by its name, which the reactor's `Symbol` writes as the
 /// name WinUI's own `Symbol` has (the reactor makes both from WinUI's metadata) and keeps its
 /// mapping to WinUI's to itself; a name of other than letters and digits is not written.
-fn sign_xaml(sign: Sign) -> String {
+pub(super) fn sign_xaml(sign: Sign) -> String {
     let tone = sign.tone.map_or_default(|tone| match tone {
         Brush::Theme(brush) => format!(" Foreground='{{ThemeResource {}}}'", brush.resource_key()),
         Brush::Solid(colour) => format!(
@@ -1005,7 +1020,7 @@ fn sign_xaml(sign: Sign) -> String {
 }
 
 /// `words` as the value of an attribute of XAML.
-fn escaped(words: &str) -> String {
+pub(super) fn escaped(words: &str) -> String {
     let mut written = String::with_capacity(words.len());
     for character in words.chars() {
         match character {

@@ -26,7 +26,7 @@
 //! to send it.
 //!
 //! [`lay`] breaks a flow's parts into rows by the widths a platform measured, for that platform's
-//! panel to place.
+//! panel to place, and [`fold`] keeps as many of a row's acts in view as its width holds.
 //!
 //! The Windows layer, which draws a program with WinUI 3, is the crate `pamba-windows`.
 
@@ -36,6 +36,7 @@ mod attach;
 mod child;
 mod files;
 mod flow;
+mod fold;
 mod mailbox;
 mod manual;
 mod performer;
@@ -49,6 +50,7 @@ mod voice;
 pub use attach::{Attachment, Kept, Media, Reopened, Unattached, Unkept};
 pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use flow::{Gaps, Laid, Measured, lay};
+pub use fold::{Folding, Mark, fold};
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
 pub use pamba_host::files::Identity;

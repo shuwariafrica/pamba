@@ -8,7 +8,8 @@
 //! opens. The row's menu holds Void, a line and a Copy
 //! menu, and its mark has a place; Void can be dropped from it. The presses beneath the pane set
 //! its width, change what the row's fold reads (the acts' fold orders, one act's words, the first
-//! act there or not, Charge's sign), give Refund twice and mark Print foremost too, and ask the
+//! act there or not, Charge's sign), give Refund twice and mark Print foremost too, draw the row
+//! at a table row's compact size, and ask the
 //! keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was; "Plain
 //! Charge soon", "Narrow soon" and "Wide soon" make their change two seconds after the press, while
 //! the keyboard rests where she left it. Each act
@@ -75,6 +76,8 @@ mod shown {
         DropVoid,
         /// Charge is not foremost.
         Plain,
+        /// The row is drawn at a table row's compact size.
+        Compact,
     }
 
     /// The places the program asks the keyboard of.
@@ -259,27 +262,32 @@ mod shown {
         let skip = usize::from(rows.has(Change::DropFirst));
         let void = act("Void", messages.press(Message::Act("Void"))).sign(Symbol::Cancel);
         let void = (!rows.has(Change::DropVoid)).then(|| void.into());
-        act_row(acts.into_iter().skip(skip))
-            .menu(
-                void.into_iter().chain([
-                    separator(),
-                    submenu(
-                        "Copy",
-                        [
-                            act(
-                                "Client's phone number",
-                                messages.press(Message::Act("Copy phone")),
-                            ),
-                            act("Sale's number", messages.press(Message::Act("Copy number"))),
-                        ],
-                    )
-                    .sign(Symbol::Copy)
-                    .into(),
-                ]),
-            )
-            .menu_mark(Place::Mark)
-            .automation_name("Sale")
-            .into()
+        let row = act_row(acts.into_iter().skip(skip));
+        let row = if rows.has(Change::Compact) {
+            row.compact()
+        } else {
+            row
+        };
+        row.menu(
+            void.into_iter().chain([
+                separator(),
+                submenu(
+                    "Copy",
+                    [
+                        act(
+                            "Client's phone number",
+                            messages.press(Message::Act("Copy phone")),
+                        ),
+                        act("Sale's number", messages.press(Message::Act("Copy number"))),
+                    ],
+                )
+                .sign(Symbol::Copy)
+                .into(),
+            ]),
+        )
+        .menu_mark(Place::Mark)
+        .automation_name("Sale")
+        .into()
     }
 
     fn press(words: &str, message: Message, messages: &Messages<Message>) -> View {
@@ -314,7 +322,7 @@ mod shown {
                 row(rows, messages),
                 beneath(rows, messages),
             )));
-        let presses = StackPanel::new().spacing(8.0).children((
+        let presses = StackPanel::new().spacing(8.0).children([
             press("Wide", Message::Width(900.0), messages),
             press("Middle", Message::Width(500.0), messages),
             press("Narrow", Message::Width(300.0), messages),
@@ -336,6 +344,7 @@ mod shown {
             ),
             press("Unsign Charge", Message::Toggle(Change::Unsign), messages),
             press("Repeat acts", Message::Toggle(Change::Twice), messages),
+            press("Compact", Message::Toggle(Change::Compact), messages),
             press("Drop Void", Message::Toggle(Change::DropVoid), messages),
             press("Ask Discount", Message::Ask(Place::Discount), messages),
             press("Ask the mark", Message::Ask(Place::Mark), messages),
@@ -355,7 +364,7 @@ mod shown {
                 Message::Soon(Box::new(Message::Width(900.0))),
                 messages,
             ),
-        ));
+        ]);
         let content = Border::new()
             .padding(Thickness::uniform(16.0))
             .content(StackPanel::new().spacing(24.0).children((pane, presses)));

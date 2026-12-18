@@ -69,6 +69,7 @@ pub(crate) mod act_row;
 mod agile;
 mod arrival;
 mod calendar;
+mod compact;
 pub(crate) mod deck;
 pub(crate) mod fields;
 pub(crate) mod flow;
