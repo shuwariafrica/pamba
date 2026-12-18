@@ -457,6 +457,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rail"
+version = "0.5.0-alpha.9"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "reach"
 version = "0.5.0-alpha.9"
 dependencies = [
