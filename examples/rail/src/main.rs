@@ -3,10 +3,12 @@
 //! way is drawn as a view and carries its own menu, opened by the right button anywhere on the way
 //! or by Shift+F10 or the menu key while the way holds the keyboard; the rail is taller than its
 //! ways, as a rail filling its column is. Each order told, each way selected and each menu item
-//! chosen is appended, a line each, to the file the first argument names.
+//! chosen is appended, a line each, to the file the first argument names. With `still`, the
+//! rail's arrows move the keyboard alone, a press, Enter or Space opens a way, and "Open Money"
+//! and "Close" open Money and close the way from the program.
 //!
 //! ```text
-//! rail <log>
+//! rail <log> [still]
 //! ```
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -35,6 +37,10 @@ mod shown {
 
     struct Rail {
         ways: Vec<String>,
+        /// With `still` among the arguments: the list's arrows move the keyboard alone, and the
+        /// way open is the program's, which two presses set.
+        still: bool,
+        open: Option<usize>,
     }
 
     #[derive(Clone, Debug)]
@@ -43,6 +49,7 @@ mod shown {
         Selected(Option<usize>),
         Chosen(String, String),
         Pressed(&'static str),
+        Open(Option<usize>),
     }
 
     impl Program for Rail {
@@ -58,11 +65,22 @@ mod shown {
                     self.ways = told;
                     line
                 }
-                Message::Selected(at) => format!(
-                    "selected {}",
-                    at.and_then(|at| self.ways.get(at))
-                        .map_or("none", String::as_str)
-                ),
+                Message::Selected(at) => {
+                    self.open = at;
+                    format!(
+                        "selected {}",
+                        at.and_then(|at| self.ways.get(at))
+                            .map_or("none", String::as_str)
+                    )
+                }
+                Message::Open(at) => {
+                    self.open = at;
+                    format!(
+                        "opened {}",
+                        at.and_then(|at| self.ways.get(at))
+                            .map_or("none", String::as_str)
+                    )
+                }
                 Message::Chosen(way, item) => format!("menu {way} {item}"),
                 Message::Pressed(press) => format!("pressed {press}"),
             };
@@ -128,7 +146,7 @@ mod shown {
                 .content(words)
                 .on_click(messages.press(Message::Pressed(words)))
         };
-        let list = ListView::new()
+        let mut list = ListView::new()
             .automation_name("Ways")
             .height(240.0)
             .can_drag_items(true)
@@ -137,15 +155,29 @@ mod shown {
             .items(rail.ways.iter().map(way_item))
             .on_selection_changed(messages.callback(Message::Selected))
             .on_reordered(told);
+        let mut children = vec![press("Before").into()];
+        if rail.still {
+            list = list
+                .single_selection_follows_focus(false)
+                .selected_index(rail.open);
+            let open = |words: &'static str, at: Option<usize>| {
+                Button::new()
+                    .automation_name(words)
+                    .content(words)
+                    .on_click(messages.press(Message::Open(at)))
+            };
+            children.push(list.into());
+            children.push(open("Open Money", Some(1)).into());
+            children.push(open("Close", None).into());
+        } else {
+            children.push(list.into());
+        }
+        children.push(press("After").into());
         Window::new(
             StackPanel::new()
                 .margin(Thickness::uniform(16.0))
                 .spacing(8.0)
-                .children(vec![
-                    press("Before").into(),
-                    list.into(),
-                    press("After").into(),
-                ]),
+                .children(children),
         )
         .title("Rail")
     }
@@ -157,6 +189,16 @@ mod shown {
         let ways = ["Day", "Money", "Clients", "Messages"]
             .map(str::to_owned)
             .to_vec();
-        pamba_windows::run(Rail { ways }, Vec::new(), Hand { log }, view)
+        let still = std::env::args().any(|argument| argument == "still");
+        pamba_windows::run(
+            Rail {
+                ways,
+                still,
+                open: None,
+            },
+            Vec::new(),
+            Hand { log },
+            view,
+        )
     }
 }
