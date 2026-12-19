@@ -14,6 +14,7 @@
 //! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- received <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! ```
 //!
 //! The sets:
@@ -39,6 +40,9 @@
 //!   Its metadata is the `xaml` set's, and it moves with it. The generator composes a class only
 //!   in bindings that take their types from `windows-core`, so this set is written without the
 //!   generator's `full`, which it refuses beside `compose`.
+//! - `received`: Windows' attachment services and the security of a folder, for a file sent from
+//!   outside written where her account alone reads it and opened. Its metadata is the `files`
+//!   set's, and it moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -169,6 +173,18 @@ const SETS: &[Set] = &[
         )],
         filter: "audio.txt",
         output: "crates/pamba-windows/src/audio/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "received",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "received.txt",
+        output: "crates/pamba-windows/src/received/bindings.rs",
         implement: &[],
         compose: &[],
     },

@@ -5,6 +5,15 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.10
+
+- `open_received(bytes, name, done)` writes a file a client sent where her account alone reads
+  it, marked as from the internet, and opens it with the program Windows gives its type, after
+  Windows' scan and warning; `done` gets `Ok`, her "Cancel" included, or a `pamba::Unhanded`.
+- `forget_received` removes every received file and answers with each folder a program still
+  holds.
+- `pamba::SentName` makes a sent file's name one Windows writes and shows as it stands.
+
 ## 0.5.0-alpha.9
 
 - A row of acts' menu mark shows its own name as its tip, where it showed "See more".

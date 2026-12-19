@@ -1,7 +1,9 @@
 //! A file sent from outside, by the name its sender gave it, as a platform's layer writes it to
 //! be opened by the program the platform gives its type.
 
+use std::error::Error;
 use std::fmt;
+use std::io;
 
 /// The most UTF-16 units a name keeps, well inside the 255 a name may hold, so that the folder it
 /// is written in still leaves the whole path within what older programs open.
@@ -59,6 +61,44 @@ impl fmt::Display for SentName {
         f.write_str(&self.0)
     }
 }
+
+/// Why a file sent from outside was not handed to the program the platform opens its type with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unhanded {
+    /// No window of the program stands to open it over.
+    NoWindow,
+    /// Its folder or the file itself could not be written.
+    NotWritten(io::ErrorKind),
+    /// The platform's virus scanner found it infected, and removed it.
+    Infected,
+    /// The platform's policy for files from the internet blocks it, and removed it.
+    Blocked,
+    /// The platform refused to mark it or to open it, with its code and its own words for it.
+    Refused {
+        /// The platform's code.
+        code: i32,
+        /// The platform's words for the code.
+        words: String,
+    },
+}
+
+impl fmt::Display for Unhanded {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoWindow => formatter.write_str("no window stands to open the file over"),
+            Self::NotWritten(kind) => write!(formatter, "the file could not be written: {kind}"),
+            Self::Infected => formatter.write_str("the virus scanner found the file infected"),
+            Self::Blocked => {
+                formatter.write_str("the policy for files from the internet blocks it")
+            }
+            Self::Refused { code, words } => {
+                write!(formatter, "the file was not opened (0x{code:08X}): {words}")
+            }
+        }
+    }
+}
+
+impl Error for Unhanded {}
 
 /// Whether a name may not hold `c` as it is: Windows' reserved characters, every control
 /// character, and the controls that reorder the text around them.

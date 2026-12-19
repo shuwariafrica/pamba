@@ -448,6 +448,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "received"
+version = "0.5.0-alpha.9"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "removal"
 version = "0.5.0-alpha.9"
 dependencies = [
