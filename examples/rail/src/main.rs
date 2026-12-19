@@ -1,9 +1,9 @@
 //! A rail of ways she reorders by dragging, on a desktop: Windows' list moves the way she drags,
 //! and the program is told the ways' keys in their new order, keeps that order and draws it. Each
 //! way is drawn as a view and carries its own menu, opened by the right button anywhere on the way
-//! or by Shift+F10 or the menu key while the way holds the keyboard. Each order told, each way
-//! selected and each menu item chosen is appended, a line each, to the file the first argument
-//! names.
+//! or by Shift+F10 or the menu key while the way holds the keyboard; the rail is taller than its
+//! ways, as a rail filling its column is. Each order told, each way selected and each menu item
+//! chosen is appended, a line each, to the file the first argument names.
 //!
 //! ```text
 //! rail <log>
@@ -130,6 +130,7 @@ mod shown {
         };
         let list = ListView::new()
             .automation_name("Ways")
+            .height(240.0)
             .can_drag_items(true)
             .can_reorder_items(true)
             .allow_drop(true)

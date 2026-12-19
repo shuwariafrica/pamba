@@ -591,8 +591,9 @@ pub struct WinUiAdapter {
     /// The key a data item's menu is held under in its map, so the menu goes wherever the item's
     /// object goes and every container that shows the item can take it.
     data_menu_key: HSTRING,
-    /// Each list's hearing of its item containers being given an item and given back for reuse.
-    item_containers: HashMap<ObjectId, windows_core::EventRevoker>,
+    /// Each list's hearing of its item containers being given an item and given back for reuse, and
+    /// of a menu asked for on one of its items.
+    item_containers: HashMap<ObjectId, [windows_core::EventRevoker; 2]>,
     event_queue: Rc<NativeEventQueue>,
     virtual_items: HashMap<ObjectId, NativeVirtualItems>,
     observations: HashMap<(ObjectId, u64), ObservationSubscription>,

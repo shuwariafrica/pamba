@@ -96,17 +96,79 @@ impl WinUiAdapter {
         set_container_menu(&container.cast()?, menu.as_ref())?;
         show_content(&container.cast()?, looked_up(&keys.content).as_ref())
     }
+
+    /// Opens the menu of the item an ask rose from: a pointer's ask where the pointer stands, a
+    /// key's at the item's start, where its content begins, at its middle height, as File Explorer
+    /// opens one. The menu is the container's attached flyout, which the item does not open of
+    /// itself; held as its context flyout, the item would open it centred above itself before the
+    /// list heard the ask.
+    pub(super) fn open_item_menu(
+        args: &items::ContextRequestedEventArgs,
+    ) -> windows_core::Result<()> {
+        let source = args.cast::<native::IRoutedEventArgs>()?.OriginalSource()?;
+        let Some(container) = item_container(&source)? else {
+            return Ok(());
+        };
+        let menu = match items::FlyoutBase::GetAttachedFlyout(
+            &container.cast::<items::FrameworkElement>()?,
+        ) {
+            Ok(menu) => menu,
+            // The item has no menu: the ask is left to whatever holds one around the list.
+            Err(error) if error.code() == HRESULT(0) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let mut at = items::Point::default();
+        if !args.TryGetPosition(&container.cast::<items::UIElement>()?, &mut at)? {
+            let start = container.cast::<items::Control>()?.Padding()?.Left;
+            let height = container
+                .cast::<native::IFrameworkElement>()?
+                .ActualHeight()?;
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "a place inside an item, in view pixels, which an f32 holds exactly enough"
+            )]
+            let start = items::Point {
+                X: start as f32,
+                Y: (height / 2.0) as f32,
+            };
+            at = start;
+        }
+        let options = items::FlyoutShowOptions::new()?;
+        options.SetPosition(Some(at))?;
+        options.SetShowMode(items::FlyoutShowMode::Standard)?;
+        menu.ShowAtWithOptions(&container, &options)?;
+        args.SetHandled(true)
+    }
+}
+
+/// The item container `source` stands in, read up the visual tree from it; none where it stands
+/// in no item, as the list itself does.
+fn item_container(source: &IInspectable) -> windows_core::Result<Option<items::DependencyObject>> {
+    let Ok(mut at) = source.cast::<items::DependencyObject>() else {
+        return Ok(None);
+    };
+    loop {
+        if at.cast::<items::SelectorItem>().is_ok() {
+            return Ok(Some(at));
+        }
+        at = match items::VisualTreeHelper::GetParent(&at) {
+            Ok(parent) => parent,
+            Err(error) if error.code() == HRESULT(0) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+    }
 }
 
 fn set_container_menu(
     container: &native::UIElement,
     menu: Option<&native::FlyoutBase>,
 ) -> windows_core::Result<()> {
+    let container = container.cast::<items::FrameworkElement>()?;
     match menu {
-        Some(menu) => container.SetContextFlyout(menu),
-        None => container
-            .cast::<native::IDependencyObject>()?
-            .ClearValue(&native::UIElement::ContextFlyoutProperty()?),
+        Some(menu) => {
+            items::FlyoutBase::SetAttachedFlyout(&container, &menu.cast::<items::FlyoutBase>()?)
+        }
+        None => items::FlyoutBase::SetAttachedFlyout(&container, None::<&items::FlyoutBase>),
     }
 }
 
@@ -143,4 +205,16 @@ fn show_content(
         }
     }
     presenter.SetContent(content)
+}
+
+/// The place a menu opens at is given to Windows boxed. The items bindings write their own
+/// `IReference`, the same interface as `windows-reference`'s for the same `Point`, so a point is
+/// boxed by that crate and taken as this one.
+impl From<items::Point> for items::IReference<items::Point> {
+    fn from(point: items::Point) -> Self {
+        match windows_reference::IReference::from(point).cast() {
+            Ok(reference) => reference,
+            Err(error) => unreachable!("a boxed point is not the reference to a point: {error}"),
+        }
+    }
 }

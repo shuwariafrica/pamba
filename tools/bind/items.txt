@@ -15,3 +15,16 @@ Microsoft.UI.Xaml.FrameworkElement::FindName
 Microsoft.UI.Xaml.Controls.ContentPresenter::{get_Content, put_Content}
 Microsoft.UI.Xaml.Media.VisualTreeHelper::GetParent
 Windows.Foundation.TypedEventHandler
+// An item's menu is its container's attached flyout, which the item does not open of itself: the list hears each ask
+// as it rises from the item and opens the menu, a pointer's where the pointer stands, a key's at the item's start at
+// its middle height, as File Explorer opens one. Held as the container's ContextFlyout, the item opens it centred above
+// itself before the list hears the ask.
+Microsoft.UI.Xaml.UIElement::{add_ContextRequested, remove_ContextRequested}
+Microsoft.UI.Xaml.Controls.Control::get_Padding
+Microsoft.UI.Xaml.Thickness
+Microsoft.UI.Xaml.Input.ContextRequestedEventArgs::{TryGetPosition, put_Handled}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase::{ShowAtWithOptions, GetAttachedFlyout, SetAttachedFlyout}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions::{CreateInstance, put_Position, put_ShowMode}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowMode
+Windows.Foundation.Point
+Windows.Foundation.IReference

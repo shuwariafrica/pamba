@@ -76,13 +76,15 @@ it is drawn.
   while it stands.
 - A list item is shown by one container at a time and carries its own menu:
   `src/native/winui/containers.rs` is added; the list template in `src/native/winui/relations.rs`
-  names its content's presenter where the release binds it; `src/native/winui/objects.rs` hears
-  each list's `ContainerContentChanging` and gives the container its item's content and menu,
-  taking the content from the container that showed it before; `src/native/winui/attachments.rs`
+  names its content's presenter where the release binds it; `src/native/winui/objects.rs` hears each
+  list's `ContainerContentChanging` and gives the container its item's content and menu, taking the
+  content from the container that showed it before, the menu as the container's attached flyout,
+  and hears each list's `ContextRequested`, opening an item's menu at the pointer, or at the item's
+  start where a key asks; `src/native/winui/attachments.rs`
   holds a data item's menu in the item; `src/generated_declarations.rs` declares `DataItem::menu`
   and `src/ir.rs` admits it; and `src/native/items.rs`, written by Pamba's `tools/bind` from
-  Windows' metadata, binds the list's containers. In the release, a list item drawn with content
-  and dragged to another place ends the process.
+  Windows' metadata, binds the list's containers and where a menu opens. In the release, a list item
+  drawn with content and dragged to another place ends the process.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.

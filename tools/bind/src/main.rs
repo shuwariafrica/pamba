@@ -49,8 +49,9 @@
 //!   in bindings that take their types from `windows-core`, so this set is written without the
 //!   generator's `full`, which it refuses beside `compose`.
 //! - `items`: a list's item containers as each is given an item and given back for reuse, for
-//!   what belongs to an item to be set on the container that shows it. Its metadata is the `xaml`
-//!   set's, and it moves with it; it is written into `crates/pamba-windows-reactor/src`.
+//!   what belongs to an item to be set on the container that shows it, and a menu asked for on an
+//!   item, for one asked for by key to open at the item's start. Its metadata is the `xaml` set's,
+//!   and it moves with it; it is written into `crates/pamba-windows-reactor/src`.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
