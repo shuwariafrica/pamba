@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use windows_core::{HSTRING, IInspectable, Interface as _};
+use windows_core::{HSTRING, IInspectable, IUnknown, Interface as _};
 use windows_reactor::{Brush, Callback, ElementRef};
 
 use super::bindings::{
@@ -110,6 +110,35 @@ thread_local! {
     /// its row's tag and its words: Windows' move off it is held back until the row is laid out,
     /// and the row lands the keyboard on it then.
     static REFOLDING: RefCell<Option<(Rc<str>, Rc<str>)>> = const { RefCell::new(None) };
+    /// The act Windows will give the keyboard back to as a row is next laid out, by the row's tag,
+    /// kept where a step's ask was coming as the row's acts changed under the keyboard.
+    static GIVING_BACK: RefCell<Option<(Rc<str>, IUnknown)>> = const { RefCell::new(None) };
+}
+
+/// The act holding the keyboard in the row tagged `tag` as its acts change: Windows keeps an act
+/// that is its own item and focuses it again as the bar is next arranged
+/// (`CommandBar_Partial.cpp` 445-457, 1840-1844, 3263-3268 and 4020-4089 at `microsoft-ui-xaml`
+/// main of 2026-11-21), after a step's ask may already have taken the keyboard elsewhere. Where
+/// such an ask is coming, that move is kept from it ([`gives_back_against_ask`]) until the row has
+/// been laid out.
+fn giving_back(tag: &str, held: Option<&ICommandBarElement>) {
+    if !super::ask_waits() {
+        return;
+    }
+    if let Some(held) = held.and_then(|held| held.cast::<IUnknown>().ok()) {
+        GIVING_BACK.set(Some((Rc::from(tag), held)));
+    }
+}
+
+/// Whether the keyboard leaving `from` for `to` is Windows giving it back to a row's act after a
+/// step's ask took it from there ([`giving_back`]): the act it gives back to is not the one it
+/// leaves.
+pub(crate) fn gives_back_against_ask(from: Option<&IUnknown>, to: Option<&IUnknown>) -> bool {
+    GIVING_BACK.with_borrow(|giving| {
+        giving
+            .as_ref()
+            .is_some_and(|(_, act)| to == Some(act) && from != Some(act))
+    })
 }
 
 /// Whether a row's acts are being made, or folded or put back by Windows.
@@ -243,6 +272,9 @@ pub(crate) fn draw(tag: &str, given: &Given) {
                 .and_then(|act| act_element(&tag, act).ok())
         };
         let held = holding(&row);
+        if held_acts != acts {
+            giving_back(&tag, held.as_ref().map(|(_, element)| element));
+        }
         PATCHING.set(true);
         patch(&row, &held_acts, &acts, made);
         PATCHING.set(false);
@@ -764,6 +796,12 @@ fn laid_out(tag: &str) {
         return;
     };
     marks(tag, &bar);
+    // Windows has arranged the row, giving back what it kept.
+    GIVING_BACK.with_borrow_mut(|giving| {
+        if giving.as_ref().is_some_and(|(row, _)| &**row == tag) {
+            *giving = None;
+        }
+    });
     if !ROWS.with_borrow(|rows| rows.get(tag).is_some_and(|held| held.tipped)) {
         tip_as_named(tag, &bar);
     }
@@ -894,6 +932,11 @@ pub(crate) fn gone(tag: &str) {
     REFOLDING.with_borrow_mut(|held| {
         if held.as_ref().is_some_and(|(row, _)| &**row == tag) {
             *held = None;
+        }
+    });
+    GIVING_BACK.with_borrow_mut(|giving| {
+        if giving.as_ref().is_some_and(|(row, _)| &**row == tag) {
+            *giving = None;
         }
     });
 }

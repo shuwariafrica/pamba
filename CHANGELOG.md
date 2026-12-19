@@ -11,6 +11,8 @@ so. -->
   Windows' code.
 - `ListView::virtual_source(source)` builds a list's rows only as Windows shows them, each row
   named as its view is.
+- The keyboard a step asks for stays where it arrives when the same drawing changes the row of
+  acts that held it, as a form opened from a row's act and taking the accent does.
 
 ## 0.5.0-alpha.10
 
