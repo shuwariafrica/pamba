@@ -103,6 +103,10 @@ it is drawn.
   `src/generated.rs` gives `ListView` the `ItemInvoked` event, `src/generated_declarations.rs`
   declares `ListView::on_item_invoked`, `src/native/generated.rs` turns Windows' item press on
   while it is told and hears it, and `src/native/items.rs` binds the press.
+- A list view's arrows can move the keyboard without choosing: `src/generated.rs` declares the
+  `SingleSelectionFollowsFocus` property, `src/generated_declarations.rs` declares
+  `ListView::single_selection_follows_focus`, `src/native/generated.rs` maps it to its dependency
+  property, which `src/native/winui/mod.rs` takes from `src/native/items.rs`'s binding.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.
