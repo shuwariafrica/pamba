@@ -1209,6 +1209,16 @@ impl WebView {
     }
 }
 
+/// The width the element tagged `tag` is laid out at, in effective pixels, where it stands in the
+/// window's content.
+pub(crate) fn laid_width(tag: &str) -> Option<f64> {
+    tagged(tag)?
+        .cast::<FrameworkElement>()
+        .ok()?
+        .ActualWidth()
+        .ok()
+}
+
 /// The element of the window's content that holds the automation identifier `tag`.
 fn tagged(tag: &str) -> Option<UIElement> {
     walk(|element| {

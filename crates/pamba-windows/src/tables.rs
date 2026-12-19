@@ -4,10 +4,11 @@
 use std::cell::Cell as Counter;
 use std::rc::Rc;
 
-use pamba::table::{Columns, Kind, Order, Width, Wording, ordered};
+use pamba::table::{Columns, Kind, Measure, Order, Width, Wording, ordered};
 use windows_reactor::{
     Border, Button, Callback, Component, ComponentContext, Grid, GridLength, HorizontalAlignment,
-    Key, ListView, TextBlock, View, ViewContext, VirtualSource,
+    InputModifiers, Key, KeyEventInfo, ListView, RoutedCallback, TextBlock, View, ViewContext,
+    VirtualKey, VirtualSource,
 };
 
 use crate::words::compared;
@@ -15,6 +16,10 @@ use crate::xaml::table as peers;
 
 /// The least width a column is made where the program names none, in effective pixels.
 const LEAST: f64 = 48.0;
+
+/// How far Ctrl+Left and Ctrl+Right narrow and widen a column, in effective pixels: the program's
+/// step for a line she moves across.
+const STEP: f64 = 16.0;
 
 /// A column of a table: the key that keeps her width and order of it from one drawing to the next,
 /// its head, what its cells hold, and how wide it stands before she widens it.
@@ -314,8 +319,15 @@ fn places(table: &Table, columns: &[Column]) -> Rc<[usize]> {
     ordered(&cells, direction, compared).into()
 }
 
-/// The head row: each head a press that orders the rows by its column, said with its order.
+/// The head row: each head a press that orders the rows by its column, said with its order; with
+/// the keyboard on it, Ctrl+Left and Ctrl+Right narrow and widen its column from the width it is
+/// laid out at.
 fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
+    let measures: Rc<[Measure]> = table
+        .columns
+        .iter()
+        .map(|column| Measure::new(&*column.key, column.width, column.least))
+        .collect();
     let heads: Vec<View> = (0..)
         .zip(table.columns.iter())
         .map(|(at, column)| {
@@ -333,10 +345,46 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
                 .automation_id(peers::head_tag(tag, at))
                 .horizontal_alignment(HorizontalAlignment::Stretch)
                 .grid_column(at);
-            if let Some(changed) = table.changed.clone() {
-                button = button.on_click(move || changed.call(next.clone()));
-            }
-            button.into()
+            let Some(changed) = table.changed.clone() else {
+                return button.into();
+            };
+            let pressed = changed.clone();
+            button = button.on_click(move || pressed.call(next.clone()));
+            let (tag, kept, key, measures) = (
+                Rc::<str>::from(tag),
+                table.kept.clone(),
+                Rc::clone(&column.key),
+                Rc::clone(&measures),
+            );
+            let widened = RoutedCallback::new(move |key_down: KeyEventInfo| {
+                let by = if key_down.key == VirtualKey::LEFT {
+                    -STEP
+                } else if key_down.key == VirtualKey::RIGHT {
+                    STEP
+                } else {
+                    return false;
+                };
+                if !key_down.modifiers.contains(InputModifiers::CONTROL) {
+                    return false;
+                }
+                let laid: Vec<f64> = (0..measures.len())
+                    .map(|at| {
+                        i32::try_from(at)
+                            .ok()
+                            .and_then(|at| crate::xaml::laid_width(&peers::head_tag(&tag, at)))
+                            .unwrap_or(0.0)
+                    })
+                    .collect();
+                let mut next = kept.clone();
+                next.widened(&measures, &laid, &key, by);
+                changed.call(next);
+                true
+            });
+            Border::new()
+                .content(button)
+                .on_key_down(widened)
+                .grid_column(at)
+                .into()
         })
         .collect();
     Grid::new().columns(widths).children(heads).into()

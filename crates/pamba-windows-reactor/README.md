@@ -99,6 +99,10 @@ it is drawn.
 - A list view takes a header, which scrolls sideways with its rows: `src/generated.rs` declares its
   `Header` relation, `src/generated_declarations.rs` declares `ListView::header`,
   `src/native/generated.rs` sets it, and `src/native/items.rs` binds the setter.
+- A list view tells its program the place of a row she presses, or chooses with Enter:
+  `src/generated.rs` gives `ListView` the `ItemInvoked` event, `src/generated_declarations.rs`
+  declares `ListView::on_item_invoked`, `src/native/generated.rs` turns Windows' item press on
+  while it is told and hears it, and `src/native/items.rs` binds the press.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.
