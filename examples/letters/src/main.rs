@@ -1,5 +1,5 @@
 //! Access keys, on a desktop: Alt shows a letter on each act of the row, each tab, and each press,
-//! where a visit named by its client is withheld one, six presses showing "Pay" take none, two
+//! where the visits stand in a content region and take none, a list's notes take none, two
 //! presses name the letter K, and "Add a press above" puts "Call client" above "Check in". "More"
 //! opens a flyout whose presses take letters of their own. Each press, and each thing the window is
 //! told, is appended, a line each, to the file the first argument names.
@@ -28,8 +28,8 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Button, Flyout, FlyoutExt as _, Orientation, StackPanel, TabView, TabViewItem, Thickness,
-        View, act, act_row,
+        Button, DataItem, Flyout, FlyoutExt as _, ListView, Orientation, StackPanel, TabView,
+        TabViewItem, Thickness, View, act, act_row, content,
     };
     use pamba_windows::{Fault, Messages, Told, Window};
 
@@ -148,12 +148,16 @@ mod shown {
                     .orientation(Orientation::Horizontal)
                     .spacing(8.0)
                     .children(vec![
-                        press(messages, client).access_key(None).into(),
+                        press(messages, client).into(),
                         press(messages, "Pay").into(),
                     ])
                     .into()
             })
             .collect();
+        let notes = ListView::new().automation_name("Notes").items(
+            ["Note on Amina", "Note on Baraka"]
+                .map(|words| DataItem::new(words, words).content(press(messages, words))),
+        );
         Window::new(
             StackPanel::new()
                 .spacing(12.0)
@@ -166,7 +170,8 @@ mod shown {
                         .spacing(8.0)
                         .children(presses)
                         .into(),
-                    StackPanel::new().spacing(4.0).children(visits).into(),
+                    content(StackPanel::new().spacing(4.0).children(visits)),
+                    notes.into(),
                 ]),
         )
         .title("Letters")

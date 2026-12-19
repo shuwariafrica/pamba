@@ -37,6 +37,7 @@ mod beside;
 mod choice;
 mod clipboard;
 mod clock;
+mod content;
 mod contrast;
 mod copies;
 mod days;

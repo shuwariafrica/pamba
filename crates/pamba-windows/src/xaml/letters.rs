@@ -17,7 +17,7 @@ use windows_reactor::{DeclaredAccessKey, declared_access_key};
 use super::bindings::{
     AppBarButton, AppBarToggleButton, ButtonBase, CompositionTarget, ContentControl,
     DependencyObject, GettingFocusEventArgs, IPropertyValue, MenuFlyoutItem, MenuFlyoutSubItem,
-    TabViewItem, TextBlock, UIElement, Visibility, VisualTreeHelper,
+    SelectorItem, TabViewItem, TextBlock, UIElement, Visibility, VisualTreeHelper,
 };
 use super::{open_popups, peer, root};
 use crate::told::{self, Told};
@@ -209,12 +209,14 @@ fn tell() {
 
 /// The controls of a scope that take a letter, in the tree's order, which is Windows' own order for
 /// Tab: what the program draws or the layer made that takes a press, a menu's item or a tab, and
-/// any other element the program named a letter for. A collapsed element and what it holds take no
-/// part.
+/// any other element the program named a letter for. A press inside a list's item, or inside an
+/// element that is no press and whose letter the program withheld (Pamba's `content` region),
+/// stands for the work's items, whose words change with the data, so it takes a letter only where
+/// the program names one. A collapsed element and what it holds take no part.
 fn controls_of(holder: DependencyObject) -> Vec<Found> {
     let mut found = Vec::new();
-    let mut ahead = vec![holder];
-    while let Some(element) = ahead.pop() {
+    let mut ahead = vec![(holder, false)];
+    while let Some((element, in_content)) = ahead.pop() {
         if element
             .cast::<UIElement>()
             .and_then(|element| element.Visibility())
@@ -222,35 +224,59 @@ fn controls_of(holder: DependencyObject) -> Vec<Found> {
         {
             continue;
         }
-        if let Some(control) = found_at(&element) {
+        if let Some(control) = found_at(&element, in_content) {
             found.push(control);
         }
+        let in_content = in_content || holds_content(&element);
         let count = VisualTreeHelper::GetChildrenCount(&element).unwrap_or(0);
         // Pushed last child first, so that the first child is the next taken.
         ahead.extend(
             (0..count)
                 .rev()
-                .filter_map(|index| VisualTreeHelper::GetChild(&element, index).ok()),
+                .filter_map(|index| VisualTreeHelper::GetChild(&element, index).ok())
+                .map(|child| (child, in_content)),
         );
     }
     found
 }
 
-fn found_at(element: &DependencyObject) -> Option<Found> {
-    let unknown = element.cast::<IUnknown>().ok()?;
-    let identity = identity(&unknown);
-    let choice = match declared_access_key(&unknown) {
-        Some(DeclaredAccessKey::Unset) => Choice::Derived,
-        Some(DeclaredAccessKey::Letter(letter)) => Choice::Named(letter),
-        Some(DeclaredAccessKey::Withheld) => Choice::Withheld,
-        None if made_here_is(identity, &unknown) => Choice::Derived,
-        None => return None,
-    };
-    let lettered_kind = element.cast::<ButtonBase>().is_ok()
+/// Whether what `element` holds stands for the work's items: a list's item, or an element that is
+/// no press and whose letter the program withheld.
+fn holds_content(element: &DependencyObject) -> bool {
+    element.cast::<SelectorItem>().is_ok()
+        || (!lettered_kind(element)
+            && element.cast::<IUnknown>().is_ok_and(|unknown| {
+                matches!(
+                    declared_access_key(&unknown),
+                    Some(DeclaredAccessKey::Withheld)
+                )
+            }))
+}
+
+/// Whether `element` takes a letter of its own words: a press, a menu's item or a tab.
+fn lettered_kind(element: &DependencyObject) -> bool {
+    element.cast::<ButtonBase>().is_ok()
         || element.cast::<MenuFlyoutItem>().is_ok()
         || element.cast::<MenuFlyoutSubItem>().is_ok()
-        || element.cast::<TabViewItem>().is_ok();
-    if !lettered_kind && !matches!(choice, Choice::Named(_)) {
+        || element.cast::<TabViewItem>().is_ok()
+}
+
+fn found_at(element: &DependencyObject, in_content: bool) -> Option<Found> {
+    let unknown = element.cast::<IUnknown>().ok()?;
+    let identity = identity(&unknown);
+    let derived = if in_content {
+        Choice::Withheld
+    } else {
+        Choice::Derived
+    };
+    let choice = match declared_access_key(&unknown) {
+        Some(DeclaredAccessKey::Letter(letter)) => Choice::Named(letter),
+        Some(DeclaredAccessKey::Withheld) => Choice::Withheld,
+        Some(DeclaredAccessKey::Unset) => derived,
+        None if made_here_is(identity, &unknown) => derived,
+        None => return None,
+    };
+    if !lettered_kind(element) && !matches!(choice, Choice::Named(_)) {
         return None;
     }
     let element = element.cast::<UIElement>().ok()?;
