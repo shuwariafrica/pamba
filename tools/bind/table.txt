@@ -49,10 +49,9 @@ Microsoft.UI.Xaml.Controls.ListViewBase::{ScrollIntoView, put_Header}
 Microsoft.UI.Xaml.Controls.ItemsControl::{ContainerFromIndex, get_Items}
 Microsoft.UI.Xaml.Controls.ItemCollection
 Microsoft.UI.Xaml.UIElement::UpdateLayout
-// The head row, one stop for the keyboard, which moves among its heads by arrow as in Windows' own rows.
-Microsoft.UI.Xaml.UIElement::{put_TabFocusNavigation, put_XYFocusKeyboardNavigation}
+// The head row, one stop for Tab.
+Microsoft.UI.Xaml.UIElement::put_TabFocusNavigation
 Microsoft.UI.Xaml.Input.KeyboardNavigationMode
-Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode
 // Which list a table names, its heads in the list's header, and a cell found under the row that holds it.
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 Microsoft.UI.Xaml.Controls.ListViewBase::get_Header

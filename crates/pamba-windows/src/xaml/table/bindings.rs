@@ -4369,18 +4369,6 @@ windows_core::imp::define_winrt_interface!(
     0xc3c01020_320c_5cf6_9d24_d396bbfa4d8b
 );
 impl IUIElement {
-    pub fn SetXYFocusKeyboardNavigation(
-        &self,
-        value: XYFocusKeyboardNavigationMode,
-    ) -> windows_core::Result<()> {
-        unsafe {
-            (windows_core::Interface::vtable(self).SetXYFocusKeyboardNavigation)(
-                windows_core::Interface::as_raw(self),
-                value,
-            )
-            .ok()
-        }
-    }
     pub fn SetTabFocusNavigation(&self, value: KeyboardNavigationMode) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetTabFocusNavigation)(
@@ -4465,10 +4453,7 @@ pub struct IUIElement_Vtbl {
     KeyTipTarget: usize,
     SetKeyTipTarget: usize,
     XYFocusKeyboardNavigation: usize,
-    pub SetXYFocusKeyboardNavigation: unsafe extern "system" fn(
-        *mut core::ffi::c_void,
-        XYFocusKeyboardNavigationMode,
-    ) -> windows_core::HRESULT,
+    SetXYFocusKeyboardNavigation: usize,
     XYFocusUpNavigationStrategy: usize,
     SetXYFocusUpNavigationStrategy: usize,
     XYFocusDownNavigationStrategy: usize,
@@ -5911,22 +5896,3 @@ impl windows_core::RuntimeName for VisualTreeHelper {
 }
 unsafe impl Send for VisualTreeHelper {}
 unsafe impl Sync for VisualTreeHelper {}
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct XYFocusKeyboardNavigationMode(pub i32);
-impl XYFocusKeyboardNavigationMode {
-    pub const Auto: Self = Self(0);
-    pub const Enabled: Self = Self(1);
-    pub const Disabled: Self = Self(2);
-}
-impl windows_core::imp::TypeKind for XYFocusKeyboardNavigationMode {
-    type TypeKind = windows_core::imp::CopyType;
-}
-impl windows_core::RuntimeType for XYFocusKeyboardNavigationMode {
-    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"enum(Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode;i4)",
-    );
-    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
-        b"Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode",
-    );
-}

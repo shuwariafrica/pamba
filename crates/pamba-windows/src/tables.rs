@@ -336,8 +336,8 @@ fn places(table: &Table, columns: &[Column]) -> Rc<[usize]> {
     ordered(&cells, direction, compared).into()
 }
 
-/// The head row, one stop for the keyboard, which moves among the heads by arrow and to the first
-/// and last by Home and End: each head a press that orders the rows by its column, said with its
+/// The head row, one stop for Tab, whose heads hear Left and Right to the next head and Home and
+/// End to the first and last: each head a press that orders the rows by its column, said with its
 /// order; with the keyboard on it, Ctrl+Left and Ctrl+Right narrow and widen its column from the
 /// width it is laid out at.
 fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
@@ -377,29 +377,24 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
                 table.changed.clone(),
             );
             let keyed = RoutedCallback::new(move |key_down: KeyEventInfo| {
-                let last = measures.len().saturating_sub(1);
-                let by = match key_down.key {
-                    VirtualKey::HOME | VirtualKey::END => {
-                        let to = if key_down.key == VirtualKey::HOME {
-                            0
-                        } else {
-                            last
-                        };
-                        if let Ok(to) = i32::try_from(to) {
-                            crate::xaml::focus_tagged(&peers::head_tag(&tag, to));
-                        }
-                        return true;
-                    }
-                    VirtualKey::LEFT => -STEP,
-                    VirtualKey::RIGHT => STEP,
+                let last = i32::try_from(measures.len().saturating_sub(1)).unwrap_or(i32::MAX);
+                let control = key_down.modifiers.contains(InputModifiers::CONTROL);
+                let (to, by) = match key_down.key {
+                    VirtualKey::LEFT if control => (None, -STEP),
+                    VirtualKey::RIGHT if control => (None, STEP),
+                    VirtualKey::LEFT => (Some(at.saturating_sub(1).max(0)), 0.0),
+                    VirtualKey::RIGHT => (Some(at.saturating_add(1).min(last)), 0.0),
+                    VirtualKey::HOME => (Some(0), 0.0),
+                    VirtualKey::END => (Some(last), 0.0),
                     _ => return false,
                 };
+                if let Some(to) = to {
+                    crate::xaml::focus_tagged(&peers::head_tag(&tag, to));
+                    return true;
+                }
                 let Some(changed) = changed.as_ref() else {
                     return false;
                 };
-                if !key_down.modifiers.contains(InputModifiers::CONTROL) {
-                    return false;
-                }
                 changed.call(widened(&tag, &measures, &kept, &key, by));
                 true
             });

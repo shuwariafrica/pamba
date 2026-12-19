@@ -65,7 +65,6 @@ use self::bindings::{
     ITableItemProvider_Impl, ITableProvider, ITableProvider_Impl, IUIElement, IUIElementOverrides,
     KeyboardNavigationMode, ListView, ListViewAutomationPeer, Panel, PatternInterface,
     RowDefinition, RowOrColumnMajor, TextBlock, UIElement, VisualTreeHelper,
-    XYFocusKeyboardNavigationMode,
 };
 
 /// Windows' code for a call made where what it needs is not there.
@@ -271,15 +270,14 @@ pub(crate) fn heads_tag(tag: &str) -> String {
     format!("{tag}-heads")
 }
 
-/// Makes the row of heads tagged `tag` one stop for the keyboard, which moves among its heads by
-/// arrow as in Windows' own rows. Does nothing where the row is not in the window's content.
+/// Makes the row of heads tagged `tag` one stop for Tab. Does nothing where the row is not in the
+/// window's content.
 pub(crate) fn one_stop(tag: &str) {
     let Some(row) = tagged(tag).and_then(|row| row.cast::<UIElement>().ok()) else {
         return;
     };
-    // A row that refuses either keeps a stop at each head, which she still reaches by Tab.
+    // A row that refuses keeps a stop at each head, which she still reaches by Tab.
     let _ = row.SetTabFocusNavigation(KeyboardNavigationMode::Once);
-    let _ = row.SetXYFocusKeyboardNavigation(XYFocusKeyboardNavigationMode::Enabled);
 }
 
 /// The element under `from` whose automation id is `tag`, `from` itself included; the search goes
