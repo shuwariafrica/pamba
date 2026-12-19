@@ -27,6 +27,12 @@ so. -->
   the item, a long press, or Shift+F10 or the menu key while the item holds the keyboard, which
   open it at the item's start.
 - Dragging a list item drawn with content to another place no longer ends the program.
+- `open_received(bytes, name, done)` writes a file a client sent where her account alone reads
+  it, marked as from the internet, and opens it with the program Windows gives its type, after
+  Windows' scan and warning; `done` gets `Ok`, her "Cancel" included, or a `pamba::Unhanded`.
+- `forget_received` removes every received file and answers with each folder a program still
+  holds.
+- `pamba::SentName` makes a sent file's name one Windows writes and shows as it stands.
 
 ## 0.5.0-alpha.9
 

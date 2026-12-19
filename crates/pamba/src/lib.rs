@@ -45,6 +45,7 @@ mod picture;
 mod places;
 mod pressed;
 mod program;
+mod received;
 mod run;
 mod voice;
 
@@ -63,6 +64,7 @@ pub use places::{
 };
 pub use pressed::{Lost, Pressed};
 pub use program::{Never, Program};
+pub use received::{SentName, Unhanded};
 pub use run::{Loop, ROOM, Turn};
 pub use voice::{ConfinedSamples, Samples, Speed, Unheard, Unplayed, Voice};
 
