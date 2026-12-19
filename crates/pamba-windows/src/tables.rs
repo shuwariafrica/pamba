@@ -1,0 +1,353 @@
+//! A table of rows she reads across, orders by a column's head and widens, which Windows reads as
+//! one table: its rows are a list Windows builds only as it shows them, its heads above them.
+
+use std::cell::Cell as Counter;
+use std::rc::Rc;
+
+use pamba::table::{Columns, Kind, Order, Width, Wording, ordered};
+use windows_reactor::{
+    Border, Button, Callback, Component, ComponentContext, Grid, GridLength, HorizontalAlignment,
+    Key, ListView, TextBlock, View, ViewContext, VirtualSource,
+};
+
+use crate::words::compared;
+use crate::xaml::table as peers;
+
+/// The least width a column is made where the program names none, in effective pixels.
+const LEAST: f64 = 48.0;
+
+/// A column of a table: the key that keeps her width and order of it from one drawing to the next,
+/// its head, what its cells hold, and how wide it stands before she widens it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    key: Rc<str>,
+    head: Rc<str>,
+    kind: Kind,
+    width: Width,
+    least: f64,
+}
+
+impl Column {
+    /// A column of words keyed `key` and headed `head`, taking an equal share of the room.
+    #[must_use]
+    pub fn new(key: impl AsRef<str>, head: impl AsRef<str>) -> Self {
+        Self {
+            key: Rc::from(key.as_ref()),
+            head: Rc::from(head.as_ref()),
+            kind: Kind::Words,
+            width: Width::Share(1),
+            least: LEAST,
+        }
+    }
+
+    /// The column holds figures, aligned on the right and ordered as figures.
+    #[must_use]
+    pub const fn figures(mut self) -> Self {
+        self.kind = Kind::Figures;
+        self
+    }
+
+    /// The column holds days or moments.
+    #[must_use]
+    pub const fn days(mut self) -> Self {
+        self.kind = Kind::Days;
+        self
+    }
+
+    /// How wide the column stands before she widens it.
+    #[must_use]
+    pub const fn width(mut self, width: Width) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// The least width she can make the column, in effective pixels.
+    #[must_use]
+    pub const fn least(mut self, least: f64) -> Self {
+        self.least = least;
+        self
+    }
+}
+
+/// A cell: the program's view, the words a screen reader says for it, and what it is ordered by. A
+/// cell with no order stands last whichever way her order goes.
+#[derive(Clone)]
+pub struct Cell {
+    view: View,
+    words: Rc<str>,
+    order: Option<Order>,
+}
+
+impl Cell {
+    /// The cell drawn as `view`, said and copied as `words`.
+    #[must_use]
+    pub fn new(view: impl Into<View>, words: impl AsRef<str>) -> Self {
+        Self {
+            view: view.into(),
+            words: Rc::from(words.as_ref()),
+            order: None,
+        }
+    }
+
+    /// What the cell is ordered by when she orders the rows by its column.
+    #[must_use]
+    pub fn order(mut self, order: Order) -> Self {
+        self.order = Some(order);
+        self
+    }
+}
+
+/// A row: its key and its cells in the order of the columns.
+#[derive(Clone)]
+pub struct Row {
+    key: Key,
+    cells: Vec<Cell>,
+}
+
+impl Row {
+    /// The row `key`, holding `cells` in the order of the columns.
+    #[must_use]
+    pub fn new(key: impl Into<Key>, cells: impl IntoIterator<Item = Cell>) -> Self {
+        Self {
+            key: key.into(),
+            cells: cells.into_iter().collect(),
+        }
+    }
+}
+
+/// A table's rows, which the program gives over its own data: the table asks a row whole only as
+/// Windows shows it, and the orders of one column only when she orders the rows by it.
+pub trait Rows {
+    /// How many rows there are.
+    fn count(&self) -> usize;
+    /// The key of the row at `at`, in the program's order.
+    fn key(&self, at: usize) -> Key;
+    /// What the cell of the row at `at` in `column` is ordered by.
+    fn order(&self, at: usize, column: usize) -> Option<Order>;
+    /// The row at `at`, whole.
+    fn row(&self, at: usize) -> Row;
+}
+
+impl Rows for Vec<Row> {
+    fn count(&self) -> usize {
+        self.len()
+    }
+
+    fn key(&self, at: usize) -> Key {
+        self.get(at)
+            .map_or_else(|| Key::from(at), |row| row.key.clone())
+    }
+
+    fn order(&self, at: usize, column: usize) -> Option<Order> {
+        self.get(at)?.cells.get(column)?.order.clone()
+    }
+
+    fn row(&self, at: usize) -> Row {
+        self.get(at)
+            .cloned()
+            .unwrap_or_else(|| Row::new(at, Vec::new()))
+    }
+}
+
+/// A table of `columns` over `rows`, in the program's words given by [`Table::wording`].
+#[derive(Clone)]
+pub struct Table {
+    columns: Rc<[Column]>,
+    rows: Rc<dyn Rows>,
+    wording: Rc<Wording>,
+    kept: Columns,
+    changed: Option<Callback<Columns>>,
+    name: Option<Rc<str>>,
+}
+
+impl Table {
+    /// A table of `columns` over `rows`, saying its orders in `wording`.
+    #[must_use]
+    pub fn new(
+        columns: impl IntoIterator<Item = Column>,
+        rows: impl Rows + 'static,
+        wording: Wording,
+    ) -> Self {
+        Self {
+            columns: columns.into_iter().collect(),
+            rows: Rc::new(rows),
+            wording: Rc::new(wording),
+            kept: Columns::new(),
+            changed: None,
+            name: None,
+        }
+    }
+
+    /// The columns as she left them, which the program kept from [`Table::on_columns`].
+    #[must_use]
+    pub fn kept(mut self, kept: Columns) -> Self {
+        self.kept = kept;
+        self
+    }
+
+    /// Tells `changed` the columns each time she orders the rows or widens a column, for the
+    /// program to keep and give back by [`Table::kept`].
+    #[must_use]
+    pub fn on_columns(mut self, changed: Callback<Columns>) -> Self {
+        self.changed = Some(changed);
+        self
+    }
+
+    /// What a screen reader calls the table.
+    #[must_use]
+    pub fn automation_name(mut self, name: impl AsRef<str>) -> Self {
+        self.name = Some(Rc::from(name.as_ref()));
+        self
+    }
+}
+
+impl PartialEq for Table {
+    fn eq(&self, other: &Self) -> bool {
+        self.columns == other.columns
+            && Rc::ptr_eq(&self.rows, &other.rows)
+            && self.wording == other.wording
+            && self.kept == other.kept
+            && self.changed == other.changed
+            && self.name == other.name
+    }
+}
+
+impl From<Table> for View {
+    fn from(table: Table) -> Self {
+        Self::component::<Drawn>(table)
+    }
+}
+
+thread_local! {
+    /// The tables drawn on this thread, for each its own tag.
+    static TABLES: Counter<u64> = const { Counter::new(0) };
+    /// A revision for each drawing's keys, so a list never reuses keys of an earlier order.
+    static REVISIONS: Counter<u64> = const { Counter::new(0) };
+}
+
+/// A table drawn, named by its tag.
+struct Drawn {
+    tag: Rc<str>,
+}
+
+impl Component for Drawn {
+    type Input = Table;
+    type Message = ();
+
+    fn create(_input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
+        let table = TABLES.get();
+        TABLES.set(table.wrapping_add(1));
+        Self {
+            tag: Rc::from(format!("pamba-windows-table-{table}")),
+        }
+    }
+
+    fn view(&self, table: &Self::Input, _context: &mut ViewContext<Self>) -> View {
+        let count = table.rows.count();
+        let columns = Rc::clone(&table.columns);
+        peers::name_list_table(
+            &self.tag,
+            i32::try_from(count).unwrap_or(i32::MAX),
+            i32::try_from(columns.len()).unwrap_or(i32::MAX),
+        );
+        let widths: Vec<GridLength> = columns
+            .iter()
+            .map(
+                |column| match (table.kept.width(&column.key), column.width) {
+                    (Some(width), _) | (None, Width::Fixed(width)) => {
+                        GridLength::Pixel(width.max(column.least))
+                    }
+                    (None, Width::Share(share)) => GridLength::Star(f64::from(share.max(1))),
+                },
+            )
+            .collect();
+        let places: Rc<[usize]> = places(table, &columns);
+        let revision = REVISIONS.get();
+        REVISIONS.set(revision.wrapping_add(1));
+        let (rows, keys) = (Rc::clone(&table.rows), Rc::clone(&places));
+        let key = move |at: usize| rows.key(keys.get(at).copied().unwrap_or(at));
+        let (rows, tag, row_widths) =
+            (Rc::clone(&table.rows), Rc::clone(&self.tag), widths.clone());
+        let row = move |at: usize| -> View {
+            let row = rows.row(places.get(at).copied().unwrap_or(at));
+            drawn_row(&tag, &columns, &row_widths, &row)
+        };
+        let mut list = ListView::new()
+            .automation_id(&*self.tag)
+            .header(heads(&self.tag, table, widths))
+            .virtual_source(VirtualSource::new(revision, count, key, row));
+        if let Some(name) = &table.name {
+            list = list.automation_name(&**name);
+        }
+        list.into()
+    }
+}
+
+/// The places of the rows in her order, or in the program's where she ordered none.
+fn places(table: &Table, columns: &[Column]) -> Rc<[usize]> {
+    let count = table.rows.count();
+    let Some((key, direction)) = table.kept.order() else {
+        return (0..count).collect();
+    };
+    let Some(column) = columns.iter().position(|column| &*column.key == key) else {
+        return (0..count).collect();
+    };
+    let orders: Vec<Option<Order>> = (0..count).map(|at| table.rows.order(at, column)).collect();
+    let cells: Vec<Option<&Order>> = orders.iter().map(Option::as_ref).collect();
+    ordered(&cells, direction, compared).into()
+}
+
+/// The head row: each head a press that orders the rows by its column, said with its order.
+fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
+    let heads: Vec<View> = (0..)
+        .zip(table.columns.iter())
+        .map(|(at, column)| {
+            let order = table
+                .kept
+                .order()
+                .filter(|(key, _)| *key == &*column.key)
+                .map(|(_, direction)| direction);
+            let heard = table.wording.heard(&column.head, column.kind, order);
+            let mut next = table.kept.clone();
+            next.pressed(&column.key);
+            let mut button = Button::new()
+                .content(TextBlock::new().text(&*column.head))
+                .automation_name(heard)
+                .automation_id(peers::head_tag(tag, at))
+                .horizontal_alignment(HorizontalAlignment::Stretch)
+                .grid_column(at);
+            if let Some(changed) = table.changed.clone() {
+                button = button.on_click(move || changed.call(next.clone()));
+            }
+            button.into()
+        })
+        .collect();
+    Grid::new().columns(widths).children(heads).into()
+}
+
+/// A row drawn: each cell's view in its column, named by its words; a figure aligned on the right.
+fn drawn_row(tag: &str, columns: &[Column], widths: &[GridLength], row: &Row) -> View {
+    let words: Vec<&str> = row.cells.iter().map(|cell| &*cell.words).collect();
+    let name = words.join(", ");
+    let cells: Vec<View> = (0..)
+        .zip(row.cells.iter().zip(columns))
+        .map(|(at, (cell, column))| {
+            let alignment = match column.kind {
+                Kind::Figures => HorizontalAlignment::Right,
+                Kind::Words | Kind::Days => HorizontalAlignment::Left,
+            };
+            Border::new()
+                .content(cell.view.clone())
+                .automation_name(&*cell.words)
+                .automation_id(peers::cell_tag(tag, at))
+                .horizontal_alignment(alignment)
+                .grid_column(at)
+                .into()
+        })
+        .collect();
+    Grid::new()
+        .columns(widths.to_vec())
+        .automation_name(name)
+        .children(cells)
+        .into()
+}

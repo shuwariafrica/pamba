@@ -65,6 +65,7 @@ mod scroll;
 mod sizes;
 mod spooler;
 mod table;
+mod tables;
 mod taskbar;
 mod tell;
 mod threads;
@@ -77,6 +78,7 @@ mod watch;
 mod wheel;
 mod window;
 mod window_thread;
+mod words;
 mod xaml;
 
 pub use arrive::{announce, bring_into_view, place};

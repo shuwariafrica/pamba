@@ -6,6 +6,10 @@
 //!
 //! With the arguments `list 5000`, the window is instead one table of 5,000 payments whose rows are
 //! a list built only as Windows shows them, its heads the list's header.
+//!
+//! With the arguments `table 5000`, the window is one table of 5,000 payments drawn as a program
+//! draws one: a press on a head orders the rows by its column, ascending, then descending, then in
+//! the program's order, and the program keeps her order and gives it back.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
@@ -20,25 +24,110 @@ fn main() -> Result<(), pamba_windows::Fault> {
 
 #[cfg(windows)]
 mod shown {
-    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
-    use pamba_windows::ui::{Border, Thickness};
     use std::env;
 
+    use pamba::table::{Columns, Figure, Heard, Order, Way, Ways, Width, Wording};
+    use pamba::{Never, Performer, Pressed, Program, Running, Sender};
+    use pamba_windows::ui::{Border, Cell, Column, Key, Row, Rows, Table, TextBlock, Thickness};
     use pamba_windows::{Fault, Messages, Window, data_list_table, data_table};
 
-    /// The rows of a list table, where the arguments ask for one.
+    /// What the arguments ask the window to draw, and her columns as the table hands them back.
     struct Takings {
         listed: Option<usize>,
+        payments: Option<usize>,
+        kept: Columns,
+    }
+
+    /// Her columns, handed back by the table.
+    #[derive(Clone, Debug, PartialEq)]
+    enum Message {
+        Kept(Columns),
     }
 
     impl Program for Takings {
-        type Message = Never;
+        type Message = Message;
         type Effect = Never;
         type Subscription = Never;
         type Moment = ();
 
-        fn update(&mut self, message: Never, _now: &()) -> Vec<Never> {
-            match message {}
+        fn update(&mut self, message: Message, _now: &()) -> Vec<Never> {
+            match message {
+                Message::Kept(kept) => self.kept = kept,
+            }
+            Vec::new()
+        }
+    }
+
+    /// Payments given row by row, as a program gives rows over its own data.
+    struct Payments {
+        count: usize,
+    }
+
+    impl Payments {
+        fn taken(at: usize) -> i128 {
+            // Hundredths, so 100.00 is 10000; spread so the order by figure is not the program's.
+            i128::try_from((at * 7_919) % 1_000_000).unwrap_or(0)
+        }
+    }
+
+    impl Rows for Payments {
+        fn count(&self) -> usize {
+            self.count
+        }
+
+        fn key(&self, at: usize) -> Key {
+            Key::from(at)
+        }
+
+        fn order(&self, at: usize, column: usize) -> Option<Order> {
+            match column {
+                0 => Some(Order::Words(format!("Payment {}", at + 1).into())),
+                1 => Figure::new(Self::taken(at), 2).ok().map(Order::Figure),
+                _ => None,
+            }
+        }
+
+        fn row(&self, at: usize) -> Row {
+            let payment = format!("Payment {}", at + 1);
+            let taken = Self::taken(at);
+            let taken = format!("{}.{:02}", taken / 100, taken % 100);
+            let means = if at.is_multiple_of(3) { "Card" } else { "Cash" };
+            Row::new(
+                at,
+                [
+                    Cell::new(TextBlock::new().text(payment.as_str()), &payment),
+                    Cell::new(TextBlock::new().text(taken.as_str()), &taken),
+                    Cell::new(TextBlock::new().text(means), means),
+                ],
+            )
+        }
+    }
+
+    fn way(act: &str, heard: &str) -> Way {
+        Way {
+            act: act.into(),
+            heard: Heard::new(heard).unwrap_or_else(|_| unreachable!("each form names its head")),
+        }
+    }
+
+    /// The words the designer's sheet gives a table.
+    fn wording() -> Wording {
+        Wording {
+            words: Ways {
+                ascending: way("Order A to Z", "{head}, A to Z"),
+                descending: way("Order Z to A", "{head}, Z to A"),
+            },
+            figures: Ways {
+                ascending: way("Smallest first", "{head}, smallest first"),
+                descending: way("Largest first", "{head}, largest first"),
+            },
+            days: Ways {
+                ascending: way("Earliest first", "{head}, earliest first"),
+                descending: way("Latest first", "{head}, latest first"),
+            },
+            back: "Back to the list's order".into(),
+            wider: "Wider".into(),
+            narrower: "Narrower".into(),
         }
     }
 
@@ -56,16 +145,33 @@ mod shown {
     impl Performer<Takings> for Hand {
         fn moment(&mut self) {}
 
-        fn perform(&mut self, effect: Never, _messages: &Sender<Never>) {
+        fn perform(&mut self, effect: Never, _messages: &Sender<Message>) {
             match effect {}
         }
 
-        fn subscribe(&mut self, subscription: &Never, _messages: Sender<Never>) -> Running {
+        fn subscribe(&mut self, subscription: &Never, _messages: Sender<Message>) -> Running {
             match *subscription {}
         }
     }
 
-    fn view(takings: &Takings, _messages: &Messages<Never>) -> Window {
+    fn view(takings: &Takings, messages: &Messages<Message>) -> Window {
+        if let Some(count) = takings.payments {
+            let table = Table::new(
+                [
+                    Column::new("payment", "Payment"),
+                    Column::new("taken", "Taken")
+                        .figures()
+                        .width(Width::Fixed(120.0)),
+                    Column::new("means", "Means"),
+                ],
+                Payments { count },
+                wording(),
+            )
+            .kept(takings.kept.clone())
+            .on_columns(messages.callback(Message::Kept))
+            .automation_name("Payments");
+            return Window::new(table).title("Takings");
+        }
         if let Some(rows) = takings.listed {
             let rows = (0..rows).map(|at| {
                 [
@@ -102,6 +208,17 @@ mod shown {
                 .and_then(|rows| rows.parse().ok())
                 .unwrap_or(5_000)
         });
-        pamba_windows::run(Takings { listed }, Vec::new(), Hand, view)
+        let payments = arguments.iter().position(|word| word == "table").map(|at| {
+            arguments
+                .get(at + 1)
+                .and_then(|rows| rows.parse().ok())
+                .unwrap_or(5_000)
+        });
+        let takings = Takings {
+            listed,
+            payments,
+            kept: Columns::new(),
+        };
+        pamba_windows::run(takings, Vec::new(), Hand, view)
     }
 }
