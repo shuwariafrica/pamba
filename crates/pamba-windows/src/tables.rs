@@ -324,9 +324,10 @@ fn places(table: &Table, columns: &[Column]) -> Rc<[usize]> {
     ordered(&cells, direction, compared).into()
 }
 
-/// The head row: each head a press that orders the rows by its column, said with its order; with
-/// the keyboard on it, Ctrl+Left and Ctrl+Right narrow and widen its column from the width it is
-/// laid out at.
+/// The head row, one stop for the keyboard, which moves among the heads by arrow and to the first
+/// and last by Home and End: each head a press that orders the rows by its column, said with its
+/// order; with the keyboard on it, Ctrl+Left and Ctrl+Right narrow and widen its column from the
+/// width it is laid out at.
 fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
     let measures: Rc<[Measure]> = table
         .columns
@@ -350,23 +351,35 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
                 .automation_id(peers::head_tag(tag, at))
                 .horizontal_alignment(HorizontalAlignment::Stretch)
                 .grid_column(at);
-            let Some(changed) = table.changed.clone() else {
-                return button.into();
-            };
-            let pressed = changed.clone();
-            button = button.on_click(move || pressed.call(next.clone()));
-            let (tag, kept, key, measures) = (
+            if let Some(changed) = table.changed.clone() {
+                button = button.on_click(move || changed.call(next.clone()));
+            }
+            let (tag, kept, key, measures, changed) = (
                 Rc::<str>::from(tag),
                 table.kept.clone(),
                 Rc::clone(&column.key),
                 Rc::clone(&measures),
+                table.changed.clone(),
             );
-            let widened = RoutedCallback::new(move |key_down: KeyEventInfo| {
-                let by = if key_down.key == VirtualKey::LEFT {
-                    -STEP
-                } else if key_down.key == VirtualKey::RIGHT {
-                    STEP
-                } else {
+            let keyed = RoutedCallback::new(move |key_down: KeyEventInfo| {
+                let last = measures.len().saturating_sub(1);
+                let by = match key_down.key {
+                    VirtualKey::HOME | VirtualKey::END => {
+                        let to = if key_down.key == VirtualKey::HOME {
+                            0
+                        } else {
+                            last
+                        };
+                        if let Ok(to) = i32::try_from(to) {
+                            crate::xaml::focus_tagged(&peers::head_tag(&tag, to));
+                        }
+                        return true;
+                    }
+                    VirtualKey::LEFT => -STEP,
+                    VirtualKey::RIGHT => STEP,
+                    _ => return false,
+                };
+                let Some(changed) = changed.as_ref() else {
                     return false;
                 };
                 if !key_down.modifiers.contains(InputModifiers::CONTROL) {
@@ -387,12 +400,22 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
             });
             Border::new()
                 .content(button)
-                .on_key_down(widened)
+                .on_key_down(keyed)
                 .grid_column(at)
                 .into()
         })
         .collect();
-    Grid::new().columns(widths).children(heads).into()
+    let row = peers::heads_tag(tag);
+    // The row is made one stop once XAML has made it: the reactor's grid sets no keyboard modes.
+    crate::xaml::after_frame({
+        let row = row.clone();
+        move || peers::one_stop(&row)
+    });
+    Grid::new()
+        .columns(widths)
+        .automation_id(row)
+        .children(heads)
+        .into()
 }
 
 /// A row drawn: each cell's view in its column, named by its words; a figure aligned on the right.
