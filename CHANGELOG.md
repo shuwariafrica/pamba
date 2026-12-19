@@ -8,9 +8,9 @@ so. -->
 ## 0.5.0-alpha.10
 
 - `dropping(child, caption, folder, dropped)` attaches the files dropped on an element, copying
-  into `folder` a file dropped with no path of its own, as from a browser.
+  into `folder` a file dropped with no path of its own.
 - `pasting(child, folder, picture_name, pasted)` attaches the files or picture pasted into a text
-  box, writing a picture into `folder` as PNG; words paste as before.
+  box, writing a picture into `folder` as PNG.
 - `Unattached` gains `Unwritten`, `Undropped`, `Unkept`, `ClipboardHeld`, `ClipboardRefused` and
   `Unpictured`.
 - `Window::needs(Needs::count(n, words))` marks the window's taskbar button with the count and
@@ -27,12 +27,15 @@ so. -->
   the item, a long press, or Shift+F10 or the menu key while the item holds the keyboard, which
   open it at the item's start.
 - Dragging a list item drawn with content to another place no longer ends the program.
-- `open_received(bytes, name, done)` writes a file a client sent where her account alone reads
-  it, marked as from the internet, and opens it with the program Windows gives its type, after
-  Windows' scan and warning; `done` gets `Ok`, her "Cancel" included, or a `pamba::Unhanded`.
+- `open_received(bytes, name, done)` writes a file that only the signed-in account reads, marked
+  as from the internet, and opens it with the program Windows gives its type after Windows' scan
+  and warning; `done` gets `Ok`, a "Cancel" in that warning included, or a `pamba::Unhanded`.
 - `forget_received` removes every received file and answers with each folder a program still
   holds.
 - `pamba::SentName` makes a sent file's name one Windows writes and shows as it stands.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.10, https://docs.rs/pamba/0.5.0-alpha.10,
+https://docs.rs/pamba-host/0.5.0-alpha.10 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.10.
 
 ## 0.5.0-alpha.9
 
