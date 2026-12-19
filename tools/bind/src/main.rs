@@ -18,6 +18,7 @@
 //! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- items <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- received <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- sizes <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! ```
 //!
 //! The sets:
@@ -56,6 +57,8 @@
 //! - `received`: Windows' attachment services and the security of a folder, for a file sent from
 //!   outside written where her account alone reads it and opened. Its metadata is the `files`
 //!   set's, and it moves with it.
+//! - `sizes`: Windows' words for a size in bytes, as File Explorer shows them. Its metadata is
+//!   the `files` set's, and it moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -244,6 +247,18 @@ const SETS: &[Set] = &[
         )],
         filter: "received.txt",
         output: "crates/pamba-windows/src/received/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "sizes",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "sizes.txt",
+        output: "crates/pamba-windows/src/sizes/bindings.rs",
         implement: &[],
         compose: &[],
     },

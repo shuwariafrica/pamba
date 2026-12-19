@@ -1,0 +1,9 @@
+// What Pamba's Windows layer calls of Windows itself to say a size in bytes in the words File Explorer shows. One name
+// to a line, bare: the generator finds it in whichever namespace of the metadata holds it, and a name given in full is
+// not found. A constant of an enumeration is named on its own.
+
+// The size's words, truncated as Explorer truncates them; and Explorer's own, which its cases compare them with.
+StrFormatByteSizeEx
+SFBS_FLAGS_TRUNCATE_UNDISPLAYED_DECIMAL_DIGITS
+SFBS_FLAGS_ROUND_TO_NEAREST_DISPLAYED_DIGIT
+StrFormatByteSizeW

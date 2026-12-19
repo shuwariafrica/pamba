@@ -5,6 +5,11 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.11
+
+- `size_words(bytes)` gives a size in the words File Explorer shows for it, or `Unworded` with
+  Windows' code.
+
 ## 0.5.0-alpha.10
 
 - `dropping(child, caption, folder, dropped)` attaches the files dropped on an element, copying
