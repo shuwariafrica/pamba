@@ -40,3 +40,7 @@ Microsoft.UI.Xaml.Controls.ItemClickEventArgs::get_ClickedItem
 Microsoft.UI.Xaml.Controls.ItemClickEventHandler
 Microsoft.UI.Xaml.Controls.ItemsControl::get_Items
 Microsoft.UI.Xaml.Controls.ItemCollection
+// Whether an arrow moves a single-choice list's choice with its keyboard, or the keyboard alone: a list whose choice
+// opens a way, where every arrow would open the next.
+Microsoft.UI.Xaml.Controls.ListViewBase::get_SingleSelectionFollowsFocusProperty
+Microsoft.UI.Xaml.DependencyProperty::{}

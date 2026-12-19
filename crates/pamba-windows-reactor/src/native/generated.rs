@@ -3108,6 +3108,10 @@ impl GeneratedHandle {
             (ObjectType::ListView, PropertyId::SelectedIndex) => {
                 (native::Selector::SelectedIndexProperty, Conversion::Value)
             }
+            (ObjectType::ListView, PropertyId::SingleSelectionFollowsFocus) => (
+                single_selection_follows_focus_property,
+                Conversion::Value,
+            ),
             (ObjectType::HyperlinkButton, PropertyId::NavigateUri) => (
                 native::HyperlinkButton::NavigateUriProperty,
                 Conversion::Uri,

@@ -321,6 +321,28 @@ unsafe impl Send for DependencyObject {}
 unsafe impl Sync for DependencyObject {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DependencyProperty(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    DependencyProperty,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for DependencyProperty {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IDependencyProperty>();
+}
+unsafe impl windows_core::Interface for DependencyProperty {
+    type Vtable = <IDependencyProperty as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IDependencyProperty as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for DependencyProperty {
+    const NAME: &'static str = "Microsoft.UI.Xaml.DependencyProperty";
+}
+unsafe impl Send for DependencyProperty {}
+unsafe impl Sync for DependencyProperty {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FlyoutBase(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     FlyoutBase,
@@ -727,6 +749,16 @@ pub struct IDependencyObject_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
+    IDependencyProperty,
+    IDependencyProperty_Vtbl,
+    0x960eab49_9672_58a0_995b_3a42e5ea6278,
+    b"Microsoft.UI.Xaml.IDependencyProperty"
+);
+#[repr(C)]
+pub struct IDependencyProperty_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
     IFlyoutBase,
     IFlyoutBase_Vtbl,
     0xbb6603bf_744d_5c31_a87d_744394634d77,
@@ -1098,6 +1130,32 @@ pub struct IListViewBase_Vtbl {
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IListViewBaseStatics,
+    IListViewBaseStatics_Vtbl,
+    0xb8487e94_010f_56d4_9f76_94bf8c462745,
+    b"Microsoft.UI.Xaml.Controls.IListViewBaseStatics"
+);
+#[repr(C)]
+pub struct IListViewBaseStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    SelectionModeProperty: usize,
+    IsSwipeEnabledProperty: usize,
+    CanDragItemsProperty: usize,
+    CanReorderItemsProperty: usize,
+    IsItemClickEnabledProperty: usize,
+    DataFetchSizeProperty: usize,
+    IncrementalLoadingThresholdProperty: usize,
+    IncrementalLoadingTriggerProperty: usize,
+    ShowsScrollingPlaceholdersProperty: usize,
+    ReorderModeProperty: usize,
+    IsMultiSelectCheckBoxEnabledProperty: usize,
+    pub SingleSelectionFollowsFocusProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    )
+        -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IPropertyValue,
@@ -1977,6 +2035,23 @@ impl ListViewBase {
             )
             .ok()
         }
+    }
+    pub fn SingleSelectionFollowsFocusProperty() -> windows_core::Result<DependencyProperty> {
+        Self::IListViewBaseStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).SingleSelectionFollowsFocusProperty)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    fn IListViewBaseStatics<R, F: FnOnce(&IListViewBaseStatics) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<ListViewBase, IListViewBaseStatics> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
     }
 }
 impl windows_core::RuntimeType for ListViewBase {

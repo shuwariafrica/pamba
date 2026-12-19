@@ -3328,6 +3328,16 @@ impl ListView {
         );
         self
     }
+    /// In a list that chooses one item, whether an arrow chooses the item it moves the keyboard
+    /// to (Windows' default) or moves the keyboard alone, leaving a press, Enter or Space to
+    /// choose.
+    pub fn single_selection_follows_focus(mut self, follows: bool) -> Self {
+        self.0 = self.0.property(
+            PropertyId::SingleSelectionFollowsFocus,
+            PropertyValue::Bool(follows),
+        );
+        self
+    }
     pub fn allow_drop(mut self, allow_drop: bool) -> Self {
         self.0 = self
             .0

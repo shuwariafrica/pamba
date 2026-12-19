@@ -735,6 +735,12 @@ fn native_selection_index(value: Option<usize>) -> Result<i32, WinUiError> {
         .map(|value| value.unwrap_or(-1))
 }
 
+/// Pamba: `ListViewBase`'s `SingleSelectionFollowsFocusProperty`, which the reactor's bindings
+/// do not carry, from the `items` bindings.
+fn single_selection_follows_focus_property() -> windows_core::Result<native::DependencyProperty> {
+    items::ListViewBase::SingleSelectionFollowsFocusProperty()?.cast()
+}
+
 fn native_number_box_value(value: Option<f64>) -> f64 {
     value.unwrap_or(f64::NAN)
 }
