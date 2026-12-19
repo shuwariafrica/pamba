@@ -295,13 +295,18 @@ impl Component for Drawn {
         };
         let mut list = ListView::new()
             .automation_id(&*self.tag)
-            .header(heads(&self.tag, table, widths))
             .virtual_source(VirtualSource::new(revision, count, key, row))
-            .on_item_invoked(pressed);
+            .on_item_invoked(pressed)
+            .grid_row(1);
         if let Some(name) = &table.name {
             list = list.automation_name(&**name);
         }
-        list.into()
+        // The heads stand above the rows, out of their scrolling, so she keeps them in sight as
+        // she reads down a long table.
+        Grid::new()
+            .rows([GridLength::Auto, GridLength::Star(1.0)])
+            .children(vec![heads(&self.tag, table, widths), list.into()])
+            .into()
     }
 }
 

@@ -243,15 +243,14 @@ impl Listed {
         found(&container, &cell_tag(&self.tag, column))
     }
 
-    /// Each column's head, in order.
+    /// Each column's head, in order, wherever it stands in the window.
     fn heads(&self) -> Result<Vec<DependencyObject>> {
-        let header = self
-            .list()?
-            .cast::<IListViewBase>()?
-            .Header()?
-            .cast::<DependencyObject>()?;
         (0..self.columns)
-            .map(|column| found(&header, &head_tag(&self.tag, column)))
+            .map(|column| {
+                tagged(&head_tag(&self.tag, column))
+                    .ok_or_else(|| Error::from_hresult(UNEXPECTED))?
+                    .cast::<DependencyObject>()
+            })
             .collect()
     }
 }
