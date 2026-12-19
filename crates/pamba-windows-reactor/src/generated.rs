@@ -3400,14 +3400,25 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
                 realization: Realization::Structural,
             },
         ],
-        ObjectType::ListView => &[RelationContract {
-            id: RelationId::Items,
-            child: ObjectCategory::Data,
-            allowed_objects: &[],
-            cardinality: Cardinality::Many,
-            identity: Identity::Keyed,
-            realization: Realization::Container,
-        }],
+        ObjectType::ListView => &[
+            RelationContract {
+                id: RelationId::Items,
+                child: ObjectCategory::Data,
+                allowed_objects: &[],
+                cardinality: Cardinality::Many,
+                identity: Identity::Keyed,
+                realization: Realization::Container,
+            },
+            // Pamba's addition: a list's header, a table's head row.
+            RelationContract {
+                id: RelationId::Header,
+                child: ObjectCategory::Visual,
+                allowed_objects: &[],
+                cardinality: Cardinality::One,
+                identity: Identity::Positional,
+                realization: Realization::Owned,
+            },
+        ],
         ObjectType::DataItem => &[RelationContract {
             id: RelationId::Content,
             child: ObjectCategory::Visual,

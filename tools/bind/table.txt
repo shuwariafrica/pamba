@@ -37,3 +37,19 @@ Microsoft.UI.Xaml.Controls.ColumnDefinitionCollection
 Microsoft.UI.Xaml.GridLength
 Microsoft.UI.Xaml.GridUnitType
 Microsoft.UI.Xaml.Controls.TextBlock::{CreateInstance, put_Text}
+
+// A table's rows in a list view of Pamba's own, composed over XAML's, whose peer, composed over XAML's own peer for a
+// list view, keeps the list's keys, choosing and item reach and adds the grid and table patterns; a row Windows has not
+// shown is brought into view before its cell is given.
+Microsoft.UI.Xaml.Controls.ListView::CreateInstance
+Microsoft.UI.Xaml.Controls.IListViewFactory
+Microsoft.UI.Xaml.Automation.Peers.ListViewAutomationPeer::CreateInstanceWithOwner
+Microsoft.UI.Xaml.Automation.Peers.IListViewAutomationPeerFactory
+Microsoft.UI.Xaml.Controls.ListViewBase::{ScrollIntoView, put_Header}
+Microsoft.UI.Xaml.Controls.ItemsControl::{ContainerFromIndex, get_Items}
+Microsoft.UI.Xaml.Controls.ItemCollection
+Microsoft.UI.Xaml.UIElement::UpdateLayout
+// Which list a table names, its heads in the list's header, and a cell found under the row that holds it.
+Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
+Microsoft.UI.Xaml.Controls.ListViewBase::get_Header
+Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount}

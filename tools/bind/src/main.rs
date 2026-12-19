@@ -340,6 +340,8 @@ const SETS: &[Set] = &[
         compose: &[
             "Microsoft.UI.Xaml.Controls.Grid",
             "Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",
+            "Microsoft.UI.Xaml.Controls.ListView",
+            "Microsoft.UI.Xaml.Automation.Peers.ListViewAutomationPeer",
         ],
     },
 ];

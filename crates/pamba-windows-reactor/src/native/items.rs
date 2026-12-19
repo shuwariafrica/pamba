@@ -1053,6 +1053,25 @@ pub struct IListViewBase_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemoveContainerContentChanging:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    ChoosingItemContainer: usize,
+    RemoveChoosingItemContainer: usize,
+    ChoosingGroupHeaderContainer: usize,
+    RemoveChoosingGroupHeaderContainer: usize,
+    ScrollIntoView: usize,
+    SelectAll: usize,
+    LoadMoreItemsAsync: usize,
+    ScrollIntoViewWithAlignment: usize,
+    SetDesiredContainerUpdateDuration: usize,
+    SelectRange: usize,
+    DeselectRange: usize,
+    IsDragSource: usize,
+    TryStartConnectedAnimationAsync: usize,
+    PrepareConnectedAnimation: usize,
+    Header: usize,
+    pub SetHeader: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IPropertyValue,
@@ -1468,6 +1487,18 @@ impl ListViewBase {
                 token__,
                 windows_core::Interface::vtable(self).RemoveContainerContentChanging,
             ))
+        }
+    }
+    pub fn SetHeader<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<windows_core::IInspectable>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetHeader)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
 }

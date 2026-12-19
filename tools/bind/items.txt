@@ -32,3 +32,5 @@ Windows.Foundation.IReference
 // A row a source builds is named as its own view is named, so a screen reader says the row's words and not the token
 // the list holds for it.
 Microsoft.UI.Xaml.Automation.AutomationProperties::{GetName, SetName}
+// A list's header, which scrolls sideways with its rows: a table's head row.
+Microsoft.UI.Xaml.Controls.ListViewBase::put_Header

@@ -58,11 +58,13 @@ mod forward;
 
 use self::bindings::{
     AutomationControlType, AutomationPeer, AutomationProperties, ColumnDefinition,
-    FrameworkElement, FrameworkElementAutomationPeer, Grid, GridLength, GridUnitType,
-    IAutomationPeerOverrides, IAutomationPeerProtected, IGridItemProvider, IGridItemProvider_Impl,
-    IGridProvider, IGridProvider_Impl, IRawElementProviderSimple, ITableItemProvider,
-    ITableItemProvider_Impl, ITableProvider, ITableProvider_Impl, IUIElementOverrides, Panel,
-    PatternInterface, RowDefinition, RowOrColumnMajor, TextBlock, UIElement,
+    DependencyObject, FrameworkElement, FrameworkElementAutomationPeer, Grid, GridLength,
+    GridUnitType, IAutomationPeerOverrides, IAutomationPeerProtected, IGridItemProvider,
+    IGridItemProvider_Impl, IGridProvider, IGridProvider_Impl, IItemContainerMapping,
+    IItemsControl, IListViewBase, IRawElementProviderSimple, ITableItemProvider,
+    ITableItemProvider_Impl, ITableProvider, ITableProvider_Impl, IUIElement, IUIElementOverrides,
+    ListView, ListViewAutomationPeer, Panel, PatternInterface, RowDefinition, RowOrColumnMajor,
+    TextBlock, UIElement, VisualTreeHelper,
 };
 
 /// Windows' code for a call made where what it needs is not there.
@@ -196,6 +198,112 @@ enum Role {
         column: i32,
         layout: Weak<Layout>,
     },
+    /// A list view, read as a table where a table names it.
+    List,
+    /// A list view a table names: its peer.
+    Listed(Arc<Listed>),
+}
+
+/// What a list read as a table knows of itself: the table that names it, how many rows and columns
+/// it holds, and the list, held weakly, for a row to be brought into view.
+struct Listed {
+    tag: String,
+    rows: i32,
+    columns: i32,
+    list: Kept<windows_core::Weak<ListView>>,
+}
+
+impl Listed {
+    fn list(&self) -> Result<ListView> {
+        self.list
+            .get()?
+            .upgrade()
+            .ok_or_else(|| Error::from_hresult(UNEXPECTED))
+    }
+
+    /// The cell at `row` and `column`, its row brought into view first where Windows has not shown
+    /// it, since a row is built only as it is shown.
+    fn cell(&self, row: i32, column: i32) -> Result<DependencyObject> {
+        let list = self.list()?;
+        let mapping = list.cast::<IItemContainerMapping>()?;
+        let container = match mapping.ContainerFromIndex(row) {
+            Ok(container) => container,
+            Err(error) if error.code() == HRESULT(0) => {
+                let item = list
+                    .cast::<IItemsControl>()?
+                    .Items()?
+                    .cast::<windows_collections::IVector<IInspectable>>()?
+                    .GetAt(u32::try_from(row).map_err(|_| Error::from_hresult(UNEXPECTED))?)?;
+                list.cast::<IListViewBase>()?.ScrollIntoView(&item)?;
+                list.cast::<IUIElement>()?.UpdateLayout()?;
+                mapping.ContainerFromIndex(row)?
+            }
+            Err(error) => return Err(error),
+        };
+        found(&container, &cell_tag(&self.tag, column))
+    }
+
+    /// Each column's head, in order.
+    fn heads(&self) -> Result<Vec<DependencyObject>> {
+        let header = self
+            .list()?
+            .cast::<IListViewBase>()?
+            .Header()?
+            .cast::<DependencyObject>()?;
+        (0..self.columns)
+            .map(|column| found(&header, &head_tag(&self.tag, column)))
+            .collect()
+    }
+}
+
+/// The automation id of a list's cell in `column`, under the table tagged `tag`.
+pub(crate) fn cell_tag(tag: &str, column: i32) -> String {
+    format!("{tag}-cell-{column}")
+}
+
+/// The automation id of the head of `column`, under the table tagged `tag`.
+pub(crate) fn head_tag(tag: &str, column: i32) -> String {
+    format!("{tag}-head-{column}")
+}
+
+/// The element under `from` whose automation id is `tag`, `from` itself included; the search goes
+/// no deeper than a row's view does.
+fn found(from: &DependencyObject, tag: &str) -> Result<DependencyObject> {
+    const DEEPEST: usize = 16;
+    let mut level = vec![from.clone()];
+    for _ in 0..DEEPEST {
+        let mut next = Vec::new();
+        for at in level {
+            if AutomationProperties::GetAutomationId(&at)? == tag {
+                return Ok(at);
+            }
+            for child in 0..VisualTreeHelper::GetChildrenCount(&at)? {
+                next.push(VisualTreeHelper::GetChild(&at, child)?);
+            }
+        }
+        level = next;
+    }
+    Err(Error::from_hresult(UNEXPECTED))
+}
+
+thread_local! {
+    /// Each list a table names, by its automation id: its rows and columns.
+    static LISTED: RefCell<HashMap<String, (i32, i32)>> = RefCell::new(HashMap::new());
+}
+
+/// Names the list view tagged `tag` a table of `rows` and `columns`, so its peer is a table's.
+pub(crate) fn name_list_table(tag: &str, rows: i32, columns: i32) {
+    LISTED.with_borrow_mut(|listed| listed.insert(tag.to_owned(), (rows, columns)));
+}
+
+/// A list view of Pamba's own, which the reactor makes each list view as.
+pub(crate) fn composed_list() -> Result<IInspectable> {
+    let base = Arc::new(Base::default());
+    let element = Element {
+        base: Arc::clone(&base),
+        role: Role::List,
+    };
+    composed(element, &base, |element| ListView::compose(element))?.cast()
 }
 
 impl Role {
@@ -205,6 +313,7 @@ impl Role {
             Self::Head { layout, .. } | Self::Cell { layout, .. } => layout
                 .upgrade()
                 .ok_or_else(|| Error::from_hresult(UNEXPECTED)),
+            Self::List | Self::Listed(_) => Err(Error::from_hresult(UNEXPECTED)),
         }
     }
 }
@@ -226,6 +335,30 @@ impl Element_Impl {
     /// The peer the element is read by, composed over XAML's own for an element.
     fn peer(&self) -> Result<AutomationPeer> {
         let owner: FrameworkElement = self.to_interface::<IUIElementOverrides>().cast()?;
+        if let Role::List = self.role {
+            let tag = AutomationProperties::GetAutomationId(&owner)?;
+            let Some((rows, columns)) = LISTED.with_borrow(|listed| listed.get(&tag).copied())
+            else {
+                // A list no table names keeps XAML's own peer.
+                return self.base::<IUIElementOverrides>()?.OnCreateAutomationPeer();
+            };
+            let list: ListView = owner.cast()?;
+            let listed = Listed {
+                tag,
+                rows,
+                columns,
+                list: Kept::new(list.downgrade()?),
+            };
+            let base = Arc::new(Base::default());
+            let peer = Peer {
+                base: Arc::clone(&base),
+                role: Role::Listed(Arc::new(listed)),
+            };
+            return composed(peer, &base, |peer| {
+                ListViewAutomationPeer::CreateInstanceWithOwner_compose(&list, peer)
+            })?
+            .cast();
+        }
         let base = Arc::new(Base::default());
         let peer = Peer {
             base: Arc::clone(&base),
@@ -259,23 +392,34 @@ impl Peer {
 
     fn control_type(&self) -> AutomationControlType {
         match self.role {
-            Role::Table(_) => AutomationControlType::Table,
+            Role::Table(_) | Role::Listed(_) => AutomationControlType::Table,
             Role::Head { .. } => AutomationControlType::HeaderItem,
             Role::Cell { .. } => AutomationControlType::DataItem,
+            Role::List => AutomationControlType::List,
         }
     }
 
     fn class_name(&self) -> windows_core::HSTRING {
         windows_core::HSTRING::from(match self.role {
-            Role::Table(_) => "PambaTable",
+            Role::Table(_) | Role::Listed(_) => "PambaTable",
             Role::Head { .. } => "PambaTableHead",
             Role::Cell { .. } => "PambaTableCell",
+            Role::List => "ListView",
         })
     }
 
     /// What a screen reader reaches `element` through.
     fn provider(&self, element: &FrameworkElement) -> Result<IRawElementProviderSimple> {
         let peer = FrameworkElementAutomationPeer::CreatePeerForElement(element)?;
+        self.base::<IAutomationPeerProtected>()?
+            .ProviderFromPeer(&peer)
+    }
+
+    /// What a screen reader reaches an element of a listed table through.
+    fn listed_provider(&self, element: &DependencyObject) -> Result<IRawElementProviderSimple> {
+        let peer = FrameworkElementAutomationPeer::CreatePeerForElement(
+            &element.cast::<FrameworkElement>()?,
+        )?;
         self.base::<IAutomationPeerProtected>()?
             .ProviderFromPeer(&peer)
     }
@@ -296,10 +440,10 @@ impl Peer_Impl {
     /// The pattern asked for: the table's and its items' own, else XAML's.
     fn pattern(&self, pattern: PatternInterface) -> Result<IInspectable> {
         let own = match (&self.role, pattern) {
-            (Role::Table(_), PatternInterface::Grid) => {
+            (Role::Table(_) | Role::Listed(_), PatternInterface::Grid) => {
                 Some(self.to_interface::<IGridProvider>().cast()?)
             }
-            (Role::Table(_), PatternInterface::Table) => {
+            (Role::Table(_) | Role::Listed(_), PatternInterface::Table) => {
                 Some(self.to_interface::<ITableProvider>().cast()?)
             }
             (Role::Cell { .. }, PatternInterface::GridItem) => {
@@ -321,14 +465,23 @@ impl Peer_Impl {
 
 impl IGridProvider_Impl for Peer_Impl {
     fn RowCount(&self) -> Result<i32> {
-        Ok(self.role.layout()?.rows)
+        match &self.role {
+            Role::Listed(listed) => Ok(listed.rows),
+            role => Ok(role.layout()?.rows),
+        }
     }
 
     fn ColumnCount(&self) -> Result<i32> {
-        Ok(self.role.layout()?.columns)
+        match &self.role {
+            Role::Listed(listed) => Ok(listed.columns),
+            role => Ok(role.layout()?.columns),
+        }
     }
 
     fn GetItem(&self, row: i32, column: i32) -> Result<IRawElementProviderSimple> {
+        if let Role::Listed(listed) = &self.role {
+            return self.listed_provider(&listed.cell(row, column)?);
+        }
         let layout = self.role.layout()?;
         let cell = usize::try_from(row)
             .ok()
@@ -345,6 +498,14 @@ impl ITableProvider_Impl for Peer_Impl {
     }
 
     fn GetColumnHeaders(&self) -> Result<Array<IRawElementProviderSimple>> {
+        if let Role::Listed(listed) = &self.role {
+            let heads = listed
+                .heads()?
+                .iter()
+                .map(|head| self.listed_provider(head).map(Some))
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(Array::from_slice(&heads));
+        }
         let layout = self.role.layout()?;
         self.providers(layout.heads.get().into_iter().flatten())
     }
@@ -365,7 +526,7 @@ impl IGridItemProvider_Impl for Peer_Impl {
     fn Column(&self) -> Result<i32> {
         match self.role {
             Role::Cell { column, .. } | Role::Head { column, .. } => Ok(column),
-            Role::Table(_) => Err(Error::from_hresult(UNEXPECTED)),
+            Role::Table(_) | Role::List | Role::Listed(_) => Err(Error::from_hresult(UNEXPECTED)),
         }
     }
 

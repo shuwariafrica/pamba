@@ -3361,6 +3361,14 @@ impl ListView {
         );
         self
     }
+    /// What the list shows above its rows, scrolled sideways with them.
+    pub fn header(mut self, content: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Header,
+            RelationValue::One(Some(Rc::new(content.into().0))),
+        );
+        self
+    }
     /// Rows built only as Windows shows them, each the view `source` builds for its place, in
     /// place of [`ListView::items`]. A list view drawn first with a source keeps one, and one
     /// drawn first with items keeps them, whatever a later drawing declares.

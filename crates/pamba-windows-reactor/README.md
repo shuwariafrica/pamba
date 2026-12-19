@@ -93,6 +93,12 @@ it is drawn.
   shell in the container Windows shows it in, taking it back when the container is reused, and
   names the container as the row's view is named; `src/native/winui/adapter.rs` and `objects.rs`
   hand the list's containers and its rows' names to it; and `src/native/items.rs` binds the name.
+- `src/lists.rs` is added: `compose_lists_with`, by which the host gives the thread the object each
+  list view is made as, so that a list can be read as a table. `src/lib.rs` declares it, and
+  `src/native/generated.rs` makes a list view through it where one is given.
+- A list view takes a header, which scrolls sideways with its rows: `src/generated.rs` declares its
+  `Header` relation, `src/generated_declarations.rs` declares `ListView::header`,
+  `src/native/generated.rs` sets it, and `src/native/items.rs` binds the setter.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.

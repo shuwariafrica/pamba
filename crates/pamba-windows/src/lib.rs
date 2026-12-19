@@ -96,7 +96,7 @@ pub use paste::{Attached, Pasting, pasting};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use received::{forget_received, open_received};
 pub use sizes::{Unworded, size_words};
-pub use table::data_table;
+pub use table::{data_list_table, data_table};
 pub use taskbar::Needs;
 pub use tell::tell;
 pub use told::{Told, Unarrived, Unreached, Waiting};

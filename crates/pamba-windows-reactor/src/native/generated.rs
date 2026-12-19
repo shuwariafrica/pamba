@@ -894,7 +894,10 @@ impl GeneratedHandle {
                 }))
             }
             ObjectType::ListView => {
-                let value = native::ListView::new()?;
+                let value: native::ListView = match lists::composed() {
+                    Some(list) => list?.cast()?,
+                    None => native::ListView::new()?,
+                };
                 let selection_changed = Rc::new(RefCell::new(NativeSelectionIndexEvent::default()));
                 let source_selection_changed = value.clone();
                 let read_selection_changed = move || {
@@ -5666,6 +5669,17 @@ impl GeneratedHandle {
         child: Option<&native::UIElement>,
     ) -> Option<Result<(), WinUiError>> {
         match (self, relation) {
+            // Pamba's addition: a list's header.
+            (Self::ListView(object), RelationId::Header) => Some(
+                object
+                    .value
+                    .cast::<items::ListViewBase>()
+                    .and_then(|list| match child {
+                        Some(child) => list.SetHeader(child),
+                        None => list.SetHeader(None::<&IInspectable>),
+                    })
+                    .map_err(Into::into),
+            ),
             (Self::TextBox(object), RelationId::Header) => Some(match child {
                 Some(child) => object.value.SetHeader(child).map_err(Into::into),
                 None => object
