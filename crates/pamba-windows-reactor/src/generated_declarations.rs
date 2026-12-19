@@ -1890,6 +1890,23 @@ macro_rules! attached_methods {
             );
             self
         }
+        /// The letter of the element's access key, which Windows shows over it while Alt is
+        /// held, takes it by, and tells a screen reader: `'C'` names the letter, and `None` gives
+        /// the element none. An element that names neither takes a letter from its words where it
+        /// is a press, a menu's item or a tab. Where another element of its window, or of the
+        /// same open flyout, menu or dialog, holds the letter first, the element takes another
+        /// and the window is told.
+        ///
+        /// It is written to no member of the element:
+        /// [`declared_access_key`](crate::declared_access_key) reads it, for the layer that gives
+        /// the letters.
+        pub fn access_key(mut self, access_key: impl Into<Option<char>>) -> Self {
+            let letter = access_key.into().map_or_default(String::from);
+            self.0 = self
+                .0
+                .property(PropertyId::AccessKey, PropertyValue::String(Rc::from(letter)));
+            self
+        }
         pub fn automation_heading_level(
             mut self,
             automation_heading_level: AutomationHeadingLevel,
@@ -3395,6 +3412,15 @@ impl DataItem {
             RelationId::Content,
             RelationValue::One(Some(Rc::new(content.into().0))),
         );
+        self
+    }
+    /// The item's own menu, opened on the item wherever it is shown: by the right button anywhere
+    /// on it, a long press, or Shift+F10 or the menu key while the item holds the keyboard.
+    pub fn menu(mut self, menu: Menu) -> Self {
+        self.0
+            .attachments
+            .get_or_insert_with(Default::default)
+            .menu = Some(DeclaredMenu { menu });
         self
     }
 }

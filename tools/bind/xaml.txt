@@ -28,6 +28,12 @@ Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs::{}
 Windows.Foundation.TypedEventHandler
 Microsoft.UI.Xaml.Controls.ComboBox::{}
 
+// A box that attaches the files or the picture pasted into it: its paste, raised before the text box pastes, and
+// taken there where the clipboard holds files or a picture.
+Microsoft.UI.Xaml.Controls.TextBox::{add_Paste, remove_Paste}
+Microsoft.UI.Xaml.Controls.TextControlPasteEventHandler
+Microsoft.UI.Xaml.Controls.TextControlPasteEventArgs::{get_Handled, put_Handled}
+
 // The walk from the root to a place, by the tag its border holds, and from the place up through what scrolls it.
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount, GetParent}
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
@@ -315,3 +321,13 @@ Microsoft.UI.Xaml.Controls.Button::put_Flyout
 Microsoft.UI.Xaml.Controls.MenuFlyoutSeparator::CreateInstance
 Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::{CreateInstance, get_Items, put_Text, put_Icon}
 Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem::{CreateInstance, put_IsChecked}
+
+// A letter for each control the program draws that takes a press, which Windows shows on Alt and tells as the
+// control's access key: the letter written, and the words of a menu's item, a tab and an act, and of a control whose
+// content is a string.
+Microsoft.UI.Xaml.UIElement::put_AccessKey
+Microsoft.UI.Xaml.Controls.MenuFlyoutItem::get_Text
+Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::get_Text
+Microsoft.UI.Xaml.Controls.TabViewItem::get_Header
+Microsoft.UI.Xaml.Controls.AppBarToggleButton::get_Label
+Windows.Foundation.IPropertyValue::GetString

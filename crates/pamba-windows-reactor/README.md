@@ -36,6 +36,14 @@ it is drawn.
   every kind the release declares; `src/generated_declarations.rs` declares its builder; and
   `src/native/generated.rs` makes it through that panel and reaches its children as a panel's.
   `src/nameless.rs` reads it as a container.
+- `src/access_keys.rs` is added: `declared_access_key`, by which the layer knows each element the
+  crate made and the access key its declaration chose, and `access_keys_named_twice`, the read of a
+  declaration for a letter two elements of one scope name. `src/lib.rs` declares it.
+  `src/generated.rs` declares `AccessKey` as a property of every visual kind, sorted after every
+  other; `src/generated_declarations.rs` declares `access_key` beside `automation_id`; and
+  `src/native/winui/objects.rs` records each element made, released and given an access key, and
+  writes the access key to no member. `src/nameless.rs` lends the read its rules for what is in
+  sight.
 - `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
   element reference names can take the keyboard as declared. `src/lib.rs` declares it.
 - `Flyout` tells its program it opened and closed: `src/declaration.rs` declares
@@ -43,6 +51,11 @@ it is drawn.
   `src/native/winui/attachments.rs` hears `Opened` and `Closed` on the flyout it makes, and
   `src/native/bindings.rs` binds `FlyoutBase`'s `Opened` as it binds `Closed`, in the slots the
   release left unbound.
+- A dropped file with no path of its own is read: `src/declaration.rs` declares
+  `DragDropAction::pathless_into`, `DroppedStorageItem::kept` and `DroppedKept`;
+  `src/native/winui/events.rs` reads each dropped file with no path of its own into a numbered file
+  of that folder on Windows' thread pool while the drop is held open; and `src/native/storage.rs`,
+  written by Pamba's `tools/bind` from Windows' metadata, binds the file's stream.
 - `TeachingTip` takes content: `src/generated.rs` declares its `Content` relation as
   `ContentDialog`'s, `src/native/generated.rs` sets it as `ContentDialog`'s is set, and
   `src/generated_declarations.rs` declares `TeachingTip::content`.
@@ -61,6 +74,17 @@ it is drawn.
 - `src/native/winui/window/mod.rs`: a window applies its visuals and its policy as `applied`
   gives them, keeping the values outside their range it told last, so that each is told once
   while it stands.
+- A list item is shown by one container at a time and carries its own menu:
+  `src/native/winui/containers.rs` is added; the list template in `src/native/winui/relations.rs`
+  names its content's presenter where the release binds it; `src/native/winui/objects.rs` hears each
+  list's `ContainerContentChanging` and gives the container its item's content and menu, taking the
+  content from the container that showed it before, the menu as the container's attached flyout,
+  and hears each list's `ContextRequested`, opening an item's menu at the pointer, or at the item's
+  start where a key asks; `src/native/winui/attachments.rs`
+  holds a data item's menu in the item; `src/generated_declarations.rs` declares `DataItem::menu`
+  and `src/ir.rs` admits it; and `src/native/items.rs`, written by Pamba's `tools/bind` from
+  Windows' metadata, binds the list's containers and where a menu opens. In the release, a list item
+  drawn with content and dragged to another place ends the process.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.
@@ -72,7 +96,8 @@ Everything else is the release as published.
 It is kept in step with each release of `windows-reactor` Pamba takes, as the same changes at the
 same places. It is retired once `windows-reactor` itself neither panics on such a value in its
 setters nor ends the process where WinUI refuses a value it writes, telling it through a hook or
-by fallible setters instead, and Pamba then takes `windows-reactor` again. The request to
+by fallible setters instead, carries every other change above, and Pamba then takes
+`windows-reactor` again. The request to
 `windows-reactor` for both is
 [microsoft/windows-rs#5551](https://github.com/microsoft/windows-rs/issues/5551).
 

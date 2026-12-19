@@ -317,7 +317,9 @@ fn validate_object(
             );
         }
         if let Some(menu) = &attachments.menu {
-            if object_category(declaration.kind) != ObjectCategory::Visual {
+            if object_category(declaration.kind) != ObjectCategory::Visual
+                && declaration.kind != ObjectType::DataItem
+            {
                 invalid_attachment(declaration.kind);
             }
             validate_menu_items(&menu.menu.items, &mut HashSet::new());

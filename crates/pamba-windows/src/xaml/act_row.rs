@@ -484,6 +484,7 @@ fn patch(
 /// a toggle, which Windows flips at its press, back to the open state the program last drew: a
 /// press need not be followed by a drawing.
 fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::Result<()> {
+    super::letters::made_here(button);
     let (tag, words) = (tag.to_string(), words.to_string());
     // The element lives as long as the row, and the handler with it.
     std::mem::forget(button.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
@@ -614,6 +615,7 @@ fn submenu_element(tag: &Rc<str>, submenu: &Submenu) -> windows_core::Result<ICo
     let items = menu.Items()?;
     for act in submenu.acts.iter() {
         let item = MenuFlyoutItem::new()?;
+        super::letters::made_here(&item);
         item.SetText(&HSTRING::from(&*act.words))?;
         if let Some(sign) = act.sign {
             item.SetIcon(&icon(sign)?)?;

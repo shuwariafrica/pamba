@@ -588,6 +588,53 @@ impl fmt::Display for Nameless {
     }
 }
 
+/// A letter the program named for a control's access key that another control of its scope
+/// holds: the first in reading order, or one that stood with it before. The control takes another
+/// letter, from its words, and a person who acts on the letter without looking reaches the first.
+///
+/// ```
+/// use pamba::AccessKeyTaken;
+///
+/// let taken = AccessKeyTaken {
+///     letter: 'K',
+///     control: "Button".to_owned(),
+///     at: "StackPanel / StackPanel.Children[3] / Button".to_owned(),
+/// };
+/// assert_eq!(
+///     taken.to_string(),
+///     "the drawing names the access key K for a Button (at StackPanel / StackPanel.Children[3] / Button), which another control there names first"
+/// );
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessKeyTaken {
+    /// The letter the program named, in upper case.
+    pub letter: char,
+    /// The control: its words where a window tells it, its kind where a drawing is read.
+    pub control: String,
+    /// Where in the drawing the control stands, from the drawing's root; empty where a window
+    /// tells it, which knows the control and not its place.
+    pub at: String,
+}
+
+impl fmt::Display for AccessKeyTaken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.at.is_empty() {
+            write!(
+                formatter,
+                "the drawing names the access key {} for {:?}",
+                self.letter, self.control
+            )?;
+        } else {
+            write!(
+                formatter,
+                "the drawing names the access key {} for a {} (at {})",
+                self.letter, self.control, self.at
+            )?;
+        }
+        write!(formatter, ", which another control there names first")
+    }
+}
+
 /// A slip in a program's drawing, which the places found and did not let end the program.
 ///
 /// A drawer gets these from [`Places::end`] and tells its program of each once the drawing
@@ -644,6 +691,8 @@ pub enum Slip {
     Refused(Refused),
     /// A control a person reaches drawn with no name a screen reader can say.
     Nameless(Nameless),
+    /// A letter named for a control's access key that another control of its scope holds.
+    AccessKeyTaken(AccessKeyTaken),
 }
 
 impl fmt::Display for Slip {
@@ -656,6 +705,7 @@ impl fmt::Display for Slip {
             Self::BeginningNotDrawn(missed) => missed.fmt(formatter),
             Self::Refused(refused) => refused.fmt(formatter),
             Self::Nameless(nameless) => nameless.fmt(formatter),
+            Self::AccessKeyTaken(taken) => taken.fmt(formatter),
         }
     }
 }
@@ -681,6 +731,12 @@ impl From<Refused> for Slip {
 impl From<Nameless> for Slip {
     fn from(nameless: Nameless) -> Self {
         Self::Nameless(nameless)
+    }
+}
+
+impl From<AccessKeyTaken> for Slip {
+    fn from(taken: AccessKeyTaken) -> Self {
+        Self::AccessKeyTaken(taken)
     }
 }
 

@@ -28,10 +28,11 @@ impl WinUiAdapter {
                 parent.value.SetContent(&child_element)?;
                 parent.content = Some(child);
             }
-            (Handle::Data(parent), RelationId::Content) => {
-                let properties = parent.cast::<IMap<HSTRING, IInspectable>>()?;
+            (Handle::Data(item), RelationId::Content) => {
+                let properties = item.cast::<IMap<HSTRING, IInspectable>>()?;
                 properties.Insert(&data_content_key, &child_element)?;
                 properties.Insert(&self.data_text_visibility_key, &data_string("Collapsed"))?;
+                self.show_data_item_content(parent)?;
             }
             _ => return Err(WinUiError::InvalidRelation(parent, relation)),
         }
@@ -61,10 +62,11 @@ impl WinUiAdapter {
                 parent.value.SetContent(&content)?;
                 parent.content = None;
             }
-            (Handle::Data(parent), RelationId::Content) => {
-                let properties = parent.cast::<IMap<HSTRING, IInspectable>>()?;
+            (Handle::Data(item), RelationId::Content) => {
+                let properties = item.cast::<IMap<HSTRING, IInspectable>>()?;
                 properties.Insert(&data_content_key, None)?;
                 properties.Insert(&self.data_text_visibility_key, &data_string("Visible"))?;
+                self.show_data_item_content(parent)?;
             }
             _ => return Err(WinUiError::InvalidRelation(parent, relation)),
         }
@@ -580,14 +582,18 @@ impl WinUiAdapter {
             return Ok(template.clone());
         }
         // The item's container takes its name from the root's: bound to the text the item draws,
-        // a screen reader says the item's words. The root itself stays out of its tree.
+        // a screen reader says the item's words. The root itself stays out of its tree. The item's
+        // content is no binding: a list prepares a moved item's new container while its old one
+        // still shows it, and an element stands under one parent, so the content is handed to the
+        // presenter of the container given the item (`containers.rs`).
         let template = native::XamlReader::Load(
-            "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>\
+            "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' \
+             xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>\
              <Grid AutomationProperties.Name='{Binding [Text]}' \
              AutomationProperties.AccessibilityView='Raw'>\
              <TextBlock HorizontalAlignment='Left' Text='{Binding [Text]}' \
              Visibility='{Binding [TextVisibility]}'/>\
-             <ContentPresenter Content='{Binding [Content]}'/>\
+             <ContentPresenter x:Name='ItemContent'/>\
              </Grid>\
              </DataTemplate>",
         )?

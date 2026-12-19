@@ -2,6 +2,8 @@
 // Its bindings and its dependencies are Windows' alone; elsewhere the crate is empty.
 #![cfg(windows)]
 
+// Pamba's addition: the elements made, and the access key each declaration chose.
+mod access_keys;
 mod application;
 mod component;
 mod declaration;
@@ -35,6 +37,9 @@ use std::sync::atomic::*;
 use std::sync::{Weak as SyncWeak, *};
 use std::time::*;
 
+pub use access_keys::{
+    DeclaredAccessKey, NamedTwice, access_keys_named_twice, declared_access_key,
+};
 pub use application::*;
 pub(crate) use sealed::Sealed;
 

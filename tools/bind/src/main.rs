@@ -2,7 +2,7 @@
 //!
 //! Each set of bindings is written by Microsoft's own generator from metadata held here by its
 //! SHA-256, through a filter file beside this crate's manifest that names the members bound, into
-//! one file of `crates/pamba-windows/src`, which is committed. Whoever moves what a set's metadata
+//! one file of `crates/pamba-windows/src`, or of the reactor Pamba carries, which is committed. Whoever moves what a set's metadata
 //! comes from, or changes what is called, runs this from anywhere in the workspace with the set's
 //! name and the path of each of its metadata files:
 //!
@@ -11,9 +11,13 @@
 //! cargo run -p bind -- document <path of Microsoft.Web.WebView2.Core.winmd>
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
+//! cargo run -p bind -- storage <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- taskbar <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- items <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- received <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! ```
 //!
 //! The sets:
@@ -31,14 +35,27 @@
 //! - `printers`: Windows' devices, for what lies behind each printer, and its launcher, for a page
 //!   of its settings. Its metadata is `Windows.winmd` of `windows-default`, which the generator
 //!   takes as its own, at the version `Cargo.lock` names; the set moves with it.
+//! - `storage`: Windows' storage, for the reactor's drop to read a dropped file that has no path
+//!   of its own. Its metadata is the `printers` set's, and it moves with it; it is
+//!   written into `crates/pamba-windows-reactor/src`.
 //! - `files`: Windows' common item dialogs, for a file she chooses to save to or to open. Its
 //!   metadata is `Windows.Win32.winmd` of the same `windows-default`, and the set moves with it.
+//! - `taskbar`: Windows' taskbar button's mark and flash, its type for the mark's figures and the
+//!   window's messages heard beside the reactor, for what waits for her while the window is
+//!   behind. Its metadata is the `files` set's, and it moves with it.
 //! - `audio`: Windows' audio engine, for a voice note's sound played. Its metadata is the `files`
 //!   set's, and it moves with it.
 //! - `flow`: XAML's panel, composed by a Rust type whose measure and arrange lay a flow's parts.
 //!   Its metadata is the `xaml` set's, and it moves with it. The generator composes a class only
 //!   in bindings that take their types from `windows-core`, so this set is written without the
 //!   generator's `full`, which it refuses beside `compose`.
+//! - `items`: a list's item containers as each is given an item and given back for reuse, for
+//!   what belongs to an item to be set on the container that shows it, and a menu asked for on an
+//!   item, for one asked for by key to open at the item's start. Its metadata is the `xaml` set's,
+//!   and it moves with it; it is written into `crates/pamba-windows-reactor/src`.
+//! - `received`: Windows' attachment services and the security of a folder, for a file sent from
+//!   outside written where her account alone reads it and opened. Its metadata is the `files`
+//!   set's, and it moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -148,6 +165,40 @@ const SETS: &[Set] = &[
         compose: &[],
     },
     Set {
+        name: "storage",
+        // `Windows.winmd` of `windows-default` 0.101.0, as for `printers`.
+        metadata: &[(
+            "Windows.winmd",
+            "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
+        )],
+        filter: "storage.txt",
+        output: "crates/pamba-windows-reactor/src/native/storage.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "items",
+        // Microsoft's repository at 63a5e3d9b9afbd57c382d0a4f5a367f134e9dc25, as for `xaml`.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "items.txt",
+        output: "crates/pamba-windows-reactor/src/native/items.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
         name: "files",
         // `Windows.Win32.winmd` of `windows-default` 0.101.0, the metadata `windows-bindgen`
         // 0.101.0 holds as its own and the lock holds to its checksum.
@@ -161,6 +212,18 @@ const SETS: &[Set] = &[
         compose: &[],
     },
     Set {
+        name: "taskbar",
+        // `Windows.Win32.winmd` of `windows-default` 0.101.0, as for `files`.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "taskbar.txt",
+        output: "crates/pamba-windows/src/taskbar/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
         name: "audio",
         // `Windows.Win32.winmd` of `windows-default` 0.101.0, as for `files`.
         metadata: &[(
@@ -169,6 +232,18 @@ const SETS: &[Set] = &[
         )],
         filter: "audio.txt",
         output: "crates/pamba-windows/src/audio/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "received",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "received.txt",
+        output: "crates/pamba-windows/src/received/bindings.rs",
         implement: &[],
         compose: &[],
     },

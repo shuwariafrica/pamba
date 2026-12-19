@@ -20,6 +20,37 @@ impl WinUiAdapter {
                 list.value
                     .cast::<native::IItemsControl>()?
                     .SetItemTemplate(&self.list_template()?)?;
+                let keys = self.item_keys();
+                let revoker = list
+                    .value
+                    .cast::<items::ListViewBase>()?
+                    .ContainerContentChanging(local::handler(
+                        move |_,
+                              args: windows_core::InRef<
+                            '_,
+                            items::ContainerContentChangingEventArgs,
+                        >| {
+                            if let Ok(args) = args.ok() {
+                                // Nothing called this to be told: a container that could not take
+                                // its item is put right the next time the list gives it one.
+                                _ = Self::give_container_its_item(&keys, args);
+                            }
+                        },
+                    ))?;
+                let menus =
+                    list.value
+                        .cast::<items::UIElement>()?
+                        .ContextRequested(local::handler(
+                            |list: windows_core::InRef<'_, items::UIElement>,
+                             args: windows_core::InRef<'_, items::ContextRequestedEventArgs>| {
+                                if let (Ok(list), Ok(args)) = (list.ok(), args.ok()) {
+                                    // Nothing called this to be told: a menu that cannot be opened
+                                    // leaves her ask as unanswered as no menu would.
+                                    _ = Self::open_item_menu(list, args);
+                                }
+                            },
+                        ))?;
+                self.item_containers.insert(object, [revoker, menus]);
             }
             Handle::Generated(handle)
         } else {
@@ -88,6 +119,10 @@ impl WinUiAdapter {
             }
         };
         self.handles.insert(object, handle);
+        // Pamba: the layer letters only the elements made here.
+        if let Ok(element) = self.ui_element(object) {
+            access_keys::made(object, com_identity(&element)?);
+        }
         if kind == ObjectType::ContentDialog {
             let Some(Handle::Generated(GeneratedHandle::ContentDialog(value))) =
                 self.handles.get(&object)
@@ -363,11 +398,13 @@ impl WinUiAdapter {
         object: ObjectId,
         handle: Handle,
     ) -> Result<(), WinUiError> {
+        access_keys::gone(object);
         self.release_image(object);
         self.live_regions.remove(&object);
         self.resource_override_keys.remove(&object);
         self.style_states.remove(&object);
         self.virtual_items.remove(&object);
+        self.item_containers.remove(&object);
         self.observations
             .retain(|(observed, _), _| *observed != object);
         if let Some(initialization) = self.webview_initializations.borrow_mut().remove(&object) {
@@ -579,6 +616,17 @@ pub(super) fn set_properties(
         )
         .filter(|(id, _)| !is_implicit_transition(*id));
     for (property, value) in properties {
+        // Pamba: an access key is written to no member: the layer reads what was chosen.
+        if property == PropertyId::AccessKey {
+            if let Some(element) = element.as_ref() {
+                let letter = match value {
+                    Some(PropertyValue::String(letter)) => Some(&**letter),
+                    _ => None,
+                };
+                access_keys::declared(com_identity(element)?, letter);
+            }
+            continue;
+        }
         // Pamba: a value outside its range is not written, and is told.
         if let Some(value) = value
             && let Some((range, told)) = outside(kind, property, value)

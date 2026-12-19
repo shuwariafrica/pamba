@@ -1,0 +1,31 @@
+// What Pamba's Windows layer reads of Windows itself to write a file sent from outside where her account alone reads it,
+// marked as from the internet, and to open it as Windows opens a mail's attachment. One name to a line, bare: the
+// generator finds it in whichever namespace of the metadata holds it, and a name given in full is not found. A
+// constant of an enumeration is named on its own.
+
+// Windows' attachment services, which scan the file, mark its zone and open it.
+IAttachmentExecute
+AttachmentServices
+
+// Their thread's apartment.
+CoCreateInstance
+CoInitializeEx
+CoUninitialize
+CLSCTX_INPROC_SERVER
+COINIT_APARTMENTTHREADED
+COINIT_DISABLE_OLE1DDE
+
+// The folder of her account alone: her account's SID, and a folder made with a DACL naming it.
+GetCurrentProcess
+OpenProcessToken
+GetTokenInformation
+TOKEN_QUERY
+TokenUser
+TOKEN_USER
+ConvertSidToStringSidW
+ConvertStringSecurityDescriptorToSecurityDescriptorW
+SDDL_REVISION_1
+SECURITY_ATTRIBUTES
+CreateDirectoryW
+LocalFree
+CloseHandle

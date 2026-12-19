@@ -1,0 +1,10 @@
+// What the reactor's drop reads of Windows' storage for a dropped file with no path of its own: the file's bytes, read
+// in turn while the drop is held open. One filter to a line. A member this file does not name is left unbound. A member
+// is named on its class, by its overload's own name where the class holds several. Every type a named member's
+// signature uses is named too: the generator leaves a member unbound, and says nothing, where one is missing.
+Windows.Storage.StorageFile::OpenSequentialReadAsync
+Windows.Storage.Streams.IInputStream::ReadAsync
+Windows.Storage.Streams.Buffer::{Create, get_Length}
+Windows.Storage.Streams.IBuffer::get_Length
+Windows.Storage.Streams.DataReader::{FromBuffer, ReadBytes}
+Windows.Storage.Streams.InputStreamOptions

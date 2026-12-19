@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use pamba_host::Refused;
 use pamba_host::files::{self, Identity};
 
 use crate::{Format, Unchosen};
@@ -302,13 +303,39 @@ impl Error for Unkept {}
 pub enum Unattached {
     /// The dialog was not shown.
     Unchosen(Unchosen),
-    /// How a file she chose stands could not be read.
+    /// How a file she chose, dropped or pasted stands could not be read.
     Unread {
         /// Where the file is.
         path: PathBuf,
         /// Why, as the platform said.
         kind: io::ErrorKind,
     },
+    /// The copy Pamba writes into the program's folder, of a picture she pasted or a file she
+    /// dropped that has no path of its own, was not written.
+    Unwritten {
+        /// Where it was to be written.
+        path: PathBuf,
+        /// Why, as the platform said.
+        kind: io::ErrorKind,
+    },
+    /// A file she dropped that has no path of its own, as a browser or a mail program drags one,
+    /// was not copied into the program's folder, with the platform's code for why.
+    Undropped {
+        /// The file's name.
+        name: String,
+        /// The platform's code.
+        code: i32,
+    },
+    /// The program's folder was not kept to her, so nothing was written into it.
+    Unkept(Refused),
+    /// Another program held the clipboard open for as long as it was asked for.
+    ClipboardHeld,
+    /// The platform refused to give what the clipboard holds, with its code.
+    ClipboardRefused(u32),
+    /// The picture on the clipboard is in a form not read: compressed, with a palette, with fewer
+    /// than 24 bits a pixel, or larger than [`Picture::MOST_EDGE`](crate::Picture::MOST_EDGE) or
+    /// [`Picture::MOST_PIXELS`](crate::Picture::MOST_PIXELS) allow.
+    Unpictured,
 }
 
 impl fmt::Display for Unattached {
@@ -322,6 +349,22 @@ impl fmt::Display for Unattached {
                     path.display()
                 )
             }
+            Self::Unwritten { path, kind } => {
+                write!(formatter, "{} could not be written: {kind}", path.display())
+            }
+            Self::Undropped { name, code } => {
+                write!(formatter, "{name} could not be copied (error {code})")
+            }
+            Self::Unkept(refused) => {
+                write!(formatter, "the folder could not be kept to her: {refused}")
+            }
+            Self::ClipboardHeld => formatter.write_str("another program holds the clipboard open"),
+            Self::ClipboardRefused(code) => {
+                write!(formatter, "the clipboard could not be read (error {code})")
+            }
+            Self::Unpictured => {
+                formatter.write_str("the picture on the clipboard is in a form not read")
+            }
         }
     }
 }
@@ -330,7 +373,13 @@ impl Error for Unattached {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Unchosen(unchosen) => Some(unchosen),
-            Self::Unread { .. } => None,
+            Self::Unkept(refused) => Some(refused),
+            Self::Unread { .. }
+            | Self::Unwritten { .. }
+            | Self::Undropped { .. }
+            | Self::ClipboardHeld
+            | Self::ClipboardRefused(_)
+            | Self::Unpictured => None,
         }
     }
 }

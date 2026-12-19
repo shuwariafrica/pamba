@@ -16,6 +16,28 @@ use windows_core::{
 )]
 mod bindings;
 
+// Written by Microsoft's generator from Windows' own metadata: see Pamba's `tools/bind`.
+#[allow(
+    clippy::upper_case_acronyms,
+    non_camel_case_types,
+    non_snake_case,
+    non_upper_case_globals
+)]
+#[rustfmt::skip]
+mod storage;
+
+// Written by Microsoft's generator from Windows' own metadata: see Pamba's `tools/bind`. The
+// generator writes the event's delegate with an `Invoke` that only Windows calls.
+#[allow(
+    clippy::upper_case_acronyms,
+    dead_code,
+    non_camel_case_types,
+    non_snake_case,
+    non_upper_case_globals
+)]
+#[rustfmt::skip]
+mod items;
+
 mod app;
 mod app_shim;
 mod bootstrap;

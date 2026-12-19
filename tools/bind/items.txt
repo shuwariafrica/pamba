@@ -1,0 +1,31 @@
+// What the reactor hears of a list's item containers: a container given an item, and given back for reuse, so what
+// belongs to the item (its menu, its content) is set on the container that shows it and taken off the one given back.
+// One filter to a line. A member this file does not name is left unbound. A member is named on its class. Every type a
+// named member's signature uses is named too: the generator leaves a member unbound, and says nothing, where one is
+// missing.
+Microsoft.UI.Xaml.Controls.ListViewBase::{add_ContainerContentChanging, remove_ContainerContentChanging}
+Microsoft.UI.Xaml.Controls.ContainerContentChangingEventArgs::{get_ItemContainer, get_Item, get_InRecycleQueue}
+Microsoft.UI.Xaml.Controls.Primitives.SelectorItem::{}
+// The container that shows an item now, for a menu or content the program changes while the item is shown, and the
+// list a container belongs to, for an ask that rises through a list held inside another list's item.
+Microsoft.UI.Xaml.Controls.ItemsControl::{ContainerFromItem, ItemsControlFromItemContainer}
+// The presenter in a container's template that shows the item's content, and the presenter that shows an element now,
+// so an element is shown by one container alone and taken from the one before.
+Microsoft.UI.Xaml.Controls.ContentControl::get_ContentTemplateRoot
+Microsoft.UI.Xaml.FrameworkElement::FindName
+Microsoft.UI.Xaml.Controls.ContentPresenter::{get_Content, put_Content}
+Microsoft.UI.Xaml.Media.VisualTreeHelper::GetParent
+Windows.Foundation.TypedEventHandler
+// An item's menu is its container's attached flyout, which the item does not open of itself: the list hears each ask
+// as it rises from the item and opens the menu, a pointer's where the pointer stands, a key's at the item's start at
+// its middle height, as File Explorer opens one. Held as the container's ContextFlyout, the item opens it centred above
+// itself before the list hears the ask.
+Microsoft.UI.Xaml.UIElement::{add_ContextRequested, remove_ContextRequested}
+Microsoft.UI.Xaml.Controls.Control::get_Padding
+Microsoft.UI.Xaml.Thickness
+Microsoft.UI.Xaml.Input.ContextRequestedEventArgs::{TryGetPosition, put_Handled}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutBase::{ShowAtWithOptions, GetAttachedFlyout, SetAttachedFlyout}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions::{CreateInstance, put_Position, put_ShowMode}
+Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowMode
+Windows.Foundation.Point
+Windows.Foundation.IReference
