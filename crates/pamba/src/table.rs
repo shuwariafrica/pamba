@@ -371,6 +371,12 @@ impl Columns {
         };
     }
 
+    /// Her pick from a head's menu: the rows ordered by the column `key` the way `direction`
+    /// goes, or in the program's order where it is `None`.
+    pub fn set_order(&mut self, key: &str, direction: Option<Direction>) {
+        self.order = direction.map(|direction| (key.into(), direction));
+    }
+
     /// The column `key` made `by` effective pixels wider (narrower where `by` is below nought)
     /// from the width it stands at in `laid`, never narrower than its least.
     pub fn widened(&mut self, columns: &[Measure], laid: &[f64], key: &str, by: f64) {

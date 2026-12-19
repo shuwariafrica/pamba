@@ -108,6 +108,17 @@ fn a_head_pressed_orders_ascending_then_descending_then_as_the_program_gave() {
 }
 
 #[test]
+fn a_pick_from_a_heads_menu_orders_that_way_whatever_stood_before() {
+    let mut columns = Columns::new();
+    columns.set_order("taken", Some(Direction::Descending));
+    assert_eq!(columns.order(), Some(("taken", Direction::Descending)));
+    columns.set_order("means", Some(Direction::Descending));
+    assert_eq!(columns.order(), Some(("means", Direction::Descending)));
+    columns.set_order("means", None);
+    assert_eq!(columns.order(), None);
+}
+
+#[test]
 fn shares_split_what_the_fixed_columns_leave() {
     let columns = [
         Measure::new("means", Width::Fixed(100.0), 40.0),

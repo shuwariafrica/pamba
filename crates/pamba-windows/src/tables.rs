@@ -4,11 +4,11 @@
 use std::cell::Cell as Counter;
 use std::rc::Rc;
 
-use pamba::table::{Columns, Kind, Measure, Order, Width, Wording, ordered};
+use pamba::table::{Columns, Direction, Kind, Measure, Order, Width, Wording, ordered};
 use windows_reactor::{
     Border, Button, Callback, Component, ComponentContext, Grid, GridLength, HorizontalAlignment,
-    InputModifiers, Key, KeyEventInfo, ListView, RoutedCallback, TextBlock, Thickness, View,
-    ViewContext, VirtualKey, VirtualSource,
+    InputModifiers, Key, KeyEventInfo, ListView, Menu, MenuExt as _, MenuItem, RoutedCallback,
+    TextBlock, Thickness, View, ViewContext, VirtualKey, VirtualSource,
 };
 
 use crate::words::compared;
@@ -25,6 +25,13 @@ const STEP: f64 = 16.0;
 /// (`DefaultListViewItemStyle`'s `Padding`, 16 on the left and 12 on the right). The head row
 /// stands inset the same, so each head stands over its column's cells.
 const ROW_INSET: Thickness = Thickness::new(16.0, 0.0, 12.0, 0.0);
+
+/// The acts of a head's menu, by their keys.
+const ASCENDING: &str = "ascending";
+const DESCENDING: &str = "descending";
+const BACK: &str = "back";
+const WIDER: &str = "wider";
+const NARROWER: &str = "narrower";
 
 /// A column of a table: the key that keeps her width and order of it from one drawing to the next,
 /// its head, what its cells hold, and how wide it stands before she widens it.
@@ -356,8 +363,11 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
                 .automation_id(peers::head_tag(tag, at))
                 .horizontal_alignment(HorizontalAlignment::Stretch)
                 .grid_column(at);
+            let mut menu = None;
             if let Some(changed) = table.changed.clone() {
-                button = button.on_click(move || changed.call(next.clone()));
+                let pressed = changed.clone();
+                button = button.on_click(move || pressed.call(next.clone()));
+                menu = Some(head_menu(tag, table, column, &measures, changed));
             }
             let (tag, kept, key, measures, changed) = (
                 Rc::<str>::from(tag),
@@ -390,21 +400,15 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
                 if !key_down.modifiers.contains(InputModifiers::CONTROL) {
                     return false;
                 }
-                let laid: Vec<f64> = (0..measures.len())
-                    .map(|at| {
-                        i32::try_from(at)
-                            .ok()
-                            .and_then(|at| crate::xaml::laid_width(&peers::head_tag(&tag, at)))
-                            .unwrap_or(0.0)
-                    })
-                    .collect();
-                let mut next = kept.clone();
-                next.widened(&measures, &laid, &key, by);
-                changed.call(next);
+                changed.call(widened(&tag, &measures, &kept, &key, by));
                 true
             });
+            let pressable: View = match menu {
+                Some(menu) => button.menu(menu),
+                None => button.into(),
+            };
             Border::new()
-                .content(button)
+                .content(pressable)
                 .on_key_down(keyed)
                 .grid_column(at)
                 .into()
@@ -422,6 +426,69 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
         .automation_id(row)
         .children(heads)
         .into()
+}
+
+/// The menu of the head of `column` (Shift+F10, the menu key, the right button or a long press):
+/// its column's two orders, the program's order, wider and narrower, in the program's words, each
+/// handing `changed` the columns it makes.
+fn head_menu(
+    tag: &str,
+    table: &Table,
+    column: &Column,
+    measures: &Rc<[Measure]>,
+    changed: Callback<Columns>,
+) -> Menu {
+    let ways = table.wording.ways(column.kind);
+    let acts = [
+        MenuItem::item(ASCENDING, &*ways.ascending.act),
+        MenuItem::item(DESCENDING, &*ways.descending.act),
+        MenuItem::item(BACK, &*table.wording.back),
+        MenuItem::separator("widths"),
+        MenuItem::item(WIDER, &*table.wording.wider),
+        MenuItem::item(NARROWER, &*table.wording.narrower),
+    ];
+    let (tag, kept, key, measures) = (
+        Rc::<str>::from(tag),
+        table.kept.clone(),
+        Rc::clone(&column.key),
+        Rc::clone(measures),
+    );
+    let picked = Callback::new(move |act: Key| {
+        let next = match act.as_str() {
+            Some(ASCENDING) => ordered_so(&kept, &key, Some(Direction::Ascending)),
+            Some(DESCENDING) => ordered_so(&kept, &key, Some(Direction::Descending)),
+            Some(BACK) => ordered_so(&kept, &key, None),
+            Some(WIDER) => widened(&tag, &measures, &kept, &key, STEP),
+            Some(NARROWER) => widened(&tag, &measures, &kept, &key, -STEP),
+            _ => return,
+        };
+        changed.call(next);
+    });
+    Menu::new(acts, picked)
+}
+
+/// The columns `kept` with the rows ordered by the column `key` the way `direction` goes, or in
+/// the program's order where it is `None`.
+fn ordered_so(kept: &Columns, key: &str, direction: Option<Direction>) -> Columns {
+    let mut next = kept.clone();
+    next.set_order(key, direction);
+    next
+}
+
+/// The columns `kept` with the column `key` made `by` effective pixels wider than each head of
+/// the table tagged `tag` is laid out at now.
+fn widened(tag: &str, measures: &[Measure], kept: &Columns, key: &str, by: f64) -> Columns {
+    let laid: Vec<f64> = (0..measures.len())
+        .map(|at| {
+            i32::try_from(at)
+                .ok()
+                .and_then(|at| crate::xaml::laid_width(&peers::head_tag(tag, at)))
+                .unwrap_or(0.0)
+        })
+        .collect();
+    let mut next = kept.clone();
+    next.widened(measures, &laid, key, by);
+    next
 }
 
 /// A row drawn: each cell's view in its column, named by its words; a figure aligned on the right.
