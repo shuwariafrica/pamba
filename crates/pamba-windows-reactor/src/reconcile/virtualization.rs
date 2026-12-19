@@ -1,13 +1,22 @@
 use super::*;
 
-fn virtual_relation(kind: ObjectType) -> Option<RelationId> {
-    relation_contracts(kind)
+/// The relation `declaration` realises in containers: one whose children are views, or one of data
+/// that takes rows from a source where the declaration gives it one.
+fn virtual_relation(declaration: &Declaration) -> Option<RelationId> {
+    relation_contracts(declaration.kind)
         .iter()
         .find(|contract| {
             contract.realization == Realization::Container
                 && contract.child == ObjectCategory::Visual
         })
         .map(|contract| contract.id)
+        .or_else(|| {
+            declaration
+                .virtual_items
+                .as_deref()
+                .map(|declared| declared.relation)
+                .filter(|&relation| takes_rows_from_a_source(declaration.kind, relation))
+        })
 }
 
 fn virtual_keys(items: &VirtualItems) -> Vec<Key> {
@@ -28,7 +37,7 @@ fn virtual_key_indices(keys: &[Key]) -> HashMap<&Key, usize> {
 }
 
 pub(super) fn retain_virtual_items(declaration: &Declaration) -> Option<Box<RetainedVirtualItems>> {
-    let relation = virtual_relation(declaration.kind)?;
+    let relation = virtual_relation(declaration)?;
     let declared = declaration
         .virtual_items
         .as_deref()
@@ -726,5 +735,29 @@ impl Planner<'_> {
                 }
             }));
         }
+    }
+}
+
+// Pamba's addition: a list view's rows from a source are kept and realised as an items repeater's are.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn retained(list: ListView) -> Option<Box<RetainedVirtualItems>> {
+        retain_virtual_items(View::from(list).0.as_object())
+    }
+
+    #[test]
+    fn a_list_view_keeps_the_rows_its_source_builds() {
+        let source = VirtualSource::new(0, 3, |at| at, |_| TextBlock::new());
+        let rows = retained(ListView::new().virtual_source(source))
+            .expect("a list view with a source keeps its rows");
+        assert_eq!(rows.relation, RelationId::Items);
+        assert_eq!(rows.keys.len(), 3);
+    }
+
+    #[test]
+    fn a_list_view_of_data_items_keeps_no_rows() {
+        assert!(retained(ListView::new().items([DataItem::new(0_u64, "Row")])).is_none());
     }
 }

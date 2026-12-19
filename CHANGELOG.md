@@ -9,6 +9,8 @@ so. -->
 
 - `size_words(bytes)` gives a size in the words File Explorer shows for it, or `Unworded` with
   Windows' code.
+- `ListView::virtual_source(source)` builds a list's rows only as Windows shows them, each row
+  named as its view is.
 
 ## 0.5.0-alpha.10
 

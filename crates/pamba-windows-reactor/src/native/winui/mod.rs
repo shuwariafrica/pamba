@@ -594,6 +594,9 @@ pub struct WinUiAdapter {
     /// Each list's hearing of its item containers being given an item and given back for reuse, and
     /// of a menu asked for on one of its items.
     item_containers: HashMap<ObjectId, [windows_core::EventRevoker; 2]>,
+    /// Each list's rows where a source builds them, given once its source is; its hearing of its
+    /// containers fills them from here, and gives a data item's containers theirs until then.
+    list_rows: HashMap<ObjectId, Rc<OnceCell<ListRows>>>,
     event_queue: Rc<NativeEventQueue>,
     virtual_items: HashMap<ObjectId, NativeVirtualItems>,
     observations: HashMap<(ObjectId, u64), ObservationSubscription>,
@@ -634,6 +637,7 @@ impl Default for WinUiAdapter {
             data_text_visibility_key: HSTRING::from("TextVisibility"),
             data_menu_key: HSTRING::from("Menu"),
             item_containers: HashMap::new(),
+            list_rows: HashMap::new(),
             event_queue: Rc::new(NativeEventQueue::default()),
             virtual_items: HashMap::new(),
             observations: HashMap::new(),

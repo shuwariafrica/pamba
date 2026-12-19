@@ -21,6 +21,8 @@ impl WinUiAdapter {
                     .cast::<native::IItemsControl>()?
                     .SetItemTemplate(&self.list_template()?)?;
                 let keys = self.item_keys();
+                let rows = Rc::new(OnceCell::new());
+                self.list_rows.insert(object, Rc::clone(&rows));
                 let revoker = list
                     .value
                     .cast::<items::ListViewBase>()?
@@ -33,7 +35,10 @@ impl WinUiAdapter {
                             if let Ok(args) = args.ok() {
                                 // Nothing called this to be told: a container that could not take
                                 // its item is put right the next time the list gives it one.
-                                _ = Self::give_container_its_item(&keys, args);
+                                _ = match rows.get() {
+                                    Some(rows) => rows.changing(args),
+                                    None => Self::give_container_its_item(&keys, args),
+                                };
                             }
                         },
                     ))?;
@@ -405,6 +410,7 @@ impl WinUiAdapter {
         self.style_states.remove(&object);
         self.virtual_items.remove(&object);
         self.item_containers.remove(&object);
+        self.list_rows.remove(&object);
         self.observations
             .retain(|(observed, _), _| *observed != object);
         if let Some(initialization) = self.webview_initializations.borrow_mut().remove(&object) {

@@ -315,6 +315,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "list"
+version = "0.5.0-alpha.10"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

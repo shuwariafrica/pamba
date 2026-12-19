@@ -3361,6 +3361,15 @@ impl ListView {
         );
         self
     }
+    /// Rows built only as Windows shows them, each the view `source` builds for its place, in
+    /// place of [`ListView::items`]. A list view drawn first with a source keeps one, and one
+    /// drawn first with items keeps them, whatever a later drawing declares.
+    pub fn virtual_source(mut self, source: VirtualSource) -> Self {
+        self.0 = self
+            .0
+            .virtual_items(RelationId::Items, VirtualItems::Lazy(source));
+        self
+    }
     pub fn on_selection_changed(
         mut self,
         callback: impl IntoPayloadCallback<Option<usize>>,

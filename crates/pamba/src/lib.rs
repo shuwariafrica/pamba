@@ -33,8 +33,8 @@
 #![forbid(unsafe_code)]
 
 mod attach;
-mod child;
 pub mod chart;
+mod child;
 mod files;
 mod flow;
 mod fold;

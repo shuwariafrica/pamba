@@ -85,6 +85,14 @@ it is drawn.
   and `src/ir.rs` admits it; and `src/native/items.rs`, written by Pamba's `tools/bind` from
   Windows' metadata, binds the list's containers and where a menu opens. In the release, a list item
   drawn with content and dragged to another place ends the process.
+- `ListView::virtual_source` builds a list view's rows only as Windows shows them, each row the
+  program's own view, while Windows keeps the list's keys, choosing and focus mark:
+  `src/generated_declarations.rs` gives `ListView` the setter; `src/ir.rs` admits a source for a
+  list view's items and `src/reconcile/virtualization.rs` keeps it, as for an items repeater's;
+  `src/native/winui/virtualization.rs` gives the list its source and puts each row's realised
+  shell in the container Windows shows it in, taking it back when the container is reused, and
+  names the container as the row's view is named; `src/native/winui/adapter.rs` and `objects.rs`
+  hand the list's containers and its rows' names to it; and `src/native/items.rs` binds the name.
 - The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
 - `src/tests/`: the cases that asserted the panics assert the new behaviour, and `refused.rs`
   holds a case per range.

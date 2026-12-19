@@ -29,3 +29,6 @@ Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions::{CreateInstance, put_Po
 Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowMode
 Windows.Foundation.Point
 Windows.Foundation.IReference
+// A row a source builds is named as its own view is named, so a screen reader says the row's words and not the token
+// the list holds for it.
+Microsoft.UI.Xaml.Automation.AutomationProperties::{GetName, SetName}
