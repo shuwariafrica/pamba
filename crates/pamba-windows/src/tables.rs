@@ -7,8 +7,8 @@ use std::rc::Rc;
 use pamba::table::{Columns, Kind, Measure, Order, Width, Wording, ordered};
 use windows_reactor::{
     Border, Button, Callback, Component, ComponentContext, Grid, GridLength, HorizontalAlignment,
-    InputModifiers, Key, KeyEventInfo, ListView, RoutedCallback, TextBlock, View, ViewContext,
-    VirtualKey, VirtualSource,
+    InputModifiers, Key, KeyEventInfo, ListView, RoutedCallback, TextBlock, Thickness, View,
+    ViewContext, VirtualKey, VirtualSource,
 };
 
 use crate::words::compared;
@@ -20,6 +20,11 @@ const LEAST: f64 = 48.0;
 /// How far Ctrl+Left and Ctrl+Right narrow and widen a column, in effective pixels: the program's
 /// step for a line she moves across.
 const STEP: f64 = 16.0;
+
+/// How far a list's row insets its content, as WinUI's own style for a list's item pads it
+/// (`DefaultListViewItemStyle`'s `Padding`, 16 on the left and 12 on the right). The head row
+/// stands inset the same, so each head stands over its column's cells.
+const ROW_INSET: Thickness = Thickness::new(16.0, 0.0, 12.0, 0.0);
 
 /// A column of a table: the key that keeps her width and order of it from one drawing to the next,
 /// its head, what its cells hold, and how wide it stands before she widens it.
@@ -413,6 +418,7 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
     });
     Grid::new()
         .columns(widths)
+        .margin(ROW_INSET)
         .automation_id(row)
         .children(heads)
         .into()
