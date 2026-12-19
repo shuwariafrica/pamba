@@ -3395,6 +3395,15 @@ impl ListView {
         );
         self
     }
+    /// Tells `callback` the place of each row she presses, or chooses with Enter, in the list's
+    /// order. While it is told, a press on a row does not choose it.
+    pub fn on_item_invoked(mut self, callback: impl IntoPayloadCallback<Option<usize>>) -> Self {
+        self.0 = self.0.event(
+            EventId::ItemInvoked,
+            EventValue::SelectionIndex(callback.into_payload_callback()),
+        );
+        self
+    }
 }
 impl Default for ListView {
     fn default() -> Self {

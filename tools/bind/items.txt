@@ -34,3 +34,9 @@ Windows.Foundation.IReference
 Microsoft.UI.Xaml.Automation.AutomationProperties::{GetName, SetName}
 // A list's header, which scrolls sideways with its rows: a table's head row.
 Microsoft.UI.Xaml.Controls.ListViewBase::put_Header
+// A row pressed, or chosen with Enter, in a list whose program asks to hear it: its place in the list's items.
+Microsoft.UI.Xaml.Controls.ListViewBase::{put_IsItemClickEnabled, add_ItemClick, remove_ItemClick}
+Microsoft.UI.Xaml.Controls.ItemClickEventArgs::get_ClickedItem
+Microsoft.UI.Xaml.Controls.ItemClickEventHandler
+Microsoft.UI.Xaml.Controls.ItemsControl::get_Items
+Microsoft.UI.Xaml.Controls.ItemCollection

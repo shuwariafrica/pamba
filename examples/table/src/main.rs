@@ -28,7 +28,10 @@ mod shown {
 
     use pamba::table::{Columns, Figure, Heard, Order, Way, Ways, Width, Wording};
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
-    use pamba_windows::ui::{Border, Cell, Column, Key, Row, Rows, Table, TextBlock, Thickness};
+    use pamba_windows::ui::{
+        Border, Callback, Cell, Column, Grid, GridLength, Key, Row, Rows, Table, TextBlock,
+        Thickness,
+    };
     use pamba_windows::{Fault, Messages, Window, data_list_table, data_table};
 
     /// What the arguments ask the window to draw, and her columns as the table hands them back.
@@ -36,12 +39,14 @@ mod shown {
         listed: Option<usize>,
         payments: Option<usize>,
         kept: Columns,
+        opened: Option<usize>,
     }
 
-    /// Her columns, handed back by the table.
+    /// Her columns, handed back by the table, and the payment she opened.
     #[derive(Clone, Debug, PartialEq)]
     enum Message {
         Kept(Columns),
+        Opened(usize),
     }
 
     impl Program for Takings {
@@ -53,14 +58,16 @@ mod shown {
         fn update(&mut self, message: Message, _now: &()) -> Vec<Never> {
             match message {
                 Message::Kept(kept) => self.kept = kept,
+                Message::Opened(at) => self.opened = Some(at),
             }
             Vec::new()
         }
     }
 
-    /// Payments given row by row, as a program gives rows over its own data.
+    /// Payments given row by row, as a program gives rows over its own data; a press on one opens it.
     struct Payments {
         count: usize,
+        open: Callback<usize>,
     }
 
     impl Payments {
@@ -100,6 +107,10 @@ mod shown {
                     Cell::new(TextBlock::new().text(means), means),
                 ],
             )
+            .opens({
+                let open = self.open.clone();
+                Callback::new(move |()| open.call(at))
+            })
         }
     }
 
@@ -164,13 +175,31 @@ mod shown {
                         .width(Width::Fixed(120.0)),
                     Column::new("means", "Means"),
                 ],
-                Payments { count },
+                Payments {
+                    count,
+                    open: messages.callback(Message::Opened),
+                },
                 wording(),
             )
             .kept(takings.kept.clone())
             .on_columns(messages.callback(Message::Kept))
             .automation_name("Payments");
-            return Window::new(table).title("Takings");
+            let opened = takings
+                .opened
+                .map_or_else(String::new, |at| format!("Opened Payment {}", at + 1));
+            let shown = TextBlock::new()
+                .text(opened.as_str())
+                .automation_name(opened.as_str())
+                .automation_id("opened");
+            return Window::new(
+                Grid::new()
+                    .rows([GridLength::Auto, GridLength::Star(1.0)])
+                    .children(vec![
+                        shown.into(),
+                        Border::new().content(table).grid_row(1).into(),
+                    ]),
+            )
+            .title("Takings");
         }
         if let Some(rows) = takings.listed {
             let rows = (0..rows).map(|at| {
@@ -218,6 +247,7 @@ mod shown {
             listed,
             payments,
             kept: Columns::new(),
+            opened: None,
         };
         pamba_windows::run(takings, Vec::new(), Hand, view)
     }

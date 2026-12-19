@@ -97,11 +97,12 @@ impl Cell {
     }
 }
 
-/// A row: its key and its cells in the order of the columns.
+/// A row: its key, its cells in the order of the columns, and what pressing it opens.
 #[derive(Clone)]
 pub struct Row {
     key: Key,
     cells: Vec<Cell>,
+    opens: Option<Callback<()>>,
 }
 
 impl Row {
@@ -111,7 +112,15 @@ impl Row {
         Self {
             key: key.into(),
             cells: cells.into_iter().collect(),
+            opens: None,
         }
+    }
+
+    /// A press on the row, or Enter with the keyboard on it, tells `opens`.
+    #[must_use]
+    pub fn opens(mut self, opens: Callback<()>) -> Self {
+        self.opens = Some(opens);
+        self
     }
 }
 
@@ -264,6 +273,13 @@ impl Component for Drawn {
         let places: Rc<[usize]> = places(table, &columns);
         let revision = REVISIONS.get();
         REVISIONS.set(revision.wrapping_add(1));
+        let (pressed_rows, pressed_places) = (Rc::clone(&table.rows), Rc::clone(&places));
+        let pressed = move |place: Option<usize>| {
+            let row = place.and_then(|place| pressed_places.get(place).copied());
+            if let Some(opens) = row.and_then(|at| pressed_rows.row(at).opens) {
+                opens.call(());
+            }
+        };
         let (rows, keys) = (Rc::clone(&table.rows), Rc::clone(&places));
         let key = move |at: usize| rows.key(keys.get(at).copied().unwrap_or(at));
         let (rows, tag, row_widths) =
@@ -275,7 +291,8 @@ impl Component for Drawn {
         let mut list = ListView::new()
             .automation_id(&*self.tag)
             .header(heads(&self.tag, table, widths))
-            .virtual_source(VirtualSource::new(revision, count, key, row));
+            .virtual_source(VirtualSource::new(revision, count, key, row))
+            .on_item_invoked(pressed);
         if let Some(name) = &table.name {
             list = list.automation_name(&**name);
         }

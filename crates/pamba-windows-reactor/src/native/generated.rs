@@ -278,6 +278,8 @@ struct GeneratedListView {
     _selection_changed: GeneratedRevoker,
     drag_items_completed: Rc<RefCell<NativeKeysEvent>>,
     _drag_items_completed: GeneratedRevoker,
+    item_invoked: Rc<RefCell<NativeSelectionIndexEvent>>,
+    _item_invoked: Option<GeneratedRevoker>,
 }
 struct GeneratedHyperlinkButton {
     value: native::HyperlinkButton,
@@ -961,12 +963,15 @@ impl GeneratedHandle {
                             }
                         }))?;
                 let _drag_items_completed = GeneratedRevoker::Event(revoker);
+                let item_invoked = Rc::new(RefCell::new(NativeSelectionIndexEvent::default()));
                 Self::ListView(Box::new(GeneratedListView {
                     value,
                     selection_changed,
                     _selection_changed,
                     drag_items_completed,
                     _drag_items_completed,
+                    item_invoked,
+                    _item_invoked: None,
                 }))
             }
             ObjectType::HyperlinkButton => {
@@ -4978,6 +4983,14 @@ impl GeneratedHandle {
                 if clear.contains(&EventId::DragItemsCompleted) {
                     object.drag_items_completed.borrow_mut().set(None);
                 }
+                if clear.contains(&EventId::ItemInvoked) {
+                    object.item_invoked.borrow_mut().set(None);
+                    // A list no program hears a row's press of chooses its rows as Windows' own do.
+                    object
+                        .value
+                        .cast::<items::ListViewBase>()?
+                        .SetIsItemClickEnabled(false)?;
+                }
                 for event in set {
                     match (event.id, &event.value) {
                         (EventId::SelectionChanged, EventValue::SelectionIndex(callback)) => {
@@ -4991,6 +5004,10 @@ impl GeneratedHandle {
                                 .drag_items_completed
                                 .borrow_mut()
                                 .set(Some(callback.clone()));
+                        }
+                        (EventId::ItemInvoked, EventValue::SelectionIndex(callback)) => {
+                            object.item_invoked.borrow_mut().set(Some(callback.clone()));
+                            object.subscribe_item_invoked(object_id, context)?;
                         }
                         _ => return Err(WinUiError::InvalidObject(object_id)),
                     }
@@ -7033,6 +7050,52 @@ impl GeneratedTabView {
             },
         ))?;
         self._tab_close_requested = Some(GeneratedRevoker::Event(revoker));
+        Ok(())
+    }
+}
+// Pamba's addition: a list's row pressed, or chosen with Enter.
+impl GeneratedListView {
+    fn subscribe_item_invoked(
+        &mut self,
+        object: ObjectId,
+        context: EventContext,
+    ) -> Result<(), WinUiError> {
+        let list = self.value.cast::<items::ListViewBase>()?;
+        list.SetIsItemClickEnabled(true)?;
+        if self._item_invoked.is_some() {
+            return Ok(());
+        }
+        let event_for_callback = Rc::clone(&self.item_invoked);
+        let event_queue_item_invoked = Rc::clone(context.event_queue);
+        let control = self.value.cast::<items::ItemsControl>()?;
+        let revoker = list.ItemClick(local::handler(
+            move |_, args: Ref<'_, items::ItemClickEventArgs>| {
+                let Ok(args) = args.ok() else {
+                    return;
+                };
+                // The row's place in the list's items: a source's token or a data item alike.
+                let place = args.ClickedItem().ok().and_then(|item| {
+                    let mut index = 0;
+                    let found = control
+                        .Items()
+                        .ok()?
+                        .cast::<IVector<IInspectable>>()
+                        .ok()?
+                        .IndexOf(&item, &mut index)
+                        .ok()?;
+                    found.then(|| usize::try_from(index).ok()).flatten()
+                });
+                WinUiAdapter::dispatch(
+                    &event_for_callback,
+                    &event_queue_item_invoked,
+                    object,
+                    EventId::ItemInvoked,
+                    None,
+                    place,
+                );
+            },
+        ))?;
+        self._item_invoked = Some(GeneratedRevoker::Event(revoker));
         Ok(())
     }
 }

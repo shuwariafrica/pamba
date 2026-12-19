@@ -708,6 +708,11 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
                 id: EventId::DragItemsCompleted,
                 value: ValueType::Keys,
             },
+            // Pamba's addition: the place of a row pressed, or chosen with Enter.
+            EventContract {
+                id: EventId::ItemInvoked,
+                value: ValueType::SelectionIndex,
+            },
         ],
         ObjectType::DataItem => &[],
         ObjectType::HyperlinkButton => &[EventContract {
