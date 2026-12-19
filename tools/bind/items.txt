@@ -6,8 +6,9 @@
 Microsoft.UI.Xaml.Controls.ListViewBase::{add_ContainerContentChanging, remove_ContainerContentChanging}
 Microsoft.UI.Xaml.Controls.ContainerContentChangingEventArgs::{get_ItemContainer, get_Item, get_InRecycleQueue}
 Microsoft.UI.Xaml.Controls.Primitives.SelectorItem::{}
-// The container that shows an item now, for a menu or content the program changes while the item is shown.
-Microsoft.UI.Xaml.Controls.ItemsControl::ContainerFromItem
+// The container that shows an item now, for a menu or content the program changes while the item is shown, and the
+// list a container belongs to, for an ask that rises through a list held inside another list's item.
+Microsoft.UI.Xaml.Controls.ItemsControl::{ContainerFromItem, ItemsControlFromItemContainer}
 // The presenter in a container's template that shows the item's content, and the presenter that shows an element now,
 // so an element is shown by one container alone and taken from the one before.
 Microsoft.UI.Xaml.Controls.ContentControl::get_ContentTemplateRoot

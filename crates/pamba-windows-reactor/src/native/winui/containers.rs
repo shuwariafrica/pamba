@@ -103,10 +103,11 @@ impl WinUiAdapter {
     /// itself; held as its context flyout, the item would open it centred above itself before the
     /// list heard the ask.
     pub(super) fn open_item_menu(
+        list: &items::UIElement,
         args: &items::ContextRequestedEventArgs,
     ) -> windows_core::Result<()> {
         let source = args.cast::<native::IRoutedEventArgs>()?.OriginalSource()?;
-        let Some(container) = item_container(&source)? else {
+        let Some(container) = item_container(list, &source)? else {
             return Ok(());
         };
         let menu = match items::FlyoutBase::GetAttachedFlyout(
@@ -141,15 +142,29 @@ impl WinUiAdapter {
     }
 }
 
-/// The item container `source` stands in, read up the visual tree from it; none where it stands
-/// in no item, as the list itself does.
-fn item_container(source: &IInspectable) -> windows_core::Result<Option<items::DependencyObject>> {
+/// The container of `list`'s own item that `source` stands in, read up the visual tree from it; none
+/// where it stands in no item of `list`, as the list itself does. An item of a list held inside one
+/// of `list`'s items is passed over, so the ask reaches the outer item's menu where the inner item
+/// has none.
+fn item_container(
+    list: &items::UIElement,
+    source: &IInspectable,
+) -> windows_core::Result<Option<items::DependencyObject>> {
     let Ok(mut at) = source.cast::<items::DependencyObject>() else {
         return Ok(None);
     };
+    let list = list.cast::<windows_core::IUnknown>()?;
     loop {
         if at.cast::<items::SelectorItem>().is_ok() {
-            return Ok(Some(at));
+            match items::ItemsControl::ItemsControlFromItemContainer(&at) {
+                Ok(owner) if owner.cast::<windows_core::IUnknown>()? == list => {
+                    return Ok(Some(at));
+                }
+                Ok(_) => {}
+                // A container no list holds now, as one given back for reuse.
+                Err(error) if error.code() == HRESULT(0) => {}
+                Err(error) => return Err(error),
+            }
         }
         at = match items::VisualTreeHelper::GetParent(&at) {
             Ok(parent) => parent,

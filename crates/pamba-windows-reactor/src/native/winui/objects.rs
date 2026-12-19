@@ -41,11 +41,12 @@ impl WinUiAdapter {
                     list.value
                         .cast::<items::UIElement>()?
                         .ContextRequested(local::handler(
-                            |_, args: windows_core::InRef<'_, items::ContextRequestedEventArgs>| {
-                                if let Ok(args) = args.ok() {
+                            |list: windows_core::InRef<'_, items::UIElement>,
+                             args: windows_core::InRef<'_, items::ContextRequestedEventArgs>| {
+                                if let (Ok(list), Ok(args)) = (list.ok(), args.ok()) {
                                     // Nothing called this to be told: a menu that cannot be opened
                                     // leaves her ask as unanswered as no menu would.
-                                    _ = Self::open_item_menu(args);
+                                    _ = Self::open_item_menu(list, args);
                                 }
                             },
                         ))?;

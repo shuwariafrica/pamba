@@ -862,6 +862,32 @@ pub struct IItemsControl_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
+    IItemsControlStatics,
+    IItemsControlStatics_Vtbl,
+    0x4fb961e1_5f91_5585_a692_6825cde3ed1e,
+    b"Microsoft.UI.Xaml.Controls.IItemsControlStatics"
+);
+#[repr(C)]
+pub struct IItemsControlStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    ItemsSourceProperty: usize,
+    ItemTemplateProperty: usize,
+    ItemTemplateSelectorProperty: usize,
+    ItemsPanelProperty: usize,
+    DisplayMemberPathProperty: usize,
+    ItemContainerStyleProperty: usize,
+    ItemContainerStyleSelectorProperty: usize,
+    ItemContainerTransitionsProperty: usize,
+    GroupStyleSelectorProperty: usize,
+    IsGroupingProperty: usize,
+    GetItemsOwner: usize,
+    pub ItemsControlFromItemContainer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IListViewBase,
     IListViewBase_Vtbl,
     0x775c57ac_abce_5beb_8e34_3b8158aedd80,
@@ -1241,6 +1267,27 @@ impl ItemsControl {
             )
             .and_then(|| windows_core::imp::from_abi(result__))
         }
+    }
+    pub fn ItemsControlFromItemContainer<P0>(container: P0) -> windows_core::Result<Self>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IItemsControlStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).ItemsControlFromItemContainer)(
+                windows_core::Interface::as_raw(this),
+                container.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    fn IItemsControlStatics<R, F: FnOnce(&IItemsControlStatics) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<ItemsControl, IItemsControlStatics> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
     }
 }
 impl windows_core::RuntimeType for ItemsControl {
