@@ -37,6 +37,7 @@ so. -->
   named as its view is.
 - The keyboard a step asks for stays where it arrives when the same drawing changes the row of
   acts that held it, as a form opened from a row's act and taking the accent does.
+- `Flyout::on_closed` is called once when a flyout is taken away while it is open.
 
 ## 0.5.0-alpha.10
 

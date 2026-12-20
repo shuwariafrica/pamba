@@ -1,7 +1,8 @@
 //! A press, "Needs", whose flyout lists what needs her, and a line that says whether the list
 //! stands open, kept by the program from the flyout's own opened and closed: it opens by her press
 //! or the keyboard, and closes by a press outside it, Escape, "Needs" pressed again, or the window
-//! losing the keyboard. "Elsewhere" is a place to press outside the list.
+//! losing the keyboard. "Elsewhere" is a place to press outside the list. "Done", in the list,
+//! has the program draw "Needs" with no list at all while it stands open.
 //!
 //! Each opened and closed is appended a line, with how many came before, to the file the first
 //! argument names.
@@ -34,6 +35,7 @@ mod shown {
     #[derive(Default)]
     struct Needs {
         open: bool,
+        done: bool,
         told: u32,
     }
 
@@ -42,6 +44,7 @@ mod shown {
         Opened,
         Closed,
         Seen,
+        Done,
     }
 
     impl Program for Needs {
@@ -56,6 +59,7 @@ mod shown {
                 Message::Opened => self.open = true,
                 Message::Closed => self.open = false,
                 Message::Seen => return vec![format!("{}: seen", self.told)],
+                Message::Done => self.done = true,
             }
             vec![format!("{}: {message:?}", self.told)]
         }
@@ -97,16 +101,23 @@ mod shown {
                 .on_click(messages.message(Message::Seen))
                 .content("Seen")
                 .into(),
+            Button::new()
+                .automation_name("Done")
+                .on_click(messages.message(Message::Done))
+                .content("Done")
+                .into(),
         ]);
-        let mark = Button::new()
-            .automation_name("Needs")
-            .content("Needs")
-            .flyout_with(
+        let mark = Button::new().automation_name("Needs").content("Needs");
+        let mark = if needs.done {
+            mark.into()
+        } else {
+            mark.flyout_with(
                 Flyout::rich(list)
                     .placement(FlyoutPlacement::Bottom)
                     .on_opened(messages.message(Message::Opened))
                     .on_closed(messages.message(Message::Closed)),
-            );
+            )
+        };
         let state = TextBlock::new().text(if needs.open {
             "The list stands open"
         } else {
