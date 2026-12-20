@@ -35,6 +35,28 @@ so. -->
   Windows' code.
 - `ListView::virtual_source(source)` builds a list's rows only as Windows shows them, each row
   named as its view is.
+- `ui::Table::new(columns, rows, wording)` draws a table Windows reads with its rows, columns and
+  heads, asking `Rows` for a row only as Windows shows it.
+- A press on a column's head orders the rows by it, ascending, then descending, then in the
+  program's order; the head's menu orders them, and widens or narrows the column.
+- A table's heads are one Tab stop, crossed by Left, Right, Home and End; Ctrl with Left or Right
+  narrows or widens the column.
+- `Table::kept` draws the columns as she left them, and `Table::on_columns` tells them each time
+  she orders the rows or widens a column.
+- `Row::opens` is told when she presses a row, or presses Enter on it.
+- `pamba::table` orders rows by a column (`ordered`), lays out the columns' widths (`laid`), keeps
+  her order and widths (`Columns`), and writes a copy as tab-separated text or as HTML.
+- `table::Wording` holds every word a table says beyond its heads and cells.
+- `pamba::chart` lays out bars stacked by kind (`laid`), gives each kind one of six patterns and
+  gathers the kinds past six (`gathered`), and draws a pattern's marks as path data (`marks`).
+- `data_table(heads, rows)` and `data_list_table(heads, rows)` draw a table of words, the second
+  building its rows only as Windows shows them.
+- `ListView::header(view)` draws a view above a list's rows, scrolled sideways with them.
+- `ListView::on_item_invoked` tells the place of each row she presses or chooses with Enter.
+- `ListView::single_selection_follows_focus(false)` lets a list's arrows move the keyboard without
+  choosing.
+- A press inside a list's item, or inside `ui::content(view)`, takes an access key only where the
+  program names one.
 - The keyboard a step asks for stays where it arrives when the same drawing changes the row of
   acts that held it, as a form opened from a row's act and taking the accent does.
 - `Flyout::on_closed` is called once when a flyout is taken away while it is open.
