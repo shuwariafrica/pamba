@@ -7,6 +7,17 @@ so. -->
 
 ## 0.5.0-alpha.11
 
+- `dialog::choose(Choice)` asks her to choose among presses in the program's words, one of
+  them changing nothing and given by Escape, the close box and Alt+F4, and answers the value of
+  her press, or that press's value with the refusal beside it where Windows does not show it.
+- `Choice` compiles only once its foremost press is named, by `foremost_unchanged`,
+  `foremost_before` or `foremost_after`.
+- `Footer` puts a link at a choice's foot whose press runs the program's act and leaves the
+  dialog standing.
+- `Tone::Warning` shows Windows' warning sign.
+- `Progress::set_words(heading, words)` changes a progress dialog's heading and words while it
+  stands, and `Progress::unmeasured()` shows its bar moving without a measure until the next
+  `set`.
 - `size_words(bytes)` gives a size in the words File Explorer shows for it, or `Unworded` with
   Windows' code.
 - `ListView::virtual_source(source)` builds a list's rows only as Windows shows them, each row
