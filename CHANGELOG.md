@@ -22,13 +22,13 @@ so. -->
 - `progress` takes a `Working`, which names no press.
 - `Progress::stoppable(Some(words))` draws a press of those words that asks the work to stop, and
   `stoppable(None)` takes it away; a progress dialog begins with none.
-- A progress dialog's keyboard rests on its stop press while one stands, and on the dialog itself
-  otherwise, through Tab and Alt+Tab.
-- A screen reader says a progress dialog's new words once, politely, when `Progress::set_words`
-  changes them.
 - `Progress::set_words(heading, words)` changes a progress dialog's heading and words while it
   stands, and `Progress::unmeasured()` shows its bar moving without a measure until the next
   `set`.
+- A screen reader says a progress dialog's new words once, politely, when `Progress::set_words`
+  changes them.
+- A progress dialog's keyboard rests on its stop press while one stands, and on the dialog itself
+  otherwise, through Tab and Alt+Tab.
 - Ctrl+C on a dialog puts its title, heading, words and footer on the clipboard as text.
 - `processes::forget_profiles_of(program)` deletes the bounded children's profiles of the program at
   another path, refusing a path that names no file as `ForgetStep::Named`.
@@ -64,6 +64,9 @@ so. -->
 - The keyboard a step asks for stays where it arrives when the same drawing changes the row of
   acts that held it, as a form opened from a row's act and taking the accent does.
 - `Flyout::on_closed` is called once when a flyout is taken away while it is open.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.11, https://docs.rs/pamba/0.5.0-alpha.11,
+https://docs.rs/pamba-host/0.5.0-alpha.11 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.11.
 
 ## 0.5.0-alpha.10
 
