@@ -153,6 +153,12 @@ pub fn relation_accepts(contract: &RelationContract, kind: ObjectType) -> bool {
         && (contract.allowed_objects.is_empty() || contract.allowed_objects.contains(&kind))
 }
 
+/// Whether `kind`'s `relation`, whose children are data, takes rows a source builds as views: a
+/// list view's items do, each row held in the container Windows shows it in.
+pub(crate) fn takes_rows_from_a_source(kind: ObjectType, relation: RelationId) -> bool {
+    kind == ObjectType::ListView && relation == RelationId::Items
+}
+
 #[cfg(test)]
 pub fn property_contracts(kind: ObjectType) -> &'static [PropertyContract] {
     static CONTRACTS: OnceLock<Vec<&'static [PropertyContract]>> = OnceLock::new();
@@ -408,7 +414,8 @@ fn validate_object(
                     && contract.cardinality == Cardinality::Many
                     && contract.identity == Identity::Keyed
                     && contract.realization == Realization::Container
-                    && contract.child == ObjectCategory::Visual
+                    && (contract.child == ObjectCategory::Visual
+                        || takes_rows_from_a_source(declaration.kind, contract.id))
             }),
             "invalid relation {:?} for {:?}",
             virtual_items.relation,

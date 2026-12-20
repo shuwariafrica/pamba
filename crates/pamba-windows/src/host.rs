@@ -992,6 +992,7 @@ where
     let _kept = crate::ended::keep();
     windows_reactor::on_refused(crate::refusal::heard);
     windows_reactor::compose_flow_with(crate::xaml::flow::composed);
+    windows_reactor::compose_lists_with(crate::xaml::table::composed_list);
     let seed = Seed(Rc::new(RefCell::new(Some(Parts {
         program,
         effects,

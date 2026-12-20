@@ -244,6 +244,7 @@ pub enum PropertyId {
     ShowAsMonochrome,
     ShowError,
     ShowPaused,
+    SingleSelectionFollowsFocus,
     SmallChange,
     Source,
     Spacing,
@@ -707,6 +708,11 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
             EventContract {
                 id: EventId::DragItemsCompleted,
                 value: ValueType::Keys,
+            },
+            // Pamba's addition: the place of a row pressed, or chosen with Enter.
+            EventContract {
+                id: EventId::ItemInvoked,
+                value: ValueType::SelectionIndex,
             },
         ],
         ObjectType::DataItem => &[],
@@ -1597,6 +1603,10 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
         (ObjectType::ListView, PropertyId::SelectedIndex) => Some(PropertyContract {
             id,
             value: ValueType::SelectionIndex,
+        }),
+        (ObjectType::ListView, PropertyId::SingleSelectionFollowsFocus) => Some(PropertyContract {
+            id,
+            value: ValueType::Bool,
         }),
         (ObjectType::DataItem, PropertyId::Text) => Some(PropertyContract {
             id,
@@ -2690,6 +2700,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::ListView, PropertyId::AllowDrop) => 33,
         (ObjectType::ListView, PropertyId::SelectedIndex) => 34,
         (ObjectType::ListView, PropertyId::IsEnabled) => 35,
+        (ObjectType::ListView, PropertyId::SingleSelectionFollowsFocus) => 36,
         (ObjectType::DataItem, PropertyId::Text) => 30,
         (ObjectType::HyperlinkButton, PropertyId::NavigateUri) => 30,
         (ObjectType::HyperlinkButton, PropertyId::IsEnabled) => 31,
@@ -3135,6 +3146,7 @@ pub(crate) const ALL_PROPERTY_IDS: &[PropertyId] = &[
     PropertyId::ShowAsMonochrome,
     PropertyId::ShowError,
     PropertyId::ShowPaused,
+    PropertyId::SingleSelectionFollowsFocus,
     PropertyId::SmallChange,
     PropertyId::Source,
     PropertyId::Spacing,
@@ -3400,14 +3412,25 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
                 realization: Realization::Structural,
             },
         ],
-        ObjectType::ListView => &[RelationContract {
-            id: RelationId::Items,
-            child: ObjectCategory::Data,
-            allowed_objects: &[],
-            cardinality: Cardinality::Many,
-            identity: Identity::Keyed,
-            realization: Realization::Container,
-        }],
+        ObjectType::ListView => &[
+            RelationContract {
+                id: RelationId::Items,
+                child: ObjectCategory::Data,
+                allowed_objects: &[],
+                cardinality: Cardinality::Many,
+                identity: Identity::Keyed,
+                realization: Realization::Container,
+            },
+            // Pamba's addition: a list's header, a table's head row.
+            RelationContract {
+                id: RelationId::Header,
+                child: ObjectCategory::Visual,
+                allowed_objects: &[],
+                cardinality: Cardinality::One,
+                identity: Identity::Positional,
+                realization: Realization::Owned,
+            },
+        ],
         ObjectType::DataItem => &[RelationContract {
             id: RelationId::Content,
             child: ObjectCategory::Visual,

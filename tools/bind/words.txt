@@ -1,0 +1,10 @@
+// What Pamba's Windows layer calls of Windows itself to compare two cells' words as her language orders them. One name
+// to a line, bare, as `sizes.txt` sets out.
+
+// The comparison, in the user's own locale, with case set aside as her language does and digits taken as numbers.
+CompareStringEx
+LINGUISTIC_IGNORECASE
+SORT_DIGITSASNUMBERS
+CSTR_LESS_THAN
+CSTR_EQUAL
+CSTR_GREATER_THAN

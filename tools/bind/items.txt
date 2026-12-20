@@ -29,3 +29,18 @@ Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions::{CreateInstance, put_Po
 Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowMode
 Windows.Foundation.Point
 Windows.Foundation.IReference
+// A row a source builds is named as its own view is named, so a screen reader says the row's words and not the token
+// the list holds for it.
+Microsoft.UI.Xaml.Automation.AutomationProperties::{GetName, SetName}
+// A list's header, which scrolls sideways with its rows: a table's head row.
+Microsoft.UI.Xaml.Controls.ListViewBase::put_Header
+// A row pressed, or chosen with Enter, in a list whose program asks to hear it: its place in the list's items.
+Microsoft.UI.Xaml.Controls.ListViewBase::{put_IsItemClickEnabled, add_ItemClick, remove_ItemClick}
+Microsoft.UI.Xaml.Controls.ItemClickEventArgs::get_ClickedItem
+Microsoft.UI.Xaml.Controls.ItemClickEventHandler
+Microsoft.UI.Xaml.Controls.ItemsControl::get_Items
+Microsoft.UI.Xaml.Controls.ItemCollection
+// Whether an arrow moves a single-choice list's choice with its keyboard, or the keyboard alone: a list whose choice
+// opens a way, where every arrow would open the next.
+Microsoft.UI.Xaml.Controls.ListViewBase::get_SingleSelectionFollowsFocusProperty
+Microsoft.UI.Xaml.DependencyProperty::{}

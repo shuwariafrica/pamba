@@ -21,6 +21,8 @@ pub(super) struct NativeFlyout {
 struct FlyoutTold {
     opened: RefCell<Option<Callback<()>>>,
     closed: RefCell<Option<Callback<()>>>,
+    /// Whether the flyout stands open, as its own `Opened` and `Closed` last said.
+    open: Cell<bool>,
 }
 
 impl FlyoutTold {
@@ -41,12 +43,14 @@ fn heard(
     let closed = Rc::clone(told);
     Ok(vec![
         base.Opened(local::handler(move |_, _| {
+            opened.open.set(true);
             let callback = opened.opened.borrow().clone();
             if let Some(callback) = callback {
                 callback.call(());
             }
         }))?,
         base.Closed(local::handler(move |_, _| {
+            closed.open.set(false);
             let callback = closed.closed.borrow().clone();
             if let Some(callback) = callback {
                 callback.call(());
@@ -238,6 +242,15 @@ impl WinUiAdapter {
             self.flyout_owners.insert(content, target);
         } else {
             if let Some(attached) = self.flyouts.remove(&target) {
+                // Its handlers go with it, so a flyout that stands open is hidden first and its
+                // program told it closed here, once: taken out first, the event cannot tell it too.
+                if attached.told.open.replace(false) {
+                    let closed = attached.told.closed.take();
+                    attached.flyout.cast::<native::IFlyoutBase>()?.Hide()?;
+                    if let Some(closed) = closed {
+                        closed.call(());
+                    }
+                }
                 attached.flyout.SetContent(None::<&native::UIElement>)?;
                 self.flyout_owners.remove(&attached.content);
             }

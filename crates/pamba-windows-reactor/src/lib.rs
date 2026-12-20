@@ -10,6 +10,7 @@ mod declaration;
 mod flow;
 mod generated;
 mod ir;
+mod lists;
 // Pamba's addition: controls a person reaches that have no name a screen reader can say.
 mod nameless;
 mod native;
@@ -48,6 +49,7 @@ pub use declaration::*;
 pub use flow::compose_flow_with;
 use generated::*;
 use ir::*;
+pub use lists::compose_lists_with;
 pub use nameless::*;
 use native::*;
 pub use native::{App, ScreenPoint, WindowTitleBarHeight};

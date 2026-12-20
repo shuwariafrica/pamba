@@ -26,8 +26,8 @@ use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use pamba_host::processes::{
-    Bounded, Bounds, Source, Task, Unanswered, Waits, end_with_this_one, forget_profiles, serve,
-    start_outside, starter,
+    Bounded, Bounds, Source, Task, Unanswered, Waits, end_with_this_one, forget_profiles,
+    forget_profiles_of, serve, start_outside, starter,
 };
 
 const TASKS: [Task; 11] = [
@@ -237,6 +237,7 @@ fn main() -> ExitCode {
     held &= confined(&folder, bounds);
     held &= neighbours(bounds);
     held &= forgotten(bounds);
+    held &= forgotten_by_another(&folder);
     held &= pulled(bounds, working);
     held &= together(&folder);
     held &= squatted(&folder);
@@ -859,6 +860,76 @@ fn forgotten(bounds: Bounds) -> bool {
         &format!("{answered:?}"),
     );
     held
+}
+
+/// Whether this program forgets the profiles of a copy of itself at another path, as a remover
+/// forgets a version's: the copy's first child makes its profile, this program forgets it, and the
+/// copy's next child makes it again.
+fn forgotten_by_another(folder: &std::path::Path) -> bool {
+    let made = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())
+        .and_then(|now| {
+            let place = folder.join(format!("another-{}", now.as_nanos()));
+            std::fs::create_dir_all(&place).map_err(|error| error.to_string())?;
+            let copy = place.join("processes.exe");
+            std::env::current_exe()
+                .and_then(|me| std::fs::copy(me, &copy))
+                .map_err(|error| error.to_string())?;
+            let data =
+                std::env::var_os("LOCALAPPDATA").ok_or_else(|| "no LOCALAPPDATA".to_owned())?;
+            let named = std::fs::canonicalize(&copy).map_err(|error| error.to_string())?;
+            Ok((
+                copy,
+                PathBuf::from(data)
+                    .join("Packages")
+                    .join(container_name(&named, 0)),
+            ))
+        });
+    let Ok((copy, profile)) = made else {
+        return said(
+            "a copy of the program at another path",
+            false,
+            &format!("{made:?}"),
+        );
+    };
+    let first = || {
+        Command::new(&copy)
+            .args(["first", "0"])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .map_err(|error| error.to_string())
+    };
+    let answered = first();
+    let mut held = said(
+        "a copy at another path makes its first child's profile",
+        answered
+            .as_ref()
+            .is_ok_and(|line| line.starts_with("answered"))
+            && profile.is_dir(),
+        &format!("{answered:?} {}", profile.display()),
+    );
+    let forgot = forget_profiles_of(&copy);
+    held &= said(
+        "this program forgets the copy's profiles",
+        forgot.is_ok() && !profile.is_dir(),
+        &format!("{forgot:?} {}", profile.is_dir()),
+    );
+    let again = first();
+    held &= said(
+        "the copy's next child makes its profile again",
+        again
+            .as_ref()
+            .is_ok_and(|line| line.starts_with("answered"))
+            && profile.is_dir(),
+        &format!("{again:?} {}", profile.is_dir()),
+    );
+    let cleared = forget_profiles_of(&copy);
+    held & said(
+        "the copy's profiles are left forgotten",
+        cleared.is_ok(),
+        &format!("{cleared:?}"),
+    )
 }
 
 /// How many times two copies race to make one new profile.

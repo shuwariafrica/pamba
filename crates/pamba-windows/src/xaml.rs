@@ -78,6 +78,7 @@ pub(crate) mod lines;
 pub(crate) mod pasting;
 pub(crate) mod pictures;
 pub(crate) mod seen;
+pub(crate) mod table;
 pub(crate) mod tips;
 pub(crate) mod typing;
 pub(crate) mod voice;
@@ -288,6 +289,20 @@ pub(crate) fn when_reached(work: impl FnOnce() + 'static) {
 /// since the keyboard can move before the root is learnt.
 fn leaving(losing: Option<&LosingFocusEventArgs>) {
     let Some(losing) = losing else { return };
+    // Windows giving the keyboard back to a row's act it held as the row's acts changed would
+    // undo the step's ask that took it from there.
+    let unknown = |element: windows_core::Result<DependencyObject>| {
+        element
+            .ok()
+            .and_then(|element| element.cast::<IUnknown>().ok())
+    };
+    if act_row::gives_back_against_ask(
+        unknown(losing.OldFocusedElement()).as_ref(),
+        unknown(losing.NewFocusedElement()).as_ref(),
+    ) {
+        let _ = losing.TryCancel();
+        return;
+    }
     // While a row makes its acts anew, Windows' move off one it replaces is held back, and the
     // row lands the keyboard itself, unless a step's ask waits to.
     if act_row::patching() && !ASK_COMING.get() {
@@ -1206,6 +1221,16 @@ impl WebView {
         // Nothing is left to tell of a document that has left the drawing.
         let _ = self.0.Close();
     }
+}
+
+/// The width the element tagged `tag` is laid out at, in effective pixels, where it stands in the
+/// window's content.
+pub(crate) fn laid_width(tag: &str) -> Option<f64> {
+    tagged(tag)?
+        .cast::<FrameworkElement>()
+        .ok()?
+        .ActualWidth()
+        .ok()
 }
 
 /// The element of the window's content that holds the automation identifier `tag`.

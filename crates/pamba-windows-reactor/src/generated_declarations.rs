@@ -3328,6 +3328,16 @@ impl ListView {
         );
         self
     }
+    /// In a list that chooses one item, whether an arrow chooses the item it moves the keyboard
+    /// to (Windows' default) or moves the keyboard alone, leaving a press, Enter or Space to
+    /// choose.
+    pub fn single_selection_follows_focus(mut self, follows: bool) -> Self {
+        self.0 = self.0.property(
+            PropertyId::SingleSelectionFollowsFocus,
+            PropertyValue::Bool(follows),
+        );
+        self
+    }
     pub fn allow_drop(mut self, allow_drop: bool) -> Self {
         self.0 = self
             .0
@@ -3361,6 +3371,23 @@ impl ListView {
         );
         self
     }
+    /// What the list shows above its rows, scrolled sideways with them.
+    pub fn header(mut self, content: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Header,
+            RelationValue::One(Some(Rc::new(content.into().0))),
+        );
+        self
+    }
+    /// Rows built only as Windows shows them, each the view `source` builds for its place, in
+    /// place of [`ListView::items`]. A list view drawn first with a source keeps one, and one
+    /// drawn first with items keeps them, whatever a later drawing declares.
+    pub fn virtual_source(mut self, source: VirtualSource) -> Self {
+        self.0 = self
+            .0
+            .virtual_items(RelationId::Items, VirtualItems::Lazy(source));
+        self
+    }
     pub fn on_selection_changed(
         mut self,
         callback: impl IntoPayloadCallback<Option<usize>>,
@@ -3375,6 +3402,15 @@ impl ListView {
         self.0 = self.0.event(
             EventId::DragItemsCompleted,
             EventValue::Keys(callback.into_payload_callback()),
+        );
+        self
+    }
+    /// Tells `callback` the place of each row she presses, or chooses with Enter, in the list's
+    /// order. While it is told, a press on a row does not choose it.
+    pub fn on_item_invoked(mut self, callback: impl IntoPayloadCallback<Option<usize>>) -> Self {
+        self.0 = self.0.event(
+            EventId::ItemInvoked,
+            EventValue::SelectionIndex(callback.into_payload_callback()),
         );
         self
     }

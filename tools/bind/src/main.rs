@@ -18,6 +18,9 @@
 //! cargo run -p bind -- flow <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- items <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- received <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- sizes <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- words <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- table <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
 //!
 //! The sets:
@@ -56,6 +59,13 @@
 //! - `received`: Windows' attachment services and the security of a folder, for a file sent from
 //!   outside written where her account alone reads it and opened. Its metadata is the `files`
 //!   set's, and it moves with it.
+//! - `sizes`: Windows' words for a size in bytes, as File Explorer shows them. Its metadata is
+//!   the `files` set's, and it moves with it.
+//! - `words`: Windows' comparison of two words as her language orders them, for a table's rows
+//!   ordered by a column of words. Its metadata is the `files` set's, and it moves with it.
+//! - `table`: a table Windows reads as one, an element of Pamba's own whose peer gives the grid
+//!   and table patterns, each composed over XAML's own class and implemented here. Its metadata
+//!   is the `xaml` set's, and it moves with it.
 //!
 //! A file whose SHA-256 is not the one held is refused, so a set is written from the metadata
 //! that was read and from no other.
@@ -248,6 +258,30 @@ const SETS: &[Set] = &[
         compose: &[],
     },
     Set {
+        name: "sizes",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "sizes.txt",
+        output: "crates/pamba-windows/src/sizes/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "words",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "words.txt",
+        output: "crates/pamba-windows/src/words/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
         name: "presses",
         // The `xaml` set's metadata.
         metadata: &[
@@ -290,6 +324,40 @@ const SETS: &[Set] = &[
         output: "crates/pamba-windows/src/xaml/flow/bindings.rs",
         implement: &["Microsoft.UI.Xaml.IFrameworkElementOverrides"],
         compose: &["Microsoft.UI.Xaml.Controls.Panel"],
+    },
+    Set {
+        name: "table",
+        // The `xaml` set's metadata.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "table.txt",
+        output: "crates/pamba-windows/src/xaml/table/bindings.rs",
+        implement: &[
+            "Microsoft.UI.Xaml.IUIElementOverrides",
+            "Microsoft.UI.Xaml.Automation.Peers.IAutomationPeerOverrides",
+            "Microsoft.UI.Xaml.Automation.Provider.IGridProvider",
+            "Microsoft.UI.Xaml.Automation.Provider.ITableProvider",
+            "Microsoft.UI.Xaml.Automation.Provider.IGridItemProvider",
+            "Microsoft.UI.Xaml.Automation.Provider.ITableItemProvider",
+        ],
+        compose: &[
+            "Microsoft.UI.Xaml.Controls.Grid",
+            "Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",
+            "Microsoft.UI.Xaml.Controls.ListView",
+            "Microsoft.UI.Xaml.Automation.Peers.ListViewAutomationPeer",
+        ],
     },
 ];
 

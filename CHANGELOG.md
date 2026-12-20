@@ -5,6 +5,69 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.11
+
+- `dialog::choose(Choice)` asks her to choose among presses in the program's words, one of
+  them changing nothing and given by Escape, the close box and Alt+F4, and answers the value of
+  her press, or that press's value with the refusal beside it where Windows does not show it.
+- `Choice` compiles only once its foremost press is named, by `foremost_unchanged`,
+  `foremost_before` or `foremost_after`.
+- `Footer` puts a link at a choice's foot whose press runs the program's act and leaves the
+  dialog standing.
+- `Tone::Warning` shows Windows' warning sign.
+- `tell`, `choose` and `progress` show a dialog of Windows' own controls, whose presses a screen
+  reader reads as buttons and whose link as a link.
+- A press's words are a `PressWords`, which `PressWords::new` refuses as `NoWords` where they
+  hold nothing to read; `Told::press` and `Offer::words` take one, and `Press` is removed.
+- `progress` takes a `Working`, which names no press.
+- `Progress::stoppable(Some(words))` draws a press of those words that asks the work to stop, and
+  `stoppable(None)` takes it away; a progress dialog begins with none.
+- `Progress::set_words(heading, words)` changes a progress dialog's heading and words while it
+  stands, and `Progress::unmeasured()` shows its bar moving without a measure until the next
+  `set`.
+- A screen reader says a progress dialog's new words once, politely, when `Progress::set_words`
+  changes them.
+- A progress dialog's keyboard rests on its stop press while one stands, and on the dialog itself
+  otherwise, through Tab and Alt+Tab.
+- Ctrl+C on a dialog puts its title, heading, words and footer on the clipboard as text.
+- `processes::forget_profiles_of(program)` deletes the bounded children's profiles of the program at
+  another path, refusing a path that names no file as `ForgetStep::Named`.
+- `processes::act_first(variable, also)` also takes each variable of `also` out of the environment,
+  and returns a `First` holding whether it acted and each of their values; it took `variable`
+  alone and returned `bool`.
+- `size_words(bytes)` gives a size in the words File Explorer shows for it, or `Unworded` with
+  Windows' code.
+- `ListView::virtual_source(source)` builds a list's rows only as Windows shows them, each row
+  named as its view is.
+- `ui::Table::new(columns, rows, wording)` draws a table Windows reads with its rows, columns and
+  heads, asking `Rows` for a row only as Windows shows it.
+- A press on a column's head orders the rows by it, ascending, then descending, then in the
+  program's order; the head's menu orders them, and widens or narrows the column.
+- A table's heads are one Tab stop, crossed by Left, Right, Home and End; Ctrl with Left or Right
+  narrows or widens the column.
+- `Table::kept` draws the columns as she left them, and `Table::on_columns` tells them each time
+  she orders the rows or widens a column.
+- `Row::opens` is told when she presses a row, or presses Enter on it.
+- `pamba::table` orders rows by a column (`ordered`), lays out the columns' widths (`laid`), keeps
+  her order and widths (`Columns`), and writes a copy as tab-separated text or as HTML.
+- `table::Wording` holds every word a table says beyond its heads and cells.
+- `pamba::chart` lays out bars stacked by kind (`laid`), gives each kind one of six patterns and
+  gathers the kinds past six (`gathered`), and draws a pattern's marks as path data (`marks`).
+- `data_table(heads, rows)` and `data_list_table(heads, rows)` draw a table of words, the second
+  building its rows only as Windows shows them.
+- `ListView::header(view)` draws a view above a list's rows, scrolled sideways with them.
+- `ListView::on_item_invoked` tells the place of each row she presses or chooses with Enter.
+- `ListView::single_selection_follows_focus(false)` lets a list's arrows move the keyboard without
+  choosing.
+- A press inside a list's item, or inside `ui::content(view)`, takes an access key only where the
+  program names one.
+- The keyboard a step asks for stays where it arrives when the same drawing changes the row of
+  acts that held it, as a form opened from a row's act and taking the accent does.
+- `Flyout::on_closed` is called once when a flyout is taken away while it is open.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.11, https://docs.rs/pamba/0.5.0-alpha.11,
+https://docs.rs/pamba-host/0.5.0-alpha.11 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.11.
+
 ## 0.5.0-alpha.10
 
 - `dropping(child, caption, folder, dropped)` attaches the files dropped on an element, copying

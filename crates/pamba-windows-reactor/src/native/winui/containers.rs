@@ -190,7 +190,7 @@ fn set_container_menu(
 /// Shows `content` in the container's presenter. An element stands under one parent at a time, and
 /// a list can prepare an item's new container while its old one still shows it, as a drag moves
 /// the item: the element is taken from the presenter that shows it before this one shows it.
-fn show_content(
+pub(super) fn show_content(
     container: &items::ContentControl,
     content: Option<&IInspectable>,
 ) -> windows_core::Result<()> {

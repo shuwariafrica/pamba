@@ -1084,7 +1084,7 @@ pub fn end_with_this_one() -> Result<(), Unjoined> {
 /// The step of forgetting the program's profiles that the platform refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForgetStep {
-    /// The program's own path was not read.
+    /// The program's path was not read, or names no file.
     Named,
     /// The lock a profile is made and forgotten under was not taken.
     Locked,
@@ -1139,6 +1139,31 @@ pub fn forget_profiles() -> Result<(), Unforgotten> {
     }
     #[cfg(not(windows))]
     {
+        Err(Unforgotten {
+            step: ForgetStep::Unbuilt,
+            code: 0,
+        })
+    }
+}
+
+/// Deletes what the platform keeps for the bounded children of the program at `program`, as
+/// [`forget_profiles`] does for this one: for a remover that is not that program, as a setup
+/// removing a version is. Its profiles are named from the file's full path, so the file must still
+/// stand.
+///
+/// # Errors
+///
+/// [`Unforgotten`] for the first profile the platform refused, after every one was tried, or with
+/// [`ForgetStep::Named`] where `program` names no file. A platform with no side for bounded children
+/// is refused.
+pub fn forget_profiles_of(program: &Path) -> Result<(), Unforgotten> {
+    #[cfg(windows)]
+    {
+        windows::forget_profiles_of(program)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = program;
         Err(Unforgotten {
             step: ForgetStep::Unbuilt,
             code: 0,
@@ -1330,20 +1355,35 @@ pub fn start_watched(
     }
 }
 
-/// The started program's first act: where `variable` names the event [`start_watched`] handed it,
-/// the variable is taken out of this program's environment, so that nothing it starts inherits it,
-/// the event is set and its handle let go. Whether it was set; a program started otherwise holds
-/// no such variable and does nothing.
+/// What a started program's first act found.
+#[derive(Debug, PartialEq, Eq)]
+pub struct First {
+    /// Whether its starter watched the start and is now told that the program acts.
+    pub acted: bool,
+    /// The value each of the other variables named held, in the order named; `None` where it held
+    /// none.
+    pub taken: Vec<Option<OsString>>,
+}
+
+/// The started program's first act, before it starts a thread: `variable`, the event
+/// [`start_watched`] names, and each of `also`, the others a watched start hands, are taken out of
+/// this program's environment, so that nothing it starts inherits them; then, where `variable`
+/// named the event, the event is set and its handle let go. A program started otherwise holds no
+/// such event and sets none, and still has each of `also` taken. Off Windows nothing is started
+/// watched, and nothing is taken.
 #[must_use]
-pub fn act_first(variable: &OsStr) -> bool {
+pub fn act_first(variable: &OsStr, also: &[&OsStr]) -> First {
     #[cfg(windows)]
     {
-        windows::act_first(variable)
+        windows::act_first(variable, also)
     }
     #[cfg(not(windows))]
     {
         let _ = variable;
-        false
+        First {
+            acted: false,
+            taken: also.iter().map(|_| None).collect(),
+        }
     }
 }
 

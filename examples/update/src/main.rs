@@ -8,12 +8,21 @@
 //! end, which the build's windowless manifest lets Windows show. Each verdict is a line on standard
 //! output, and the program exits with 0 where every one is as named.
 //!
-//! With `tell` after a log's path it shows Windows' task dialog until she presses OK, and writes to
-//! the log how long it stood.
+//! With `tell` after a log's path it shows a dialog until she presses OK, and writes to the log how
+//! long it stood. With `choose` and a case it shows that case's choice and writes the press she
+//! made to the log, and each press of its footer's link: `installed` (a press before Close,
+//! foremost), `unsent` and `removal` (Cancel foremost, a warning, a press after it; `unsent` names
+//! items one per line, one holding a link's markup), `ended` (an error, a press before Close,
+//! foremost, a footer's link, and words naming a sale by a name holding a link's markup). With
+//! `waiting` it shows a progress dialog begun with no heading whose work changes its heading and
+//! words and moves its bar without a measure, a stop press standing meanwhile, then measures it;
+//! `waiting-headed` begins with a heading.
 //!
 //! ```text
 //! update <folder> <signed file>
 //! update <log> tell
+//! update <log> choose installed|unsent|removal|ended
+//! update <log> waiting|waiting-headed
 //! ```
 
 use std::ffi::OsStr;
@@ -59,6 +68,16 @@ fn main() -> ExitCode {
     };
     if second == "tell" {
         return tell(&PathBuf::from(first));
+    }
+    if second == "choose" {
+        let case = arguments.next();
+        return choose(
+            &PathBuf::from(first),
+            case.as_deref().and_then(OsStr::to_str),
+        );
+    }
+    if second == "waiting" || second == "waiting-headed" {
+        return waiting(&PathBuf::from(first), second == "waiting-headed");
     }
     let folder = PathBuf::from(first);
     let signed = PathBuf::from(second);
@@ -184,9 +203,26 @@ fn watched(folder: &Path, me: &Path) -> bool {
         &format!("{acted:?}"),
     );
     held &= said(
-        "the started program's variable is gone before it acts on, and the added one stands",
-        heard == "gone press",
+        "the started program's variable and the one added beside it are taken before it acts on, the added one's value given",
+        heard == "gone press taken",
         &format!("{heard:?}"),
+    );
+    let bare = folder.join("act-bare.txt");
+    let _ = std::fs::remove_file(&bare);
+    let handed_none = processes::start_watched(
+        me,
+        &[OsStr::new("act"), bare.as_os_str()],
+        folder,
+        OsStr::new(STARTED),
+        &[],
+    )
+    .map(|watched| watched.first_act(Duration::from_secs(30)));
+    std::thread::sleep(Duration::from_secs(1));
+    let heard_bare = std::fs::read_to_string(&bare).unwrap_or_default();
+    held &= said(
+        "a watched start that hands nothing beside its event takes nothing and is given none",
+        handed_none == Ok(FirstAct::Acted) && heard_bare == "gone none taken",
+        &format!("{handed_none:?} {heard_bare:?}"),
     );
     let ended = start("exit7").map(|watched| watched.first_act(Duration::from_secs(30)));
     held &= said(
@@ -259,13 +295,23 @@ fn act(told: Option<PathBuf>) -> ExitCode {
     let Some(told) = told else {
         return ExitCode::from(2);
     };
-    let acted = processes::act_first(OsStr::new(STARTED));
+    let first = processes::act_first(OsStr::new(STARTED), &[OsStr::new(ALSO)]);
     let gone = std::env::var_os(STARTED).is_none();
-    let also = std::env::var_os(ALSO).unwrap_or_default();
+    let also = first
+        .taken
+        .first()
+        .cloned()
+        .flatten()
+        .unwrap_or_else(|| "none".into());
     let line = format!(
-        "{} {}",
-        if acted && gone { "gone" } else { "kept" },
-        also.to_string_lossy()
+        "{} {} {}",
+        if first.acted && gone { "gone" } else { "kept" },
+        also.to_string_lossy(),
+        if std::env::var_os(ALSO).is_some() {
+            "left"
+        } else {
+            "taken"
+        },
     );
     if std::fs::write(told, line).is_ok() {
         ExitCode::SUCCESS
@@ -357,9 +403,10 @@ fn doors(folder: &Path, me: &Path) -> bool {
 }
 
 /// The door's list, as Windows reads it from outside: her and the system alone, each allowed
-/// whole.
+/// whole. It is read through a handle on the pipe, as `Get-Acl` finds no pipe on Windows 11 26300.
 fn door_list(name_file: &Path) -> bool {
-    let pipe = std::fs::read_to_string(name_file).unwrap_or_default();
+    let path = std::fs::read_to_string(name_file).unwrap_or_default();
+    let pipe = path.rsplit('\\').next().unwrap_or_default().trim();
     // A read that comes back empty is made again a short while later, and what refused it kept.
     let mut entries = Vec::new();
     let mut refusal = String::new();
@@ -369,8 +416,16 @@ fn door_list(name_file: &Path) -> bool {
                 "-NoProfile",
                 "-Command",
                 &format!(
-                    "(Get-Acl -LiteralPath '{pipe}').Access | ForEach-Object {{ \
-                     $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + $_.FileSystemRights }}"
+                    "$c = New-Object -TypeName System.IO.Pipes.NamedPipeClientStream -ArgumentList '.', \
+                     '{pipe}', ([System.IO.Pipes.PipeAccessRights]::Read -bor \
+                     [System.IO.Pipes.PipeAccessRights]::ReadPermissions), \
+                     ([System.IO.Pipes.PipeOptions]::None), \
+                     ([System.Security.Principal.TokenImpersonationLevel]::Identification), \
+                     ([System.IO.HandleInheritability]::None); $c.Connect(2000); \
+                     $c.GetAccessControl().GetAccessRules($true, $false, \
+                     [System.Security.Principal.NTAccount]) | ForEach-Object {{ \
+                     $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + \
+                     [int]$_.PipeAccessRights }}; $c.Dispose()"
                 ),
             ])
             .output();
@@ -396,7 +451,8 @@ fn door_list(name_file: &Path) -> bool {
         entries.len() == 2
             && entries
                 .iter()
-                .all(|entry| entry.ends_with("|Allow|FullControl"))
+                // Every right on a pipe, as its whole mask: what the door's list grants.
+                .all(|entry| entry.ends_with("|Allow|2032127"))
             && entries
                 .iter()
                 .any(|entry| entry.starts_with("NT AUTHORITY\\SYSTEM|"))
@@ -559,13 +615,16 @@ fn waited(me: &Path) -> bool {
 /// The dialog shown until she presses its one press: how long it stood is written to `log` when it
 /// closes, so the hand's press after its wait reads as a stand of at least that wait.
 fn tell(log: &Path) -> ExitCode {
+    let Ok(press) = dialog::PressWords::new("OK") else {
+        return ExitCode::FAILURE;
+    };
     let began = std::time::Instant::now();
     let told = dialog::tell(&dialog::Told {
         title: "Update example",
         instruction: Some("The update is ready"),
         words: "It takes its place when you next start the program.",
         tone: dialog::Tone::Information,
-        press: dialog::Press::Ok,
+        press,
     });
     let line = format!("told {told:?} after {} ms\n", began.elapsed().as_millis());
     if std::fs::write(log, line).is_ok() {
@@ -575,15 +634,173 @@ fn tell(log: &Path) -> ExitCode {
     }
 }
 
+/// Appends `line` to `log`.
+fn noted(log: &Path, line: &str) {
+    use std::io::Write as _;
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log)
+    {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// What each case's presses answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pressed {
+    Close,
+    Restart,
+    Cancel,
+    Install,
+    Remove,
+    StartAgain,
+}
+
+fn offer(words: &str, value: Pressed) -> Result<dialog::Offer<'_, Pressed>, dialog::NoWords> {
+    Ok(dialog::Offer {
+        words: dialog::PressWords::new(words)?,
+        value,
+    })
+}
+
+/// The case `case`'s choice, shown; her press written to `log`.
+fn choose(log: &Path, case: Option<&str>) -> ExitCode {
+    match choice_of(log, case) {
+        Ok(Some(choice)) => {
+            let chosen = dialog::choose(choice);
+            noted(
+                log,
+                &format!("chose {:?}, unshown {:?}", chosen.value, chosen.unshown),
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(None) => {
+            println!("usage: update <log> choose installed|unsent|removal|ended");
+            ExitCode::from(2)
+        }
+        Err(empty) => {
+            println!("NOT a choice made: {empty}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The case `case`'s choice, where there is such a case; its footer's link writes to `log`.
+fn choice_of(
+    log: &Path,
+    case: Option<&str>,
+) -> Result<Option<dialog::Choice<'static, Pressed, dialog::Set>>, dialog::NoWords> {
+    let link = |log: &Path| {
+        let log = log.to_owned();
+        move || noted(&log, "link pressed")
+    };
+    Ok(Some(match case {
+        Some("installed") => dialog::Choice::new(
+            "Example setup",
+            "Example 2.0 is installed. It opens the next time Example starts.",
+            offer("Close", Pressed::Close)?,
+        )
+        .tone(dialog::Tone::Information)
+        .foremost_before(offer("Restart Example", Pressed::Restart)?),
+        Some("unsent") => dialog::Choice::new(
+            "Example setup",
+            "These have not been sent yet, and would be set aside:\nGrace Njeri, 2 visits\n<a href=\"x\">Amina</a>, 1 sale\nInstalling now keeps them on this computer only.",
+            offer("Cancel", Pressed::Cancel)?,
+        )
+        .instruction("Some work has not been sent")
+        .tone(dialog::Tone::Warning)
+        .after(offer("Install anyway", Pressed::Install)?)
+        .foremost_unchanged(),
+        Some("removal") => dialog::Choice::new(
+            "Example removal",
+            "Work on this computer that has not been sent would be lost.",
+            offer("Cancel", Pressed::Cancel)?,
+        )
+        .tone(dialog::Tone::Warning)
+        .after(offer("Remove anyway", Pressed::Remove)?)
+        .foremost_unchanged(),
+        Some("ended") => dialog::Choice::new(
+            "Example",
+            "Example stopped because of a fault while the sale of <a href=\"x\">Amina</a> was open. What you had entered is kept.",
+            offer("Close", Pressed::Close)?,
+        )
+        .instruction("Example stopped")
+        .tone(dialog::Tone::Error)
+        .footer(dialog::Footer::new(
+            dialog::Tone::Information,
+            "What happened is written in a log.",
+            "Show the log",
+            link(log),
+        ))
+        .foremost_before(offer("Start Example again", Pressed::StartAgain)?),
+        _ => return Ok(None),
+    }))
+}
+
+/// A progress dialog whose work waits without a measure and may be stopped then, its heading and
+/// words changed, then measures its bar to its end; each change written to `log` as it is made.
+fn waiting(log: &Path, headed: bool) -> ExitCode {
+    let Ok(stop) = dialog::PressWords::new("Cancel") else {
+        return ExitCode::FAILURE;
+    };
+    let working = dialog::Working {
+        title: "Example setup",
+        instruction: headed.then_some("Preparing"),
+        words: "Example is getting ready to install.",
+        tone: dialog::Tone::Plain,
+    };
+    let began = std::time::Instant::now();
+    let at = || began.elapsed().as_millis();
+    let progressed = dialog::progress(&working, |progress| {
+        progress.set(200);
+        noted(log, &format!("{} ms measured 200", at()));
+        std::thread::sleep(Duration::from_secs(8));
+        progress.unmeasured();
+        progress.stoppable(Some(stop));
+        progress.set_words(
+            "Waiting",
+            "Waiting for the update Example is preparing on this computer to finish.",
+        );
+        noted(
+            log,
+            &format!("{} ms unmeasured, stoppable, words Waiting", at()),
+        );
+        std::thread::sleep(Duration::from_secs(8));
+        noted(
+            log,
+            &format!("{} ms asked to stop {}", at(), progress.asked_to_stop()),
+        );
+        progress.stoppable(None);
+        progress.set_words("Installing", "Example is being installed.");
+        progress.set(500);
+        noted(log, &format!("{} ms measured 500, words Installing", at()));
+        std::thread::sleep(Duration::from_secs(4));
+        progress.set(1000);
+        noted(log, &format!("{} ms measured 1000", at()));
+        std::thread::sleep(Duration::from_secs(1));
+        progress.asked_to_stop()
+    });
+    noted(
+        log,
+        &format!(
+            "{} ms ended: asked to stop {}, unshown {:?}",
+            at(),
+            progressed.value,
+            progressed.unshown
+        ),
+    );
+    ExitCode::SUCCESS
+}
+
 fn shown() -> bool {
-    let told = dialog::Told {
+    let working = dialog::Working {
         title: "Update example",
         instruction: Some("Working"),
         words: "Three seconds of work, then the dialog closes.",
         tone: dialog::Tone::Plain,
-        press: dialog::Press::Close,
     };
-    let progressed = dialog::progress(&told, |progress| {
+    let progressed = dialog::progress(&working, |progress| {
         for step in 1..=30 {
             std::thread::sleep(Duration::from_millis(100));
             progress.set(step * 1000 / 30);

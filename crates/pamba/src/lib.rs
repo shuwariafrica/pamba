@@ -33,6 +33,7 @@
 #![forbid(unsafe_code)]
 
 mod attach;
+pub mod chart;
 mod child;
 mod files;
 mod flow;
@@ -47,6 +48,7 @@ mod pressed;
 mod program;
 mod received;
 mod run;
+pub mod table;
 mod voice;
 
 pub use attach::{Attachment, Kept, Media, Reopened, Unattached, Unkept};

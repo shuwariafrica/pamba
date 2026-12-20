@@ -15,7 +15,9 @@ struct NativeElementFactoryState {
 }
 
 pub(super) struct NativeVirtualItems {
-    _factory: IElementFactory,
+    /// An items repeater's element factory, kept for as long as the items are. A list view has
+    /// none: its own containers are filled through [`ListRows`].
+    _factory: Option<IElementFactory>,
     source: ComObject<NativeVirtualSource>,
     source_revision: Rc<Cell<u64>>,
     pub(super) shells: Rc<RealizedShells>,
@@ -46,11 +48,52 @@ impl NativeVirtualItems {
         repeater.SetItemTemplate(&factory)?;
         repeater.SetItemsSource(&source_interface)?;
         Ok(Self {
-            _factory: factory,
+            _factory: Some(factory),
             source,
             source_revision,
             shells,
         })
+    }
+
+    /// A list view's rows. Windows keeps its own containers, with the list's keys, choosing and
+    /// focus mark, and the [`ListRows`] returned fill each container it shows with the row's
+    /// realised shell.
+    pub(super) fn for_list(
+        list: &native::ListView,
+        collection: ObjectId,
+        keys: &Arc<Vec<u64>>,
+        source_revision: u64,
+        queue: Rc<NativeEventQueue>,
+    ) -> Result<(Self, ListRows), windows_core::Error> {
+        let shells = Rc::new(RealizedShells::default());
+        let source_revision = Rc::new(Cell::new(source_revision));
+        let source = ComObject::new(NativeVirtualSource::new(Arc::clone(keys))?);
+        let rows = ListRows {
+            factory: NativeElementFactoryState {
+                collection,
+                queue,
+                source: source.clone(),
+                source_revision: Rc::clone(&source_revision),
+                shells: Rc::clone(&shells),
+            },
+            filled: RefCell::default(),
+            shown: RefCell::default(),
+            rows: RefCell::default(),
+        };
+        let source_interface: IObservableVector<IInspectable> = source.to_interface();
+        list.cast::<native::IDependencyObject>()?.SetValue(
+            &native::ItemsControl::ItemsSourceProperty()?,
+            &source_interface.cast::<IInspectable>()?,
+        )?;
+        Ok((
+            Self {
+                _factory: None,
+                source,
+                source_revision,
+                shells,
+            },
+            rows,
+        ))
     }
 
     pub(super) fn reset(
@@ -693,6 +736,114 @@ impl NativeElementFactoryState {
             source_revision: self.source_revision.get(),
         });
         Ok(())
+    }
+}
+
+/// What fills a list view's containers with the rows its source builds: each container Windows
+/// shows a row in holds the row's realised shell, as an items repeater's element does.
+pub(super) struct ListRows {
+    factory: NativeElementFactoryState,
+    /// The shell each container holds, by the container's COM identity.
+    filled: RefCell<HashMap<usize, native::UIElement>>,
+    /// The container each realised shell stands in, which takes its row's name.
+    shown: RefCell<HashMap<RealizedContainer, items::DependencyObject>>,
+    /// The shell each row's view is realised in, by the view's object.
+    rows: RefCell<HashMap<ObjectId, RealizedContainer>>,
+}
+
+impl ListRows {
+    /// A container given a row shows the row's shell, realised now; one given back for reuse, or
+    /// given another row, first gives back the shell it held.
+    pub(super) fn changing(
+        &self,
+        args: &items::ContainerContentChangingEventArgs,
+    ) -> windows_core::Result<()> {
+        let container = args.ItemContainer()?;
+        let identity = com_identity(&container)?;
+        self.give_back(identity)?;
+        if args.InRecycleQueue()? {
+            return containers::show_content(&container.cast()?, None);
+        }
+        let token = args
+            .Item()?
+            .cast::<windows_reference::IReference<u64>>()?
+            .Value()?;
+        let index = self.factory.source.position(token).ok_or_else(|| {
+            windows_core::Error::new(native::E_FAIL, "list view was given an unknown row")
+        })?;
+        let (realized, shell) = self.factory.shells.take()?;
+        containers::show_content(&container.cast()?, Some(&shell.cast()?))?;
+        self.filled.borrow_mut().insert(identity, shell);
+        self.shown.borrow_mut().insert(realized, container.cast()?);
+        self.factory
+            .queue
+            .queue_realization(RealizationRequest::RealizeKey {
+                collection: self.factory.collection,
+                container: realized,
+                index,
+                token,
+            });
+        self.factory.queue.realize_now();
+        Ok(())
+    }
+
+    fn give_back(&self, identity: usize) -> windows_core::Result<()> {
+        let Some(shell) = self.filled.borrow_mut().remove(&identity) else {
+            return Ok(());
+        };
+        let realized = self.factory.shells.recycle(&shell)?.ok_or_else(|| {
+            windows_core::Error::new(native::E_FAIL, "list view gave back an unknown row")
+        })?;
+        if let Some(container) = self.shown.borrow_mut().remove(&realized) {
+            items::AutomationProperties::SetName(&container, &HSTRING::new())?;
+        }
+        self.factory
+            .queue
+            .queue_realization(RealizationRequest::Recycle {
+                collection: self.factory.collection,
+                container: realized,
+                source_revision: self.factory.source_revision.get(),
+            });
+        Ok(())
+    }
+
+    /// The row `row` is realised in the shell `realized` as `view`: the container that shows it
+    /// takes the view's name, as a screen reader would otherwise say the token the list holds.
+    pub(super) fn shows(
+        &self,
+        realized: RealizedContainer,
+        row: ObjectId,
+        view: &native::UIElement,
+    ) -> windows_core::Result<()> {
+        self.rows.borrow_mut().insert(row, realized);
+        self.name(realized, view)
+    }
+
+    /// The view of `row` has a new name, which the container that shows it takes.
+    pub(super) fn renamed(
+        &self,
+        row: ObjectId,
+        view: &native::UIElement,
+    ) -> windows_core::Result<()> {
+        let realized = self.rows.borrow().get(&row).copied();
+        realized.map_or(Ok(()), |realized| self.name(realized, view))
+    }
+
+    /// The view of `row` is no longer realised.
+    pub(super) fn hides(&self, row: ObjectId) {
+        self.rows.borrow_mut().remove(&row);
+    }
+
+    fn name(
+        &self,
+        realized: RealizedContainer,
+        view: &native::UIElement,
+    ) -> windows_core::Result<()> {
+        let Some(container) = self.shown.borrow().get(&realized).cloned() else {
+            return Ok(());
+        };
+        let name = items::AutomationProperties::GetName(&view.cast::<items::DependencyObject>()?)?;
+        items::AutomationProperties::SetName(&container, &name)
     }
 }
 

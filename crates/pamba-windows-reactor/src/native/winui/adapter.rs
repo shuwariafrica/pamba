@@ -46,6 +46,13 @@ impl SharedWinUiAdapter {
                     .borrow_mut()
                     .record_live_regions(&mut live_regions, *object, set, clear);
                 set_properties(state, *object, set, clear, initializing.remove(object))?;
+                if set
+                    .iter()
+                    .any(|property| property.id == PropertyId::AutomationName)
+                    || clear.contains(&PropertyId::AutomationName)
+                {
+                    state.borrow().rename_row(*object)?;
+                }
             } else {
                 state
                     .borrow_mut()
@@ -112,6 +119,18 @@ impl SharedWinUiAdapter {
 }
 
 impl WinUiAdapter {
+    /// The container that shows `object`, where it is a row a list's source built, takes its new
+    /// name.
+    fn rename_row(&self, object: ObjectId) -> Result<(), WinUiError> {
+        let Some((parent, RelationId::Items)) = self.owners.get(&object).copied() else {
+            return Ok(());
+        };
+        let Some(rows) = self.list_rows.get(&parent).and_then(|rows| rows.get()) else {
+            return Ok(());
+        };
+        Ok(rows.renamed(object, &self.ui_element(object)?)?)
+    }
+
     fn apply_mutation(
         &mut self,
         mutation: &Mutation,
@@ -173,20 +192,36 @@ impl WinUiAdapter {
                     if let Some(items) = self.virtual_items.get(object) {
                         items.reset(keys, *source_revision)?;
                     } else {
-                        let repeater = match self.handles.get(object) {
+                        let items = match self.handles.get(object) {
                             Some(Handle::Generated(GeneratedHandle::ItemsRepeater(repeater))) => {
-                                repeater.clone()
+                                NativeVirtualItems::new(
+                                    &repeater.clone(),
+                                    *object,
+                                    keys,
+                                    *source_revision,
+                                    Rc::clone(&self.event_queue),
+                                )?
+                            }
+                            Some(Handle::Generated(GeneratedHandle::ListView(list))) => {
+                                let slot = self
+                                    .list_rows
+                                    .get(object)
+                                    .ok_or(WinUiError::InvalidObject(*object))?;
+                                let (items, rows) = NativeVirtualItems::for_list(
+                                    &list.value,
+                                    *object,
+                                    keys,
+                                    *source_revision,
+                                    Rc::clone(&self.event_queue),
+                                )?;
+                                if slot.set(rows).is_err() {
+                                    return Err(WinUiError::InvalidObject(*object));
+                                }
+                                items
                             }
                             Some(_) => return Err(WinUiError::InvalidObject(*object)),
                             None => return Err(WinUiError::MissingObject(*object)),
                         };
-                        let items = NativeVirtualItems::new(
-                            &repeater,
-                            *object,
-                            keys,
-                            *source_revision,
-                            Rc::clone(&self.event_queue),
-                        )?;
                         self.virtual_items.insert(*object, items);
                     }
                 }
@@ -204,6 +239,9 @@ impl WinUiAdapter {
                         .ok_or(WinUiError::InvalidObject(*parent))?;
                     items.shells.set_content(*container, Some(&content))?;
                     self.owners.insert(*child, (*parent, *relation));
+                    if let Some(rows) = self.list_rows.get(parent).and_then(|rows| rows.get()) {
+                        rows.shows(*container, *child, &content)?;
+                    }
                 }
                 Mutation::Recycle {
                     parent,
@@ -217,6 +255,11 @@ impl WinUiAdapter {
                         .ok_or(WinUiError::InvalidObject(*parent))?;
                     items.shells.set_content(*container, None)?;
                     items.shells.acknowledge_recycle(*container)?;
+                    if let Some(child) = child
+                        && let Some(rows) = self.list_rows.get(parent).and_then(|rows| rows.get())
+                    {
+                        rows.hides(*child);
+                    }
                     if let Some(child) = child
                         && self
                             .owners

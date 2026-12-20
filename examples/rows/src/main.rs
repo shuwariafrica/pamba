@@ -3,7 +3,9 @@
 //! A pane of a width the program sets holds a heading, "Ways in", where the pane begins, and
 //! beneath it a row of eight acts, which start there too: Charge foremost, "Add a note",
 //! whose press opens and closes its form beneath the row, in place of a client's press, and asks
-//! the keyboard of the form as it opens, "Keep for later", whose press tells the program nothing,
+//! the keyboard of the form's field as it opens, Charge giving the accent up while the form stands
+//! open; Escape puts the form down and asks the keyboard back to "Add a note"; "Keep for later",
+//! whose press tells the program nothing,
 //! Discount with a place and a name of its own, and "Split payment", whose form the program never
 //! opens. The row's menu holds Void, a line and a Copy
 //! menu, and its mark has a place; Void can be dropped from it. The presses beneath the pane set
@@ -41,8 +43,9 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, Callback, StackPanel, Symbol, TextBlock, ThemeBrush, Thickness, View,
-        WindowPlacement, WindowVisuals, act, act_row, separator, submenu,
+        Border, Button, Callback, KeyEventInfo, StackPanel, Symbol, TextBlock, TextBox, ThemeBrush,
+        Thickness, View, VirtualKey, WindowPlacement, WindowVisuals, act, act_row, separator,
+        submenu,
     };
     use pamba_windows::{Fault, Messages, Nameable as _, Told, Window};
 
@@ -83,6 +86,7 @@ mod shown {
     /// The places the program asks the keyboard of.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     enum Place {
+        AddNote,
         Discount,
         Mark,
         Note,
@@ -100,6 +104,9 @@ mod shown {
     enum Message {
         Act(&'static str),
         Note,
+        /// Escape, heard by the window once every control inside has had its turn: an open note is
+        /// put down, and the keyboard asked back to "Add a note".
+        PutDown,
         Ask(Place),
         Told(Told),
         Unseen(&'static str),
@@ -129,6 +136,17 @@ mod shown {
                         ];
                     }
                     note
+                }
+                Message::PutDown => {
+                    if !self.note_open {
+                        return vec![Effect::Note("heard Escape: no note open".to_owned())];
+                    }
+                    self.note_open = false;
+                    return vec![
+                        Effect::Note("heard Escape: the note is put down".to_owned()),
+                        Effect::Note("ask AddNote".to_owned()),
+                        Effect::Focus(Place::AddNote),
+                    ];
                 }
                 Message::Ask(place) => {
                     return vec![Effect::Note(format!("ask {place:?}")), Effect::Focus(place)];
@@ -216,8 +234,10 @@ mod shown {
         } else {
             (1, 2)
         };
+        // The note's form, while it stands open, holds the window's foremost act, as a form's own
+        // press does: Charge is made anew as it gives the accent up and takes it back.
         let charge = act("Charge", messages.press(Message::Act("Charge")))
-            .foremost(!rows.has(Change::Plain));
+            .foremost(!rows.has(Change::Plain) && !rows.note_open);
         let charge = if rows.has(Change::Unsign) {
             charge
         } else {
@@ -233,7 +253,8 @@ mod shown {
             charge,
             act("Add a note", messages.press(Message::Note))
                 .sign(Symbol::Edit)
-                .open(rows.note_open),
+                .open(rows.note_open)
+                .named(Place::AddNote),
             // Its press tells the program nothing, so no drawing follows it.
             act("Keep for later", Callback::new(|()| {}))
                 .sign(Symbol::Save)
@@ -298,16 +319,20 @@ mod shown {
             .into()
     }
 
-    /// Beneath the row, the note's form while it stands open, which the press that opens it asks
-    /// the keyboard of, else a client's press, which the open form takes out.
+    /// Beneath the row, the note's form while it stands open, whose field the press that opens it
+    /// asks the keyboard of, else a client's press, which the open form takes out.
     fn beneath(rows: &Rows, messages: &Messages<Message>) -> View {
         if rows.note_open {
-            Border::new()
-                .is_tab_stop(true)
-                .automation_name("Note")
-                .padding(Thickness::uniform(8.0))
-                .content(TextBlock::new().text("A note for the sale"))
-                .named(Place::Note)
+            StackPanel::new()
+                .spacing(8.0)
+                .children((
+                    TextBox::new()
+                        .automation_name("Note")
+                        .placeholder_text("A note for the sale")
+                        .named(Place::Note),
+                    press("Keep the note", Message::Act("Keep the note"), messages),
+                ))
+                .into()
         } else {
             press("Check in, Grace Njeri", Message::Act("Check in"), messages)
         }
@@ -367,6 +392,9 @@ mod shown {
         ]);
         let content = Border::new()
             .padding(Thickness::uniform(16.0))
+            .on_key_down(messages.routed(|key: KeyEventInfo| {
+                (key.key == VirtualKey::ESCAPE).then_some(Message::PutDown)
+            }))
             .content(StackPanel::new().spacing(24.0).children((pane, presses)));
         Window::new(content)
             .on_told(messages.callback(Message::Told))
