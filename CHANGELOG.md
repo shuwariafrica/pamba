@@ -15,6 +15,11 @@ so. -->
 - `Footer` puts a link at a choice's foot whose press runs the program's act and leaves the
   dialog standing.
 - `Tone::Warning` shows Windows' warning sign.
+- `processes::forget_profiles_of(program)` deletes the bounded children's profiles of the program at
+  another path, refusing a path that names no file as `ForgetStep::Named`.
+- `processes::act_first(variable, also)` also takes each variable of `also` out of the environment,
+  and returns a `First` holding whether it acted and each of their values; it took `variable`
+  alone and returned `bool`.
 - `Progress::set_words(heading, words)` changes a progress dialog's heading and words while it
   stands, and `Progress::unmeasured()` shows its bar moving without a measure until the next
   `set`.

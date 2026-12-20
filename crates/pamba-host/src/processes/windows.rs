@@ -647,13 +647,29 @@ impl Container {
     }
 }
 
-pub(super) fn forget_profiles() -> Result<(), Unforgotten> {
-    let named = |error: io::Error| Unforgotten {
+fn unnamed(error: &io::Error) -> Unforgotten {
+    Unforgotten {
         step: ForgetStep::Named,
-        code: io_code(&error),
-    };
-    let program = std::fs::canonicalize(std::env::current_exe().map_err(named)?).map_err(named)?;
-    super::each_forgotten(|slot| forget(&container_name(&program, slot)))
+        code: io_code(error),
+    }
+}
+
+/// The names of the containers of the program at `program`, one to each slot, from its full path as
+/// its starts name them.
+fn profile_names(program: &Path) -> Result<Vec<String>, Unforgotten> {
+    let program = std::fs::canonicalize(program).map_err(|error| unnamed(&error))?;
+    Ok((0..super::MOST_CHILDREN)
+        .map(|slot| container_name(&program, slot))
+        .collect())
+}
+
+pub(super) fn forget_profiles_of(program: &Path) -> Result<(), Unforgotten> {
+    let names = profile_names(program)?;
+    super::each_forgotten(|slot| names.get(slot).map_or(Ok(()), |name| forget(name)))
+}
+
+pub(super) fn forget_profiles() -> Result<(), Unforgotten> {
+    forget_profiles_of(&std::env::current_exe().map_err(|error| unnamed(&error))?)
 }
 
 /// Deletes the profile of the container `name`, under the lock it is made under, so that no making
@@ -1917,27 +1933,41 @@ pub(super) fn start_watched(
     })
 }
 
-pub(super) fn act_first(variable: &OsStr) -> bool {
-    let Some(handle) = std::env::var_os(variable)
-        .and_then(|value| value.into_string().ok())
-        .and_then(|value| value.parse::<usize>().ok())
-        .filter(|value| *value != 0)
-    else {
-        return false;
-    };
+/// The value `variable` held, taken out of this program's environment.
+fn taken(variable: &OsStr) -> Option<OsString> {
+    let value = std::env::var_os(variable)?;
     let name = wide(variable);
     // SAFETY: the name is nul-ended and lives for the call; a null value takes the variable out.
     // Windows serialises its environment's reads and writes, so no other thread's read races it.
     let _ = unsafe { SetEnvironmentVariableW(name.as_ptr(), null()) };
+    Some(value)
+}
+
+pub(super) fn act_first(variable: &OsStr, also: &[&OsStr]) -> super::First {
+    let taken_also = also.iter().map(|name| taken(name)).collect();
+    let refused = super::First {
+        acted: false,
+        taken: taken_also,
+    };
+    let Some(handle) = taken(variable)
+        .and_then(|value| value.into_string().ok())
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value != 0)
+    else {
+        return refused;
+    };
     let event: Handle = ptr::without_provenance_mut(handle);
     // SAFETY: the value names the event the starter handed this program; a value that is no event
     // of this process's is refused by the call, and is then neither used again nor closed.
     if unsafe { SetEvent(event) } == 0 {
-        return false;
+        return refused;
     }
     // SAFETY: the event this process inherited, used by nothing else, let go once.
     let _ = unsafe { CloseHandle(event) };
-    true
+    super::First {
+        acted: true,
+        ..refused
+    }
 }
 
 pub(super) fn load_from_system_folder() -> Result<(), crate::Refused> {
@@ -1980,4 +2010,34 @@ pub(super) fn hand_foreground(number: u32) -> Result<(), crate::Refused> {
         return Err(crate::refused::windows::last());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::profile_names;
+    use crate::processes::ForgetStep;
+
+    #[test]
+    fn a_program_named_by_another_path_to_it_has_the_profiles_its_own_path_names() {
+        let own = std::env::current_exe().unwrap();
+        let folder = own.parent().unwrap();
+        let roundabout = folder
+            .join("..")
+            .join(folder.file_name().unwrap())
+            .join(own.file_name().unwrap());
+        let names = profile_names(&own).unwrap();
+        assert_eq!(names.len(), crate::processes::MOST_CHILDREN);
+        assert_eq!(profile_names(&roundabout).unwrap(), names);
+    }
+
+    #[test]
+    fn a_path_that_names_no_file_names_no_profile() {
+        let refused = profile_names(Path::new(r"C:\no such folder\no such program.exe"));
+        assert_eq!(
+            refused.map_err(|refused| refused.step),
+            Err(ForgetStep::Named)
+        );
+    }
 }

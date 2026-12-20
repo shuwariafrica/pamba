@@ -202,9 +202,26 @@ fn watched(folder: &Path, me: &Path) -> bool {
         &format!("{acted:?}"),
     );
     held &= said(
-        "the started program's variable is gone before it acts on, and the added one stands",
-        heard == "gone press",
+        "the started program's variable and the one added beside it are taken before it acts on, the added one's value given",
+        heard == "gone press taken",
         &format!("{heard:?}"),
+    );
+    let bare = folder.join("act-bare.txt");
+    let _ = std::fs::remove_file(&bare);
+    let handed_none = processes::start_watched(
+        me,
+        &[OsStr::new("act"), bare.as_os_str()],
+        folder,
+        OsStr::new(STARTED),
+        &[],
+    )
+    .map(|watched| watched.first_act(Duration::from_secs(30)));
+    std::thread::sleep(Duration::from_secs(1));
+    let heard_bare = std::fs::read_to_string(&bare).unwrap_or_default();
+    held &= said(
+        "a watched start that hands nothing beside its event takes nothing and is given none",
+        handed_none == Ok(FirstAct::Acted) && heard_bare == "gone none taken",
+        &format!("{handed_none:?} {heard_bare:?}"),
     );
     let ended = start("exit7").map(|watched| watched.first_act(Duration::from_secs(30)));
     held &= said(
@@ -277,13 +294,23 @@ fn act(told: Option<PathBuf>) -> ExitCode {
     let Some(told) = told else {
         return ExitCode::from(2);
     };
-    let acted = processes::act_first(OsStr::new(STARTED));
+    let first = processes::act_first(OsStr::new(STARTED), &[OsStr::new(ALSO)]);
     let gone = std::env::var_os(STARTED).is_none();
-    let also = std::env::var_os(ALSO).unwrap_or_default();
+    let also = first
+        .taken
+        .first()
+        .cloned()
+        .flatten()
+        .unwrap_or_else(|| "none".into());
     let line = format!(
-        "{} {}",
-        if acted && gone { "gone" } else { "kept" },
-        also.to_string_lossy()
+        "{} {} {}",
+        if first.acted && gone { "gone" } else { "kept" },
+        also.to_string_lossy(),
+        if std::env::var_os(ALSO).is_some() {
+            "left"
+        } else {
+            "taken"
+        },
     );
     if std::fs::write(told, line).is_ok() {
         ExitCode::SUCCESS
@@ -375,9 +402,10 @@ fn doors(folder: &Path, me: &Path) -> bool {
 }
 
 /// The door's list, as Windows reads it from outside: her and the system alone, each allowed
-/// whole.
+/// whole. It is read through a handle on the pipe, as `Get-Acl` finds no pipe on Windows 11 26300.
 fn door_list(name_file: &Path) -> bool {
-    let pipe = std::fs::read_to_string(name_file).unwrap_or_default();
+    let path = std::fs::read_to_string(name_file).unwrap_or_default();
+    let pipe = path.rsplit('\\').next().unwrap_or_default().trim();
     // A read that comes back empty is made again a short while later, and what refused it kept.
     let mut entries = Vec::new();
     let mut refusal = String::new();
@@ -387,8 +415,16 @@ fn door_list(name_file: &Path) -> bool {
                 "-NoProfile",
                 "-Command",
                 &format!(
-                    "(Get-Acl -LiteralPath '{pipe}').Access | ForEach-Object {{ \
-                     $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + $_.FileSystemRights }}"
+                    "$c = New-Object -TypeName System.IO.Pipes.NamedPipeClientStream -ArgumentList '.', \
+                     '{pipe}', ([System.IO.Pipes.PipeAccessRights]::Read -bor \
+                     [System.IO.Pipes.PipeAccessRights]::ReadPermissions), \
+                     ([System.IO.Pipes.PipeOptions]::None), \
+                     ([System.Security.Principal.TokenImpersonationLevel]::Identification), \
+                     ([System.IO.HandleInheritability]::None); $c.Connect(2000); \
+                     $c.GetAccessControl().GetAccessRules($true, $false, \
+                     [System.Security.Principal.NTAccount]) | ForEach-Object {{ \
+                     $_.IdentityReference.Value + '|' + $_.AccessControlType + '|' + \
+                     [int]$_.PipeAccessRights }}; $c.Dispose()"
                 ),
             ])
             .output();
@@ -414,7 +450,8 @@ fn door_list(name_file: &Path) -> bool {
         entries.len() == 2
             && entries
                 .iter()
-                .all(|entry| entry.ends_with("|Allow|FullControl"))
+                // Every right on a pipe, as its whole mask: what the door's list grants.
+                .all(|entry| entry.ends_with("|Allow|2032127"))
             && entries
                 .iter()
                 .any(|entry| entry.starts_with("NT AUTHORITY\\SYSTEM|"))
