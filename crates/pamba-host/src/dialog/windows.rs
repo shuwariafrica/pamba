@@ -49,8 +49,6 @@ const BS_PUSHBUTTON: u32 = 0;
 const BS_DEFPUSHBUTTON: u32 = 1;
 /// `winuser/mod.rs:5732`: `&` shows as written.
 const SS_NOPREFIX: u32 = 128;
-/// `winuser/mod.rs:5729`.
-const SS_ICON: u32 = 3;
 /// `winuser/mod.rs:5720`: a long word breaks where it must, as in an edit control.
 const SS_EDITCONTROL: u32 = 8192;
 /// `winuser/mod.rs:6560`.
@@ -83,6 +81,8 @@ const WH_MSGFILTER: i32 = -1;
 const MSGF_DIALOGBOX: i32 = 0;
 /// `winuser/mod.rs:6140`.
 const VK_CONTROL: i32 = 17;
+/// `winuser/mod.rs:6311`, as a key message's parameter carries it.
+const VK_TAB: usize = 9;
 /// `winuser/mod.rs:1807`.
 const CF_UNICODETEXT: u32 = 13;
 /// `winbase/mod.rs:1954`.
@@ -93,8 +93,40 @@ const WM_SETFONT: u32 = 48;
 const WM_SETICON: u32 = 128;
 /// `winuser/mod.rs:2180`.
 const DM_SETDEFID: u32 = 1025;
-/// `winuser/mod.rs:5789`.
-const STM_SETICON: u32 = 368;
+/// `winuser/mod.rs:6637`.
+const WM_PAINT: u32 = 15;
+/// `winuser/mod.rs:6464`.
+const WM_ACTIVATE: u32 = 6;
+/// `winuser/mod.rs:6678`.
+const WM_SETFOCUS: u32 = 7;
+/// `winuser/mod.rs:6501`.
+const WM_DESTROY: u32 = 2;
+/// `winuser/mod.rs:6346`.
+const WA_INACTIVE: usize = 0;
+/// `winuser/mod.rs:2138`.
+const DI_NORMAL: u32 = 3;
+/// `winuser/mod.rs:2437`.
+const EVENT_OBJECT_LIVEREGIONCHANGED: u32 = 32793;
+/// `winuser/mod.rs:4290`.
+const OBJID_CLIENT: i32 = -4;
+/// `winuser/mod.rs:1816`.
+const CHILDID_SELF: i32 = 0;
+/// `objbase/mod.rs:86`.
+const COINIT_APARTMENTTHREADED: u32 = 2;
+/// `wtypesbase/mod.rs:60`.
+const CLSCTX_INPROC_SERVER: u32 = 1;
+/// `winerror/mod.rs:6146`: COM already started on this thread in another apartment, which serves.
+const RPC_E_CHANGED_MODE: i32 = 0x8001_0106_u32.cast_signed();
+/// `wtypes/mod.rs:320`.
+const VT_I4: u16 = 3;
+/// `uiautomationcore/mod.rs:107`: a change said once the reader is free, never cutting it off.
+const POLITE: u32 = 1;
+/// `CLSID_AccPropServices`, `oleacc/mod.rs:44`.
+static PROPERTY_SERVICES: Guid = Guid::of(0xb5f8_350b_0548_48b1_a6ee_88bd_00b4_a5e7);
+/// `IID_IAccPropServices`, `oleacc/mod.rs:67`.
+static IPROPERTY_SERVICES: Guid = Guid::of(0x6e26_e776_04f0_495d_80e4_3330_352e_3169);
+/// `LiveSetting_Property_GUID`, `uiautomationcoreapi/mod.rs:383`.
+static LIVE_SETTING: Guid = Guid::of(0xc12b_cd8e_2a8e_4950_8ae7_3625_111d_58eb);
 /// `winuser/mod.rs:5535`.
 const SPI_GETNONCLIENTMETRICS: u32 = 41;
 /// `winuser/mod.rs:2718`.
@@ -258,6 +290,172 @@ struct Template {
     cy: i16,
 }
 
+/// `PAINTSTRUCT` (`winuser/mod.rs:4342`).
+#[repr(C)]
+struct Paint {
+    context: Handle,
+    erase: i32,
+    area: Rect,
+    restore: i32,
+    including: i32,
+    reserved: [u8; 32],
+}
+
+/// A GUID as Windows lays one out.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Guid {
+    data1: u32,
+    data2: u16,
+    data3: u16,
+    data4: [u8; 8],
+}
+
+impl Guid {
+    const fn of(value: u128) -> Self {
+        let b = value.to_be_bytes();
+        Self {
+            data1: u32::from_be_bytes([b[0], b[1], b[2], b[3]]),
+            data2: u16::from_be_bytes([b[4], b[5]]),
+            data3: u16::from_be_bytes([b[6], b[7]]),
+            data4: [b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]],
+        }
+    }
+}
+
+/// `VARIANT` (`oaidl/mod.rs`) holding a `VT_I4`: its type, three reserved words, then the union,
+/// whose first four bytes are the number, sized and aligned as the 64-bit union is.
+#[repr(C)]
+struct Variant {
+    kind: u16,
+    reserved: [u16; 3],
+    value: u64,
+    rest: u64,
+}
+
+/// `IAccPropServices`' table (`windows`' `oleacc/mod.rs:304`), after `IUnknown`'s; a method this
+/// dialog never calls is a word.
+#[repr(C)]
+struct PropertyServicesTable {
+    query_interface: usize,
+    add_ref: usize,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+    set_prop_value: usize,
+    set_prop_server: usize,
+    clear_props: usize,
+    set_hwnd_prop: unsafe extern "system" fn(*mut c_void, Window, u32, u32, Guid, Variant) -> i32,
+    set_hwnd_prop_str: usize,
+    set_hwnd_prop_server: usize,
+    clear_hwnd_props:
+        unsafe extern "system" fn(*mut c_void, Window, u32, u32, *const Guid, i32) -> i32,
+}
+
+/// `CoInitializeEx` (`combaseapi/mod.rs:71`).
+type InitializeEx = unsafe extern "system" fn(*mut c_void, u32) -> i32;
+/// `CoCreateInstance` (`combaseapi/mod.rs:16`).
+type CreateInstance =
+    unsafe extern "system" fn(*const Guid, *mut c_void, u32, *const Guid, *mut *mut c_void) -> i32;
+/// `CoUninitialize` (`combaseapi/mod.rs:122`).
+type Uninitialize = unsafe extern "system" fn();
+
+/// Windows' accessibility service, which marks the progress dialog's words as a polite live
+/// region, with COM started on the dialog's thread while it is held. A dialog shown where the
+/// service cannot be had is shown all the same, its changes unsaid.
+struct Annotations {
+    services: *mut *const PropertyServicesTable,
+    uninitialize: Option<Uninitialize>,
+    _ole32: Library,
+}
+
+impl Annotations {
+    fn started() -> Option<Self> {
+        let ole32 = Library::system("ole32.dll")?;
+        // SAFETY: each type is the one its declaration, cited at the type, states.
+        let (initialize, create, uninitialize) = unsafe {
+            (
+                found::<InitializeEx>(&ole32, c"CoInitializeEx").ok()?,
+                found::<CreateInstance>(&ole32, c"CoCreateInstance").ok()?,
+                found::<Uninitialize>(&ole32, c"CoUninitialize").ok()?,
+            )
+        };
+        // SAFETY: no reserved pointer; COM is stopped on drop only where this call started it.
+        let started = unsafe { initialize(null_mut(), COINIT_APARTMENTTHREADED) };
+        if started < 0 && started != RPC_E_CHANGED_MODE {
+            return None;
+        }
+        let uninitialize = (started >= 0).then_some(uninitialize);
+        let mut services = null_mut();
+        // SAFETY: the identifiers live for the call, which writes an interface it made.
+        let made = unsafe {
+            create(
+                &raw const PROPERTY_SERVICES,
+                null_mut(),
+                CLSCTX_INPROC_SERVER,
+                &raw const IPROPERTY_SERVICES,
+                &raw mut services,
+            )
+        };
+        let annotations = Self {
+            services: services.cast(),
+            uninitialize,
+            _ole32: ole32,
+        };
+        (made >= 0 && !services.is_null()).then_some(annotations)
+    }
+
+    fn table(&self) -> &PropertyServicesTable {
+        // SAFETY: the object is live while this holds its reference; its first word is its table.
+        unsafe { &**self.services }
+    }
+
+    /// Marks `words` as a polite live region, whose changes a screen reader says once it is free.
+    fn live(&self, words: Window) {
+        let polite = Variant {
+            kind: VT_I4,
+            reserved: [0; 3],
+            value: u64::from(POLITE),
+            rest: 0,
+        };
+        // SAFETY: a live window of this dialog; the identifier and the value are passed by value.
+        unsafe {
+            (self.table().set_hwnd_prop)(
+                self.services.cast(),
+                words,
+                OBJID_CLIENT.cast_unsigned(),
+                CHILDID_SELF.cast_unsigned(),
+                LIVE_SETTING,
+                polite,
+            )
+        };
+    }
+
+    /// Takes the mark off `words` before its window goes, as the service asks of its callers.
+    fn cleared(&self, words: Window) {
+        // SAFETY: the window is still live; one identifier, living for the call.
+        unsafe {
+            (self.table().clear_hwnd_props)(
+                self.services.cast(),
+                words,
+                OBJID_CLIENT.cast_unsigned(),
+                CHILDID_SELF.cast_unsigned(),
+                &raw const LIVE_SETTING,
+                1,
+            )
+        };
+    }
+}
+
+impl Drop for Annotations {
+    fn drop(&mut self) {
+        // SAFETY: the reference `started` was given, let go once.
+        unsafe { (self.table().release)(self.services.cast()) };
+        if let Some(uninitialize) = self.uninitialize {
+            // SAFETY: COM was started on this thread by `started`, and is stopped once.
+            unsafe { uninitialize() };
+        }
+    }
+}
+
 /// `DLGPROC` (`winuser/mod.rs:2163`).
 type DialogProc = unsafe extern "system" fn(Window, u32, usize, isize) -> isize;
 
@@ -318,6 +516,17 @@ struct Calls {
     draw_text: unsafe extern "system" fn(Handle, *const u16, i32, *mut Rect, u32) -> i32,
     /// `winuser/mod.rs:1191`.
     set_focus: unsafe extern "system" fn(Window) -> Window,
+    /// `winuser/mod.rs:502`.
+    foreground: unsafe extern "system" fn() -> Window,
+    /// `winuser/mod.rs:41`.
+    begin_paint: unsafe extern "system" fn(Window, *mut Paint) -> Handle,
+    /// `winuser/mod.rs:319`.
+    end_paint: unsafe extern "system" fn(Window, *const Paint) -> i32,
+    /// `winuser/mod.rs:289`.
+    draw_icon:
+        unsafe extern "system" fn(Handle, i32, i32, Handle, i32, i32, u32, Handle, u32) -> i32,
+    /// `winuser/mod.rs:978`.
+    notify_event: unsafe extern "system" fn(u32, Window, i32, i32),
     /// `winuser/mod.rs:1252`.
     thread_dpi_awareness: unsafe extern "system" fn(isize) -> isize,
     /// `winuser/mod.rs:10`.
@@ -431,6 +640,11 @@ impl Calls {
                 release_dc: found(&user, c"ReleaseDC")?,
                 draw_text: found(&user, c"DrawTextW")?,
                 set_focus: found(&user, c"SetFocus")?,
+                foreground: found(&user, c"GetForegroundWindow")?,
+                begin_paint: found(&user, c"BeginPaint")?,
+                end_paint: found(&user, c"EndPaint")?,
+                draw_icon: found(&user, c"DrawIconEx")?,
+                notify_event: found(&user, c"NotifyWinEvent")?,
                 thread_dpi_awareness: found(&user, c"SetThreadDpiAwarenessContext")?,
                 adjust_for_dpi: found(&user, c"AdjustWindowRectExForDpi")?,
                 metrics_for_dpi: found(&user, c"GetSystemMetricsForDpi")?,
@@ -507,38 +721,49 @@ struct FooterShown<'a> {
     act: RefCell<&'a mut (dyn FnMut() + 'a)>,
 }
 
+/// A sign the dialog paints itself, at its place and size: no window, so no screen reader meets it
+/// apart from the words beside it, and the keyboard never rests on it.
+#[derive(Clone, Copy)]
+struct Sign {
+    at: (i32, i32),
+    size: i32,
+    icon: Handle,
+}
+
 /// The dialog's controls, and what they are drawn with at its present scale.
 struct Drawn {
-    sign: Window,
     heading: Window,
     words: Window,
     bar: Window,
     presses: Vec<Window>,
     stop: Window,
-    footer_sign: Window,
     link: Window,
+    /// The heading's sign, then the footer's, where their tones show one.
+    signs: Vec<Sign>,
     fonts: Vec<Handle>,
     icons: Vec<Handle>,
     /// The stop press's words now shown, and whether the bar moves without a measure.
     stop_words: Option<String>,
     moving: bool,
+    /// Whether the stop press stands to be answered: shown, and not yet asked.
+    standing: bool,
 }
 
 impl Default for Drawn {
     fn default() -> Self {
         Self {
-            sign: null_mut(),
             heading: null_mut(),
             words: null_mut(),
             bar: null_mut(),
             presses: Vec::new(),
             stop: null_mut(),
-            footer_sign: null_mut(),
             link: null_mut(),
+            signs: Vec::new(),
             fonts: Vec::new(),
             icons: Vec::new(),
             stop_words: None,
             moving: false,
+            standing: false,
         }
     }
 }
@@ -547,7 +772,11 @@ impl Default for Drawn {
 struct Live<'a, 's> {
     calls: &'a Calls,
     shown: &'a Shown<'s>,
+    /// A progress dialog's, where Windows' accessibility service could be had.
+    annotations: Option<Annotations>,
     drawn: RefCell<Drawn>,
+    /// The dialog's window, from its first message.
+    dialog: Cell<Window>,
     placed: Cell<bool>,
     panicked: Cell<Option<Box<dyn Any + Send>>>,
 }
@@ -628,9 +857,11 @@ impl Live<'_, '_> {
         let mut drawn = self.drawn.borrow_mut();
         let empty = text("");
         let words = SS_NOPREFIX | SS_EDITCONTROL | WS_VISIBLE;
-        drawn.sign = self.child(dialog, "STATIC", &empty, SS_ICON | WS_VISIBLE, 0);
         drawn.heading = self.child(dialog, "STATIC", &empty, words, 0);
         drawn.words = self.child(dialog, "STATIC", &empty, words, 0);
+        if let Some(annotations) = &self.annotations {
+            annotations.live(drawn.words);
+        }
         if self.shown.progress.is_some() {
             drawn.bar = self.child(dialog, "msctls_progress32", &empty, WS_VISIBLE, 0);
             self.send(drawn.bar, PBM_SETRANGE32, 0, 1000);
@@ -654,7 +885,6 @@ impl Live<'_, '_> {
             drawn.presses.push(press);
         }
         if let Some(footer) = &self.shown.footer {
-            drawn.footer_sign = self.child(dialog, "STATIC", &empty, SS_ICON | WS_VISIBLE, 0);
             let style = WS_TABSTOP | WS_VISIBLE;
             drawn.link = self.child(dialog, "SysLink", &footer.markup, style, LINK);
         }
@@ -795,8 +1025,6 @@ impl Live<'_, '_> {
         let words_height = tall(message, &words);
         let drawn = self.drawn.borrow();
         let mut y = pad;
-        self.place(drawn.sign, (pad, pad), (big, big), message);
-        self.send(drawn.sign, STM_SETICON, sign.expose_provenance(), 0);
         self.place(
             drawn.heading,
             (text_x, y),
@@ -829,9 +1057,9 @@ impl Live<'_, '_> {
         let (client_width, row_bottom) =
             self.place_row(dialog, &drawn, message, dpi, y, text_x + text_width + pad);
         y = row_bottom;
+        let footer_at = (pad, y);
         if !drawn.link.is_null() {
-            let footer = (footer_sign, small, line);
-            y = self.place_footer(&drawn, message, dpi, footer, (client_width, y));
+            y = self.place_footer(&drawn, message, dpi, (small, line), (client_width, y));
         }
         let client_height = y + pad - gap;
         self.send(dialog, WM_SETICON, ICON_SMALL, handle_parameter(title_sign));
@@ -841,6 +1069,11 @@ impl Live<'_, '_> {
         let mut drawn = self.drawn.borrow_mut();
         let old_fonts = std::mem::replace(&mut drawn.fonts, vec![message, heading_font]);
         let old_icons = std::mem::replace(&mut drawn.icons, icons);
+        drawn.signs = [(sign, (pad, pad), big), (footer_sign, footer_at, small)]
+            .into_iter()
+            .filter(|(icon, _, _)| !icon.is_null())
+            .map(|(icon, at, size)| Sign { at, size, icon })
+            .collect();
         drop(drawn);
         self.let_go(old_fonts, old_icons);
         self.placed_at(dialog, dpi, (client_width, client_height), at);
@@ -901,19 +1134,19 @@ impl Live<'_, '_> {
         (client_width, y + press_height + gap)
     }
 
-    /// Places the footer's sign and link at `at`'s height in a client `at.0` wide; gives the
-    /// footer's bottom with its gap. `footer` is the sign, its size and a line's height.
+    /// Places the footer's link at `at`'s height in a client `at.0` wide, beside room for its sign;
+    /// gives the footer's bottom with its gap. `footer` is the sign's size and a line's height.
     fn place_footer(
         &self,
         drawn: &Drawn,
         message: Handle,
         dpi: u32,
-        footer: (Handle, i32, i32),
+        footer: (i32, i32),
         at: (i32, i32),
     ) -> i32 {
         let s = |pixels| Self::scaled(dpi, pixels);
         let (pad, gap) = (s(16), s(10));
-        let (sign, small, line) = footer;
+        let (small, line) = footer;
         let (client_width, y) = at;
         let link_x = pad + small + s(8);
         let link_width = client_width - link_x - pad;
@@ -924,8 +1157,6 @@ impl Live<'_, '_> {
             0,
         );
         let link_height = i32::try_from(ideal).unwrap_or(line).max(line);
-        self.place(drawn.footer_sign, (pad, y), (small, small), message);
-        self.send(drawn.footer_sign, STM_SETICON, sign.expose_provenance(), 0);
         self.place(drawn.link, (link_x, y), (link_width, link_height), message);
         y + link_height.max(small) + gap
     }
@@ -990,6 +1221,7 @@ impl Live<'_, '_> {
             Ok(mut held) => held.take(),
             Err(poisoned) => poisoned.into_inner().take(),
         };
+        let worded = words.is_some();
         if let Some((heading, words)) = words {
             *self.shown.heading.borrow_mut() = text(&heading);
             *self.shown.words.borrow_mut() = text(&words);
@@ -1000,66 +1232,156 @@ impl Live<'_, '_> {
             Ok(held) => held.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         };
-        let mut drawn = self.drawn.borrow_mut();
-        if stop != drawn.stop_words {
+        let measured = progress.measured.load(Ordering::Relaxed);
+        let stoppable = stop.is_some() && !progress.asked_to_stop.load(Ordering::Relaxed);
+        // Hiding or disabling the press that holds the keyboard sends the dialog its messages
+        // before the call returns, and each of them reads what is drawn: the state is written,
+        // and let go, before any call is made.
+        let (press, bar, words, shifted, flipped, moved) = {
+            let mut drawn = self.drawn.borrow_mut();
+            let shifted = stop != drawn.stop_words;
+            if shifted {
+                drawn.stop_words.clone_from(&stop);
+            }
+            let flipped = measured == drawn.moving;
+            drawn.moving = !measured;
+            let moved = stoppable != drawn.standing;
+            drawn.standing = stoppable;
+            (drawn.stop, drawn.bar, drawn.words, shifted, flipped, moved)
+        };
+        // SAFETY: a call that takes nothing.
+        let foreground = unsafe { (self.calls.foreground)() } == dialog;
+        // The keyboard leaves a press before the press goes, so it never rests on one hidden or
+        // dead. Behind another window, it is placed when she comes back to the dialog.
+        if moved && !stoppable && foreground {
+            self.hold(dialog);
+        }
+        if shifted {
             if let Some(words) = &stop {
                 let words = button_text(words);
                 // SAFETY: the stop press is live; the words are nul-ended and live for the call.
-                unsafe { (self.calls.set_text)(drawn.stop, words.as_ptr()) };
+                unsafe { (self.calls.set_text)(press, words.as_ptr()) };
             }
             let show = if stop.is_some() { SW_SHOW } else { SW_HIDE };
             // SAFETY: the stop press is live: it stands only while she may ask the work to stop.
-            unsafe { (self.calls.show_window)(drawn.stop, show) };
-            drawn.stop_words = stop;
+            unsafe { (self.calls.show_window)(press, show) };
             again = true;
         }
-        let measured = progress.measured.load(Ordering::Relaxed);
-        if measured == drawn.moving {
+        // SAFETY: the stop press is live.
+        unsafe { (self.calls.enable)(press, i32::from(stoppable)) };
+        if flipped {
             // SAFETY: the bar is live.
-            let style = unsafe { (self.calls.get_long)(drawn.bar, GWL_STYLE) };
+            let style = unsafe { (self.calls.get_long)(bar, GWL_STYLE) };
             if measured {
-                self.send(drawn.bar, PBM_SETMARQUEE, 0, 0);
+                self.send(bar, PBM_SETMARQUEE, 0, 0);
                 // SAFETY: as above.
-                unsafe { (self.calls.set_long)(drawn.bar, GWL_STYLE, style & !PBS_MARQUEE) };
-                self.send(drawn.bar, PBM_SETRANGE32, 0, 1000);
+                unsafe { (self.calls.set_long)(bar, GWL_STYLE, style & !PBS_MARQUEE) };
+                self.send(bar, PBM_SETRANGE32, 0, 1000);
             } else {
                 // SAFETY: as above.
-                unsafe { (self.calls.set_long)(drawn.bar, GWL_STYLE, style | PBS_MARQUEE) };
-                self.send(drawn.bar, PBM_SETMARQUEE, 1, 30);
+                unsafe { (self.calls.set_long)(bar, GWL_STYLE, style | PBS_MARQUEE) };
+                self.send(bar, PBM_SETMARQUEE, 1, 30);
             }
-            drawn.moving = !measured;
         }
         if measured {
             let thousandths = progress.thousandths.load(Ordering::Relaxed);
             self.send(
-                drawn.bar,
+                bar,
                 PBM_SETPOS,
                 usize::try_from(thousandths).unwrap_or(0),
                 0,
             );
         }
-        let stoppable =
-            drawn.stop_words.is_some() && !progress.asked_to_stop.load(Ordering::Relaxed);
-        // SAFETY: the stop press is live.
-        unsafe { (self.calls.enable)(drawn.stop, i32::from(stoppable)) };
-        drop(drawn);
         if again {
             self.lay_out(dialog, None);
+        }
+        if moved && stoppable && foreground {
+            self.hold(dialog);
+        }
+        if worded && self.annotations.is_some() {
+            // SAFETY: the words' static is live, and marked as a live region.
+            unsafe {
+                (self.calls.notify_event)(
+                    EVENT_OBJECT_LIVEREGIONCHANGED,
+                    words,
+                    OBJID_CLIENT,
+                    CHILDID_SELF,
+                );
+            }
         }
         progress.ended.load(Ordering::Acquire)
     }
 
+    /// Where the keyboard rests in a progress dialog: on its stop press while one stands, which
+    /// Enter and Escape both answer, else on the dialog itself; never on its words, its bar, or
+    /// outside it.
+    fn hold(&self, dialog: Window) {
+        if self.shown.progress.is_none() {
+            return;
+        }
+        let (stop, standing) = {
+            let drawn = self.drawn.borrow();
+            (drawn.stop, drawn.standing)
+        };
+        if standing {
+            self.send(dialog, DM_SETDEFID, IDCANCEL, 0);
+            // SAFETY: the stop press is live, shown and enabled.
+            unsafe { (self.calls.set_focus)(stop) };
+        } else {
+            // SAFETY: the dialog is live.
+            unsafe { (self.calls.set_focus)(dialog) };
+        }
+    }
+
+    /// Draws the signs at their places.
+    fn painted(&self, dialog: Window) {
+        // SAFETY: zero is a valid value of every field; the call fills it.
+        let mut paint: Paint = unsafe { std::mem::zeroed() };
+        // SAFETY: the dialog is live and asks to be painted; the structure lives for both calls.
+        unsafe {
+            let context = (self.calls.begin_paint)(dialog, &raw mut paint);
+            if !context.is_null() {
+                for sign in &self.drawn.borrow().signs {
+                    (self.calls.draw_icon)(
+                        context,
+                        sign.at.0,
+                        sign.at.1,
+                        sign.icon,
+                        sign.size,
+                        sign.size,
+                        0,
+                        null_mut(),
+                        DI_NORMAL,
+                    );
+                }
+            }
+            (self.calls.end_paint)(dialog, &raw const paint);
+        }
+    }
+
     /// Her stop press, Escape or the close box, in a progress dialog: the work is asked to stop
     /// where it may be, and the dialog stays until the work ends.
-    fn asked_to_stop(&self) {
+    fn asked_to_stop(&self, dialog: Window) {
         let Some(progress) = self.shown.progress else {
             return;
         };
-        let drawn = self.drawn.borrow();
-        if drawn.stop_words.is_some() {
+        let (press, shown) = {
+            let mut drawn = self.drawn.borrow_mut();
+            let shown = drawn.stop_words.is_some();
+            if shown {
+                drawn.standing = false;
+            }
+            (drawn.stop, shown)
+        };
+        if shown {
             progress.asked_to_stop.store(true, Ordering::Relaxed);
+            // The press she answered no longer stands: the keyboard goes to the dialog first.
+            // SAFETY: a call that takes nothing.
+            if unsafe { (self.calls.foreground)() } == dialog {
+                self.hold(dialog);
+            }
             // SAFETY: the stop press is live.
-            unsafe { (self.calls.enable)(drawn.stop, 0) };
+            unsafe { (self.calls.enable)(press, 0) };
         }
     }
 
@@ -1130,7 +1452,7 @@ impl Live<'_, '_> {
                 let answer = w & 0xFFFF;
                 if self.shown.progress.is_some() {
                     if answer == IDCANCEL {
-                        self.asked_to_stop();
+                        self.asked_to_stop(dialog);
                     }
                 } else if answer == IDCANCEL
                     || self.shown.presses.iter().any(|(each, _)| *each == answer)
@@ -1141,7 +1463,7 @@ impl Live<'_, '_> {
             }
             WM_CLOSE => {
                 if self.shown.progress.is_some() {
-                    self.asked_to_stop();
+                    self.asked_to_stop(dialog);
                 } else {
                     self.end(dialog, IDCANCEL);
                 }
@@ -1183,12 +1505,10 @@ impl Live<'_, '_> {
                 let controls: Vec<Window> = {
                     let drawn = self.drawn.borrow();
                     [
-                        drawn.sign,
                         drawn.heading,
                         drawn.words,
                         drawn.bar,
                         drawn.stop,
-                        drawn.footer_sign,
                         drawn.link,
                     ]
                     .into_iter()
@@ -1200,11 +1520,42 @@ impl Live<'_, '_> {
                 }
                 false
             }
+            WM_PAINT => {
+                self.painted(dialog);
+                true
+            }
+            // The dialog manager would give the keyboard back to where it last stood or to the
+            // first control, a hidden press or the words among them: a progress dialog places it.
+            WM_ACTIVATE if self.shown.progress.is_some() => {
+                let shown = w & 0xFFFF != WA_INACTIVE && w >> 16 == 0;
+                if shown {
+                    self.hold(dialog);
+                }
+                shown
+            }
+            WM_SETFOCUS if self.shown.progress.is_some() => {
+                let (stop, standing) = {
+                    let drawn = self.drawn.borrow();
+                    (drawn.stop, drawn.standing)
+                };
+                if standing {
+                    // SAFETY: the stop press is live, shown and enabled.
+                    unsafe { (self.calls.set_focus)(stop) };
+                }
+                true
+            }
+            WM_DESTROY => {
+                if let Some(annotations) = &self.annotations {
+                    annotations.cleared(self.drawn.borrow().words);
+                }
+                false
+            }
             _ => false,
         }
     }
 
     fn started(&self, dialog: Window, l: isize) {
+        self.dialog.set(dialog);
         // SAFETY: the dialog is live; the pointer is kept for its later messages.
         unsafe {
             (self.calls.set_long)(dialog, GWLP_USERDATA, l);
@@ -1229,6 +1580,7 @@ impl Live<'_, '_> {
             // SAFETY: the press is live.
             unsafe { (self.calls.set_focus)(foremost) };
         }
+        self.hold(dialog);
     }
 }
 
@@ -1241,7 +1593,9 @@ thread_local! {
 }
 
 /// The filter on the dialog's own loop: Ctrl+C copies the dialog's words wherever the keyboard
-/// stands in it, before a press or the link takes the key.
+/// stands in it, before a press or the link takes the key; in a progress dialog, Tab and
+/// Shift+Tab keep the keyboard where it rests, since the loop would move it to the next control
+/// in turn, the words among them when no press stands, without telling the dialog.
 unsafe extern "system" fn filtered(code: i32, w: usize, l: isize) -> isize {
     let live = SHOWING.with(Cell::get).cast::<Live<'_, '_>>();
     // SAFETY: the pointer is set only while its `Live` lives, for `show`'s call on this thread.
@@ -1259,6 +1613,16 @@ unsafe extern "system" fn filtered(code: i32, w: usize, l: isize) -> isize {
             && unsafe { (live.calls.key_state)(VK_CONTROL) } < 0
         {
             live.copy(message.window);
+            return 1;
+        }
+        let dialog = live.dialog.get();
+        if let Some(message) = message
+            && message.kind == WM_KEYDOWN
+            && message.w == VK_TAB
+            && live.shown.progress.is_some()
+            && !dialog.is_null()
+        {
+            live.hold(dialog);
             return 1;
         }
     }
@@ -1326,12 +1690,15 @@ fn show(calls: &Calls, shown: &Shown<'_>) -> Result<usize, Refused> {
     let live = Live {
         calls,
         shown,
+        annotations: shown.progress.and_then(|_| Annotations::started()),
         drawn: RefCell::new(Drawn::default()),
+        dialog: Cell::new(null_mut()),
         placed: Cell::new(false),
         panicked: Cell::new(None),
     };
     SHOWING.with(|showing| showing.set(std::ptr::from_ref(&live).cast()));
-    // A filter Windows refuses leaves the dialog without Ctrl+C, and nothing else.
+    // A filter Windows refuses leaves the dialog without Ctrl+C, and a progress dialog's Tab to
+    // the loop, and nothing else.
     // SAFETY: the filter is this thread's, on a function that lives for the program.
     let filter = unsafe {
         (calls.set_hook)(
