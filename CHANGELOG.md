@@ -15,14 +15,22 @@ so. -->
 - `Footer` puts a link at a choice's foot whose press runs the program's act and leaves the
   dialog standing.
 - `Tone::Warning` shows Windows' warning sign.
+- `tell`, `choose` and `progress` show a dialog of Windows' own controls, whose presses a screen
+  reader reads as buttons and whose link as a link.
+- A press's words are a `PressWords`, which `PressWords::new` refuses as `NoWords` where they
+  hold nothing to read; `Told::press` and `Offer::words` take one, and `Press` is removed.
+- `progress` takes a `Working`, which names no press.
+- `Progress::stoppable(Some(words))` draws a press of those words that asks the work to stop, and
+  `stoppable(None)` takes it away; a progress dialog begins with none.
+- `Progress::set_words(heading, words)` changes a progress dialog's heading and words while it
+  stands, and `Progress::unmeasured()` shows its bar moving without a measure until the next
+  `set`.
+- Ctrl+C on a dialog puts its title, heading, words and footer on the clipboard as text.
 - `processes::forget_profiles_of(program)` deletes the bounded children's profiles of the program at
   another path, refusing a path that names no file as `ForgetStep::Named`.
 - `processes::act_first(variable, also)` also takes each variable of `also` out of the environment,
   and returns a `First` holding whether it acted and each of their values; it took `variable`
   alone and returned `bool`.
-- `Progress::set_words(heading, words)` changes a progress dialog's heading and words while it
-  stands, and `Progress::unmeasured()` shows its bar moving without a measure until the next
-  `set`.
 - `size_words(bytes)` gives a size in the words File Explorer shows for it, or `Unworded` with
   Windows' code.
 - `ListView::virtual_source(source)` builds a list's rows only as Windows shows them, each row

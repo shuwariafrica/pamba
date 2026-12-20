@@ -175,7 +175,7 @@ impl Rows for Vec<Row> {
     }
 }
 
-/// A table of `columns` over `rows`, in the program's words given by [`Table::wording`].
+/// A table of `columns` over `rows`, in the program's words given by its [`Wording`].
 #[derive(Clone)]
 pub struct Table {
     columns: Rc<[Column]>,

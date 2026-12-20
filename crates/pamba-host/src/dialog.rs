@@ -1,10 +1,14 @@
-//! The platform's own dialog, for a program with no window of its own to tell her something in, or
-//! to show its progress while it works.
+//! A dialog of the platform's own controls, for a program with no window of its own to tell her
+//! something in, to ask her to choose, or to show its progress while it works: it stands when the
+//! program's own interface cannot, and a screen reader reads each of its presses as a button and
+//! its link as a link.
 //!
-//! On Windows this is the task dialog, which Common Controls 6 alone holds: the program's manifest
-//! must ask for `Microsoft.Windows.Common-Controls` 6.0.0.0. Without it the dialog is refused, and
-//! nothing else of the program changes.
+//! On Windows its link is Common Controls 6's: the program's manifest must ask for
+//! `Microsoft.Windows.Common-Controls` 6.0.0.0. Without it the dialog is refused, and nothing else
+//! of the program changes.
 
+use std::fmt;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::Refused;
@@ -23,9 +27,60 @@ pub struct Told<'a> {
     pub words: &'a str,
     /// The sign beside the words.
     pub tone: Tone,
-    /// The one press that closes it; Escape and its close box close it too.
-    pub press: Press,
+    /// The words of its one press, which closes it, as Escape and its close box do.
+    pub press: PressWords<'a>,
 }
+
+/// What a progress dialog says while its work runs. It draws no press until its work names one
+/// by [`Progress::stoppable`], and its work's end closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Working<'a> {
+    /// The window's title.
+    pub title: &'a str,
+    /// The words in large type, where there are any; [`Progress::set_words`] may set them later.
+    pub instruction: Option<&'a str>,
+    /// The words beneath it.
+    pub words: &'a str,
+    /// The sign beside the words.
+    pub tone: Tone,
+}
+
+/// A press's words, never empty: a press with no words is nothing to a screen reader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PressWords<'a>(&'a str);
+
+impl<'a> PressWords<'a> {
+    /// `words` as a press's words.
+    ///
+    /// # Errors
+    ///
+    /// [`NoWords`] where `words` hold nothing but white space.
+    pub fn new(words: &'a str) -> Result<Self, NoWords> {
+        if words.trim().is_empty() {
+            Err(NoWords)
+        } else {
+            Ok(Self(words))
+        }
+    }
+
+    /// The words.
+    #[must_use]
+    pub fn as_str(&self) -> &'a str {
+        self.0
+    }
+}
+
+/// A press's words held nothing to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoWords;
+
+impl fmt::Display for NoWords {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a press's words hold nothing to read")
+    }
+}
+
+impl std::error::Error for NoWords {}
 
 /// The sign beside a dialog's words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,15 +93,6 @@ pub enum Tone {
     Error,
     /// The platform's sign for a warning.
     Warning,
-}
-
-/// The one press that closes a dialog, in the platform's own words for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Press {
-    /// "OK".
-    Ok,
-    /// "Close".
-    Close,
 }
 
 /// Shows `told` and waits for her to close it.
@@ -72,7 +118,7 @@ pub fn tell(told: &Told<'_>) -> Result<(), Refused> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Offer<'a, T> {
     /// The press's words.
-    pub words: &'a str,
+    pub words: PressWords<'a>,
     /// What the choice answers for it.
     pub value: T,
 }
@@ -274,12 +320,12 @@ const FIRST_OFFERED: i32 = 1000;
 impl<T> Choice<'_, T, Set> {
     /// Each press's answer and words, in the order shown.
     fn presses(&self) -> Vec<(i32, &str)> {
-        let before = self.before.iter().map(|offer| offer.words);
-        let after = self.after.iter().map(|offer| offer.words);
+        let before = self.before.iter().map(|offer| offer.words.as_str());
+        let after = self.after.iter().map(|offer| offer.words.as_str());
         let offered = (FIRST_OFFERED..).zip(before.chain(after));
         let before_count = self.before.len();
         let mut presses: Vec<(i32, &str)> = offered.collect();
-        presses.insert(before_count, (UNCHANGED, self.unchanged.words));
+        presses.insert(before_count, (UNCHANGED, self.unchanged.words.as_str()));
         presses
     }
 
@@ -333,6 +379,25 @@ fn unlinked(words: &str) -> String {
 }
 
 #[cfg(any(windows, test))]
+/// The dialog's words as Ctrl+C puts them on the clipboard, for her to send to whoever looks after
+/// the computer: its title, heading, words and footer as shown, the link as its words, each part
+/// apart by an empty line and every line ended as Windows ends one. Its presses are left off.
+fn copied(title: &str, heading: &str, words: &str, footer: Option<(&str, &str)>) -> String {
+    let footer = footer.map(|(words, link)| format!("{words} {link}"));
+    [Some(title), Some(heading), Some(words), footer.as_deref()]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.trim().is_empty())
+        .map(|part| {
+            part.replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .replace('\n', "\r\n")
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n\r\n")
+}
+
+#[cfg(any(windows, test))]
 /// A footer's words and link as Windows' markup for them.
 fn footer_markup(words: &str, link: &str) -> String {
     format!("{} <A HREF=\"act\">{}</A>", unlinked(words), unlinked(link))
@@ -345,7 +410,8 @@ pub struct Progress {
     measured: AtomicBool,
     words: std::sync::Mutex<Option<(String, String)>>,
     asked_to_stop: AtomicBool,
-    stoppable: AtomicBool,
+    /// The stop press's words while she may ask the work to stop.
+    stop: Mutex<Option<String>>,
     ended: AtomicBool,
 }
 
@@ -356,7 +422,7 @@ impl Progress {
             measured: AtomicBool::new(true),
             words: std::sync::Mutex::new(None),
             asked_to_stop: AtomicBool::new(false),
-            stoppable: AtomicBool::new(true),
+            stop: Mutex::new(None),
             ended: AtomicBool::new(false),
         }
     }
@@ -390,10 +456,15 @@ impl Progress {
         self.asked_to_stop.load(Ordering::Relaxed)
     }
 
-    /// Lets her ask the work to stop, or no longer, as where the work is past the point it can
-    /// stop at.
-    pub fn stoppable(&self, stoppable: bool) {
-        self.stoppable.store(stoppable, Ordering::Relaxed);
+    /// Lets her ask the work to stop by a press of `words`, or no longer where there are none, as
+    /// where the work is past the point it can stop at. A progress dialog begins with no stop
+    /// press.
+    pub fn stoppable(&self, words: Option<PressWords<'_>>) {
+        let mut held = match self.stop.lock() {
+            Ok(held) => held,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *held = words.map(|words| words.as_str().to_owned());
     }
 }
 
@@ -407,11 +478,11 @@ pub struct Progressed<T> {
     pub unshown: Option<Refused>,
 }
 
-/// Runs `work` on a thread of its own while the platform's dialog shows `told` and a bar of its
-/// progress; the dialog closes once the work ends. Its one press is the platform's Cancel, which
-/// asks the work to stop, in place of `told`'s.
+/// Runs `work` on a thread of its own while the platform's dialog shows `working` and a bar of
+/// its progress; the dialog closes once the work ends. Where the work names a stop press by
+/// [`Progress::stoppable`], that press, Escape and the close box ask the work to stop.
 pub fn progress<T: Send>(
-    told: &Told<'_>,
+    working: &Working<'_>,
     work: impl FnOnce(&Progress) -> T + Send,
 ) -> Progressed<T> {
     let progress = Progress::new();
@@ -421,7 +492,7 @@ pub fn progress<T: Send>(
             progress.ended.store(true, Ordering::Release);
             value
         });
-        let unshown = show_progress(told, &progress).err();
+        let unshown = show_progress(working, &progress).err();
         let value = match worker.join() {
             Ok(value) => value,
             Err(panic) => std::panic::resume_unwind(panic),
@@ -430,14 +501,14 @@ pub fn progress<T: Send>(
     })
 }
 
-fn show_progress(told: &Told<'_>, progress: &Progress) -> Result<(), Refused> {
+fn show_progress(working: &Working<'_>, progress: &Progress) -> Result<(), Refused> {
     #[cfg(windows)]
     {
-        windows::progress(told, progress)
+        windows::progress(working, progress)
     }
     #[cfg(not(windows))]
     {
-        let _ = (told, progress);
+        let _ = (working, progress);
         Err(Refused::Unbuilt)
     }
 }
@@ -446,13 +517,38 @@ fn show_progress(told: &Told<'_>, progress: &Progress) -> Result<(), Refused> {
 mod tests {
     use std::sync::atomic::Ordering;
 
-    use super::{Choice, FIRST_OFFERED, Offer, Progress, UNCHANGED, footer_markup, unlinked};
+    use super::{
+        Choice, FIRST_OFFERED, NoWords, Offer, PressWords, Progress, UNCHANGED, copied,
+        footer_markup, unlinked,
+    };
 
     fn offer(words: &str) -> Offer<'_, &str> {
         Offer {
-            words,
+            words: PressWords::new(words).unwrap(),
             value: words,
         }
+    }
+
+    #[test]
+    fn a_press_with_nothing_to_read_is_refused() {
+        for empty in ["", " ", "\t\n", "\u{3000}"] {
+            assert_eq!(PressWords::new(empty), Err(NoWords), "{empty:?}");
+        }
+        assert_eq!(
+            PressWords::new(" Close ").map(|words| words.as_str()),
+            Ok(" Close ")
+        );
+    }
+
+    #[test]
+    fn a_stop_press_is_named_and_taken_away_by_the_work() {
+        let progress = Progress::new();
+        let stop = || progress.stop.lock().map(|held| held.clone()).ok().flatten();
+        assert_eq!(stop(), None, "a progress begins with no stop press");
+        progress.stoppable(Some(PressWords::new("Cancel").unwrap()));
+        assert_eq!(stop().as_deref(), Some("Cancel"));
+        progress.stoppable(None);
+        assert_eq!(stop(), None);
     }
 
     /// Step 4's window: Cancel, foremost and changing nothing, then Install anyway.
@@ -570,5 +666,34 @@ mod tests {
             .ok()
             .flatten();
         assert_eq!(held, Some(("Waiting".to_owned(), "Second".to_owned())));
+    }
+
+    #[test]
+    fn a_copy_holds_title_heading_words_and_footer_in_order_each_line_ended_as_windows_ends_it() {
+        let copy = copied(
+            "Example",
+            "Example stopped",
+            "It stopped on its own.\nNothing was lost.\rTry again.",
+            Some(("What happened is written in a log.", "Show the log")),
+        );
+        assert_eq!(
+            copy,
+            "Example\r\n\r\nExample stopped\r\n\r\nIt stopped on its own.\r\nNothing was lost.\r\n\
+             Try again.\r\n\r\nWhat happened is written in a log. Show the log"
+        );
+    }
+
+    #[test]
+    fn a_copy_leaves_out_a_part_with_nothing_to_read_and_keeps_her_words_as_written() {
+        let copy = copied(
+            "Example setup",
+            " ",
+            "<a href=\"x\">Amina</a>, 1 sale\r\nGrace Njeri",
+            None,
+        );
+        assert_eq!(
+            copy,
+            "Example setup\r\n\r\n<a href=\"x\">Amina</a>, 1 sale\r\nGrace Njeri"
+        );
     }
 }
