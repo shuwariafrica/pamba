@@ -331,3 +331,10 @@ Microsoft.UI.Xaml.Controls.MenuFlyoutSubItem::get_Text
 Microsoft.UI.Xaml.Controls.TabViewItem::get_Header
 Microsoft.UI.Xaml.Controls.AppBarToggleButton::get_Label
 Windows.Foundation.IPropertyValue::GetString
+
+// What stands in a place turned into what stands there next, as Windows connects two elements: the element leaving is
+// prepared while it is still in the tree, and the one arriving started from it once laid out.
+Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService::{GetForCurrentView, PrepareToAnimate}
+Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation::{TryStart, Cancel, put_Configuration}
+Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationConfiguration::{}
+Microsoft.UI.Xaml.Media.Animation.DirectConnectedAnimationConfiguration::CreateInstance

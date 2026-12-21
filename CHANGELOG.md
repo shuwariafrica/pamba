@@ -22,6 +22,8 @@ so. -->
 - `TabViewItem::icon(icon)` draws a sign before a tab's header.
 - `TitleBar::icon` given an icon drawn as a path leaves it undrawn and tells it as `Range::NoPath`.
   It ended the process before.
+- `ui::turning(standing, content)` draws a place whose content turns into the next one drawn there
+  by Windows' connected animation, or changes at once where her animation effects are off.
 
 ## 0.5.0-alpha.11
 
