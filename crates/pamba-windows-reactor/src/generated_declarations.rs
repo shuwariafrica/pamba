@@ -2227,11 +2227,6 @@ impl TextBox {
     reference_methods!(TextBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TextBox::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -2324,11 +2319,6 @@ impl Button {
     reference_methods!(Button);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Button::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -2374,11 +2364,6 @@ impl CheckBox {
     reference_methods!(CheckBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = CheckBox::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -2555,11 +2540,6 @@ impl Border {
     reference_methods!(Border);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Border::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -2764,11 +2744,6 @@ impl Grid {
     reference_methods!(Grid);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Grid::new().children([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Children,
@@ -2834,11 +2809,6 @@ impl StackPanel {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = StackPanel::new().children([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Children,
@@ -2892,11 +2862,6 @@ impl Canvas {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Canvas::new().children([keyed("text", TextBlock::new().text("Text"))]);
-    /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Children,
@@ -2950,11 +2915,6 @@ impl ScrollViewer {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ScrollViewer::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -2988,11 +2948,6 @@ impl Viewbox {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Viewbox::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3063,11 +3018,6 @@ impl TitleBar {
     window_title_bar_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TitleBar::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3076,11 +3026,6 @@ impl TitleBar {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TitleBar::new().left_header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn left_header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::LeftHeader,
@@ -3089,11 +3034,6 @@ impl TitleBar {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TitleBar::new().right_header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn right_header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::RightHeader,
@@ -3170,11 +3110,6 @@ impl Slider {
     reference_methods!(Slider);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Slider::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -3216,11 +3151,6 @@ impl TreeView {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TreeView::new().nodes([TextBlock::new().text("Text")]);
-    /// ```
     pub fn nodes(mut self, children: impl IntoIterator<Item = TreeNode>) -> Self {
         self.0 = self.0.relation(
             RelationId::Roots,
@@ -3270,11 +3200,6 @@ impl TreeNode {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TreeNode::new("key", "Text").content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3283,11 +3208,6 @@ impl TreeNode {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TreeNode::new("key", "Text").children([TextBlock::new().text("Text")]);
-    /// ```
     pub fn children(mut self, children: impl IntoIterator<Item = Self>) -> Self {
         self.0 = self.0.relation(
             RelationId::Children,
@@ -3354,11 +3274,6 @@ impl ListView {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ListView::new().items([TextBlock::new().text("Text")]);
-    /// ```
     pub fn items(mut self, children: impl IntoIterator<Item = DataItem>) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -3438,11 +3353,6 @@ impl DataItem {
         Self(declaration)
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = DataItem::new("key", "Text").content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3474,11 +3384,6 @@ impl HyperlinkButton {
     reference_methods!(HyperlinkButton);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = HyperlinkButton::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3526,11 +3431,6 @@ impl RepeatButton {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = RepeatButton::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3629,11 +3529,6 @@ impl VariableSizedWrapGrid {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = VariableSizedWrapGrid::new().children([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Children,
@@ -3712,11 +3607,6 @@ impl AutoSuggestBox {
     reference_methods!(AutoSuggestBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = AutoSuggestBox::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -3783,11 +3673,6 @@ impl PasswordBox {
     reference_methods!(PasswordBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = PasswordBox::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -3860,11 +3745,6 @@ impl NumberBox {
     reference_methods!(NumberBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NumberBox::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -3972,11 +3852,6 @@ impl NavigationView {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -3985,11 +3860,6 @@ impl NavigationView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -3998,11 +3868,6 @@ impl NavigationView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().pane_custom_content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn pane_custom_content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::PaneCustomContent,
@@ -4011,11 +3876,6 @@ impl NavigationView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().pane_header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn pane_header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::PaneHeader,
@@ -4024,11 +3884,6 @@ impl NavigationView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().pane_footer(TreeNode::new("node", "Node"));
-    /// ```
     pub fn pane_footer(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::PaneFooter,
@@ -4037,11 +3892,6 @@ impl NavigationView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().menu_items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn menu_items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::MenuItems,
@@ -4066,11 +3916,6 @@ impl NavigationView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationView::new().footer_menu_items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn footer_menu_items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::FooterMenuItems,
@@ -4176,11 +4021,6 @@ impl NavigationViewItem {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationViewItem::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -4189,11 +4029,6 @@ impl NavigationViewItem {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = NavigationViewItem::new().menu_items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn menu_items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::MenuItems,
@@ -4263,11 +4098,6 @@ impl SplitView {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = SplitView::new().pane(TreeNode::new("node", "Node"));
-    /// ```
     pub fn pane(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Pane,
@@ -4276,11 +4106,6 @@ impl SplitView {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = SplitView::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -4382,11 +4207,6 @@ impl ToggleSwitch {
     reference_methods!(ToggleSwitch);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ToggleSwitch::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -4395,11 +4215,6 @@ impl ToggleSwitch {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ToggleSwitch::new().on_content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn on_content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::OnContent,
@@ -4408,11 +4223,6 @@ impl ToggleSwitch {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ToggleSwitch::new().off_content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn off_content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::OffContent,
@@ -4458,11 +4268,6 @@ impl ToggleButton {
     reference_methods!(ToggleButton);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ToggleButton::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -4518,11 +4323,6 @@ impl RadioButton {
     reference_methods!(RadioButton);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = RadioButton::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -4581,11 +4381,6 @@ impl RadioButtons {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = RadioButtons::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -4818,11 +4613,6 @@ impl ScrollView {
     reference_methods!(ScrollView);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ScrollView::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -4952,11 +4742,6 @@ impl ListBox {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ListBox::new().items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -5301,11 +5086,6 @@ impl ListBoxItem {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ListBoxItem::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -5410,11 +5190,6 @@ impl Expander {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Expander::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -5423,11 +5198,6 @@ impl Expander {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Expander::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -5496,11 +5266,6 @@ impl ComboBox {
     reference_methods!(ComboBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ComboBox::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -5552,11 +5317,6 @@ impl Pivot {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = Pivot::new().items([keyed("text", TextBlock::new().text("Text"))]);
-    /// ```
     pub fn items(mut self, children: impl IntoIterator<Item = PivotItem>) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -5606,11 +5366,6 @@ impl PivotItem {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = PivotItem::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -5645,11 +5400,6 @@ impl FlipView {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = FlipView::new().items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -5703,11 +5453,6 @@ impl SelectorBar {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = SelectorBar::new().items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -5820,11 +5565,6 @@ impl TabView {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TabView::new().tab_items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn tab_items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::TabItems,
@@ -5926,11 +5666,6 @@ impl TabViewItem {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TabViewItem::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -6051,11 +5786,6 @@ impl DropDownButton {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = DropDownButton::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -6090,11 +5820,6 @@ impl CommandBar {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = CommandBar::new().primary_commands([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn primary_commands(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::PrimaryCommands,
@@ -6119,11 +5844,6 @@ impl CommandBar {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = CommandBar::new().secondary_commands([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn secondary_commands(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::SecondaryCommands,
@@ -6229,11 +5949,6 @@ impl MenuBar {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = MenuBar::new().items([keyed("text", TextBlock::new().text("Text"))]);
-    /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -6294,11 +6009,6 @@ impl SplitButton {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = SplitButton::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -6416,11 +6126,6 @@ impl DatePicker {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = DatePicker::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -6470,11 +6175,6 @@ impl TimePicker {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TimePicker::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -6550,11 +6250,6 @@ impl CalendarDatePicker {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = CalendarDatePicker::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,
@@ -6640,11 +6335,6 @@ impl ContentDialog {
         self
     }
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ContentDialog::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -6723,11 +6413,6 @@ impl ListViewItem {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = ListViewItem::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -6783,11 +6468,6 @@ impl GridView {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = GridView::new().items([TreeNode::new("node", "Node")]);
-    /// ```
     pub fn items(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Items,
@@ -6856,11 +6536,6 @@ impl GridViewItem {
     enabled_methods!();
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = GridViewItem::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,
@@ -6898,11 +6573,6 @@ impl RelativePanel {
     }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = RelativePanel::new().children([keyed("text", TextBlock::new().text("Text"))]);
-    /// ```
     pub fn children(mut self, children: impl IntoViews) -> Self {
         self.0 = self.0.relation(
             RelationId::Children,
@@ -6960,11 +6630,6 @@ impl RichEditBox {
     reference_methods!(RichEditBox);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
-    ///
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = RichEditBox::new().header(TreeNode::new("node", "Node"));
-    /// ```
     pub fn header(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Header,

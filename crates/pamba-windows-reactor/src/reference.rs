@@ -8,21 +8,6 @@ static NEXT_OBSERVATION_ID: AtomicU64 = AtomicU64::new(1);
 pub enum AnyElement {}
 
 /// A declaration reference whose type limits control-specific integration APIs.
-///
-/// ```compile_fail
-/// use pamba_windows_reactor::{ElementRef, Grid, Image};
-///
-/// let image = ElementRef::<Image>::new();
-/// let _ = Grid::new().element_ref(&image);
-/// ```
-///
-/// ```compile_fail
-/// use pamba_windows_reactor::ReferenceElement;
-///
-/// struct CustomElement;
-///
-/// impl ReferenceElement for CustomElement {}
-/// ```
 pub struct ElementRef<T = AnyElement> {
     target: Rc<RefCell<ReferenceTarget>>,
     marker: PhantomData<fn() -> T>,

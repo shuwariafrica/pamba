@@ -107,10 +107,10 @@ it is drawn.
   `SingleSelectionFollowsFocus` property, `src/generated_declarations.rs` declares
   `ListView::single_selection_follows_focus`, `src/native/generated.rs` maps it to its dependency
   property, which `src/native/winui/mod.rs` takes from `src/native/items.rs`'s binding.
-- The doc examples, `src/reference.rs`'s among them, name the crate `pamba_windows_reactor`.
+- The doc examples name the crate `pamba_windows_reactor`.
 - `src/tests/` holds this crate's own cases alone: `refused.rs` a case per range, among them the
-  window's placement and sizes, `nameless.rs` and a list item's menu. The release's own tests, and
-  the items only they used, are not carried.
+  window's placement and sizes, `nameless.rs` and a list item's menu. The release's own tests, its
+  examples that must not compile, and the items only they used, are not carried.
 
 Everything else is the release as published.
 
