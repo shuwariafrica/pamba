@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::thread::{self, sleep};
 use std::time::Duration;
 
+use pamba::table::{Kind, html, tab_separated};
 use pamba::{Fit, Picture, Unattached, Undecoded};
 use pamba_host::processes::{StartStep, Stop, Unanswered};
 
@@ -34,6 +35,8 @@ const PNG_START: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 const DIBV5: u32 = 17;
 /// The registered format programs read a PNG picture from.
 const PNG: &str = "PNG";
+/// The registered format a mail, a document and a spreadsheet read a table from.
+const HTML: &str = "HTML Format";
 /// A block Windows may move, the kind the clipboard takes.
 const MOVEABLE: u32 = 0x0002;
 /// Windows' code for a clipboard another program holds open.
@@ -72,11 +75,13 @@ unsafe extern "system" {
     fn GlobalSize(block: *mut c_void) -> usize;
 }
 
-/// What a copy puts on the clipboard: words, a picture with its words, and whether Windows may keep
-/// it beyond the clipboard.
+/// What a copy puts on the clipboard: words, a picture with its words, or rows as words and as a
+/// table, and whether Windows may keep it beyond the clipboard.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Copied {
     words: Box<str>,
+    /// The table the words write as rows, in HTML.
+    table: Option<Box<str>>,
     picture: Option<Bytes>,
     kept: Kept,
 }
@@ -108,7 +113,7 @@ impl fmt::Debug for Bytes {
 
 /// Whether Windows may keep a copy beyond the clipboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Kept {
+pub(crate) enum Kept {
     /// In clipboard history and on the account's other devices, as Windows keeps any copy.
     AsAny,
     /// On the clipboard alone.
@@ -121,6 +126,7 @@ impl Copied {
     pub fn plain(text: impl Into<Box<str>>) -> Self {
         Self {
             words: text.into(),
+            table: None,
             picture: None,
             kept: Kept::AsAny,
         }
@@ -132,6 +138,7 @@ impl Copied {
     pub fn protected(text: impl Into<Box<str>>) -> Self {
         Self {
             words: text.into(),
+            table: None,
             picture: None,
             kept: Kept::Here,
         }
@@ -144,6 +151,7 @@ impl Copied {
     pub fn plain_picture(bytes: Arc<[u8]>, words: impl Into<Box<str>>) -> Self {
         Self {
             words: words.into(),
+            table: None,
             picture: Some(Bytes(bytes)),
             kept: Kept::AsAny,
         }
@@ -155,8 +163,65 @@ impl Copied {
     pub fn protected_picture(bytes: Arc<[u8]>, words: impl Into<Box<str>>) -> Self {
         Self {
             words: words.into(),
+            table: None,
             picture: Some(Bytes(bytes)),
             kept: Kept::Here,
+        }
+    }
+
+    /// The rows of a list or a table under `heads`, each head with what its column holds, kept as
+    /// any copy is, as [`plain`](Self::plain) text is. Each of `rows` holds its cells' words in the
+    /// order of the heads. They are put on the clipboard as text, a line for the heads and one for
+    /// each row with a tab between cells, and as a table, whose columns of
+    /// [`Figures`](Kind::Figures) are aligned to the right: a spreadsheet takes each cell into a
+    /// cell of its own, and a mail or a document takes the table.
+    ///
+    /// ```no_run
+    /// use pamba::table::Kind;
+    /// use pamba_windows::Copied;
+    ///
+    /// let takings = Copied::plain_rows(
+    ///     [("Means", Kind::Words), ("Taken", Kind::Figures)],
+    ///     [["Cash", "5,000.00"], ["Card", "1,250.50"]],
+    /// );
+    /// ```
+    pub fn plain_rows(
+        heads: impl IntoIterator<Item = (impl AsRef<str>, Kind)>,
+        rows: impl IntoIterator<Item = impl IntoIterator<Item = impl AsRef<str>>>,
+    ) -> Self {
+        Self::rows(heads, rows, Kept::AsAny)
+    }
+
+    /// The rows of a list or a table under `heads`, as [`plain_rows`](Self::plain_rows) puts them,
+    /// kept on the clipboard alone, as [`protected`](Self::protected) text is: rows that name or
+    /// reach a person.
+    pub fn protected_rows(
+        heads: impl IntoIterator<Item = (impl AsRef<str>, Kind)>,
+        rows: impl IntoIterator<Item = impl IntoIterator<Item = impl AsRef<str>>>,
+    ) -> Self {
+        Self::rows(heads, rows, Kept::Here)
+    }
+
+    pub(crate) fn rows(
+        heads: impl IntoIterator<Item = (impl AsRef<str>, Kind)>,
+        rows: impl IntoIterator<Item = impl IntoIterator<Item = impl AsRef<str>>>,
+        kept: Kept,
+    ) -> Self {
+        let (heads, figures): (Vec<_>, Vec<bool>) = heads
+            .into_iter()
+            .map(|(head, kind)| (head, kind == Kind::Figures))
+            .unzip();
+        let heads: Vec<&str> = heads.iter().map(AsRef::as_ref).collect();
+        let rows: Vec<Vec<_>> = rows
+            .into_iter()
+            .map(|row| row.into_iter().collect())
+            .collect();
+        let cells = || rows.iter().map(|row| row.iter().map(AsRef::as_ref));
+        Self {
+            words: tab_separated(&heads, cells()).into(),
+            table: Some(html(&heads, &figures, cells()).into()),
+            picture: None,
+            kept,
         }
     }
 
@@ -246,8 +311,9 @@ enum Format {
 }
 
 /// What `copied` puts on the clipboard, each in its format, all made before the clipboard is
-/// opened: its words, where it has any or no picture, then its picture's formats as `pictured`
-/// gives them; and the reason the picture was left out, where it was.
+/// opened: its words, where it has any or no picture, then its table where it holds rows, then its
+/// picture's formats as `pictured` gives them; and the reason the picture was left out, where it
+/// was.
 fn formats(
     copied: &Copied,
     pictured: Result<Vec<(Format, Vec<u8>)>, Undecoded>,
@@ -260,6 +326,9 @@ fn formats(
             wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect(),
         ));
     }
+    if let Some(table) = &copied.table {
+        formats.push((Format::Named(HTML), html_format(table)));
+    }
     match pictured {
         Ok(picture) => {
             formats.extend(picture);
@@ -267,6 +336,28 @@ fn formats(
         }
         Err(undecoded) => (formats, Some(undecoded)),
     }
+}
+
+/// `fragment` in the clipboard's HTML format: a header of the places, in bytes from the format's
+/// start, at which the document and the fragment in it begin and end, then the document in UTF-8,
+/// then the zero that ends a text format.
+fn html_format(fragment: &str) -> Vec<u8> {
+    const BEFORE: &str = "<html><body>\r\n<!--StartFragment-->";
+    const AFTER: &str = "<!--EndFragment-->\r\n</body></html>";
+    // Each place is written ten digits wide, so the header's length does not turn on them.
+    let header = |[document, document_end, from, to]: [usize; 4]| {
+        format!(
+            "Version:0.9\r\nStartHTML:{document:010}\r\nEndHTML:{document_end:010}\r\n\
+             StartFragment:{from:010}\r\nEndFragment:{to:010}\r\n"
+        )
+    };
+    let document = header([0; 4]).len();
+    let from = document + BEFORE.len();
+    let to = from + fragment.len();
+    let header = header([document, to + AFTER.len(), from, to]);
+    [&header, BEFORE, fragment, AFTER, "\0"]
+        .concat()
+        .into_bytes()
 }
 
 /// `picture` in the formats the clipboard is given: a bitmap with alpha, then PNG.
@@ -990,6 +1081,52 @@ mod tests {
         assert_ne!(
             Copied::plain_picture(Arc::clone(&bytes), "a"),
             Copied::protected_picture(bytes, "a")
+        );
+    }
+
+    #[test]
+    fn rows_are_copied_as_lines_of_cells_and_as_the_table_the_header_s_places_bound() {
+        let rows = Copied::plain_rows(
+            [("Client", Kind::Words), ("Owed", Kind::Figures)],
+            [["Zo\u{eb} & Said", "3,500.00"]],
+        );
+        let (formats, left_out) = formats(&rows, Ok(Vec::new()));
+        assert_eq!(left_out, None);
+        let [
+            (Format::Standard(UNICODE_TEXT), words),
+            (Format::Named(HTML), table),
+        ] = &formats[..]
+        else {
+            panic!("{} formats, not text and then HTML", formats.len());
+        };
+        assert_eq!(
+            *words,
+            text("Client\tOwed\r\nZo\u{eb} & Said\t3,500.00\r\n")
+        );
+        let place = |name: &str| -> usize {
+            let header = String::from_utf8_lossy(table);
+            let line = header.lines().find_map(|line| line.strip_prefix(name));
+            line.unwrap().parse().unwrap()
+        };
+        assert_eq!(
+            std::str::from_utf8(&table[place("StartFragment:")..place("EndFragment:")]).unwrap(),
+            "<table><thead><tr><th>Client</th><th style=\"text-align:right\">Owed</th></tr></thead>\
+             <tbody><tr><td>Zo\u{eb} &amp; Said</td><td style=\"text-align:right\">3,500.00</td></tr>\
+             </tbody></table>",
+            "the fragment's places do not bound the table"
+        );
+        let document = &table[place("StartHTML:")..place("EndHTML:")];
+        assert!(document.starts_with(b"<html>") && document.ends_with(b"</html>"));
+        assert_eq!(table.last(), Some(&0));
+    }
+
+    #[test]
+    fn rows_that_name_a_person_are_kept_out_of_history_as_her_words_are() {
+        let rows = Copied::protected_rows([("Client", Kind::Words)], [["Amina Said"]]);
+        assert_eq!(
+            rows.protections(),
+            Copied::protected("Amina Said").protections(),
+            "protected rows were left for Win+V or the person's other devices"
         );
     }
 

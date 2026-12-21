@@ -23,7 +23,7 @@ use std::rc::Rc;
 
 use windows_reactor::{Border, Callback, View};
 
-use crate::clipboard::{self, Copied, Uncopied};
+use crate::clipboard::{self, Copied, Kept, Uncopied};
 use crate::xaml;
 
 /// The start of every tag a border of copies holds, unlike anything a program would write.
@@ -135,11 +135,36 @@ fn copies_asked(key: i32, held: Held, holding: Holding) -> bool {
         && holding != Holding::Entry
 }
 
-/// The copies one drawing gives, each list by its tag and each tag by its list.
+/// The copies one drawing gives, each list by its tag and each tag by its list, and each copy made
+/// as it is asked for by its tag.
 #[derive(Default)]
 struct Given {
     tags: HashMap<Rc<[Copied]>, Rc<str>>,
     copies: HashMap<Rc<str>, Rc<[Copied]>>,
+    made: HashMap<Rc<str>, Made>,
+}
+
+/// A copy made as it is asked for: a table's rows, too many to be written at each drawing.
+#[derive(Clone)]
+struct Made {
+    protected: bool,
+    make: Rc<dyn Fn() -> Copied>,
+}
+
+/// The first copy a border gives.
+enum First {
+    Given(Copied),
+    Made(Rc<dyn Fn() -> Copied>),
+}
+
+impl First {
+    fn copied(self) -> Copied {
+        match self {
+            Self::Given(copied) => copied,
+            // Making the rows runs the program's own drawing of them, whose copies are no window's.
+            Self::Made(make) => apart(|| make()),
+        }
+    }
 }
 
 impl Given {
@@ -180,11 +205,15 @@ impl Table {
         let tag = if let Some(tag) = self.before.tags.get(&copies) {
             Rc::clone(tag)
         } else {
-            self.last += 1;
-            Rc::from(format!("{TAG}{}", self.last))
+            self.new_tag()
         };
         self.newest.give(copies, Rc::clone(&tag));
         tag
+    }
+
+    fn new_tag(&mut self) -> Rc<str> {
+        self.last += 1;
+        Rc::from(format!("{TAG}{}", self.last))
     }
 
     fn drawing(&mut self) {
@@ -199,15 +228,29 @@ impl Table {
             .or_else(|| self.before.copies.get(tag))
     }
 
-    /// The first copy of the list `tag` names.
-    fn first(&self, tag: &str) -> Option<Copied> {
-        self.copies(tag).and_then(|copies| copies.first()).cloned()
+    /// The copy made as it is asked for that `tag` names, in the newest drawing or the one before.
+    fn made(&self, tag: &str) -> Option<&Made> {
+        self.newest
+            .made
+            .get(tag)
+            .or_else(|| self.before.made.get(tag))
     }
 
-    /// Whether the list `tag` names holds a protected copy.
+    /// The first copy `tag` names.
+    fn first(&self, tag: &str) -> Option<First> {
+        if let Some(made) = self.made(tag) {
+            return Some(First::Made(Rc::clone(&made.make)));
+        }
+        let first = self.copies(tag)?.first()?;
+        Some(First::Given(first.clone()))
+    }
+
+    /// Whether what `tag` names holds a protected copy.
     fn protects(&self, tag: &str) -> bool {
-        self.copies(tag)
-            .is_some_and(|copies| copies.iter().any(Copied::is_protected))
+        self.made(tag).is_some_and(|made| made.protected)
+            || self
+                .copies(tag)
+                .is_some_and(|copies| copies.iter().any(Copied::is_protected))
     }
 }
 
@@ -277,7 +320,8 @@ pub(crate) fn key(key: i32, struck: Struck) -> bool {
             .then(|| TABLE.with_borrow(|table| table.as_ref()?.first(id)))
             .flatten()
     });
-    let Some(copied) = found else {
+    // Made with nothing borrowed: a table's rows are the program's, which may give copies.
+    let Some(copied) = found.map(First::copied) else {
         return false;
     };
     clipboard::copy(&copied, |result| {
@@ -303,7 +347,8 @@ pub(crate) fn key(key: i32, struck: Struck) -> bool {
 /// The keyboard inside a list a control of `content` opened, or inside a flyout shown at an
 /// element of it, stands inside `content`. The border draws nothing and is placed as any border
 /// is. With no copies it is a plain border, and Ctrl+C there goes on to a border of copies around
-/// it.
+/// it. Around a list, [`Copied::plain_rows`] or [`Copied::protected_rows`] copies it whole, and a
+/// border around one of its rows copies the row while the keyboard stands on it.
 ///
 /// ```no_run
 /// use pamba_windows::Copied;
@@ -337,6 +382,40 @@ pub fn copies(content: impl Into<View>, copies: impl IntoIterator<Item = Copied>
     }
 }
 
+/// `content`, for which Ctrl+C or Ctrl+Insert copies what `make` makes as she presses it, as
+/// [`copies`] does of the first of its copies.
+pub(crate) fn made(
+    content: impl Into<View>,
+    kept: Kept,
+    make: impl Fn() -> Copied + 'static,
+) -> Border {
+    let border = Border::new().content(content);
+    let given = Made {
+        protected: kept == Kept::Here,
+        make: Rc::new(make),
+    };
+    let tag = TABLE.with_borrow_mut(|table| {
+        let table = table.as_mut()?;
+        let tag = table.new_tag();
+        table.newest.made.insert(Rc::clone(&tag), given.clone());
+        Some(tag)
+    });
+    let Some(tag) = tag else {
+        return border;
+    };
+    if crate::again::kept() {
+        let tag = Rc::clone(&tag);
+        crate::again::keep(move || {
+            TABLE.with_borrow_mut(|table| {
+                if let Some(table) = table {
+                    table.newest.made.insert(Rc::clone(&tag), given.clone());
+                }
+            });
+        });
+    }
+    border.automation_id(&*tag)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +425,10 @@ mod tests {
         alt: false,
         shift: false,
     };
+
+    fn copied_by(table: &Table, tag: &str) -> Option<Copied> {
+        table.first(tag).map(First::copied)
+    }
 
     fn number() -> Rc<[Copied]> {
         Rc::from([Copied::protected("0712 345 678"), Copied::plain("Amina")])
@@ -496,8 +579,11 @@ mod tests {
     fn the_first_copy_of_a_list_is_the_one_copied() {
         let mut table = Table::new();
         let tag = table.tag(number());
-        assert_eq!(table.first(&tag), Some(Copied::protected("0712 345 678")));
-        assert_eq!(table.first("pamba.copies.99"), None);
+        assert_eq!(
+            copied_by(&table, &tag),
+            Some(Copied::protected("0712 345 678"))
+        );
+        assert_eq!(copied_by(&table, "pamba.copies.99"), None);
     }
 
     #[test]
@@ -517,7 +603,7 @@ mod tests {
         );
         let other = table.tag(Rc::from([Copied::plain("3,500.00")]));
         assert_ne!(other, first, "two lists shared a tag");
-        assert_eq!(table.first(&other), Some(Copied::plain("3,500.00")));
+        assert_eq!(copied_by(&table, &other), Some(Copied::plain("3,500.00")));
     }
 
     #[test]
@@ -528,15 +614,41 @@ mod tests {
         let newest = table.tag(Rc::from([Copied::plain("3,500.00")]));
         assert_ne!(newest, shown);
         assert_eq!(
-            table.first(&shown),
+            copied_by(&table, &shown),
             Some(Copied::protected("0712 345 678")),
             "a border the window still shows from the drawing before copied nothing"
         );
         table.drawing();
         assert_eq!(
-            table.first(&shown),
+            copied_by(&table, &shown),
             None,
             "a list two drawings gone was still copied"
         );
+    }
+
+    #[test]
+    fn a_copy_made_as_it_is_asked_for_is_the_newest_and_protects_where_it_is_protected() {
+        stands();
+        let rows = Rc::new(std::cell::Cell::new("Amina"));
+        let given = Rc::clone(&rows);
+        let _border = made(Border::new(), Kept::Here, move || {
+            // As a row of the program's does, drawn with a copy of its own.
+            let _ = copies(Border::new(), [Copied::plain(given.get())]);
+            Copied::protected(given.get())
+        });
+        let tag = format!("{TAG}1");
+        rows.set("Said");
+        drawing();
+        assert!(
+            protects(&tag),
+            "text in a table kept out of history could be selected"
+        );
+        let first = TABLE.with_borrow(|table| table.as_ref()?.first(&tag));
+        assert_eq!(
+            first.map(First::copied),
+            Some(Copied::protected("Said")),
+            "the rows copied were not those standing at the press"
+        );
+        gone();
     }
 }

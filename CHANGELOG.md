@@ -15,6 +15,10 @@ so. -->
 - `ui::landmark(Landmark, name, content)` draws `content` as a region a screen reader finds and
   moves among as a landmark of that name and kind: `Main`, `Navigation`, `Search`, `Form`, or
   `Custom` with the word a screen reader says for it.
+- `Copied::plain_rows(heads, rows)` and `Copied::protected_rows(heads, rows)` copy a list or a table
+  as text, a line for its heads and one for each row with a tab between cells, and as an HTML table.
+- `Table::copied_plain()` and `Table::copied_protected()` make Ctrl+C in a table copy its heads and
+  every row in the order she sees them.
 
 ## 0.5.0-alpha.11
 
