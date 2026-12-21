@@ -590,6 +590,7 @@ enum GeneratedHandle {
     SwapChainPanel(native::SwapChainPanel),
     SystemBackdropElement(native::SystemBackdropElement),
     Flow(native::Panel),
+    Landmark(native::Panel),
 }
 impl GeneratedHandle {
     fn create(
@@ -2317,6 +2318,7 @@ impl GeneratedHandle {
             ObjectType::WebView2 => Self::WebView2(native::WebView2::new()?),
             ObjectType::SwapChainPanel => Self::SwapChainPanel(native::SwapChainPanel::new()?),
             ObjectType::Flow => Self::Flow(flow::composed()?.cast()?),
+            ObjectType::Landmark => Self::Landmark(landmark::composed()?.cast()?),
             ObjectType::SystemBackdropElement => {
                 Self::SystemBackdropElement(native::SystemBackdropElement::new()?)
             }
@@ -2405,6 +2407,7 @@ impl GeneratedHandle {
             Self::SwapChainPanel(_) => ObjectType::SwapChainPanel,
             Self::SystemBackdropElement(_) => ObjectType::SystemBackdropElement,
             Self::Flow(_) => ObjectType::Flow,
+            Self::Landmark(_) => ObjectType::Landmark,
         }
     }
     fn ui_element(&self) -> Result<native::UIElement, WinUiError> {
@@ -2489,6 +2492,7 @@ impl GeneratedHandle {
             Self::SwapChainPanel(value) => Ok(value.cast()?),
             Self::SystemBackdropElement(value) => Ok(value.cast()?),
             Self::Flow(value) => Ok(value.cast()?),
+            Self::Landmark(value) => Ok(value.cast()?),
         }
     }
     fn owned_collection(
@@ -2508,6 +2512,17 @@ impl GeneratedHandle {
                     }),
             ),
             (Self::Flow(value), RelationId::Children) => Some(
+                value
+                    .cast::<native::IPanel>()
+                    .map_err(Into::into)
+                    .and_then(|object| {
+                        object
+                            .Children()
+                            .map_err(Into::into)
+                            .map(GeneratedCollection::Visual)
+                    }),
+            ),
+            (Self::Landmark(value), RelationId::Children) => Some(
                 value
                     .cast::<native::IPanel>()
                     .map_err(Into::into)
@@ -2856,6 +2871,14 @@ impl GeneratedHandle {
             ),
             (_, PropertyId::AutomationFullDescription) => (
                 native::AutomationProperties::FullDescriptionProperty,
+                Conversion::Value,
+            ),
+            (_, PropertyId::AutomationLandmarkType) => (
+                native::AutomationProperties::LandmarkTypeProperty,
+                Conversion::Value,
+            ),
+            (_, PropertyId::AutomationLocalizedLandmarkType) => (
+                native::AutomationProperties::LocalizedLandmarkTypeProperty,
                 Conversion::Value,
             ),
             (_, PropertyId::AutomationLiveSetting) => (
@@ -3675,6 +3698,15 @@ impl GeneratedHandle {
                 "Level7" => native::AutomationHeadingLevel::Level7,
                 "Level8" => native::AutomationHeadingLevel::Level8,
                 "Level9" => native::AutomationHeadingLevel::Level9,
+                _ => unreachable!("validated enum variant"),
+            })
+            .into(),
+            "AutomationLandmarkType" => windows_reference::IReference::from(match variant {
+                "Custom" => native::AutomationLandmarkType::Custom,
+                "Form" => native::AutomationLandmarkType::Form,
+                "Main" => native::AutomationLandmarkType::Main,
+                "Navigation" => native::AutomationLandmarkType::Navigation,
+                "Search" => native::AutomationLandmarkType::Search,
                 _ => unreachable!("validated enum variant"),
             })
             .into(),
@@ -4633,6 +4665,12 @@ impl GeneratedHandle {
                     icon_source(value, image)
                         .and_then(|icon| object.value.SetIconSource(&icon).map_err(Into::into)),
                 )
+            }
+            (Self::TabViewItem(object), PropertyId::IconSource, None) => {
+                Some(set_tab_icon(object, None))
+            }
+            (Self::TabViewItem(object), PropertyId::IconSource, Some(PropertyValue::Icon(value))) => {
+                Some(icon_source(value, image).and_then(|icon| set_tab_icon(object, Some(&icon))))
             }
             (Self::AutoSuggestBox(object), PropertyId::Text, None) => {
                 Some(set_edit_text(&object.value, ""))

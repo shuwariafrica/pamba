@@ -5,6 +5,29 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.12
+
+- `Contrast` holds the theme's colours as the theme pairs them: `page`, a `Page` of `ground`,
+  `words`, `link` and `inactive`, and `control` and `highlight`, each a `Pair` of `ground` and
+  `words`. `inactive` moves to `page.inactive`, and `selected` and `selected_words` become
+  `highlight.ground` and `highlight.words`.
+- `Window::on_appearance` is told a contrast theme's change once, in the theme's own colours.
+- `ui::landmark(Landmark, name, content)` draws `content` as a region a screen reader finds and
+  moves among as a landmark of that name and kind: `Main`, `Navigation`, `Search`, `Form`, or
+  `Custom` with the word a screen reader says for it.
+- `Copied::plain_rows(heads, rows)` and `Copied::protected_rows(heads, rows)` copy a list or a table
+  as text, a line for its heads and one for each row with a tab between cells, and as an HTML table.
+- `Table::copied_plain()` and `Table::copied_protected()` make Ctrl+C in a table copy its heads and
+  every row in the order she sees them.
+- `TabViewItem::icon(icon)` draws a sign before a tab's header.
+- `TitleBar::icon` given an icon drawn as a path leaves it undrawn and tells it as `Range::NoPath`.
+  It ended the process before.
+- `ui::turning(standing, content)` draws a place whose content turns into the next one drawn there
+  by Windows' connected animation, or changes at once where her animation effects are off.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.12, https://docs.rs/pamba/0.5.0-alpha.12,
+https://docs.rs/pamba-host/0.5.0-alpha.12 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.12.
+
 ## 0.5.0-alpha.11
 
 - `dialog::choose(Choice)` asks her to choose among presses in the program's words, one of

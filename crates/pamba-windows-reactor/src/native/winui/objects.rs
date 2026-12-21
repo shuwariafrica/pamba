@@ -348,6 +348,11 @@ impl WinUiAdapter {
                 {
                     image.attach_title_bar(&title_bar.value)?;
                 }
+                // Pamba: a tab draws its sign's image once the tab is loaded.
+                if let Handle::Generated(GeneratedHandle::TabViewItem(tab)) = &self.handles[&object]
+                {
+                    image.attach(&tab.cast()?)?;
+                }
                 self.image_subscriptions.insert(
                     object,
                     ImageSubscription {

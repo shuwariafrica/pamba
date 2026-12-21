@@ -5,9 +5,11 @@
 //! turned on or off from the light mode changes nothing the reactor reports. Windows tells every
 //! top-level window of such a change by a message, and the reactor's own window is closed to
 //! this crate. So a window of this crate's own stands beside it on the same thread, is never
-//! shown, and hears those messages. At each of them, and at each mode the reactor reports, how
-//! Windows draws is read again, and the program is told where that differs from what it was
-//! last told.
+//! shown, and hears those messages. Windows changes a contrast theme's state and its colours at
+//! different messages, a third of a second apart on the look machine, so a reading taken between
+//! them is neither the old state nor the new. So each of them, and each mode the reactor reports,
+//! sets a wait going again, and how Windows draws is read once the wait runs out with no further
+//! message. The program is told where that differs from what it was last told.
 
 #![allow(
     unsafe_code,
@@ -30,6 +32,13 @@ const SETTING_CHANGED: u32 = 26;
 const COLOURS_CHANGED: u32 = 21;
 /// The theme changed (`WM_THEMECHANGED`).
 const THEME_CHANGED: u32 = 794;
+/// Windows' message for a wait of a window's that has run out (`WM_TIMER`).
+const WAITED: u32 = 0x0113;
+/// The one wait this crate's window sets.
+const WAIT: usize = 1;
+/// How long Windows' messages for one change are waited out, in milliseconds: longer than the
+/// 314 between a contrast theme's state and its colours on the look machine.
+const QUIET: u32 = 500;
 
 /// What Windows calls this crate's kind of window.
 const CLASS: &str = "pamba-windows: how Windows draws";
@@ -73,6 +82,8 @@ unsafe extern "system" {
     ) -> *mut c_void;
     fn DefWindowProcW(window: *mut c_void, message: u32, word: usize, long: isize) -> isize;
     fn DestroyWindow(window: *mut c_void) -> i32;
+    fn SetTimer(window: *mut c_void, event: usize, elapse: u32, call: *const c_void) -> usize;
+    fn KillTimer(window: *mut c_void, event: usize) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -188,7 +199,22 @@ pub(crate) fn asks(appeared: Option<Callback<Appearance>>) {
 /// The reactor reports the window's colour mode.
 pub(crate) fn mode(mode: ColorScheme) {
     WATCH.with_borrow_mut(|watch| watch.mode = Some(mode));
-    tell();
+    read_soon();
+}
+
+/// Reads how Windows draws once Windows' messages for a change have gone quiet: the wait is set
+/// going again at each, and runs out `QUIET` after the last. Where no window stands or Windows
+/// sets no wait, reads now.
+fn read_soon() {
+    let waiting = WATCH.with_borrow(|watch| {
+        // SAFETY: `window` is the window `stands` made on this thread, which `gone` alone
+        // destroys, setting it null first; a wait set again with the same number replaces it, and
+        // no procedure is named, so it runs out as a message to the window.
+        !watch.window.is_null() && unsafe { SetTimer(watch.window, WAIT, QUIET, null()) } != 0
+    });
+    if !waiting {
+        tell();
+    }
 }
 
 /// Reads how Windows draws now and tells the program where that is not what it was last told.
@@ -218,7 +244,16 @@ unsafe extern "system" fn heard(
     long: isize,
 ) -> isize {
     if matches!(message, SETTING_CHANGED | COLOURS_CHANGED | THEME_CHANGED) {
+        read_soon();
+    }
+    if message == WAITED && word == WAIT {
+        // SAFETY: `window` is this procedure's own window, and the wait is the one `read_soon`
+        // set on it.
+        unsafe {
+            KillTimer(window, WAIT);
+        }
         tell();
+        return 0;
     }
     // SAFETY: the four values are those Windows called this procedure with, for a window of
     // this crate's own class.

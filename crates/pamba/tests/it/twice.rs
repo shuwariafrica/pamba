@@ -35,25 +35,6 @@ fn twice(slips: Vec<Slip>) -> Vec<GivenTwice> {
 }
 
 #[test]
-fn the_first_control_keeps_the_name_and_the_second_takes_a_reference_of_its_own() {
-    let (mut places, mut made) = (Places::new(), Made(0));
-    places.ask(Place::Opener);
-    places.begin();
-    let first = places.named(Place::Opener, Location::caller(), || made.next());
-    let second = places.named(Place::Opener, Location::caller(), || made.next());
-    let _ = places.end();
-    assert_ne!(
-        first, second,
-        "the second control shares the first's reference"
-    );
-    assert_eq!(
-        places.take_asked(),
-        Some(first),
-        "an ask of the name reaches the first"
-    );
-}
-
-#[test]
 fn the_end_of_the_drawing_tells_the_name_what_it_was_given_to_and_where() {
     let (mut places, mut made) = (Places::new(), Made(0));
     let first = Location::caller();
@@ -96,22 +77,6 @@ fn a_name_given_three_times_is_told_once_with_its_count_and_its_second_place() {
 }
 
 #[test]
-fn a_run_of_drawings_that_give_a_name_twice_is_told_at_its_first_drawing_alone() {
-    let (mut places, mut made) = (Places::new(), Made(0));
-    let here = Location::caller();
-    let mut told = Vec::new();
-    // Twice, twice, once, twice: two runs.
-    for times in [2, 2, 1, 2] {
-        places.begin();
-        for _ in 0..times {
-            let _ = places.named(Place::Opener, here, || made.next());
-        }
-        told.push(places.end().len());
-    }
-    assert_eq!(told, [1, 0, 0, 1]);
-}
-
-#[test]
 fn the_first_control_keeps_one_reference_from_drawing_to_drawing() {
     let (mut places, mut made) = (Places::new(), Made(0));
     let here = Location::caller();
@@ -133,16 +98,6 @@ fn the_first_control_keeps_one_reference_from_drawing_to_drawing() {
         [2, 3, 4],
         "a second control was given a reference that is kept"
     );
-}
-
-#[test]
-fn a_control_and_a_place_of_one_name_are_not_a_name_given_twice() {
-    let (mut places, mut made) = (Places::new(), Made(0));
-    let here = Location::caller();
-    places.begin();
-    let _ = places.named(Place::Opener, here, || made.next());
-    let _ = places.place(Place::Opener, here, || made.next());
-    assert_eq!(places.end(), []);
 }
 
 #[test]

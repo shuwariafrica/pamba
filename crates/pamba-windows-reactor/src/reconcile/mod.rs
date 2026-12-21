@@ -17,16 +17,6 @@ pub struct ObjectId {
     generation: u32,
 }
 
-#[cfg(test)]
-impl ObjectId {
-    pub(crate) const fn test(index: u32) -> Self {
-        Self {
-            index,
-            generation: 0,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 struct RetainedMenu {
     menu: Menu,

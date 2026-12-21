@@ -9,7 +9,8 @@
 //!
 //! With the arguments `table 5000`, the window is one table of 5,000 payments drawn as a program
 //! draws one: a press on a head orders the rows by its column, ascending, then descending, then in
-//! the program's order, and the program keeps her order and gives it back.
+//! the program's order, and the program keeps her order and gives it back. Ctrl+C in it copies
+//! every row in her order under its heads, as text and as a table.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(not(windows))]
@@ -183,7 +184,8 @@ mod shown {
             )
             .kept(takings.kept.clone())
             .on_columns(messages.callback(Message::Kept))
-            .automation_name("Payments");
+            .automation_name("Payments")
+            .copied_plain();
             let opened = takings
                 .opened
                 .map_or_else(String::new, |at| format!("Opened Payment {}", at + 1));

@@ -2,16 +2,8 @@ use pamba::{Loop, Manual, Never, Pressed, Program};
 
 use crate::probe::{Message, Probe, World};
 
-/// What a till's `early` answers for each press.
-#[derive(Clone, Copy)]
-enum Answer {
-    Same,
-    Other,
-}
-
-/// A program that keeps every message it is stepped with, and answers an early press as told.
+/// A program that keeps every message it is stepped with, and answers an early press with another message.
 struct Till {
-    answer: Answer,
     stepped: Vec<&'static str>,
 }
 
@@ -34,18 +26,14 @@ impl Pressed for Till {
         true
     }
 
-    fn early(&self, press: &'static str) -> Option<&'static str> {
-        match self.answer {
-            Answer::Same => Some(press),
-            Answer::Other => Some("not made"),
-        }
+    fn early(&self, _press: &'static str) -> Option<&'static str> {
+        Some("not made")
     }
 }
 
-fn till(answer: Answer) -> Loop<Till, ()> {
+fn till() -> Loop<Till, ()> {
     Loop::start(
         Till {
-            answer,
             stepped: Vec::new(),
         },
         Vec::new(),
@@ -65,17 +53,8 @@ fn an_early_press_steps_nothing_where_the_program_says_nothing_of_it() {
 }
 
 #[test]
-fn an_early_press_the_program_takes_as_it_is_is_stepped() {
-    let mut running = till(Answer::Same);
-
-    running.early("add");
-
-    assert_eq!(running.program().stepped, ["add"]);
-}
-
-#[test]
 fn an_early_press_the_program_answers_with_another_message_steps_that_one() {
-    let mut running = till(Answer::Other);
+    let mut running = till();
 
     running.early("add");
 

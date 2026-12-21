@@ -11,27 +11,63 @@ use std::ptr::{from_mut, null_mut};
 
 use windows_reactor::Color;
 
-/// A contrast theme that is on, by what of it no brush beneath names.
+/// A contrast theme that is on, by its colours, as the theme pairs them. A ground is drawn with
+/// the words of its own pair alone: one pair's ground beneath another's words can be illegible
+/// under a theme a person has edited.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Contrast {
-    /// The theme's colour for words that are not active.
+    /// The page: a window's ground, the words, marks and edges on it, and a link and what is not
+    /// active, which stand on that ground alone.
+    pub page: Page,
+    /// What she can act on: a control's face, and its words and edges.
+    pub control: Pair,
+    /// What stands out as chosen or in action: what is selected, found, pressed, under the
+    /// pointer or in progress.
+    pub highlight: Pair,
+}
+
+/// A contrast theme's page: its ground and what stands on that ground.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Page {
+    /// A window's ground (`COLOR_WINDOW`).
+    pub ground: Color,
+    /// Words, marks and edges on that ground (`COLOR_WINDOWTEXT`).
+    pub words: Color,
+    /// A link, and nothing else (`COLOR_HOTLIGHT`).
+    pub link: Color,
+    /// Words that are not active (`COLOR_GRAYTEXT`).
     pub inactive: Color,
-    /// The theme's colour beneath what is selected.
-    pub selected: Color,
-    /// The theme's colour for the words of what is selected.
-    pub selected_words: Color,
+}
+
+/// A ground of a contrast theme's and the words, marks and edges drawn on it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Pair {
+    /// The ground.
+    pub ground: Color,
+    /// What is drawn on that ground.
+    pub words: Color,
 }
 
 /// Windows' question for how the contrast theme stands (`SPI_GETHIGHCONTRAST`).
 const HOW_CONTRAST_STANDS: u32 = 66;
 /// The flag that says a contrast theme is on (`HCF_HIGHCONTRASTON`).
 const ON: u32 = 1;
-/// Windows' index for the colour of words that are not active (`COLOR_GRAYTEXT`).
+/// Windows' index for a window's ground (`COLOR_WINDOW`).
+const GROUND: i32 = 5;
+/// Windows' index for words on a window's ground (`COLOR_WINDOWTEXT`).
+const WORDS: i32 = 8;
+/// Windows' index for a link (`COLOR_HOTLIGHT`).
+const LINK: i32 = 26;
+/// Windows' index for words that are not active (`COLOR_GRAYTEXT`).
 const INACTIVE_WORDS: i32 = 17;
-/// Windows' index for the colour beneath what is selected (`COLOR_HIGHLIGHT`).
-const SELECTED: i32 = 13;
-/// Windows' index for the colour of the words of what is selected (`COLOR_HIGHLIGHTTEXT`).
-const SELECTED_WORDS: i32 = 14;
+/// Windows' index for a control's face (`COLOR_BTNFACE`).
+const CONTROL: i32 = 15;
+/// Windows' index for a control's words (`COLOR_BTNTEXT`).
+const CONTROL_WORDS: i32 = 18;
+/// Windows' index for the ground of what stands out (`COLOR_HIGHLIGHT`).
+const HIGHLIGHT: i32 = 13;
+/// Windows' index for the words of what stands out (`COLOR_HIGHLIGHTTEXT`).
+const HIGHLIGHT_WORDS: i32 = 14;
 
 /// What Windows fills in when asked how the contrast theme stands (`HIGHCONTRASTW`).
 #[repr(C)]
@@ -66,9 +102,20 @@ pub(crate) fn read() -> Option<Contrast> {
         return None;
     }
     Some(Contrast {
-        inactive: colour(INACTIVE_WORDS),
-        selected: colour(SELECTED),
-        selected_words: colour(SELECTED_WORDS),
+        page: Page {
+            ground: colour(GROUND),
+            words: colour(WORDS),
+            link: colour(LINK),
+            inactive: colour(INACTIVE_WORDS),
+        },
+        control: Pair {
+            ground: colour(CONTROL),
+            words: colour(CONTROL_WORDS),
+        },
+        highlight: Pair {
+            ground: colour(HIGHLIGHT),
+            words: colour(HIGHLIGHT_WORDS),
+        },
     })
 }
 

@@ -11,6 +11,7 @@ use windows_reactor::{
     TextBlock, Thickness, View, ViewContext, VirtualKey, VirtualSource,
 };
 
+use crate::clipboard::{Copied, Kept};
 use crate::words::compared;
 use crate::xaml::table as peers;
 
@@ -184,6 +185,7 @@ pub struct Table {
     kept: Columns,
     changed: Option<Callback<Columns>>,
     name: Option<Rc<str>>,
+    copied: Option<Kept>,
 }
 
 impl Table {
@@ -201,6 +203,7 @@ impl Table {
             kept: Columns::new(),
             changed: None,
             name: None,
+            copied: None,
         }
     }
 
@@ -225,6 +228,39 @@ impl Table {
         self.name = Some(Rc::from(name.as_ref()));
         self
     }
+
+    /// Ctrl+C or Ctrl+Insert with the keyboard anywhere in the table copies its heads and every
+    /// row, in the order she sees them, as [`Copied::plain_rows`] puts them, unless a border of
+    /// [`copies`](crate::copies) in a cell is nearer. [`Rows`] is asked for its rows at that press.
+    #[must_use]
+    pub const fn copied_plain(mut self) -> Self {
+        self.copied = Some(Kept::AsAny);
+        self
+    }
+
+    /// As [`copied_plain`](Self::copied_plain), the rows kept out of clipboard history as
+    /// [`Copied::protected_rows`] keeps them: a table that names or reaches people. No text in it
+    /// can be selected.
+    #[must_use]
+    pub const fn copied_protected(mut self) -> Self {
+        self.copied = Some(Kept::Here);
+        self
+    }
+
+    /// The heads and every row in the order she sees them, each row cut or filled to the columns.
+    fn rows_copied(&self, kept: Kept) -> Copied {
+        let heads = self
+            .columns
+            .iter()
+            .map(|column| (&*column.head, column.kind));
+        let places = places(self, &self.columns);
+        let rows = places.iter().map(|&at| {
+            let mut cells = self.rows.row(at).cells.into_iter();
+            let words = move || cells.next().map_or_else(|| Rc::from(""), |cell| cell.words);
+            std::iter::repeat_with(words).take(self.columns.len())
+        });
+        Copied::rows(heads, rows, kept)
+    }
 }
 
 impl PartialEq for Table {
@@ -235,12 +271,20 @@ impl PartialEq for Table {
             && self.kept == other.kept
             && self.changed == other.changed
             && self.name == other.name
+            && self.copied == other.copied
     }
 }
 
 impl From<Table> for View {
     fn from(table: Table) -> Self {
-        Self::component::<Drawn>(table)
+        let Some(kept) = table.copied else {
+            return Self::component::<Drawn>(table);
+        };
+        let given = table.clone();
+        crate::copies::made(Self::component::<Drawn>(table), kept, move || {
+            given.rows_copied(kept)
+        })
+        .into()
     }
 }
 
@@ -511,4 +555,65 @@ fn drawn_row(tag: &str, columns: &[Column], widths: &[GridLength], row: &Row) ->
         .automation_name(name)
         .children(cells)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use pamba::table::{Figure, Heard, Way, Ways};
+
+    use super::*;
+
+    fn wording() -> Wording {
+        let way = |act: &str| Way {
+            act: act.into(),
+            heard: Heard::new("{head}, ordered").unwrap(),
+        };
+        let ways = || Ways {
+            ascending: way("Up"),
+            descending: way("Down"),
+        };
+        Wording {
+            words: ways(),
+            figures: ways(),
+            days: ways(),
+            back: "Back".into(),
+            wider: "Wider".into(),
+            narrower: "Narrower".into(),
+        }
+    }
+
+    fn cell(words: &str) -> Cell {
+        Cell::new(TextBlock::new().text("drawn"), words)
+    }
+
+    #[test]
+    fn a_table_is_copied_in_the_order_she_sees_each_row_cut_or_filled_to_its_columns() {
+        let owed = |words, units| cell(words).order(Order::Figure(Figure::new(units, 0).unwrap()));
+        let rows = vec![
+            Row::new(
+                "amina",
+                [cell("Amina"), owed("9", 9), cell("past the last")],
+            ),
+            Row::new("said", [cell("Said")]),
+            Row::new("joseph", [cell("Joseph"), owed("4", 4)]),
+        ];
+        let mut kept = Columns::new();
+        kept.set_order("owed", Some(Direction::Ascending));
+        let table = Table::new(
+            [
+                Column::new("client", "Client"),
+                Column::new("owed", "Owed").figures(),
+            ],
+            rows,
+            wording(),
+        )
+        .kept(kept);
+        assert_eq!(
+            table.rows_copied(Kept::Here),
+            Copied::protected_rows(
+                [("Client", Kind::Words), ("Owed", Kind::Figures)],
+                [["Joseph", "4"], ["Amina", "9"], ["Said", ""]],
+            ),
+        );
+    }
 }

@@ -726,6 +726,27 @@ impl windows_core::RuntimeType for AutomationLiveSetting {
 }
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct AutomationLandmarkType(pub i32);
+impl AutomationLandmarkType {
+    pub const Custom: Self = Self(1);
+    pub const Form: Self = Self(2);
+    pub const Main: Self = Self(3);
+    pub const Navigation: Self = Self(4);
+    pub const Search: Self = Self(5);
+}
+impl windows_core::imp::TypeKind for AutomationLandmarkType {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for AutomationLandmarkType {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Automation.Peers.AutomationLandmarkType;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Xaml.Automation.Peers.AutomationLandmarkType",
+    );
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct AutomationNotificationKind(pub i32);
 impl AutomationNotificationKind {
     pub const ItemAdded: Self = Self(0);
@@ -858,6 +879,26 @@ impl AutomationProperties {
         Self::IAutomationPropertiesStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).LiveSettingProperty)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub(crate) fn LandmarkTypeProperty() -> windows_core::Result<DependencyProperty> {
+        Self::IAutomationPropertiesStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LandmarkTypeProperty)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub(crate) fn LocalizedLandmarkTypeProperty() -> windows_core::Result<DependencyProperty> {
+        Self::IAutomationPropertiesStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).LocalizedLandmarkTypeProperty)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )
@@ -6677,10 +6718,16 @@ pub struct IAutomationPropertiesStatics_Vtbl {
     SetLevel: usize,
     AnnotationsProperty: usize,
     GetAnnotations: usize,
-    LandmarkTypeProperty: usize,
+    pub LandmarkTypeProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     GetLandmarkType: usize,
     SetLandmarkType: usize,
-    LocalizedLandmarkTypeProperty: usize,
+    pub LocalizedLandmarkTypeProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     GetLocalizedLandmarkType: usize,
     SetLocalizedLandmarkType: usize,
     IsPeripheralProperty: usize,
@@ -17430,7 +17477,11 @@ pub struct ITabViewItemStatics_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     HeaderTemplateProperty: usize,
-    IconSourceProperty: usize,
+    // Pamba: bound in the slot windows-reactor left unbound, as its neighbours are.
+    pub IconSourceProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub IsClosableProperty: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -28642,6 +28693,16 @@ impl TabViewItem {
         Self::ITabViewItemStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).HeaderProperty)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub(crate) fn IconSourceProperty() -> windows_core::Result<DependencyProperty> {
+        Self::ITabViewItemStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IconSourceProperty)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )

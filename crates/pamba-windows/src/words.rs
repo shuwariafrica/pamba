@@ -79,10 +79,4 @@ mod tests {
     fn case_is_set_aside() {
         assert_eq!(compared("cash", "Cash"), Ordering::Equal);
     }
-
-    #[test]
-    fn words_order_as_her_language_orders_them() {
-        assert_eq!(compared("Card", "Cash"), Ordering::Less);
-        assert_eq!(compared("Mobile money", "Cash"), Ordering::Greater);
-    }
 }

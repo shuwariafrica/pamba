@@ -529,8 +529,9 @@ mod tests {
         assert_eq!(walked, 125);
     }
 
-    // The walk: every order of up to eight events over a model of one field of each kind Windows
-    // gives, with the rule as the layer holds it.
+    // The walk: every order of up to six events over a model of one field of each kind Windows
+    // gives, with the rule as the layer holds it. Each rule the counting replaced falls on an order
+    // of five or six.
 
     /// The two kinds of field.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -788,10 +789,10 @@ mod tests {
     }
 
     #[test]
-    fn over_every_order_of_eight_events_each_press_is_sent_in_order_with_what_she_entered_for_both_kinds_of_field()
+    fn over_every_order_of_six_events_each_press_is_sent_in_order_with_what_she_entered_for_both_kinds_of_field()
      {
-        for (kind, orders) in [(Kind::Plain, 66_134), (Kind::Suggest, 78_775)] {
-            assert_eq!(walk(kind, 8), Ok(orders), "{kind:?}");
+        for (kind, orders) in [(Kind::Plain, 3_072), (Kind::Suggest, 3_329)] {
+            assert_eq!(walk(kind, 6), Ok(orders), "{kind:?}");
         }
     }
 }

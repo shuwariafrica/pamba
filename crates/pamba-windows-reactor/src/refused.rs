@@ -89,6 +89,8 @@ pub enum Range {
     Representable,
     /// A duration a WinUI time span can hold, of under about 29,000 years.
     TimeSpan,
+    /// An icon other than a drawn path.
+    NoPath,
 }
 
 impl fmt::Display for Range {
@@ -106,6 +108,7 @@ impl fmt::Display for Range {
             Self::Ordered => "its least must be no greater than its most",
             Self::Representable => "its right and bottom edges must fit in 32 bits",
             Self::TimeSpan => "it must fit a WinUI time span",
+            Self::NoPath => "it must be a symbol, a glyph or an image, not a drawn path",
         })
     }
 }
@@ -122,7 +125,7 @@ impl Range {
             Self::WholeNonNegative => value >= 0.0,
             Self::WholePositive => value > 0.0,
             Self::Minutes => (0.0..=59.0).contains(&value),
-            Self::Ordered | Self::Representable | Self::TimeSpan => true,
+            Self::Ordered | Self::Representable | Self::TimeSpan | Self::NoPath => true,
         }
     }
 
@@ -178,6 +181,14 @@ pub(crate) fn outside(
         return TimeSpan::try_from(*duration)
             .is_err()
             .then(|| (Range::TimeSpan, format!("{duration:?}")));
+    }
+    // A tab and a title bar make their icon's element again as their template is applied, and WinUI
+    // ends the process where a path's one geometry is given to a second element.
+    if let (ObjectType::TabViewItem | ObjectType::TitleBar, PropertyValue::Icon(icon)) =
+        (kind, value)
+        && let IconValue::Path(path) = icon.value()
+    {
+        return Some((Range::NoPath, path.to_string()));
     }
     let range = range(kind, property)?;
     let broken = |numbers: &[f64]| numbers.iter().any(|number| !range.holds(single(*number)));

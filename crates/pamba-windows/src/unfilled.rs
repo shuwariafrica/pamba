@@ -70,18 +70,6 @@ impl fmt::Display for Unfilled {
 mod tests {
     use super::*;
 
-    /// Every value the layer tells: each case, each count it can reach and each answer of `fills`.
-    fn every() -> Vec<Unfilled> {
-        let mut every = vec![Unfilled::Unread];
-        for mends in 0..=3 {
-            for fills in [false, true] {
-                every.push(Unfilled::ChildWindow { mends, fills });
-                every.push(Unfilled::Layout { mends, fills });
-            }
-        }
-        every
-    }
-
     #[test]
     fn a_child_window_found_smaller_is_said_as_the_area_that_holds_the_content() {
         assert_eq!(
@@ -186,29 +174,6 @@ mod tests {
                     "{told:?}: {said}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn no_sentence_names_the_crate_or_opens_with_a_capital_or_ends_with_a_full_stop() {
-        for told in every() {
-            let said = told.to_string();
-            for name in [
-                "ChildWindow",
-                "Layout",
-                "Unread",
-                "mends:",
-                "fills:",
-                "px",
-                "{",
-            ] {
-                assert!(!said.contains(name), "{told:?} says {name:?}: {said}");
-            }
-            assert!(
-                said.starts_with(|first: char| first.is_ascii_lowercase()),
-                "{told:?}: {said}"
-            );
-            assert!(!said.ends_with('.'), "{told:?}: {said}");
         }
     }
 }

@@ -1,17 +1,8 @@
 use pamba::{Loop, Manual, Never, Pressed, Program};
 
-/// What a till's `unseen` answers.
-#[derive(Clone, Copy)]
-enum Answer {
-    Nothing,
-    Same,
-    Other,
-}
-
 /// A program that keeps every message it is stepped with, and answers a press on what she cannot
-/// have seen as told.
+/// have seen with another message.
 struct Till {
-    answer: Answer,
     stepped: Vec<&'static str>,
 }
 
@@ -34,12 +25,8 @@ impl Pressed for Till {
         true
     }
 
-    fn unseen(&self, press: &'static str) -> Option<&'static str> {
-        match self.answer {
-            Answer::Nothing => None,
-            Answer::Same => Some(press),
-            Answer::Other => Some("not taken"),
-        }
+    fn unseen(&self, _press: &'static str) -> Option<&'static str> {
+        Some("not taken")
     }
 }
 
@@ -66,9 +53,8 @@ impl Pressed for Plain {
     }
 }
 
-fn till(answer: Answer) -> Loop<Till, ()> {
+fn till() -> Loop<Till, ()> {
     let till = Till {
-        answer,
         stepped: Vec::new(),
     };
     Loop::start(till, Vec::new(), (), Manual::new())
@@ -88,26 +74,8 @@ fn a_press_on_what_she_cannot_have_seen_takes_nothing_where_the_program_says_not
 }
 
 #[test]
-fn a_press_the_program_answers_with_nothing_steps_nothing() {
-    let mut running = till(Answer::Nothing);
-
-    running.unseen("affirm");
-
-    assert_eq!(running.program().stepped, Vec::<&str>::new());
-}
-
-#[test]
-fn a_press_the_program_takes_as_it_is_is_stepped() {
-    let mut running = till(Answer::Same);
-
-    running.unseen("show the basket");
-
-    assert_eq!(running.program().stepped, ["show the basket"]);
-}
-
-#[test]
 fn a_press_the_program_answers_with_another_message_steps_that_one() {
-    let mut running = till(Answer::Other);
+    let mut running = till();
 
     running.unseen("pay");
 

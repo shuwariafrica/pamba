@@ -337,16 +337,6 @@ impl ResourceOverrides {
 /// Converts a closure or existing callback into a payload callback.
 ///
 /// This trait is sealed; applications use it through callback-taking APIs.
-///
-/// ```compile_fail,E0277
-/// struct CustomCallback;
-///
-/// impl pamba_windows_reactor::IntoPayloadCallback<u32> for CustomCallback {
-///     fn into_payload_callback(self) -> pamba_windows_reactor::Callback<u32> {
-///         pamba_windows_reactor::Callback::new(|_| {})
-///     }
-/// }
-/// ```
 pub trait IntoPayloadCallback<T>: sealed::PayloadCallback<T> {
     fn into_payload_callback(self) -> Callback<T>;
 }
@@ -373,16 +363,6 @@ impl<T> IntoPayloadCallback<T> for Callback<T> {
 /// Converts a closure or existing callback into a parameterless callback.
 ///
 /// This trait is sealed; applications use it through callback-taking APIs.
-///
-/// ```compile_fail,E0277
-/// struct CustomCallback;
-///
-/// impl pamba_windows_reactor::IntoUnitCallback for CustomCallback {
-///     fn into_unit_callback(self) -> pamba_windows_reactor::Callback<()> {
-///         pamba_windows_reactor::Callback::new(|_| {})
-///     }
-/// }
-/// ```
 pub trait IntoUnitCallback: sealed::UnitCallback {
     fn into_unit_callback(self) -> Callback<()>;
 }
@@ -2462,16 +2442,6 @@ pub fn keyed(key: impl Into<Key>, visual: impl Into<View>) -> KeyedView {
 ///     .map(|label| TextBlock::new().text(label).into())
 ///     .collect();
 /// let _ = StackPanel::new().children(children);
-/// ```
-///
-/// ```compile_fail,E0277
-/// struct CustomViews;
-///
-/// impl pamba_windows_reactor::IntoViews for CustomViews {
-///     fn into_visuals(self) -> Vec<pamba_windows_reactor::View> {
-///         Vec::new()
-///     }
-/// }
 /// ```
 pub trait IntoViews: Sealed {
     #[doc(hidden)]

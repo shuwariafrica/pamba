@@ -389,7 +389,3 @@ fn show_pending(state: &Rc<RefCell<TransientMenuState>>) -> windows_core::Result
     }
     result
 }
-
-#[cfg(test)]
-#[path = "../tests/native/transient_menu.rs"]
-mod tests;

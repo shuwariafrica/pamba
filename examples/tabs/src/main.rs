@@ -2,7 +2,9 @@
 //!
 //! The window holds three tab strips of three tabs each: tabs drawn as plain tab items in order
 //! (`O1` to `O3`), as a component each in order (`C1` to `C3`), and as plain tab items each with a
-//! key of its own (`K1` to `K3`, keyed `k1` to `k3`). Each strip's close and reorder are written as
+//! key of its own (`K1` to `K3`, keyed `k1` to `k3`) and a sign before its header. A screen reader
+//! says `K1` by the name the program gives it, "K1, a visit, in view", and the rest by their
+//! headers. Each strip's close and reorder are written as
 //! `<strip> closed <key>` and `<strip> reordered <keys>`, appended to the file its first argument
 //! names. A close a strip drops writes nothing. With `steps.txt` the hand closes each strip's
 //! second tab by Ctrl+F4.
@@ -27,8 +29,8 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Component, ComponentContext, Key, KeyedView, StackPanel, TabView, TabViewItem, View,
-        ViewContext,
+        Component, ComponentContext, Icon, Key, KeyedView, StackPanel, Symbol, TabView,
+        TabViewItem, View, ViewContext,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -101,16 +103,15 @@ mod shown {
         }
 
         fn view(&self, input: &Self::Input, _context: &mut ViewContext<Self>) -> View {
-            item(input)
+            item(input).into()
         }
     }
 
-    fn item(header: &str) -> View {
+    fn item(header: &str) -> TabViewItem {
         TabViewItem::new()
             .header(header)
             .is_closable(true)
             .content(header)
-            .into()
     }
 
     fn strip(name: &'static str, messages: &Messages<Message>) -> TabView {
@@ -127,13 +128,21 @@ mod shown {
     }
 
     fn view(_strips: &Strips, messages: &Messages<Message>) -> Window {
-        let objects = strip("objects", messages).tab_items(["O1", "O2", "O3"].map(item));
+        let objects = strip("objects", messages)
+            .tab_items(["O1", "O2", "O3"].map(|header| item(header).into()));
         let components =
             strip("components", messages).tab_items(["C1", "C2", "C3"].map(View::component::<Tab>));
-        let keyed = strip("keyed", messages).keyed_tab_items(
-            [("k1", "K1"), ("k2", "K2"), ("k3", "K3")]
-                .map(|(key, header)| KeyedView::new(key, item(header))),
-        );
+        // The first tab's name says what its sign means, which its header does not.
+        let keyed = strip("keyed", messages).keyed_tab_items([
+            KeyedView::new(
+                "k1",
+                item("K1")
+                    .icon(Symbol::Calendar)
+                    .automation_name("K1, a visit, in view"),
+            ),
+            KeyedView::new("k2", item("K2").icon(Icon::font("\u{E77B}"))),
+            KeyedView::new("k3", item("K3").icon(Symbol::Library)),
+        ]);
         Window::new(StackPanel::new().spacing(8.0).children([
             objects.into(),
             components.into(),

@@ -1637,6 +1637,150 @@ unsafe impl Send for CompositionTarget {}
 unsafe impl Sync for CompositionTarget {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConnectedAnimation(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ConnectedAnimation,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl ConnectedAnimation {
+    pub fn SetConfiguration<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<ConnectedAnimationConfiguration>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetConfiguration)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn TryStart<P0>(&self, destination: P0) -> windows_core::Result<bool>
+    where
+        P0: windows_core::Param<UIElement>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).TryStart)(
+                windows_core::Interface::as_raw(self),
+                destination.param().abi(),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Cancel(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Cancel)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for ConnectedAnimation {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IConnectedAnimation>();
+}
+unsafe impl windows_core::Interface for ConnectedAnimation {
+    type Vtable = <IConnectedAnimation as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IConnectedAnimation as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for ConnectedAnimation {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation";
+}
+unsafe impl Send for ConnectedAnimation {}
+unsafe impl Sync for ConnectedAnimation {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConnectedAnimationConfiguration(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ConnectedAnimationConfiguration,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for ConnectedAnimationConfiguration {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IConnectedAnimationConfiguration>();
+}
+unsafe impl windows_core::Interface for ConnectedAnimationConfiguration {
+    type Vtable = <IConnectedAnimationConfiguration as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <IConnectedAnimationConfiguration as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for ConnectedAnimationConfiguration {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationConfiguration";
+}
+unsafe impl Send for ConnectedAnimationConfiguration {}
+unsafe impl Sync for ConnectedAnimationConfiguration {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConnectedAnimationService(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ConnectedAnimationService,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl ConnectedAnimationService {
+    pub fn PrepareToAnimate<P1>(
+        &self,
+        key: &windows_core::HSTRING,
+        source: P1,
+    ) -> windows_core::Result<ConnectedAnimation>
+    where
+        P1: windows_core::Param<UIElement>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).PrepareToAnimate)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(key),
+                source.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn GetForCurrentView() -> windows_core::Result<Self> {
+        Self::IConnectedAnimationServiceStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).GetForCurrentView)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    fn IConnectedAnimationServiceStatics<
+        R,
+        F: FnOnce(&IConnectedAnimationServiceStatics) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            ConnectedAnimationService,
+            IConnectedAnimationServiceStatics,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for ConnectedAnimationService {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IConnectedAnimationService>();
+}
+unsafe impl windows_core::Interface for ConnectedAnimationService {
+    type Vtable = <IConnectedAnimationService as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IConnectedAnimationService as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for ConnectedAnimationService {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService";
+}
+unsafe impl Send for ConnectedAnimationService {}
+unsafe impl Sync for ConnectedAnimationService {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ContentControl(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     ContentControl,
@@ -2025,6 +2169,78 @@ impl<
         }
     }
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DirectConnectedAnimationConfiguration(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    DirectConnectedAnimationConfiguration,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    DirectConnectedAnimationConfiguration,
+    ConnectedAnimationConfiguration
+);
+impl DirectConnectedAnimationConfiguration {
+    pub fn new() -> windows_core::Result<Self> {
+        Self::IDirectConnectedAnimationConfigurationFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                &mut None::<windows_core::IInspectable> as *mut _ as _,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn compose<T>(compose: T) -> windows_core::Result<Self>
+    where
+        T: windows_core::Compose,
+    {
+        Self::IDirectConnectedAnimationConfigurationFactory(|this| unsafe {
+            let (derived__, base__) = windows_core::Compose::compose(compose);
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::mem::transmute_copy(&derived__),
+                base__ as *mut _ as _,
+                &mut result__,
+            )
+            .ok()?;
+            let _ = &derived__;
+            windows_core::imp::from_abi(result__)
+        })
+    }
+    fn IDirectConnectedAnimationConfigurationFactory<
+        R,
+        F: FnOnce(&IDirectConnectedAnimationConfigurationFactory) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            DirectConnectedAnimationConfiguration,
+            IDirectConnectedAnimationConfigurationFactory,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for DirectConnectedAnimationConfiguration {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IDirectConnectedAnimationConfiguration>();
+}
+unsafe impl windows_core::Interface for DirectConnectedAnimationConfiguration {
+    type Vtable = <IDirectConnectedAnimationConfiguration as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <IDirectConnectedAnimationConfiguration as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for DirectConnectedAnimationConfiguration {
+    const NAME: &'static str =
+        "Microsoft.UI.Xaml.Media.Animation.DirectConnectedAnimationConfiguration";
+}
+unsafe impl Send for DirectConnectedAnimationConfiguration {}
+unsafe impl Sync for DirectConnectedAnimationConfiguration {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DispatcherQueue(windows_core::IUnknown);
@@ -4309,6 +4525,76 @@ pub struct ICompositionTargetStatics_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IConnectedAnimation,
+    IConnectedAnimation_Vtbl,
+    0xa9c1c6ad_7670_589c_a608_9b5c01cec71f,
+    b"Microsoft.UI.Xaml.Media.Animation.IConnectedAnimation"
+);
+#[repr(C)]
+pub struct IConnectedAnimation_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    IsScaleAnimationEnabled: usize,
+    SetIsScaleAnimationEnabled: usize,
+    Configuration: usize,
+    pub SetConfiguration: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    Completed: usize,
+    RemoveCompleted: usize,
+    pub TryStart: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut bool,
+    ) -> windows_core::HRESULT,
+    TryStartWithCoordinatedElements: usize,
+    pub Cancel: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IConnectedAnimationConfiguration,
+    IConnectedAnimationConfiguration_Vtbl,
+    0xe848379d_7e25_5976_bfb3_086bac4e8849,
+    b"Microsoft.UI.Xaml.Media.Animation.IConnectedAnimationConfiguration"
+);
+#[repr(C)]
+pub struct IConnectedAnimationConfiguration_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IConnectedAnimationService,
+    IConnectedAnimationService_Vtbl,
+    0x85f72163_c3c8_586a_91fe_3e0315a3a4fc,
+    b"Microsoft.UI.Xaml.Media.Animation.IConnectedAnimationService"
+);
+#[repr(C)]
+pub struct IConnectedAnimationService_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    DefaultDuration: usize,
+    SetDefaultDuration: usize,
+    DefaultEasingFunction: usize,
+    SetDefaultEasingFunction: usize,
+    pub PrepareToAnimate: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IConnectedAnimationServiceStatics,
+    IConnectedAnimationServiceStatics_Vtbl,
+    0xf30ad68d_3426_5564_92c6_288b819e652a,
+    b"Microsoft.UI.Xaml.Media.Animation.IConnectedAnimationServiceStatics"
+);
+#[repr(C)]
+pub struct IConnectedAnimationServiceStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub GetForCurrentView: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IContentControl,
     IContentControl_Vtbl,
     0x07e81761_11b2_52ae_8f8b_4d53d2b5900a,
@@ -4500,6 +4786,32 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IDependencyProperty_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IDirectConnectedAnimationConfiguration,
+    IDirectConnectedAnimationConfiguration_Vtbl,
+    0x44f192eb_cc11_545e_8fa2_1f0ec9c4438a,
+    b"Microsoft.UI.Xaml.Media.Animation.IDirectConnectedAnimationConfiguration"
+);
+#[repr(C)]
+pub struct IDirectConnectedAnimationConfiguration_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IDirectConnectedAnimationConfigurationFactory,
+    IDirectConnectedAnimationConfigurationFactory_Vtbl,
+    0x604aba9b_4eb8_5310_91dc_30962e25ab00,
+    b"Microsoft.UI.Xaml.Media.Animation.IDirectConnectedAnimationConfigurationFactory"
+);
+#[repr(C)]
+pub struct IDirectConnectedAnimationConfigurationFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IDispatcherQueue,

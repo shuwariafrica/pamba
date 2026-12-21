@@ -30,15 +30,17 @@ pub use crate::acts::{Act, ActRow, RowItem, Sign, Submenu, act, act_row, separat
 pub use crate::appearance::{Accent, Appearance, FillColor};
 pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::content::content;
-pub use crate::contrast::Contrast;
+pub use crate::contrast::{Contrast, Page, Pair};
 pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
 pub use crate::deck::{Deck, Part, deck};
 pub use crate::flow::{Flow, FlowPart, flow};
 pub use crate::keys::{Keyed, keyed};
+pub use crate::landmark::{Landmark, landmark};
 pub use crate::lines::{FactLine, fact_line};
 pub use crate::pictures::{LargerPicture, ShownPicture, larger_picture, picture};
 pub use crate::scroll::{EndAnchor, EndAnchored, InsetContent, ScrollViewer};
 pub use crate::tables::{Cell, Column, Row, Rows, Table};
 pub use crate::tips::{WideTip, WideToContent};
+pub use crate::turning::turning;
 pub use crate::voice::{VoiceNote, voice_note};
 pub use crate::wheel::{Wheel, Wheeled, wheeled};

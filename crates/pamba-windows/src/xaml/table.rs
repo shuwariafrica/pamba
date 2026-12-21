@@ -202,6 +202,9 @@ enum Role {
     List,
     /// A list view a table names: its peer.
     Listed(Arc<Listed>),
+    /// A region a screen reader finds as a landmark: a grid of one child, whose name, kind and
+    /// word of kind XAML's own peer reads from the properties the drawing sets on it.
+    Landmark,
 }
 
 /// What a list read as a table knows of itself: the table that names it, how many rows and columns
@@ -310,6 +313,11 @@ pub(crate) fn name_list_table(tag: &str, rows: i32, columns: i32) {
     LISTED.with_borrow_mut(|listed| listed.insert(tag.to_owned(), (rows, columns)));
 }
 
+/// A landmark of Pamba's own, which the reactor makes each landmark as.
+pub(crate) fn composed_landmark() -> Result<IInspectable> {
+    element(Role::Landmark)?.cast()
+}
+
 /// A list view of Pamba's own, which the reactor makes each list view as.
 pub(crate) fn composed_list() -> Result<IInspectable> {
     let base = Arc::new(Base::default());
@@ -327,7 +335,7 @@ impl Role {
             Self::Head { layout, .. } | Self::Cell { layout, .. } => layout
                 .upgrade()
                 .ok_or_else(|| Error::from_hresult(UNEXPECTED)),
-            Self::List | Self::Listed(_) => Err(Error::from_hresult(UNEXPECTED)),
+            Self::List | Self::Listed(_) | Self::Landmark => Err(Error::from_hresult(UNEXPECTED)),
         }
     }
 }
@@ -410,6 +418,7 @@ impl Peer {
             Role::Head { .. } => AutomationControlType::HeaderItem,
             Role::Cell { .. } => AutomationControlType::DataItem,
             Role::List => AutomationControlType::List,
+            Role::Landmark => AutomationControlType::Group,
         }
     }
 
@@ -419,6 +428,7 @@ impl Peer {
             Role::Head { .. } => "PambaTableHead",
             Role::Cell { .. } => "PambaTableCell",
             Role::List => "ListView",
+            Role::Landmark => "PambaLandmark",
         })
     }
 
@@ -540,7 +550,9 @@ impl IGridItemProvider_Impl for Peer_Impl {
     fn Column(&self) -> Result<i32> {
         match self.role {
             Role::Cell { column, .. } | Role::Head { column, .. } => Ok(column),
-            Role::Table(_) | Role::List | Role::Listed(_) => Err(Error::from_hresult(UNEXPECTED)),
+            Role::Table(_) | Role::List | Role::Listed(_) | Role::Landmark => {
+                Err(Error::from_hresult(UNEXPECTED))
+            }
         }
     }
 
