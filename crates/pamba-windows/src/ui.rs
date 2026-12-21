@@ -30,7 +30,7 @@ pub use crate::acts::{Act, ActRow, RowItem, Sign, Submenu, act, act_row, separat
 pub use crate::appearance::{Accent, Appearance, FillColor};
 pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::content::content;
-pub use crate::contrast::Contrast;
+pub use crate::contrast::{Contrast, Page, Pair};
 pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
 pub use crate::deck::{Deck, Part, deck};
 pub use crate::flow::{Flow, FlowPart, flow};

@@ -5,6 +5,14 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.12
+
+- `Contrast` holds the theme's colours as the theme pairs them: `page`, a `Page` of `ground`,
+  `words`, `link` and `inactive`, and `control` and `highlight`, each a `Pair` of `ground` and
+  `words`. `inactive` moves to `page.inactive`, and `selected` and `selected_words` become
+  `highlight.ground` and `highlight.words`.
+- `Window::on_appearance` is told a contrast theme's change once, in the theme's own colours.
+
 ## 0.5.0-alpha.11
 
 - `dialog::choose(Choice)` asks her to choose among presses in the program's words, one of

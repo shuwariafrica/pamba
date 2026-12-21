@@ -217,7 +217,7 @@ impl Appearance {
             (Self::Dark, _) => Brush::Solid(stated.dark),
             (Self::Contrast(_), Role::Words) => Brush::Theme(ThemeBrush::PrimaryText),
             (Self::Contrast(_), Role::Ground) => Brush::Theme(ThemeBrush::SolidBackground),
-            (Self::Contrast(theme), Role::Inactive) => Brush::Solid(theme.inactive),
+            (Self::Contrast(theme), Role::Inactive) => Brush::Solid(theme.page.inactive),
         }
     }
 
@@ -237,8 +237,8 @@ impl Appearance {
                 words: Brush::Solid(Color::rgb(0x00, 0x00, 0x00)),
             },
             Self::Contrast(theme) => Accent {
-                fill: Brush::Solid(theme.selected),
-                words: Brush::Solid(theme.selected_words),
+                fill: Brush::Solid(theme.highlight.ground),
+                words: Brush::Solid(theme.highlight.words),
             },
         }
     }
@@ -247,15 +247,27 @@ impl Appearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::contrast::{Page, Pair};
 
     /// The two appearances in which Windows' own colours for a mode are drawn.
     const MODES: [Appearance; 2] = [Appearance::Light, Appearance::Dark];
 
     /// A contrast theme none of whose colours is one Windows states for a mode.
     const THEMED: Appearance = Appearance::Contrast(Contrast {
-        inactive: Color::rgb(0x3F, 0xF2, 0x3F),
-        selected: Color::rgb(0x1A, 0xEB, 0xFF),
-        selected_words: Color::rgb(0x37, 0x00, 0x6E),
+        page: Page {
+            ground: Color::rgb(0x0B, 0x13, 0x2A),
+            words: Color::rgb(0xF7, 0xE9, 0x8E),
+            link: Color::rgb(0x75, 0xE9, 0xFC),
+            inactive: Color::rgb(0x3F, 0xF2, 0x3F),
+        },
+        control: Pair {
+            ground: Color::rgb(0x12, 0x34, 0x56),
+            words: Color::rgb(0xFE, 0xDC, 0xBA),
+        },
+        highlight: Pair {
+            ground: Color::rgb(0x1A, 0xEB, 0xFF),
+            words: Color::rgb(0x37, 0x00, 0x6E),
+        },
     });
 
     /// The window's own ground in each mode, as Windows states `SolidBackgroundFillColorBase`.
@@ -317,7 +329,7 @@ mod tests {
                 matches!(
                     brush,
                     Brush::Theme(ThemeBrush::PrimaryText | ThemeBrush::SolidBackground)
-                ) || brush == Brush::Solid(theme.inactive),
+                ) || brush == Brush::Solid(theme.page.inactive),
                 "{colour:?} is drawn in {brush:?}, which the theme does not hold"
             );
         }
@@ -368,12 +380,12 @@ mod tests {
 
         assert_eq!(
             accent.fill,
-            Brush::Solid(theme.selected),
+            Brush::Solid(theme.highlight.ground),
             "the mark's ground is not the theme's colour beneath what is selected"
         );
         assert_eq!(
             accent.words,
-            Brush::Solid(theme.selected_words),
+            Brush::Solid(theme.highlight.words),
             "the mark's words are not the theme's words for what is selected"
         );
     }
@@ -385,7 +397,7 @@ mod tests {
         };
         assert_eq!(
             THEMED.brush(FillColor::TextDisabled),
-            Brush::Solid(theme.inactive)
+            Brush::Solid(theme.page.inactive)
         );
     }
 
