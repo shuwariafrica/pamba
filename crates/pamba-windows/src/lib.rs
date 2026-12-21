@@ -52,6 +52,7 @@ mod hold;
 mod host;
 mod keep;
 mod keys;
+mod landmark;
 mod lines;
 mod motion;
 mod named;

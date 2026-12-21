@@ -7156,3 +7156,60 @@ impl From<Flow> for View {
         Self(DeclaredNode::Object(value.0))
     }
 }
+/// The kind of region a [`Landmark`] is to a screen reader.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AutomationLandmarkType {
+    Custom,
+    Form,
+    Main,
+    Navigation,
+    Search,
+}
+impl AutomationLandmarkType {
+    pub(crate) fn property_value(self) -> PropertyValue {
+        let variant = match self {
+            Self::Custom => "Custom",
+            Self::Form => "Form",
+            Self::Main => "Main",
+            Self::Navigation => "Navigation",
+            Self::Search => "Search",
+        };
+        PropertyValue::Enum {
+            kind: "AutomationLandmarkType",
+            variant,
+        }
+    }
+}
+/// A region a screen reader finds as a landmark, through the panel the host has given
+/// [`compose_landmark_with`]: it draws nothing of its own and holds one child.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Landmark(Declaration);
+impl Landmark {
+    pub fn new(kind: AutomationLandmarkType) -> Self {
+        let declaration = Declaration::new(ObjectType::Landmark)
+            .property(PropertyId::AutomationLandmarkType, kind.property_value());
+        Self(declaration)
+    }
+    visual_methods!();
+    /// The word a screen reader says for the landmark's kind, in place of Windows' own.
+    pub fn localized_landmark_type(mut self, word: impl AsRef<str>) -> Self {
+        self.0 = self.0.property(
+            PropertyId::AutomationLocalizedLandmarkType,
+            PropertyValue::String(Rc::from(word.as_ref())),
+        );
+        self
+    }
+    pub fn content(mut self, content: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(vec![content.into().0.positional_key(0_usize)])),
+        );
+        self
+    }
+}
+impl From<Landmark> for View {
+    fn from(value: Landmark) -> Self {
+        Self(DeclaredNode::Object(value.0))
+    }
+}

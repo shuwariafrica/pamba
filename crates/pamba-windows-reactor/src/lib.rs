@@ -10,6 +10,7 @@ mod declaration;
 mod flow;
 mod generated;
 mod ir;
+mod landmark;
 mod lists;
 // Pamba's addition: controls a person reaches that have no name a screen reader can say.
 mod nameless;
@@ -49,6 +50,7 @@ pub use declaration::*;
 pub use flow::compose_flow_with;
 use generated::*;
 use ir::*;
+pub use landmark::compose_landmark_with;
 pub use lists::compose_lists_with;
 pub use nameless::*;
 use native::*;

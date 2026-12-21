@@ -85,6 +85,7 @@ pub enum ObjectType {
     SwapChainPanel,
     SystemBackdropElement,
     Flow,
+    Landmark,
 }
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PropertyId {
@@ -98,7 +99,9 @@ pub enum PropertyId {
     AutomationHeadingLevel,
     AutomationHelpText,
     AutomationId,
+    AutomationLandmarkType,
     AutomationLiveSetting,
+    AutomationLocalizedLandmarkType,
     AutomationName,
     Background,
     Blocks,
@@ -365,6 +368,7 @@ pub fn object_category(kind: ObjectType) -> ObjectCategory {
         ObjectType::Grid => ObjectCategory::Visual,
         ObjectType::StackPanel => ObjectCategory::Visual,
         ObjectType::Flow => ObjectCategory::Visual,
+        ObjectType::Landmark => ObjectCategory::Visual,
         ObjectType::Canvas => ObjectCategory::Visual,
         ObjectType::ScrollViewer => ObjectCategory::Visual,
         ObjectType::Viewbox => ObjectCategory::Visual,
@@ -678,6 +682,7 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
         ObjectType::Grid => &[],
         ObjectType::StackPanel => &[],
         ObjectType::Flow => &[],
+        ObjectType::Landmark => &[],
         ObjectType::Canvas => &[],
         ObjectType::ScrollViewer => &[],
         ObjectType::Viewbox => &[],
@@ -1359,6 +1364,19 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::OptionalBool,
         }),
+        (ObjectType::Landmark, PropertyId::AutomationLandmarkType) => Some(PropertyContract {
+            id,
+            value: ValueType::Enum {
+                kind: "AutomationLandmarkType",
+                variants: &["Custom", "Form", "Main", "Navigation", "Search"],
+            },
+        }),
+        (ObjectType::Landmark, PropertyId::AutomationLocalizedLandmarkType) => {
+            Some(PropertyContract {
+                id,
+                value: ValueType::String,
+            })
+        }
         (ObjectType::Border, PropertyId::ChildTransitions) => Some(PropertyContract {
             id,
             value: ValueType::ThemeTransitions,
@@ -2647,6 +2665,8 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::Button, PropertyId::IsEnabled) => 37,
         (ObjectType::CheckBox, PropertyId::IsChecked) => 30,
         (ObjectType::CheckBox, PropertyId::IsEnabled) => 31,
+        (ObjectType::Landmark, PropertyId::AutomationLandmarkType) => 30,
+        (ObjectType::Landmark, PropertyId::AutomationLocalizedLandmarkType) => 31,
         (ObjectType::Border, PropertyId::ChildTransitions) => 30,
         (ObjectType::Border, PropertyId::Background) => 31,
         (ObjectType::Border, PropertyId::BorderBrush) => 32,
@@ -2987,6 +3007,7 @@ pub(crate) const ALL_OBJECT_TYPES: &[ObjectType] = &[
     ObjectType::SwapChainPanel,
     ObjectType::SystemBackdropElement,
     ObjectType::Flow,
+    ObjectType::Landmark,
 ];
 #[cfg(test)]
 pub(crate) const ALL_PROPERTY_IDS: &[PropertyId] = &[
@@ -3000,7 +3021,9 @@ pub(crate) const ALL_PROPERTY_IDS: &[PropertyId] = &[
     PropertyId::AutomationHeadingLevel,
     PropertyId::AutomationHelpText,
     PropertyId::AutomationId,
+    PropertyId::AutomationLandmarkType,
     PropertyId::AutomationLiveSetting,
+    PropertyId::AutomationLocalizedLandmarkType,
     PropertyId::AutomationName,
     PropertyId::Background,
     PropertyId::Blocks,
@@ -3267,6 +3290,7 @@ pub(crate) fn object_index(kind: ObjectType) -> usize {
         ObjectType::SwapChainPanel => 80,
         ObjectType::SystemBackdropElement => 81,
         ObjectType::Flow => 82,
+        ObjectType::Landmark => 83,
     }
 }
 pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
@@ -3321,6 +3345,14 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             realization: Realization::Owned,
         }],
         ObjectType::Flow => &[RelationContract {
+            id: RelationId::Children,
+            child: ObjectCategory::Visual,
+            allowed_objects: &[],
+            cardinality: Cardinality::Many,
+            identity: Identity::Keyed,
+            realization: Realization::Owned,
+        }],
+        ObjectType::Landmark => &[RelationContract {
             id: RelationId::Children,
             child: ObjectCategory::Visual,
             allowed_objects: &[],
