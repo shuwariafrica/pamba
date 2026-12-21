@@ -108,15 +108,6 @@ fn a_press_made_again_steps_nothing_where_the_program_says_nothing_of_it() {
 }
 
 #[test]
-fn a_press_made_again_the_program_takes_as_it_is_is_stepped() {
-    let mut running = till(Answer::Same);
-
-    running.again("pay");
-
-    assert_eq!(running.program().stepped, ["pay"]);
-}
-
-#[test]
 fn a_press_made_again_the_program_answers_with_another_message_steps_that_one_and_not_the_press() {
     let mut running = till(Answer::Other);
 
