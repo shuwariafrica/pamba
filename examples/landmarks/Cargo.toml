@@ -8,10 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-[dependencies]
-pamba.workspace = true
-
+# The whole of it is Windows': elsewhere it builds to a program that says so.
 [target.'cfg(windows)'.dependencies]
+pamba.workspace = true
 pamba-windows.workspace = true
 
 [build-dependencies]
