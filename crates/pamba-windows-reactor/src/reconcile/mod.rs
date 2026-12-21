@@ -225,6 +225,7 @@ pub(crate) enum VirtualWork {
         index: usize,
         view: Box<View>,
         owner: Option<ComponentId>,
+        taken: bool,
     },
     Recycle {
         lease: RealizationLease,
@@ -395,6 +396,7 @@ struct RetainedContentDialog {
 struct RetainedVirtualItems {
     relation: RelationId,
     owner: Option<ComponentId>,
+    taken: bool,
     items: VirtualItems,
     keys: Rc<Vec<Key>>,
     tokens: Arc<Vec<u64>>,

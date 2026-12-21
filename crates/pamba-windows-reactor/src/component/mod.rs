@@ -6,6 +6,7 @@ mod expand;
 mod messaging;
 mod provider;
 mod scope;
+mod taken;
 mod tasks;
 mod virtualization;
 mod window;

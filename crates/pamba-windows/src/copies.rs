@@ -109,18 +109,29 @@ impl Struck {
     }
 }
 
-/// What becomes of selectable text she reaches: unselectable inside a border whose copies hold a
-/// protected one, and selectable again where the layer made it so and it stands in no such border
-/// now. `None` leaves it as its drawing set it.
+/// What the borders of copies around text she reaches say of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Around {
+    /// Nothing that bears on its selection.
+    Nothing,
+    /// It is a bar's own words, and the border around the bar holds them as a plain copy.
+    Stated,
+    /// One of them holds a protected copy.
+    Protected,
+}
+
+/// What becomes of text she reaches: unselectable inside a border whose copies hold a protected
+/// one, and selectable where the layer made it unselectable and it stands in no such border now, or
+/// where it is a bar's own words, stated plain. `None` leaves it as its drawing set it.
 pub(crate) fn selectable(
     selectable: bool,
     made_unselectable: bool,
-    protected: bool,
+    around: Around,
 ) -> Option<bool> {
-    if protected {
-        selectable.then_some(false)
-    } else {
-        made_unselectable.then_some(true)
+    match around {
+        Around::Protected => selectable.then_some(false),
+        Around::Stated => (!selectable).then_some(true),
+        Around::Nothing => (!selectable && made_unselectable).then_some(true),
     }
 }
 
@@ -308,6 +319,25 @@ pub(crate) fn protects(id: &str) -> bool {
         && TABLE.with_borrow(|table| table.as_ref().is_some_and(|table| table.protects(id)))
 }
 
+/// Whether the element whose automation identifier is `id` is a border of copies one of which,
+/// not protected, holds `words`; `None` where it is no such border.
+pub(crate) fn states(id: &str, words: &str) -> Option<bool> {
+    if !id.starts_with(TAG) {
+        return None;
+    }
+    TABLE.with_borrow(|table| {
+        let copies = table.as_ref()?.copies(id)?;
+        Some(states_words(copies, words))
+    })
+}
+
+fn states_words(copies: &[Copied], words: &str) -> bool {
+    !words.is_empty()
+        && copies
+            .iter()
+            .any(|copied| !copied.is_protected() && copied.words().contains(words))
+}
+
 /// A key went down where it `struck`: where it asks for a copy, the place copies for it, and the
 /// keyboard stands inside a border of copies, the nearest's first is copied, the program is told
 /// what came of it, and the key is taken. Gives whether it was.
@@ -342,7 +372,8 @@ pub(crate) fn key(key: i32, struck: Struck) -> bool {
 ///
 /// Where `copies` hold a [protected](Copied::protected) one, no text inside `content` can be
 /// selected, whatever its drawing asks: selectable text copies itself as any copy, kept in
-/// clipboard history. Ctrl+C there copies the border's first copy.
+/// clipboard history. Ctrl+C there copies the border's first copy. Around an information bar, the
+/// bar's title and message can be selected where one of `copies` holds them and none is protected.
 ///
 /// The keyboard inside a list a control of `content` opened, or inside a flyout shown at an
 /// element of it, stands inside `content`. The border draws nothing and is placed as any border
@@ -530,31 +561,51 @@ mod tests {
     #[test]
     fn text_inside_a_protected_border_is_made_unselectable() {
         assert_eq!(
-            selectable(true, false, true),
+            selectable(true, false, Around::Protected),
             Some(false),
             "selectable text inside a protected border was left selectable"
         );
-        assert_eq!(selectable(false, false, true), None);
-        assert_eq!(selectable(false, true, true), None);
+        assert_eq!(selectable(false, false, Around::Protected), None);
+        assert_eq!(selectable(false, true, Around::Protected), None);
     }
 
     #[test]
     fn text_the_layer_made_unselectable_is_selectable_again_outside_a_protected_border() {
         assert_eq!(
-            selectable(false, true, false),
+            selectable(false, true, Around::Nothing),
             Some(true),
             "text the layer made unselectable stayed so in no protected border"
         );
         assert_eq!(
-            selectable(true, false, false),
+            selectable(true, false, Around::Nothing),
             None,
             "text outside a protected border was changed"
         );
         assert_eq!(
-            selectable(false, false, false),
+            selectable(false, false, Around::Nothing),
             None,
             "text its drawing made unselectable was made selectable"
         );
+    }
+
+    #[test]
+    fn a_bars_words_can_be_selected_where_a_plain_copy_around_it_holds_them() {
+        let plain = [Copied::plain("Not printed. The printer is out of paper.")];
+        assert!(states_words(&plain, "The printer is out of paper."));
+        assert!(
+            !states_words(&plain, "Amina Said is waiting"),
+            "a bar's words its drawing did not state were taken as stated"
+        );
+        assert!(
+            !states_words(&[Copied::protected("Amina Said is waiting")], "Amina Said"),
+            "a protected copy was taken as leave to select the bar's words"
+        );
+        assert!(!states_words(&plain, ""));
+    }
+
+    #[test]
+    fn a_bars_words_stated_plain_are_made_selectable() {
+        assert_eq!(selectable(false, false, Around::Stated), Some(true));
     }
 
     #[test]

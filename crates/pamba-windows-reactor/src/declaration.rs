@@ -1746,6 +1746,8 @@ impl VirtualItems {
 pub(crate) struct DeclaredVirtualItems {
     pub(crate) relation: RelationId,
     pub(crate) owner: Option<ComponentId>,
+    /// Whether something takes her press where the items stand.
+    pub(crate) taken: bool,
     pub(crate) items: VirtualItems,
 }
 
@@ -2179,6 +2181,7 @@ impl Declaration {
         self.virtual_items = Some(Box::new(DeclaredVirtualItems {
             relation,
             owner: None,
+            taken: false,
             items,
         }));
         self
@@ -2200,6 +2203,7 @@ impl Declaration {
             {
                 let DeclaredVirtualItems {
                     owner,
+                    taken,
                     items: VirtualItems::Eager(items),
                     ..
                 } = *items
@@ -2211,6 +2215,7 @@ impl Declaration {
                 self.virtual_items = Some(Box::new(DeclaredVirtualItems {
                     relation,
                     owner,
+                    taken,
                     items: VirtualItems::Eager(Rc::new(items)),
                 }));
                 return self;
@@ -2220,6 +2225,7 @@ impl Declaration {
         self.virtual_items = Some(Box::new(DeclaredVirtualItems {
             relation,
             owner: None,
+            taken: false,
             items: VirtualItems::Eager(items),
         }));
         self

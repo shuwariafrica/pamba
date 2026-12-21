@@ -225,6 +225,11 @@ impl Copied {
         }
     }
 
+    /// Its text.
+    pub(crate) fn words(&self) -> &str {
+        &self.words
+    }
+
     /// Whether Windows is to keep it on the clipboard alone.
     pub(crate) fn is_protected(&self) -> bool {
         self.kept == Kept::Here

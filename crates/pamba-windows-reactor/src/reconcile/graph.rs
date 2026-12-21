@@ -201,6 +201,7 @@ impl RetainedGraph {
         if let Some(current_virtual) = &current.virtual_items {
             let declared = declaration.virtual_items.as_ref();
             if declared.map(|declared| &declared.items) != Some(&current_virtual.items)
+                || declared.is_some_and(|declared| declared.taken) != current_virtual.taken
                 || declared
                     .and_then(|declared| declared.owner)
                     .or(declaration.component)

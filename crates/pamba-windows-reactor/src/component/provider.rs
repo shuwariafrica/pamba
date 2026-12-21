@@ -3,7 +3,7 @@ use super::*;
 static NEXT_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub(super) struct ContextId(u64);
+pub(super) struct ContextId(pub(super) u64);
 
 #[derive(Clone)]
 pub struct Context<T> {

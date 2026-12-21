@@ -3,7 +3,7 @@
 //! nothing.
 //!
 //! A client's row gives two copies, her number and then her name, both protected, and holds her
-//! line as text its drawing makes selectable, a press, a list, a box holding "xy", and each other
+//! line as text, which selects unasked, a press, a list, a box holding "xy", and each other
 //! kind of field she types in. A sale's row gives its figure, plain, and holds its line as
 //! selectable text. A ticket's row gives its number, plain until its press asks the program to
 //! protect it two seconds later, and holds its line as selectable text. A press stands outside
@@ -149,9 +149,7 @@ mod shown {
     fn view(copies: &Copies, messages: &Messages<Message>) -> Window {
         let client = pamba_windows::copies(
             StackPanel::new().spacing(8.0).children((
-                TextBlock::new()
-                    .text("Amina Said  0712 345 678")
-                    .is_text_selection_enabled(true),
+                TextBlock::new().text("Amina Said  0712 345 678"),
                 press("Client", messages),
                 ComboBox::new()
                     .automation_name("Visit")
@@ -174,9 +172,7 @@ mod shown {
         );
         let sale = pamba_windows::copies(
             StackPanel::new().spacing(8.0).children((
-                TextBlock::new()
-                    .text("Sale 3,500.00")
-                    .is_text_selection_enabled(true),
+                TextBlock::new().text("Sale 3,500.00"),
                 press("Sale", messages),
             )),
             [Copied::plain("3,500.00")],
@@ -188,9 +184,7 @@ mod shown {
         };
         let ticket = pamba_windows::copies(
             StackPanel::new().spacing(8.0).children((
-                TextBlock::new()
-                    .text("Ticket 42  Amina Said")
-                    .is_text_selection_enabled(true),
+                TextBlock::new().text("Ticket 42  Amina Said"),
                 Button::new()
                     .automation_name("Protect the ticket soon")
                     .on_click(messages.message(Message::ProtectSoon))

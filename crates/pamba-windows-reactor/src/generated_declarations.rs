@@ -2039,7 +2039,7 @@ pub struct TextBlock(Declaration);
 impl TextBlock {
     pub fn new() -> Self {
         let declaration = Declaration::new(ObjectType::TextBlock);
-        Self(declaration)
+        Self(declaration).is_text_selection_enabled(true)
     }
     pub fn text(mut self, text: impl AsRef<str>) -> Self {
         self.0 = self.0.property(
@@ -6670,7 +6670,7 @@ pub struct RichTextBlock(Declaration);
 impl RichTextBlock {
     pub fn new() -> Self {
         let declaration = Declaration::new(ObjectType::RichTextBlock);
-        Self(declaration)
+        Self(declaration).is_text_selection_enabled(true)
     }
     pub fn paragraphs(mut self, paragraphs: RichText) -> Self {
         self.0 = self

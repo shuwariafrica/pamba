@@ -43,7 +43,7 @@ use self::bindings::{
     TypedEventHandler, UIElement, Visibility, VisualTreeHelper, XamlRoot,
 };
 use crate::clock;
-use crate::copies::Struck;
+use crate::copies::{Around, Struck};
 use crate::keep::{self, Moved, Place};
 use crate::press::Put;
 use crate::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
@@ -1050,6 +1050,14 @@ impl Text {
         .map_or(true, |text| !text.is_empty())
     }
 
+    /// The words of a text block, which alone a bar draws its own as.
+    fn words(&self) -> Option<String> {
+        match self {
+            Self::Block(text) => text.Text().ok().map(|words| words.to_string_lossy()),
+            Self::Rich(_) => None,
+        }
+    }
+
     fn selectable(&self) -> bool {
         match self {
             Self::Block(text) => text.IsTextSelectionEnabled(),
@@ -1093,10 +1101,28 @@ fn struck(args: &KeyRoutedEventArgs) -> Struck {
     }
 }
 
+/// Whether `element` is drawn by an information bar itself: the nearest control around it is one.
+fn in_bar(element: &IInspectable) -> bool {
+    let mut at = element
+        .cast::<DependencyObject>()
+        .and_then(|element| VisualTreeHelper::GetParent(&element))
+        .ok();
+    while let Some(element) = at {
+        if element.cast::<XamlControl>().is_ok() {
+            return element
+                .cast::<IInspectable>()
+                .and_then(|element| element.GetRuntimeClassName())
+                .is_ok_and(|name| name == "Microsoft.UI.Xaml.Controls.InfoBar");
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    false
+}
+
 /// She reached `element`, by her pointer, the keyboard's coming or a key: where it is text, it is
 /// made selectable or not as [`copies::selectable`](crate::copies::selectable) says, by whether it
-/// stands inside a protected border. Costs the tree's depth where it is text whose selection may
-/// change, and two casts otherwise.
+/// stands inside a protected border, or is a bar's own words and stated plain. Costs the tree's
+/// depth where it is text whose selection may change, and the way to its control otherwise.
 fn text_reached(element: Option<IInspectable>) {
     let Some(element) = element else {
         return;
@@ -1111,15 +1137,29 @@ fn text_reached(element: Option<IInspectable>) {
             .any(|unknown| unknown.as_raw() as usize == identity)
     });
     let selectable = text.selectable();
-    if !selectable && !made {
+    let bars = !selectable && !made && in_bar(&element);
+    if !selectable && !made && !bars {
         return;
     }
     let (Some(root), Ok(from)) = (root(), element.cast::<DependencyObject>()) else {
         return;
     };
-    let protected =
-        from_element(&root, from, |id| crate::copies::protects(id).then_some(())).is_some();
-    let Some(now) = crate::copies::selectable(selectable, made, protected) else {
+    let around = if from_element(&root, from.clone(), |id| {
+        crate::copies::protects(id).then_some(())
+    })
+    .is_some()
+    {
+        Around::Protected
+    } else if bars
+        && text.words().is_some_and(|words| {
+            from_element(&root, from, |id| crate::copies::states(id, &words)) == Some(true)
+        })
+    {
+        Around::Stated
+    } else {
+        Around::Nothing
+    };
+    let Some(now) = crate::copies::selectable(selectable, made, around) else {
         return;
     };
     if text.make_selectable(now).is_err() {

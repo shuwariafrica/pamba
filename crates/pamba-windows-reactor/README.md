@@ -113,6 +113,14 @@ it is drawn.
   loaded, and `src/native/bindings.rs` binds its property in the slot the release left unbound.
   A tab's or a title bar's icon drawn as a path, with which WinUI ends the process, is refused as a
   value outside its range is.
+- Text can be selected unasked, and never inside what takes a press: `src/component/taken.rs` is
+  added, by which a declaration's environment holds whether something around it takes her press (a
+  press, a tooltip, an item of a list she chooses from or opens, a field's or an expander's heading,
+  an element with a handler for the pointer). `src/generated_declarations.rs` declares
+  `TextBlock` and `RichTextBlock` selectable as they are made; `src/component/expand.rs` tells the
+  environment down the tree and takes the selection from text inside such a thing, whatever its
+  declaration asks; and `src/declaration.rs`, `src/reconcile/` and
+  `src/component/virtualization.rs` keep it with a list's rows, which are built later.
 - The doc examples name the crate `pamba_windows_reactor`.
 - `src/tests/` holds this crate's own cases alone: `refused.rs` a case per range, among them the
   window's placement and sizes, `nameless.rs` and a list item's menu. The release's own tests, its
