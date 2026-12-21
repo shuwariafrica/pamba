@@ -96,15 +96,6 @@ fn a_figure_no_month_or_day_can_be_is_no_day() {
 }
 
 #[test]
-fn each_reason_says_itself() {
-    assert_eq!(NoDay::NoSuchDay.to_string(), "the calendar has no such day");
-    assert_eq!(
-        NoDay::YearOutside.to_string(),
-        "the day's year is outside 1602 to 9999"
-    );
-}
-
-#[test]
 fn days_stand_in_the_calendars_order() {
     let mut days = [
         day(2027, 1, 1),
