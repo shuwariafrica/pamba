@@ -25,6 +25,9 @@ so. -->
 - `ui::turning(standing, content)` draws a place whose content turns into the next one drawn there
   by Windows' connected animation, or changes at once where her animation effects are off.
 
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.12, https://docs.rs/pamba/0.5.0-alpha.12,
+https://docs.rs/pamba-host/0.5.0-alpha.12 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.12.
+
 ## 0.5.0-alpha.11
 
 - `dialog::choose(Choice)` asks her to choose among presses in the program's words, one of
