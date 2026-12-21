@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/appearance", "examples/arrive", "examples/attach", "examples/brought", "examples/choices", "examples/compactrows", "examples/copies", "examples/counter", "examples/days", "examples/deck", "examples/document", "examples/ended", "examples/escape", "examples/files", "examples/fill", "examples/flow", "examples/flyouts", "examples/forward", "examples/inside", "examples/keep", "examples/landmarks", "examples/letters", "examples/lines", "examples/list", "examples/needs", "examples/pictures", "examples/presses", "examples/processes", "examples/rail", "examples/reach", "examples/receipts", "examples/received", "examples/removal", "examples/rows", "examples/selects", "examples/switch", "examples/table", "examples/tabs", "examples/thread", "examples/tips", "examples/tones", "examples/turning", "examples/update", "examples/voice", "examples/wheel", "tools/bind"]
 
 [workspace.package]
-version = "0.5.0-alpha.12"
+version = "0.5.0-alpha.13"
 edition = "2024"
 # The release rust-toolchain.toml names, raised with it; or a lower one the crates build on, which
 # the checks build them on and a raise leaves as it is.
@@ -16,11 +16,11 @@ keywords = ["gui", "loop", "effects", "elm", "native"]
 categories = ["gui"]
 
 [workspace.dependencies]
-pamba = { path = "crates/pamba", version = "0.5.0-alpha.12" }
-pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.12" }
-pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.12" }
-pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.12" }
-windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.12" }
+pamba = { path = "crates/pamba", version = "0.5.0-alpha.13" }
+pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.13" }
+pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.13" }
+pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.13" }
+windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.13" }
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
 # and names that release's runtime crates, which the reactor takes already: the six move together.
 windows-bindgen = "0.101.0"

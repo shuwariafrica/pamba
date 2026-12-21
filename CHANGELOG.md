@@ -5,6 +5,20 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.13
+
+- Text drawn with `TextBlock` or `RichTextBlock` can be selected and copied unless
+  `is_text_selection_enabled(false)` is set. It could be only where `is_text_selection_enabled(true)`
+  was.
+- Text inside a button, a tooltip, a row of a list a person chooses from or opens, the header of a
+  field or an `Expander`, or an element with a pointer or double-tap handler cannot be selected,
+  also where `is_text_selection_enabled(true)` is set.
+- `copies` around an `InfoBar` lets its title and message be selected where a copy that is not
+  protected holds them.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.13, https://docs.rs/pamba/0.5.0-alpha.13,
+https://docs.rs/pamba-host/0.5.0-alpha.13 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.13.
+
 ## 0.5.0-alpha.12
 
 - `Contrast` holds the theme's colours as the theme pairs them: `page`, a `Page` of `ground`,
