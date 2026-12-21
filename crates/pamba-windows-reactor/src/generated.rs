@@ -2355,6 +2355,10 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::String,
         }),
+        (ObjectType::TabViewItem, PropertyId::IconSource) => Some(PropertyContract {
+            id,
+            value: ValueType::Icon,
+        }),
         (ObjectType::TeachingTip, PropertyId::Title) => Some(PropertyContract {
             id,
             value: ValueType::String,
@@ -2856,6 +2860,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::TabViewItem, PropertyId::IsClosable) => 30,
         (ObjectType::TabViewItem, PropertyId::Header) => 31,
         (ObjectType::TabViewItem, PropertyId::Tag) => 32,
+        (ObjectType::TabViewItem, PropertyId::IconSource) => 33,
         (ObjectType::TeachingTip, PropertyId::Title) => 30,
         (ObjectType::TeachingTip, PropertyId::Subtitle) => 31,
         (ObjectType::TeachingTip, PropertyId::IsOpen) => 32,

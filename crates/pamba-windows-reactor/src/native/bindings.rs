@@ -17477,7 +17477,11 @@ pub struct ITabViewItemStatics_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     HeaderTemplateProperty: usize,
-    IconSourceProperty: usize,
+    // Pamba: bound in the slot windows-reactor left unbound, as its neighbours are.
+    pub IconSourceProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     pub IsClosableProperty: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
@@ -28689,6 +28693,16 @@ impl TabViewItem {
         Self::ITabViewItemStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).HeaderProperty)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub(crate) fn IconSourceProperty() -> windows_core::Result<DependencyProperty> {
+        Self::ITabViewItemStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IconSourceProperty)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )

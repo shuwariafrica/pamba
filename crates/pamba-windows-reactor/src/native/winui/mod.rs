@@ -735,6 +735,20 @@ fn native_selection_index(value: Option<usize>) -> Result<i32, WinUiError> {
         .map(|value| value.unwrap_or(-1))
 }
 
+/// Pamba: a tab's sign, set through its dependency property, or taken away.
+fn set_tab_icon(
+    tab: &native::TabViewItem,
+    icon: Option<&native::IconSource>,
+) -> Result<(), WinUiError> {
+    let tab = tab.cast::<native::IDependencyObject>()?;
+    let property = native::TabViewItem::IconSourceProperty()?;
+    match icon {
+        Some(icon) => tab.SetValue(&property, icon)?,
+        None => tab.ClearValue(&property)?,
+    }
+    Ok(())
+}
+
 /// Pamba: `ListViewBase`'s `SingleSelectionFollowsFocusProperty`, which the reactor's bindings
 /// do not carry, from the `items` bindings.
 fn single_selection_follows_focus_property() -> windows_core::Result<native::DependencyProperty> {

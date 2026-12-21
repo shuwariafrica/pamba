@@ -5664,6 +5664,15 @@ impl TabViewItem {
         );
         self
     }
+    /// The tab's sign, before its header. A screen reader says nothing for it: a sign that says
+    /// what the header does not is said by the tab's `automation_name`, which it reads in the
+    /// header's place.
+    pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
+        self.0 = self
+            .0
+            .property(PropertyId::IconSource, PropertyValue::Icon(icon.into()));
+        self
+    }
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
     pub fn content(mut self, content: impl Into<View>) -> Self {

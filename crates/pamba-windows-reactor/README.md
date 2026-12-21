@@ -107,6 +107,10 @@ it is drawn.
   `SingleSelectionFollowsFocus` property, `src/generated_declarations.rs` declares
   `ListView::single_selection_follows_focus`, `src/native/generated.rs` maps it to its dependency
   property, which `src/native/winui/mod.rs` takes from `src/native/items.rs`'s binding.
+- A tab carries a sign before its header: `src/generated.rs` declares `TabViewItem`'s `IconSource`
+  as `TitleBar`'s, `src/generated_declarations.rs` declares `TabViewItem::icon`,
+  `src/native/generated.rs` and `src/native/winui/` set it and load its image once the tab is
+  loaded, and `src/native/bindings.rs` binds its property in the slot the release left unbound.
 - The doc examples name the crate `pamba_windows_reactor`.
 - `src/tests/` holds this crate's own cases alone: `refused.rs` a case per range, among them the
   window's placement and sizes, `nameless.rs` and a list item's menu. The release's own tests, its

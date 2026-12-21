@@ -4666,6 +4666,12 @@ impl GeneratedHandle {
                         .and_then(|icon| object.value.SetIconSource(&icon).map_err(Into::into)),
                 )
             }
+            (Self::TabViewItem(object), PropertyId::IconSource, None) => {
+                Some(set_tab_icon(object, None))
+            }
+            (Self::TabViewItem(object), PropertyId::IconSource, Some(PropertyValue::Icon(value))) => {
+                Some(icon_source(value, image).and_then(|icon| set_tab_icon(object, Some(&icon))))
+            }
             (Self::AutoSuggestBox(object), PropertyId::Text, None) => {
                 Some(set_edit_text(&object.value, ""))
             }
