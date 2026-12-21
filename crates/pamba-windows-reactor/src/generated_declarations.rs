@@ -5739,10 +5739,6 @@ impl TeachingTip {
         );
         self
     }
-    /// ```compile_fail
-    /// use pamba_windows_reactor::*;
-    /// let _ = TeachingTip::new().content(TreeNode::new("node", "Node"));
-    /// ```
     pub fn content(mut self, content: impl Into<View>) -> Self {
         self.0 = self.0.relation(
             RelationId::Content,

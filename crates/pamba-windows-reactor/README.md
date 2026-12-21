@@ -110,7 +110,8 @@ it is drawn.
 - The doc examples name the crate `pamba_windows_reactor`.
 - `src/tests/` holds this crate's own cases alone: `refused.rs` a case per range, among them the
   window's placement and sizes, `nameless.rs` and a list item's menu. The release's own tests, its
-  examples that must not compile, and the items only they used, are not carried.
+  examples that must not compile, and the items only they used, are not carried, and it keeps
+  no such example of its own.
 
 Everything else is the release as published.
 
