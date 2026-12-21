@@ -12,6 +12,9 @@ so. -->
   `words`. `inactive` moves to `page.inactive`, and `selected` and `selected_words` become
   `highlight.ground` and `highlight.words`.
 - `Window::on_appearance` is told a contrast theme's change once, in the theme's own colours.
+- `ui::landmark(Landmark, name, content)` draws `content` as a region a screen reader finds and
+  moves among as a landmark of that name and kind: `Main`, `Navigation`, `Search`, `Form`, or
+  `Custom` with the word a screen reader says for it.
 
 ## 0.5.0-alpha.11
 
