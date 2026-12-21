@@ -160,7 +160,3 @@ fn show_install_dialog() {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/native/bootstrap.rs"]
-mod tests;

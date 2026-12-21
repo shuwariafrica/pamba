@@ -655,3 +655,56 @@ fn visuals_tell_only_what_was_not_told_and_leave_unset_what_lies_outside() {
         .applied(&[]);
     assert_eq!(*heard.borrow(), 2);
 }
+
+#[test]
+fn initial_placement_leaves_invalid_extents_unset_but_keeps_negative_positions() {
+    let placement = WindowPlacement {
+        x: -1200,
+        y: -600,
+        width: 800,
+        height: 500,
+        maximized: true,
+    };
+    let visuals = WindowVisuals::new().initial_placement(placement);
+    assert_eq!(visuals.initial_placement, Some(placement));
+    for invalid in [
+        WindowPlacement {
+            width: 0,
+            ..placement
+        },
+        WindowPlacement {
+            height: -1,
+            ..placement
+        },
+        WindowPlacement {
+            x: i32::MAX,
+            ..placement
+        },
+        WindowPlacement {
+            y: i32::MAX,
+            ..placement
+        },
+    ] {
+        let visuals = WindowVisuals::new().initial_placement(invalid);
+        assert_eq!(visuals.applied(&[]).initial_placement, None);
+        assert_eq!(refused_visuals(&visuals).len(), 1);
+    }
+    assert_eq!(visuals.applied(&[]).initial_placement, Some(placement));
+}
+
+#[test]
+fn policy_leaves_invalid_window_sizes_unset() {
+    for (width, height) in [
+        (0.0, 1.0),
+        (1.0, -1.0),
+        (f64::NAN, 1.0),
+        (1.0, f64::INFINITY),
+    ] {
+        let policy = WindowPolicy::new()
+            .client_size(width, height)
+            .minimum_client_size(width, height)
+            .applied();
+        assert_eq!(policy.client_size, None);
+        assert_eq!(policy.minimum_client_size, None);
+    }
+}

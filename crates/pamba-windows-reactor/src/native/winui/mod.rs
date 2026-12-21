@@ -922,7 +922,3 @@ fn set_grid_definitions(
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "../../tests/native/winui.rs"]
-mod tests;

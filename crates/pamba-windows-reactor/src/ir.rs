@@ -159,39 +159,6 @@ pub(crate) fn takes_rows_from_a_source(kind: ObjectType, relation: RelationId) -
     kind == ObjectType::ListView && relation == RelationId::Items
 }
 
-#[cfg(test)]
-pub fn property_contracts(kind: ObjectType) -> &'static [PropertyContract] {
-    static CONTRACTS: OnceLock<Vec<&'static [PropertyContract]>> = OnceLock::new();
-    let contracts = CONTRACTS.get_or_init(|| {
-        let mut unique = Vec::<&'static [PropertyContract]>::new();
-        ALL_OBJECT_TYPES
-            .iter()
-            .copied()
-            .map(|kind| {
-                let mut current = ALL_PROPERTY_IDS
-                    .iter()
-                    .copied()
-                    .filter_map(|id| property_contract(kind, id))
-                    .collect::<Vec<_>>();
-                current.sort_by_key(|contract| property_order(kind, contract.id));
-                if let Some(existing) = unique
-                    .iter()
-                    .copied()
-                    .find(|existing| *existing == current.as_slice())
-                {
-                    existing
-                } else {
-                    let current: &'static [PropertyContract] =
-                        Box::leak(current.into_boxed_slice());
-                    unique.push(current);
-                    current
-                }
-            })
-            .collect()
-    });
-    contracts[object_index(kind)]
-}
-
 pub(crate) const MAX_DEPTH: usize = 128;
 pub(crate) const MAX_OBJECTS: usize = 65_536;
 

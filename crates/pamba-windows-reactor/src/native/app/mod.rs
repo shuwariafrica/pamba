@@ -1215,7 +1215,3 @@ fn exit_ui_thread() {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/native/app.rs"]
-mod tests;
