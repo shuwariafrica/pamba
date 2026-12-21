@@ -20,6 +20,8 @@ so. -->
 - `Table::copied_plain()` and `Table::copied_protected()` make Ctrl+C in a table copy its heads and
   every row in the order she sees them.
 - `TabViewItem::icon(icon)` draws a sign before a tab's header.
+- `TitleBar::icon` given an icon drawn as a path leaves it undrawn and tells it as `Range::NoPath`.
+  It ended the process before.
 
 ## 0.5.0-alpha.11
 

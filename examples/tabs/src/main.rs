@@ -132,8 +132,7 @@ mod shown {
             .tab_items(["O1", "O2", "O3"].map(|header| item(header).into()));
         let components =
             strip("components", messages).tab_items(["C1", "C2", "C3"].map(View::component::<Tab>));
-        // Each a sign of another kind: a symbol, a glyph and a drawn path. The first tab's name says what
-        // its sign means, which its header does not.
+        // The first tab's name says what its sign means, which its header does not.
         let keyed = strip("keyed", messages).keyed_tab_items([
             KeyedView::new(
                 "k1",
@@ -142,7 +141,7 @@ mod shown {
                     .automation_name("K1, a visit, in view"),
             ),
             KeyedView::new("k2", item("K2").icon(Icon::font("\u{E77B}"))),
-            KeyedView::new("k3", item("K3").icon(Icon::path("M 0 16 L 8 0 L 16 16 Z"))),
+            KeyedView::new("k3", item("K3").icon(Symbol::Library)),
         ]);
         Window::new(StackPanel::new().spacing(8.0).children([
             objects.into(),

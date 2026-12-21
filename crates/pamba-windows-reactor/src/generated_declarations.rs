@@ -3009,6 +3009,8 @@ impl TitleBar {
         );
         self
     }
+    /// The icon before the title. One drawn as a path is not drawn and is told as
+    /// [`Range::NoPath`]: WinUI cannot make a title bar's icon from one.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.0 = self
             .0
@@ -5667,6 +5669,9 @@ impl TabViewItem {
     /// The tab's sign, before its header. A screen reader says nothing for it: a sign that says
     /// what the header does not is said by the tab's `automation_name`, which it reads in the
     /// header's place.
+    ///
+    /// An icon drawn as a path is not drawn and is told as [`Range::NoPath`]: WinUI cannot make a
+    /// tab's icon from one.
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.0 = self
             .0

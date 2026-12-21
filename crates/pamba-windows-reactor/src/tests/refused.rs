@@ -708,3 +708,13 @@ fn policy_leaves_invalid_window_sizes_unset() {
         assert_eq!(policy.minimum_client_size, None);
     }
 }
+
+#[test]
+fn a_drawn_path_is_told_as_a_tabs_or_a_title_bars_icon_and_no_other_icon_is() {
+    let path = || Icon::path("M 0 16 L 8 0 L 16 16 Z");
+    let refused = || one("IconSource", "M 0 16 L 8 0 L 16 16 Z", Range::NoPath);
+    assert_eq!(told(TabViewItem::new().icon(path())), refused());
+    assert_eq!(told(TitleBar::new().icon(path())), refused());
+    assert_eq!(told(TabViewItem::new().icon(Symbol::Calendar)), []);
+    assert_eq!(told(TabViewItem::new().icon(Icon::font("\u{E77B}"))), []);
+}

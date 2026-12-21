@@ -111,6 +111,8 @@ it is drawn.
   as `TitleBar`'s, `src/generated_declarations.rs` declares `TabViewItem::icon`,
   `src/native/generated.rs` and `src/native/winui/` set it and load its image once the tab is
   loaded, and `src/native/bindings.rs` binds its property in the slot the release left unbound.
+  A tab's or a title bar's icon drawn as a path, with which WinUI ends the process, is refused as a
+  value outside its range is.
 - The doc examples name the crate `pamba_windows_reactor`.
 - `src/tests/` holds this crate's own cases alone: `refused.rs` a case per range, among them the
   window's placement and sizes, `nameless.rs` and a list item's menu. The release's own tests, its
