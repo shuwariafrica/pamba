@@ -1339,6 +1339,16 @@ pub struct KeyEventInfo {
     pub modifiers: InputModifiers,
 }
 
+/// A row of a list view she presses, or chooses with Enter.
+// Pamba's addition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ItemInvokedInfo {
+    /// The row's place in the list's order.
+    pub index: usize,
+    /// The keys held as she did.
+    pub modifiers: InputModifiers,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CharacterEventInfo {
     pub character: u16,
@@ -1524,6 +1534,7 @@ pub(crate) enum EventValue {
     String(Callback<Rc<str>>),
     F64(Callback<f64>),
     FocusEventInfo(Callback<FocusEventInfo>),
+    ItemInvokedInfo(Callback<ItemInvokedInfo>),
     DragKind(Callback<DragKind>),
     DroppedData(Callback<DroppedData>),
     OptionalBool(Callback<Option<bool>>),
@@ -1550,6 +1561,7 @@ pub(crate) enum EventCall {
     String(Callback<Rc<str>>, Rc<str>),
     F64(Callback<f64>, f64),
     FocusEventInfo(Callback<FocusEventInfo>, FocusEventInfo),
+    ItemInvokedInfo(Callback<ItemInvokedInfo>, ItemInvokedInfo),
     DragKind(Callback<DragKind>, DragKind),
     DroppedData(Callback<DroppedData>, DroppedData),
     OptionalBool(Callback<Option<bool>>, Option<bool>),
@@ -1606,6 +1618,7 @@ event_args! {
     DroppedData => DroppedData(DroppedData),
     f64 => F64(f64),
     FocusEventInfo => FocusEventInfo(FocusEventInfo),
+    ItemInvokedInfo => ItemInvokedInfo(ItemInvokedInfo),
     Key => Item(ObjectId),
     NavigationViewDisplayMode => NavigationViewDisplayMode(NavigationViewDisplayMode),
     Option<bool> => OptionalBool(Option<bool>),

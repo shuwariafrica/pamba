@@ -7,8 +7,8 @@ use std::rc::Rc;
 use pamba::table::{Columns, Direction, Kind, Measure, Order, Width, Wording, ordered};
 use windows_reactor::{
     Border, Button, Callback, Component, ComponentContext, Grid, GridLength, HorizontalAlignment,
-    InputModifiers, Key, KeyEventInfo, ListView, Menu, MenuExt as _, MenuItem, RoutedCallback,
-    TextBlock, Thickness, View, ViewContext, VirtualKey, VirtualSource,
+    InputModifiers, ItemInvokedInfo, Key, KeyEventInfo, ListView, Menu, MenuExt as _, MenuItem,
+    RoutedCallback, TextBlock, Thickness, View, ViewContext, VirtualKey, VirtualSource,
 };
 
 use crate::clipboard::{Copied, Kept};
@@ -335,8 +335,8 @@ impl Component for Drawn {
         let revision = REVISIONS.get();
         REVISIONS.set(revision.wrapping_add(1));
         let (pressed_rows, pressed_places) = (Rc::clone(&table.rows), Rc::clone(&places));
-        let pressed = move |place: Option<usize>| {
-            let row = place.and_then(|place| pressed_places.get(place).copied());
+        let pressed = move |row: ItemInvokedInfo| {
+            let row = pressed_places.get(row.index).copied();
             if let Some(opens) = row.and_then(|at| pressed_rows.row(at).opens) {
                 opens.call(());
             }

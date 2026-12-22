@@ -103,7 +103,8 @@ it is drawn.
 - A list view takes a header, which scrolls sideways with its rows: `src/generated.rs` declares its
   `Header` relation, `src/generated_declarations.rs` declares `ListView::header`,
   `src/native/generated.rs` sets it, and `src/native/items.rs` binds the setter.
-- A list view tells its program the place of a row she presses, or chooses with Enter:
+- A list view tells its program the place of a row she presses, or chooses with Enter, and the
+  modifier keys held as she did, as `src/declaration.rs`'s `ItemInvokedInfo`:
   `src/generated.rs` gives `ListView` the `ItemInvoked` event, `src/generated_declarations.rs`
   declares `ListView::on_item_invoked`, `src/native/generated.rs` turns Windows' item press on
   while it is told and hears it, and `src/native/items.rs` binds the press.
