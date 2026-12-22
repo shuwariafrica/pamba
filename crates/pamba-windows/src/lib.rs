@@ -97,7 +97,7 @@ pub use dropping::{Dropping, dropping};
 pub use files::{attach_files, open_file, save_file};
 pub use hold::Held;
 pub use host::{Fault, Messages, run, slips, slips_asking};
-pub use named::{Caret, Nameable, focus, focus_with};
+pub use named::{Caret, DrawnSize, Nameable, drawn_size, focus, focus_with};
 pub use paste::{Attached, Pasting, pasting};
 pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
 pub use received::{forget_received, open_received};
