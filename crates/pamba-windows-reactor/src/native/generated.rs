@@ -278,7 +278,7 @@ struct GeneratedListView {
     _selection_changed: GeneratedRevoker,
     drag_items_completed: Rc<RefCell<NativeKeysEvent>>,
     _drag_items_completed: GeneratedRevoker,
-    item_invoked: Rc<RefCell<NativeSelectionIndexEvent>>,
+    item_invoked: Rc<RefCell<NativeItemInvokedInfoEvent>>,
     _item_invoked: Option<GeneratedRevoker>,
 }
 struct GeneratedHyperlinkButton {
@@ -964,7 +964,7 @@ impl GeneratedHandle {
                             }
                         }))?;
                 let _drag_items_completed = GeneratedRevoker::Event(revoker);
-                let item_invoked = Rc::new(RefCell::new(NativeSelectionIndexEvent::default()));
+                let item_invoked = Rc::new(RefCell::new(NativeItemInvokedInfoEvent::default()));
                 Self::ListView(Box::new(GeneratedListView {
                     value,
                     selection_changed,
@@ -5045,7 +5045,7 @@ impl GeneratedHandle {
                                 .borrow_mut()
                                 .set(Some(callback.clone()));
                         }
-                        (EventId::ItemInvoked, EventValue::SelectionIndex(callback)) => {
+                        (EventId::ItemInvoked, EventValue::ItemInvokedInfo(callback)) => {
                             object.item_invoked.borrow_mut().set(Some(callback.clone()));
                             object.subscribe_item_invoked(object_id, context)?;
                         }
@@ -7115,7 +7115,7 @@ impl GeneratedListView {
                     return;
                 };
                 // The row's place in the list's items: a source's token or a data item alike.
-                let place = args.ClickedItem().ok().and_then(|item| {
+                let index = args.ClickedItem().ok().and_then(|item| {
                     let mut index = 0;
                     let found = control
                         .Items()
@@ -7126,13 +7126,19 @@ impl GeneratedListView {
                         .ok()?;
                     found.then(|| usize::try_from(index).ok()).flatten()
                 });
+                let Some(index) = index else {
+                    return;
+                };
+                // Windows raises the press as it handles the key or the pointer, so the keys held
+                // are those of the thread's input.
+                let modifiers = WinUiAdapter::input_modifiers().unwrap_or_default();
                 WinUiAdapter::dispatch(
                     &event_for_callback,
                     &event_queue_item_invoked,
                     object,
                     EventId::ItemInvoked,
                     None,
-                    place,
+                    ItemInvokedInfo { index, modifiers },
                 );
             },
         ))?;

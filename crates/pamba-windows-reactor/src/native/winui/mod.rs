@@ -139,6 +139,7 @@ type NativeDragKindEvent = NativeValueEvent<DragKind>;
 type NativeDroppedDataEvent = NativeValueEvent<DroppedData>;
 type NativeF64Event = NativeValueEvent<f64>;
 type NativeFocusEventInfoEvent = NativeValueEvent<FocusEventInfo>;
+type NativeItemInvokedInfoEvent = NativeValueEvent<ItemInvokedInfo>;
 type NativeOptionalBoolEvent = NativeValueEvent<Option<bool>>;
 type NativeOptionalDateTimeEvent = NativeValueEvent<Option<DateTime>>;
 type NativeOptionalF64Event = NativeValueEvent<Option<f64>>;
