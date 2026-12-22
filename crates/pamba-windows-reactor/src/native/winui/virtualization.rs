@@ -808,7 +808,8 @@ impl ListRows {
     }
 
     /// The row `row` is realised in the shell `realized` as `view`: the container that shows it
-    /// takes the view's name, as a screen reader would otherwise say the token the list holds.
+    /// takes the view's name, or the text of a view that is a text block with none, as a screen
+    /// reader would otherwise say the token the list holds.
     pub(super) fn shows(
         &self,
         realized: RealizedContainer,
@@ -842,7 +843,13 @@ impl ListRows {
         let Some(container) = self.shown.borrow().get(&realized).cloned() else {
             return Ok(());
         };
-        let name = items::AutomationProperties::GetName(&view.cast::<items::DependencyObject>()?)?;
+        let mut name =
+            items::AutomationProperties::GetName(&view.cast::<items::DependencyObject>()?)?;
+        if name.is_empty()
+            && let Ok(words) = view.cast::<items::TextBlock>()
+        {
+            name = words.Text()?;
+        }
         items::AutomationProperties::SetName(&container, &name)
     }
 }
