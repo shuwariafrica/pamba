@@ -890,6 +890,46 @@ pub fn focus_with<K: Hash + Eq + Debug + 'static>(name: K, caret: Caret) {
     });
 }
 
+/// The size a part of the window is drawn at, in device-independent pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnSize {
+    /// From its left edge to its right.
+    pub width: f64,
+    /// From its top edge to its foot.
+    pub height: f64,
+}
+
+/// The size the [`place`](crate::place) or the [`named`](Nameable::named) control the drawing calls
+/// `name` is drawn at now, such as a column's as she takes the line beside it, whose drag goes on
+/// from there. A field's size holds its header.
+///
+/// `None` where no drawing on this thread gives the name, where what it names is not on the
+/// screen yet, or until a control of the window first takes the keyboard. Read in a pointer's or a
+/// key's handler while the event is given, it is the size she sees.
+///
+/// ```no_run
+/// use pamba_windows::ui::{Border, PointerEventInfo, RoutedCallback, TextBlock};
+///
+/// #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// enum Place {
+///     Notes,
+/// }
+///
+/// // In the drawing: the notes, and the line at their foot.
+/// let notes = pamba_windows::place(Place::Notes, TextBlock::new().text("Allergic to nuts"));
+/// let foot = Border::new().on_pointer_pressed(RoutedCallback::new(|_: PointerEventInfo| {
+///     let from = pamba_windows::drawn_size(&Place::Notes);
+///     from.is_some()
+/// }));
+/// ```
+#[must_use]
+pub fn drawn_size<K: Hash + Eq + 'static>(name: &K) -> Option<DrawnSize> {
+    let control = reference(name)?;
+    let tag = NAMED.with_borrow(|named| target_of(named.as_ref()?, &control))?;
+    let (width, height) = crate::xaml::laid_size(&tag)?;
+    Some(DrawnSize { width, height })
+}
+
 /// Where the caret stands once `asked` brings the keyboard to a field, where the program said.
 pub(crate) fn caret_for(asked: &Asked) -> Option<Caret> {
     NAMED.with_borrow(|named| {
