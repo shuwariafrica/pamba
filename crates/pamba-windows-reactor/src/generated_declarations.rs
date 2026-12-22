@@ -5652,10 +5652,16 @@ impl TabViewItem {
             .property(PropertyId::IsClosable, PropertyValue::Bool(is_closable));
         self
     }
-    pub fn header(mut self, header: impl AsRef<str>) -> Self {
-        self.0 = self.0.property(
-            PropertyId::Header,
-            PropertyValue::String(Rc::from(header.as_ref())),
+    /// What the tab shows of its content: words, or a view that holds more, such as words beside
+    /// the sign of a state.
+    ///
+    /// Words alone are also what a screen reader calls the tab and what its tooltip says, unless
+    /// `automation_name` or a tooltip says otherwise. A view of any other kind gives the tab no
+    /// name, so one is given with `automation_name`.
+    pub fn header(mut self, header: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Header,
+            RelationValue::One(Some(Rc::new(header.into().0))),
         );
         self
     }
@@ -5695,7 +5701,7 @@ impl Default for TabViewItem {
 }
 impl From<TabViewItem> for View {
     fn from(value: TabViewItem) -> Self {
-        Self(DeclaredNode::Object(value.0))
+        Self(DeclaredNode::Object(tab_said(value.0)))
     }
 }
 #[derive(Clone, Debug, PartialEq)]

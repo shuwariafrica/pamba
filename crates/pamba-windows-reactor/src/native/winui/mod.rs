@@ -749,6 +749,20 @@ fn set_tab_icon(
     Ok(())
 }
 
+/// Pamba: what a tab's header shows, set through its dependency property, or taken away.
+pub(super) fn set_tab_header(
+    tab: &native::TabViewItem,
+    header: Option<&native::UIElement>,
+) -> Result<(), WinUiError> {
+    let tab = tab.cast::<native::IDependencyObject>()?;
+    let property = native::TabViewItem::HeaderProperty()?;
+    match header {
+        Some(header) => tab.SetValue(&property, header)?,
+        None => tab.ClearValue(&property)?,
+    }
+    Ok(())
+}
+
 /// Pamba: `ListViewBase`'s `SingleSelectionFollowsFocusProperty`, which the reactor's bindings
 /// do not carry, from the `items` bindings.
 fn single_selection_follows_focus_property() -> windows_core::Result<native::DependencyProperty> {

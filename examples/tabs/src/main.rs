@@ -1,10 +1,11 @@
 //! Which key a tab strip tells when a tab is closed, over three kinds of tab.
 //!
-//! The window holds three tab strips of three tabs each: tabs drawn as plain tab items in order
-//! (`O1` to `O3`), as a component each in order (`C1` to `C3`), and as plain tab items each with a
-//! key of its own (`K1` to `K3`, keyed `k1` to `k3`) and a sign before its header. A screen reader
-//! says `K1` by the name the program gives it, "K1, a visit, in view", and the rest by their
-//! headers. Each strip's close and reorder are written as
+//! The window holds three tab strips: three tabs drawn as plain tab items in order (`O1` to `O3`),
+//! three as a component each in order (`C1` to `C3`), and four as plain tab items each with a key
+//! of its own (`K1` to `K4`, keyed `k1` to `k4`) and a sign before its header, the last with a
+//! state's sign after its words too. A screen reader says `K1` and `K4` by the names the program
+//! gives them, "K1, a visit, in view" and "K4, waiting to send", and the rest by their headers.
+//! Each strip's close and reorder are written as
 //! `<strip> closed <key>` and `<strip> reordered <keys>`, appended to the file its first argument
 //! names. A close a strip drops writes nothing. With `steps.txt` the hand closes each strip's
 //! second tab by Ctrl+F4.
@@ -29,8 +30,8 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Component, ComponentContext, Icon, Key, KeyedView, StackPanel, Symbol, TabView,
-        TabViewItem, View, ViewContext,
+        Component, ComponentContext, Icon, Key, KeyedView, Orientation, StackPanel, Symbol,
+        TabView, TabViewItem, TextBlock, View, ViewContext,
     };
     use pamba_windows::{Fault, Messages, Window};
 
@@ -142,6 +143,25 @@ mod shown {
             ),
             KeyedView::new("k2", item("K2").icon(Icon::font("\u{E77B}"))),
             KeyedView::new("k3", item("K3").icon(Symbol::Library)),
+            // A state's sign after the words, which its name says.
+            KeyedView::new(
+                "k4",
+                item("K4")
+                    .icon(Symbol::Library)
+                    .header(
+                        StackPanel::new()
+                            .orientation(Orientation::Horizontal)
+                            .spacing(6.0)
+                            .children([
+                                View::from("K4"),
+                                TextBlock::new()
+                                    .text("\u{E814}")
+                                    .font_family("Segoe Fluent Icons")
+                                    .into(),
+                            ]),
+                    )
+                    .automation_name("K4, waiting to send"),
+            ),
         ]);
         Window::new(StackPanel::new().spacing(8.0).children([
             objects.into(),

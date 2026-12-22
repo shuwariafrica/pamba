@@ -105,15 +105,17 @@ fn reached(kind: ObjectType, declaration: &Declaration) -> Reached {
         | K::ListViewItem
         | K::GridViewItem
         | K::NavigationViewItem => Reached::Control(Named::Content),
-        K::Expander | K::ToggleSwitch | K::Slider | K::CalendarDatePicker => {
-            Reached::Control(Named::Header)
-        }
+        K::Expander
+        | K::ToggleSwitch
+        | K::Slider
+        | K::CalendarDatePicker
+        | K::TabViewItem => Reached::Control(Named::Header),
         K::TextBox | K::PasswordBox | K::RichEditBox | K::AutoSuggestBox => {
             Reached::Control(Named::HeaderOrPlaceholder)
         }
         K::NumberBox | K::ComboBox | K::RatingControl => Reached::Control(Named::Automation),
         K::AppBarButton => Reached::Control(Named::Property(PropertyId::Label)),
-        K::TabViewItem | K::PivotItem => Reached::Control(Named::Property(PropertyId::Header)),
+        K::PivotItem => Reached::Control(Named::Property(PropertyId::Header)),
         K::MenuBarItem => Reached::Control(Named::Property(PropertyId::Title)),
         K::SelectorBarItem | K::TreeNode | K::DataItem => {
             Reached::Control(Named::Property(PropertyId::Text))
@@ -224,6 +226,32 @@ fn related_text(declaration: &Declaration, id: RelationId) -> Option<String> {
         Some(RelationValue::One(Some(node))) => text(node),
         _ => None,
     }
+}
+
+/// A tab whose header is words alone, called by them and saying them in its tooltip, unless it is
+/// given a name or a tooltip of its own: WinUI does both only for a header that is a string, and
+/// calls a tab headed by an element by the element's kind.
+pub(crate) fn tab_said(mut tab: Declaration) -> Declaration {
+    let Some(words) = related_text(&tab, RelationId::Header) else {
+        return tab;
+    };
+    if string(&tab, PropertyId::AutomationName).is_none() {
+        tab.properties.upsert(
+            |property| property.id == PropertyId::AutomationName,
+            Property {
+                id: PropertyId::AutomationName,
+                value: PropertyValue::String(Rc::from(words.as_str())),
+            },
+        );
+    }
+    let attachments = tab.attachments.get_or_insert_with(Default::default);
+    if attachments.tooltip.is_none() && !words.is_empty() {
+        attachments.tooltip = Some(DeclaredTooltip {
+            content: Box::new(View::from(words).0),
+            placement: TooltipPlacement::Top,
+        });
+    }
+    tab
 }
 
 /// The name a screen reader says for the control `declaration` declares, read as `named` says:
