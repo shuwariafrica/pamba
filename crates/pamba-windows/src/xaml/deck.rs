@@ -201,11 +201,7 @@ fn reached(shown: &Shown, waited: u8) {
             .all(|(key, _)| tagged(&part_tag(&shown.deck, key)).is_some())
     };
     let found = given(shown) || (lay_out() && given(shown));
-    if !found && waited < LAYOUTS {
-        UNREACHED.with_borrow_mut(|unreached| {
-            unreached.retain(|(waiting, _)| waiting.deck != shown.deck);
-            unreached.push((shown.clone(), waited + 1));
-        });
+    if UNREACHED.with_borrow_mut(|unreached| waits(unreached, shown, found, waited)) {
         return;
     }
     let focused = FocusManager::GetFocusedElementWithRoot(&window)
@@ -278,6 +274,18 @@ fn reached(shown: &Shown, waited: u8) {
             carrying();
         }
     });
+}
+
+/// Whether the drawing `shown`, its parts `found` or not, waits for another layout among
+/// `unreached`, having waited for `waited`. It ends the wait of any drawing of its deck before it:
+/// shown later, that one would put out of sight what this one brought to the front.
+fn waits(unreached: &mut Vec<(Shown, u8)>, shown: &Shown, found: bool, waited: u8) -> bool {
+    unreached.retain(|(waiting, _)| waiting.deck != shown.deck);
+    let waits = !found && waited < LAYOUTS;
+    if waits {
+        unreached.push((shown.clone(), waited + 1));
+    }
+    waits
 }
 
 /// The window's content has been laid out: each deck's drawing that waited for its parts to come
@@ -403,7 +411,43 @@ pub(crate) fn gone() {
 
 #[cfg(test)]
 mod tests {
-    use super::{carries, moved};
+    use std::rc::Rc;
+
+    use super::{LAYOUTS, Shown, carries, moved, waits};
+
+    /// A drawing of the deck `deck` with `front` in front.
+    fn drawing(deck: &str, front: &str) -> Shown {
+        Shown {
+            deck: Rc::from(deck),
+            front: Some(Rc::from(front)),
+            parts: vec![(Rc::from("day"), None), (Rc::from("record"), None)],
+            brought: None,
+        }
+    }
+
+    #[test]
+    fn a_drawing_that_is_shown_ends_the_wait_of_the_one_before_it_and_of_no_other_deck() {
+        let mut unreached = Vec::new();
+        assert!(waits(&mut unreached, &drawing("work", "day"), false, 0));
+        assert!(waits(&mut unreached, &drawing("other", "day"), false, 0));
+        assert!(!waits(&mut unreached, &drawing("work", "record"), true, 0));
+        assert_eq!(unreached, [(drawing("other", "day"), 1)]);
+    }
+
+    #[test]
+    fn a_drawing_waits_a_bounded_count_of_layouts_and_a_newer_one_waits_in_its_place() {
+        let mut unreached = Vec::new();
+        assert!(waits(&mut unreached, &drawing("work", "day"), false, 0));
+        assert!(waits(&mut unreached, &drawing("work", "record"), false, 0));
+        assert_eq!(unreached, [(drawing("work", "record"), 1)]);
+        assert!(!waits(
+            &mut unreached,
+            &drawing("work", "record"),
+            false,
+            LAYOUTS
+        ));
+        assert_eq!(unreached, []);
+    }
 
     #[test]
     fn the_keyboard_is_taken_into_the_front_where_it_stood_in_a_part_that_leaves() {

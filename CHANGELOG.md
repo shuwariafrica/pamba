@@ -15,6 +15,8 @@ so. -->
   also where `is_text_selection_enabled(true)` is set.
 - `copies` around an `InfoBar` lets its title and message be selected where a copy that is not
   protected holds them.
+- A deck whose front changes before its window is first laid out shows the newest front. It showed
+  nothing.
 
 API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.13, https://docs.rs/pamba/0.5.0-alpha.13,
 https://docs.rs/pamba-host/0.5.0-alpha.13 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.13.
