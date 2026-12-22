@@ -921,6 +921,20 @@ where
         if asks {
             context.on_color_scheme(Callback::new(watch::mode));
         }
+        let started = (window.active.is_some(), beside::window().is_some());
+        crate::front::asks(window.active);
+        // Its message is heard from the first drawing on a standing window, so how the window
+        // stands then is read here.
+        context.use_effect(
+            "pamba-windows: whether she works in the window, at the start",
+            started,
+            || {
+                if beside::window().is_some() {
+                    crate::front::tell(beside::active());
+                }
+                None
+            },
+        );
         if let Some(placed) = window.placed {
             context.on_window_placement(placed);
         }
@@ -948,6 +962,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         copies::gone();
         crate::clipboard::gone();
         crate::taskbar::gone();
+        crate::front::gone();
         keys::gone();
         window_thread::gone();
         document::gone();
