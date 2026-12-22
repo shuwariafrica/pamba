@@ -113,6 +113,11 @@ it is drawn.
   loaded, and `src/native/bindings.rs` binds its property in the slot the release left unbound.
   A tab's or a title bar's icon drawn as a path, with which WinUI ends the process, is refused as a
   value outside its range is.
+- A tab's header takes a view, as an expander's does: `src/generated.rs` declares it as
+  `TabViewItem`'s `Header` relation, `src/generated_declarations.rs` declares
+  `TabViewItem::header`, `src/native/generated.rs` and `src/native/winui/mod.rs` set it, and
+  `src/nameless.rs` gives a tab headed by words alone the name and the tooltip WinUI gives one
+  headed by a string.
 - Text can be selected unasked, and never inside what takes a press: `src/component/taken.rs` is
   added, by which a declaration's environment holds whether something around it takes her press (a
   press, a tooltip, an item of a list she chooses from or opens, a field's or an expander's heading,
