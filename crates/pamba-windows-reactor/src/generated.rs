@@ -112,6 +112,7 @@ pub enum PropertyId {
     CanReorderTabs,
     CanvasLeft,
     CanvasTop,
+    CanvasZIndex,
     Caption,
     CapturePointerOnPress,
     CharacterSpacing,
@@ -962,6 +963,12 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
                 return Some(PropertyContract {
                     id,
                     value: ValueType::F64,
+                });
+            }
+            PropertyId::CanvasZIndex => {
+                return Some(PropertyContract {
+                    id,
+                    value: ValueType::I32,
                 });
             }
             PropertyId::GridRow => {
@@ -2626,6 +2633,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
             PropertyId::IsHitTestVisible => return 28,
             PropertyId::Transitions => return 29,
             PropertyId::AccessKey => return 47,
+            PropertyId::CanvasZIndex => return 48,
             _ => {}
         }
     }

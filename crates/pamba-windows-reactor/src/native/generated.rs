@@ -2823,6 +2823,7 @@ impl GeneratedHandle {
         Some(match (kind, property) {
             (_, PropertyId::CanvasLeft) => (native::Canvas::LeftProperty, Conversion::Value),
             (_, PropertyId::CanvasTop) => (native::Canvas::TopProperty, Conversion::Value),
+            (_, PropertyId::CanvasZIndex) => (native::Canvas::ZIndexProperty, Conversion::Value),
             (_, PropertyId::GridRow) => (native::Grid::RowProperty, Conversion::Value),
             (_, PropertyId::GridColumn) => (native::Grid::ColumnProperty, Conversion::Value),
             (_, PropertyId::GridRowSpan) => (native::Grid::RowSpanProperty, Conversion::Value),
