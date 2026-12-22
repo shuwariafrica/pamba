@@ -118,6 +118,10 @@ it is drawn.
   `TabViewItem::header`, `src/native/generated.rs` and `src/native/winui/mod.rs` set it, and
   `src/nameless.rs` gives a tab headed by words alone the name and the tooltip WinUI gives one
   headed by a string.
+- Any element can be painted over what stands beside it: `src/generated.rs` declares the
+  `CanvasZIndex` property, `src/generated_declarations.rs` declares `canvas_z_index` with the
+  attached setters, `src/native/generated.rs` maps it, and `src/native/bindings.rs` binds its
+  property, which the release left unbound.
 - Text can be selected unasked, and never inside what takes a press: `src/component/taken.rs` is
   added, by which a declaration's environment holds whether something around it takes her press (a
   press, a tooltip, an item of a list she chooses from or opens, a field's or an expander's heading,

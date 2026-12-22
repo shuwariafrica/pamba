@@ -555,6 +555,11 @@ impl Dated {
         Self(self.0.canvas_top(canvas_top))
     }
 
+    /// Where it is painted among what stands beside it: over whatever has a lower index.
+    pub fn canvas_z_index(self, canvas_z_index: i32) -> Self {
+        Self(self.0.canvas_z_index(canvas_z_index))
+    }
+
     /// The row of a grid it stands in.
     pub fn grid_row(self, grid_row: i32) -> Self {
         Self(self.0.grid_row(grid_row))

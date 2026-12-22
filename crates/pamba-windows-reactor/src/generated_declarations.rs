@@ -1813,6 +1813,16 @@ macro_rules! attached_methods {
                 .property(PropertyId::CanvasTop, PropertyValue::F64(canvas_top));
             self
         }
+        /// Where it is painted among what stands beside it in a panel of any kind: over whatever has
+        /// a lower index, and at the same index over what is declared before it. An element given
+        /// none has 0. The order a screen reader reads in stays the order declared.
+        pub fn canvas_z_index(mut self, canvas_z_index: i32) -> Self {
+            self.0 = self.0.property(
+                PropertyId::CanvasZIndex,
+                PropertyValue::I32(canvas_z_index),
+            );
+            self
+        }
         pub fn grid_row(mut self, grid_row: i32) -> Self {
             self.0 = self
                 .0
