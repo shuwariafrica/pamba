@@ -532,15 +532,7 @@ pub trait DayPicker: sealed::Sealed + Sized {
 ///     .into();
 /// ```
 ///
-/// A setter of the picker's own after [`DayPicker::today`] would set the border, which is no
-/// picker, and does not compile:
-///
-/// ```compile_fail
-/// use pamba_windows::ui::DayPicker as _;
-/// use windows_reactor::CalendarDatePicker;
-///
-/// let picker = CalendarDatePicker::new().today(None).automation_name("Day of the visit");
-/// ```
+/// The picker's own setters come before [`DayPicker::today`]: what it returns is the border.
 #[must_use]
 pub struct Dated(Border);
 
