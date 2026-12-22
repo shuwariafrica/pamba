@@ -207,7 +207,7 @@ mod tests {
         let read = || ListView::new().selection_mode(ListViewSelectionMode::None);
         assert!(selects(read(), RelationId::Items, words()));
         assert!(!selects(
-            read().on_item_invoked(|_: Option<usize>| {}),
+            read().on_item_invoked(|_: ItemInvokedInfo| {}),
             RelationId::Items,
             words()
         ));
