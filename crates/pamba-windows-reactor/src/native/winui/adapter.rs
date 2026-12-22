@@ -46,10 +46,10 @@ impl SharedWinUiAdapter {
                     .borrow_mut()
                     .record_live_regions(&mut live_regions, *object, set, clear);
                 set_properties(state, *object, set, clear, initializing.remove(object))?;
-                if set
-                    .iter()
-                    .any(|property| property.id == PropertyId::AutomationName)
-                    || clear.contains(&PropertyId::AutomationName)
+                // What a row a list's source built is named by.
+                let names =
+                    |id: PropertyId| matches!(id, PropertyId::AutomationName | PropertyId::Text);
+                if set.iter().any(|property| names(property.id)) || clear.iter().copied().any(names)
                 {
                     state.borrow().rename_row(*object)?;
                 }

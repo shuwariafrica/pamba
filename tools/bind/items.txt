@@ -30,8 +30,9 @@ Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowMode
 Windows.Foundation.Point
 Windows.Foundation.IReference
 // A row a source builds is named as its own view is named, so a screen reader says the row's words and not the token
-// the list holds for it.
+// the list holds for it. A row that is a text block given no name is named by its text.
 Microsoft.UI.Xaml.Automation.AutomationProperties::{GetName, SetName}
+Microsoft.UI.Xaml.Controls.TextBlock::get_Text
 // A list's header, which scrolls sideways with its rows: a table's head row.
 Microsoft.UI.Xaml.Controls.ListViewBase::put_Header
 // A row pressed, or chosen with Enter, in a list whose program asks to hear it: its place in the list's items.
