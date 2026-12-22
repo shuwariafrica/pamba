@@ -95,7 +95,8 @@ it is drawn.
   list view's items and `src/reconcile/virtualization.rs` keeps it, as for an items repeater's;
   `src/native/winui/virtualization.rs` gives the list its source and puts each row's realised
   shell in the container Windows shows it in, taking it back when the container is reused, and
-  names the container as the row's view is named; `src/native/winui/adapter.rs` and `objects.rs`
+  names the container as the row's view is named, or by its text where it is a text block with no
+  name; `src/native/winui/adapter.rs` and `objects.rs`
   hand the list's containers and its rows' names to it; and `src/native/items.rs` binds the name.
 - `src/lists.rs` is added: `compose_lists_with`, by which the host gives the thread the object each
   list view is made as, so that a list can be read as a table. `src/lib.rs` declares it, and
