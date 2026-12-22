@@ -1280,6 +1280,13 @@ pub(crate) fn laid_width(tag: &str) -> Option<f64> {
         .ok()
 }
 
+/// The width and height the element tagged `tag` is laid out at, in effective pixels, where it
+/// stands in the window's content.
+pub(crate) fn laid_size(tag: &str) -> Option<(f64, f64)> {
+    let element = tagged(tag)?.cast::<FrameworkElement>().ok()?;
+    Some((element.ActualWidth().ok()?, element.ActualHeight().ok()?))
+}
+
 /// The element of the window's content that holds the automation identifier `tag`.
 fn tagged(tag: &str) -> Option<UIElement> {
     walk(|element| {
