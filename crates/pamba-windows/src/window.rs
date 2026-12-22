@@ -32,6 +32,7 @@ pub struct Window {
     pub(crate) sized: Option<Callback<WindowSize>>,
     pub(crate) appeared: Option<Callback<Appearance>>,
     pub(crate) placed: Option<Callback<WindowPlacement>>,
+    pub(crate) active: Option<Callback<bool>>,
     pub(crate) told: Option<Callback<Told>>,
     pub(crate) copied: Option<Callback<Result<(), Uncopied>>>,
     pub(crate) needs: Needs,
@@ -48,6 +49,7 @@ impl Window {
             sized: None,
             appeared: None,
             placed: None,
+            active: None,
             told: None,
             copied: None,
             needs: Needs::none(),
@@ -110,6 +112,15 @@ impl Window {
     #[must_use]
     pub fn on_placement(mut self, placed: Callback<WindowPlacement>) -> Self {
         self.placed = Some(placed);
+        self
+    }
+
+    /// Tells the program whether the window is the one she works in, at the start and whenever that
+    /// changes. It is not while another program's window is in front, nor while a dialog of
+    /// Windows' own, such as its picker of files, stands over it.
+    #[must_use]
+    pub fn on_active(mut self, active: Callback<bool>) -> Self {
+        self.active = Some(active);
         self
     }
 
