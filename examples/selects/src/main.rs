@@ -27,8 +27,8 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, Expander, InfoBar, ListView, ScrollViewer, StackPanel, TabView,
-        TabViewItem, TextBlock, TextBox, ThemeBrush, Thickness, View, VirtualSource,
+        Border, Button, Expander, InfoBar, ItemInvokedInfo, ListView, ScrollViewer, StackPanel,
+        TabView, TabViewItem, TextBlock, TextBox, ThemeBrush, Thickness, View, VirtualSource,
         WindowPlacement, WindowVisuals,
     };
     use pamba_windows::{Copied, Fault, Messages, Window};
@@ -101,7 +101,9 @@ mod shown {
                 .into(),
             ListView::new()
                 .virtual_source(VirtualSource::new(0, ROWS.len(), |at| at, row))
-                .on_item_invoked(messages.callback(|at: Option<usize>| format!("opened {at:?}")))
+                .on_item_invoked(messages.callback(|row: ItemInvokedInfo| {
+                    format!("opened {} with {:?}", row.index, row.modifiers)
+                }))
                 .into(),
             TabView::new()
                 .is_add_tab_button_visible(false)

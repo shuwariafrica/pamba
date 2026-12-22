@@ -435,7 +435,8 @@ impl WinUiAdapter {
         })
     }
 
-    fn input_modifiers() -> Result<InputModifiers, WinUiError> {
+    /// The modifier keys held as Windows handles the input it now handles.
+    pub(super) fn input_modifiers() -> Result<InputModifiers, WinUiError> {
         let mut keys = [0u8; 256];
         if !unsafe { native::GetKeyboardState(keys.as_mut_ptr()) }.as_bool() {
             return Err(windows_core::Error::from_thread().into());

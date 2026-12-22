@@ -88,6 +88,7 @@ pub enum ValueType {
     DroppedData,
     F64,
     FocusEventInfo,
+    ItemInvokedInfo,
     FontWeight,
     GridLengths,
     I32,
@@ -353,6 +354,7 @@ fn validate_object(
                 | (ValueType::String, EventValue::String(_))
                 | (ValueType::F64, EventValue::F64(_))
                 | (ValueType::FocusEventInfo, EventValue::FocusEventInfo(_))
+                | (ValueType::ItemInvokedInfo, EventValue::ItemInvokedInfo(_))
                 | (ValueType::DragKind, EventValue::DragKind(_))
                 | (ValueType::DroppedData, EventValue::DroppedData(_))
                 | (ValueType::OptionalBool, EventValue::OptionalBool(_))
