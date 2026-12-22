@@ -230,6 +230,11 @@ impl Copied {
         &self.words
     }
 
+    /// Its rows as a table, in HTML, where it holds rows.
+    pub(crate) fn table(&self) -> Option<&str> {
+        self.table.as_deref()
+    }
+
     /// Whether Windows is to keep it on the clipboard alone.
     pub(crate) fn is_protected(&self) -> bool {
         self.kept == Kept::Here
