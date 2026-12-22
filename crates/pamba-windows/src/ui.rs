@@ -28,6 +28,7 @@ pub use windows_reactor::*;
 
 pub use crate::acts::{Act, ActRow, RowItem, Sign, Submenu, act, act_row, separator, submenu};
 pub use crate::appearance::{Accent, Appearance, FillColor};
+pub use crate::carry::{Area, Carrying, Landing, Over, Spot, Taking, carrying, taking};
 pub use crate::choice::{ChoiceGroup, ChoiceNotOffered, choice_group};
 pub use crate::content::content;
 pub use crate::contrast::{Contrast, Page, Pair};

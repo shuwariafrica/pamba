@@ -34,6 +34,7 @@ mod arrive;
 mod audio;
 mod begins;
 mod beside;
+mod carry;
 mod choice;
 mod clipboard;
 mod clock;

@@ -5,6 +5,26 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.14
+
+- `carrying(child, thing)` draws `child` so that a person carries `thing` by pressing it and
+  drawing it away, by Windows' drag and drop. `Carrying::copied` gives another program the words
+  and the table of a `Copied` that is not protected, `Carrying::can_carry(false)` keeps it from
+  being carried, `Carrying::on_began` tells as a person begins to carry it, and
+  `Carrying::on_ended` whether it was taken.
+- `taking(child, over, landed)` draws `child` as a place that takes such things. `over` answers each
+  move with a `Landing`: what letting go there does, a caption beside the hand, and an outline.
+  `Taking::on_rested` tells when a thing is held over the place for Windows' hover time.
+- `ListView::on_item_invoked` gives an `ItemInvokedInfo`, the row's `index` and the `modifiers` held.
+  It gave an `Option<usize>` before.
+- A row that `ListView::virtual_source` builds as a `TextBlock` with no name of its own is named by
+  its text to a screen reader. It was named by its place in the list before.
+- `TabViewItem::header` takes a view as well as words.
+- `canvas_z_index(index)` paints an element over what stands beside it, whatever their order.
+- `Window::on_active` tells whether the window is the one a person works in.
+- `drawn_size(name)` gives the size a named part of the drawing stands at.
+- `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
+
 ## 0.5.0-alpha.13
 
 - Text drawn with `TextBlock` or `RichTextBlock` can be selected and copied unless

@@ -69,6 +69,7 @@ pub(crate) mod act_row;
 mod agile;
 mod arrival;
 mod calendar;
+pub(crate) mod carry;
 mod compact;
 pub(crate) mod deck;
 pub(crate) mod fields;
@@ -215,6 +216,7 @@ pub(crate) fn gone() {
     typing::gone();
     seen::gone();
     arrival::gone();
+    carry::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
     MADE.with_borrow_mut(Vec::clear);
     MOVED_OVER.set(0);
@@ -1829,6 +1831,7 @@ fn went_down(args: &PointerRoutedEventArgs) {
         .and_then(|pointer| pointer.PointerId())
         .is_ok_and(seen::stopped_down);
     calendar::pressed(args, source(args), stopped);
+    carry::pressed(args);
     // Heard after the text began a selection, which making it unselectable ends.
     text_reached(source(args));
     if let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
@@ -1848,12 +1851,13 @@ impl Hearing {
             }
             Ok(())
         });
-        let ended = || {
-            PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+        let ended = |let_go: bool| {
+            PointerEventHandler::new(move |_, args: Ref<'_, PointerRoutedEventArgs>| {
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                 {
                     seen::ended(pointer);
+                    carry::ended(pointer, let_go);
                 }
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
@@ -1905,9 +1909,9 @@ impl Hearing {
         });
         let mut handlers = vec![
             (UIElement::PointerPressedEvent()?, boxed(pressed)?),
-            (UIElement::PointerReleasedEvent()?, boxed(ended())?),
-            (UIElement::PointerCanceledEvent()?, boxed(ended())?),
-            (UIElement::PointerCaptureLostEvent()?, boxed(ended())?),
+            (UIElement::PointerReleasedEvent()?, boxed(ended(true))?),
+            (UIElement::PointerCanceledEvent()?, boxed(ended(true))?),
+            (UIElement::PointerCaptureLostEvent()?, boxed(ended(false))?),
             (UIElement::PreviewKeyDownEvent()?, boxed(key)?),
         ];
         handlers.extend(Self::typing_and_resting()?);
@@ -1985,6 +1989,7 @@ impl Hearing {
         let resting = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
             if let Some(args) = args.as_ref() {
                 seen::moved(args);
+                carry::moved(args);
                 // Before she presses, so that the pointer over text she may not select is not the
                 // text cursor. Once for each element the pointer comes over.
                 let over = source(args);

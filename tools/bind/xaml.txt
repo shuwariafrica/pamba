@@ -338,3 +338,28 @@ Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationService::{GetForCurrentView,
 Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation::{TryStart, Cancel, put_Configuration}
 Microsoft.UI.Xaml.Media.Animation.ConnectedAnimationConfiguration::{}
 Microsoft.UI.Xaml.Media.Animation.DirectConnectedAnimationConfiguration::CreateInstance
+
+// A thing she carries by hand, and the places that take it, by Windows' own drag and drop: the drag begun from the
+// pointer's movement, since a button keeps Windows from beginning one itself; what it carries to another program; where
+// it is over a place, what Windows shows beside the hand there; and whether it landed.
+Microsoft.UI.Xaml.UIElement::{StartDragAsync, put_AllowDrop, add_DragStarting, remove_DragStarting, add_DropCompleted, remove_DropCompleted, get_DragOverEvent, get_DragLeaveEvent, get_DropEvent}
+Microsoft.UI.Xaml.DragStartingEventArgs::{get_Data, put_AllowedOperations, put_Cancel, GetPosition}
+Microsoft.UI.Xaml.DropCompletedEventArgs::get_DropResult
+Microsoft.UI.Xaml.DragEventHandler
+Microsoft.UI.Xaml.DragEventArgs::{get_DragUIOverride, get_Modifiers, put_AcceptedOperation, put_Handled, GetPosition}
+Microsoft.UI.Xaml.DragUIOverride::{put_Caption, put_IsCaptionVisible, put_IsGlyphVisible, put_IsContentVisible}
+Windows.ApplicationModel.DataTransfer.DataPackage::{put_RequestedOperation, SetText, SetHtmlFormat}
+Windows.ApplicationModel.DataTransfer.DataPackageOperation
+Windows.ApplicationModel.DataTransfer.DragDrop.DragDropModifiers
+Windows.ApplicationModel.DataTransfer.HtmlFormatHelper::CreateHtmlFormat
+Windows.Foundation.IAsyncOperation
+Microsoft.UI.Xaml.FrameworkElement::{put_Margin, put_Width, put_Height}
+Microsoft.UI.Xaml.Controls.ScrollViewer::{ChangeView, get_ScrollableWidth, get_ScrollableHeight}
+Microsoft.UI.Xaml.UIElement::TransformToVisual
+Microsoft.UI.Xaml.Media.GeneralTransform::TransformPoint
+Microsoft.UI.Xaml.Media.GeneralTransform::get_Inverse
+Microsoft.UI.Xaml.Controls.Border::put_BorderThickness
+// A list whose rows she puts in order, a tab strip among them, drags its rows itself: what she carries there goes with
+// that drag, begun as the row's and ended as the list tells it.
+Microsoft.UI.Xaml.Controls.ListViewBase::{get_CanReorderItems, get_CanDragItems, put_CanDragItems, add_DragItemsCompleted, remove_DragItemsCompleted}
+Microsoft.UI.Xaml.Controls.DragItemsCompletedEventArgs::get_DropResult
