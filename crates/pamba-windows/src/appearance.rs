@@ -41,7 +41,8 @@ pub enum Appearance {
 
 /// A colour of Windows' theme that [`ThemeBrush`] does not name, by Windows' own name for it:
 /// `SystemSuccess` is the resource `SystemFillColorSuccess`, `TextSecondary` is
-/// `TextFillColorSecondary`, `SolidBackgroundSecondary` is `SolidBackgroundFillColorSecondary`.
+/// `TextFillColorSecondary`, `SolidBackgroundSecondary` is `SolidBackgroundFillColorSecondary`,
+/// `DividerStroke` is `DividerStrokeColorDefault`.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[non_exhaustive]
 pub enum FillColor {
@@ -71,6 +72,8 @@ pub enum FillColor {
     SolidBackgroundSecondary,
     /// The window's ground, one step forward.
     SolidBackgroundTertiary,
+    /// A line between parts of one thing, lighter than the edge of a thing.
+    DividerStroke,
 }
 
 /// Windows' accent as the ground of a filled mark, with the words that stand on it: a count on
@@ -108,7 +111,7 @@ struct Stated {
 
 impl FillColor {
     /// Every colour named here, for a program that draws or checks them all.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::SystemSuccess,
         Self::SystemCaution,
         Self::SystemNeutral,
@@ -122,6 +125,7 @@ impl FillColor {
         Self::TextDisabled,
         Self::SolidBackgroundSecondary,
         Self::SolidBackgroundTertiary,
+        Self::DividerStroke,
     ];
 
     /// The colour as Windows states it.
@@ -191,6 +195,11 @@ impl FillColor {
                 Color::rgb(0xF9, 0xF9, 0xF9),
                 Color::rgb(0x28, 0x28, 0x28),
                 Role::Ground,
+            ),
+            Self::DividerStroke => (
+                Color::argb(0x0F, 0x00, 0x00, 0x00),
+                Color::argb(0x15, 0xFF, 0xFF, 0xFF),
+                Role::Words,
             ),
         };
         Stated { light, dark, role }
