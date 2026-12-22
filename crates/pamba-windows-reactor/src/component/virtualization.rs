@@ -33,6 +33,7 @@ impl ComponentHost {
                 index,
                 view,
                 owner,
+                taken,
             } => {
                 let view = *view;
                 if let Some(owner) = owner
@@ -56,6 +57,7 @@ impl ComponentHost {
                 let contexts = owner.map_or_else(ContextEnvironment::default, |owner| {
                     Rc::clone(&self.scope(owner).unwrap().contexts)
                 });
+                let contexts = taken::where_taken(&contexts, taken).into_owned();
                 let mut expansion = ExpansionState::default();
                 let (id, view) = if let Some(id) = existing {
                     let reference = self.scope(id).unwrap().reference.clone();

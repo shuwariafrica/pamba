@@ -45,6 +45,7 @@ pub(super) fn retain_virtual_items(declaration: &Declaration) -> Option<Box<Reta
         .unwrap_or(DeclaredVirtualItems {
             relation,
             owner: declaration.component,
+            taken: false,
             items: VirtualItems::Eager(Rc::default()),
         });
     assert!(
@@ -59,6 +60,7 @@ pub(super) fn retain_virtual_items(declaration: &Declaration) -> Option<Box<Reta
     Some(Box::new(RetainedVirtualItems {
         relation,
         owner: declared.owner.or(declaration.component),
+        taken: declared.taken,
         items: declared.items,
         keys: Rc::new(keys),
         tokens: Arc::new((0..next_token).collect()),
@@ -249,6 +251,7 @@ impl RetainedGraph {
                     index,
                     view: Box::new(items.items.view(index).unwrap()),
                     owner: items.owner,
+                    taken: items.taken,
                 })
             }
             RealizationRequest::Recycle {
@@ -607,6 +610,7 @@ impl Planner<'_> {
                 .unwrap_or(DeclaredVirtualItems {
                     relation: previous.relation,
                     owner: declaration.component,
+                    taken: false,
                     items: VirtualItems::Eager(Rc::default()),
                 });
         assert!(
@@ -624,7 +628,7 @@ impl Planner<'_> {
             }
             _ => Rc::new(virtual_keys(&declared.items)),
         };
-        let items_changed = previous.items != declared.items;
+        let items_changed = previous.items != declared.items || previous.taken != declared.taken;
         let keys_changed = previous.keys.as_ref() != keys.as_ref();
         let source_revision = if keys_changed {
             previous.source_revision.checked_add(1).unwrap()
@@ -706,6 +710,7 @@ impl Planner<'_> {
             .as_mut()
             .unwrap();
         retained.owner = declared.owner.or(declaration.component);
+        retained.taken = declared.taken;
         retained.items = declared.items;
         retained.keys = keys;
         retained.tokens = tokens;

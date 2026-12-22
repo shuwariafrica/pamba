@@ -151,15 +151,17 @@ impl ComponentHost {
     ) -> Cow<'a, Declaration> {
         validate_limits(location.depth, expansion.objects);
         expansion.objects += 1;
+        taken::settle(&mut declaration, environment);
         if scope_root && declaration.component != Some(owner) {
             declaration.to_mut().component = Some(owner);
         }
-        if declaration
-            .virtual_items
-            .as_ref()
-            .is_some_and(|items| items.owner != Some(owner))
-        {
-            declaration.to_mut().virtual_items.as_mut().unwrap().owner = Some(owner);
+        if let Some(items) = &declaration.virtual_items {
+            let taken = taken::taken(environment) || taken::takes(&declaration, items.relation);
+            if items.owner != Some(owner) || items.taken != taken {
+                let items = declaration.to_mut().virtual_items.as_mut().unwrap();
+                items.owner = Some(owner);
+                items.taken = taken;
+            }
         }
         let attachments = match &mut declaration {
             Cow::Borrowed(current) => current.attachments.as_ref().map(Cow::Borrowed),
@@ -183,6 +185,10 @@ impl ComponentHost {
         }
         for relation_index in 0..declaration.relations.as_slice().len() {
             let relation = &declaration.relations.as_slice()[relation_index];
+            let environment = &*taken::where_taken(
+                environment,
+                taken::taken(environment) || taken::takes(&declaration, relation.id),
+            );
             let value = match &relation.value {
                 RelationValue::One(Some(child)) => {
                     location.path.push(ComponentPathSegment::Relation(
@@ -447,6 +453,8 @@ impl ComponentHost {
         path: &mut Vec<ComponentPathSegment>,
     ) -> Option<Cow<'a, Box<DeclaredAttachments>>> {
         let mut attachments = attachments?;
+        // A flyout and a dialog open over the window: a press around their owner takes none in them.
+        let open = taken::where_taken(environment, false);
         if let Some(tooltip) = &attachments.tooltip {
             validate_limits(depth, expansion.objects);
             expansion.objects += 1;
@@ -454,7 +462,7 @@ impl ComponentHost {
             let result = self.expand_node(
                 owner,
                 &tooltip.content,
-                environment,
+                &taken::where_taken(environment, true),
                 depth + 2,
                 expansion,
                 path,
@@ -469,14 +477,8 @@ impl ComponentHost {
             validate_limits(depth, expansion.objects);
             expansion.objects += 1;
             path.push(ComponentPathSegment::Flyout);
-            let result = self.expand_node(
-                owner,
-                &flyout.content,
-                environment,
-                depth + 2,
-                expansion,
-                path,
-            );
+            let result =
+                self.expand_node(owner, &flyout.content, &open, depth + 2, expansion, path);
             path.pop();
             if let Cow::Owned(content) = result {
                 *attachments.to_mut().flyout.as_mut().unwrap().content =
@@ -488,7 +490,7 @@ impl ComponentHost {
             let result = self.expand_declaration(
                 owner,
                 Cow::Borrowed(&dialog.declaration),
-                environment,
+                &open,
                 false,
                 ExpansionLocation {
                     depth: depth + 1,
