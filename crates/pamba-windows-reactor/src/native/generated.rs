@@ -3501,9 +3501,6 @@ impl GeneratedHandle {
             (ObjectType::TabViewItem, PropertyId::IsClosable) => {
                 (native::TabViewItem::IsClosableProperty, Conversion::Value)
             }
-            (ObjectType::TabViewItem, PropertyId::Header) => {
-                (native::TabViewItem::HeaderProperty, Conversion::Value)
-            }
             (ObjectType::TabViewItem, PropertyId::Tag) => {
                 (native::FrameworkElement::TagProperty, Conversion::Value)
             }
@@ -6024,6 +6021,7 @@ impl GeneratedHandle {
                         None => object.SetContent(None::<&IInspectable>).map_err(Into::into),
                     }),
             ),
+            (Self::TabViewItem(object), RelationId::Header) => Some(set_tab_header(object, child)),
             (Self::TabViewItem(object), RelationId::Content) => Some(
                 object
                     .cast::<native::IContentControl>()

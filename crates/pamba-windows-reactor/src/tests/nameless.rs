@@ -337,6 +337,53 @@ fn of_tabs_pivots_and_flip_views_only_the_selected_item_shows_its_content() {
     );
 }
 
+/// What `tab` is called, and what its tooltip says, once it is a view.
+fn tab_says(tab: TabViewItem) -> (Option<PropertyValue>, Option<View>) {
+    let tab = View::from(tab).0.object();
+    let name = tab
+        .properties
+        .iter()
+        .find(|property| property.id == PropertyId::AutomationName)
+        .map(|property| property.value.clone());
+    let tooltip = tab
+        .attachments
+        .as_ref()
+        .and_then(|attachments| attachments.tooltip.as_ref())
+        .map(|tooltip| View(tooltip.content.as_ref().clone()));
+    (name, tooltip)
+}
+
+#[test]
+fn a_tab_headed_by_words_is_called_by_them_and_says_them_in_its_tooltip() {
+    let words = |words: &str| Some(PropertyValue::String(Rc::from(words)));
+
+    assert_eq!(
+        tab_says(TabViewItem::new().header("Amina Said")),
+        (words("Amina Said"), Some(View::from("Amina Said")))
+    );
+    assert_eq!(
+        tab_says(
+            TabViewItem::new()
+                .header("Amina Said")
+                .automation_name("Amina Said, a visit")
+        ),
+        (words("Amina Said, a visit"), Some(View::from("Amina Said"))),
+        "a name of its own gave way to the header's words"
+    );
+}
+
+#[test]
+fn a_tab_headed_by_a_view_is_called_by_its_automation_name_alone() {
+    let headed = || {
+        TabViewItem::new()
+            .header(StackPanel::new().children([View::from("Amina Said"), View::from("owed")]))
+    };
+    let strip = |tab: TabViewItem| kinds(TabView::new().tab_items((tab,)));
+
+    assert_eq!(strip(headed()), one("TabViewItem"));
+    assert_eq!(strip(headed().automation_name("Amina Said, owed")), none());
+}
+
 #[test]
 fn an_item_a_control_makes_from_a_string_is_read_by_its_string() {
     assert_eq!(
