@@ -54,6 +54,7 @@ impl ScrollViewer {
         vertical_scroll_bar_visibility(visibility: ScrollBarVisibility);
         canvas_left(left: f64);
         canvas_top(top: f64);
+        canvas_z_index(index: i32);
         grid_row(row: i32);
         grid_column(column: i32);
         grid_row_span(span: i32);
