@@ -17,7 +17,7 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - Words and what is read at a glance: `text`, `icon`, `badge`, `picture`, `progress`, `notice`,
     `divider`.
   - What she presses and sets: `button`, `link`, `toggle_button`, `checkbox`, `switch`, `choice`,
-    `picker`, `slider`, `Menu`, and `Button::flyout` for any view opened beside a button.
+    `picker`, `slider` and `Menu`.
   - What she types: `text_field`, `secret_field`, `number_field`, `date_field`. A `text_field`
     with `offers` is a box that finds and does.
   - Where things stand: `row`, which wraps where told to, `column`, `grid`, `layers`, `spacer`,
@@ -40,14 +40,39 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   while the keyboard stands on it, and `carries` and `accepts` let her carry one view onto
   another. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
   view, and until then moves what the view stands in.
+- Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
+  state holds.
+- `flyout(Option<Flyout>)` stands a small panel beside any view for as long as the program's
+  state says so, as `Window::dialog` does a dialog: a press, a key and a model open the same
+  thing, the keyboard is inside it while it stands, and Escape or a press outside it sends the
+  message it was made with.
+- `accepts_files` and `accepts_text` take what comes to a view from outside the program: files
+  or words dropped on it from another program, and the same pasted while the keyboard stands in
+  it, so that keys alone do what a dragging hand does. A file is told by its path and none of
+  it is read; a pasted picture, and a file its source keeps nowhere, are written among her
+  temporary files until the program ends.
 - What a program asks of its window is a `Request`, a value `update` returns: `focus`,
-  `scroll_to`, `announce`, `copy`, `copy_private`, `notify`, `hide`, `show` and `quit`. A program
+  `scroll_to`, `announce`, `copy`, `copy_private`, `notify`, `withdraw`, `hide`, `show` and
+  `quit`. A `Notification` says more than `notify`: the words its press comes back with, up to
+  five buttons with words of their own, and a tag by which a later one takes its place. A program
   whose only effects are requests writes `type Effect = Request` and `run(program, view)`; one
   with effects of its own holds a request in one of them and calls `Request::perform` for it.
 - What has an outcome is a call from what performs the program's effects, and the outcome comes
   back as a message: `open_file`, `save_file` and `print`.
 - `app(program, view)` describes a program once, and is then `.run()` in its window or
   `.test()` with none.
+- `App::identity(id, name)` makes the program known to Windows as one thing, with nothing
+  installed. It then runs once, and a later start hands its words to the one that runs
+  (`Window::on_launch`); a notification is headed by the program's name, has buttons, and
+  starts the program again where it is pressed after the program has ended
+  (`Window::on_notification`); and the taskbar's button lists the tasks the window gives
+  (`Window::tasks`).
+- `App::cost` is told what each drawing cost: how long the program's own drawing, the making of
+  what is compared, the comparing and the writing to Windows took, and how many changes were
+  written.
+- `Window::language` says what language the window's words are in, for a screen reader, and
+  lays the window out from the right where that language is written so. `languages()` gives
+  the languages she has set Windows to, and `collate` orders two words as her language does.
 - `Window::placement` and `on_placement` keep where she left the window; `on_size` and
   `on_active` tell how large it is and whether she works in it; `shortcut` gives it a key of its
   own; `title_bar` stands views beside its name; `dialog` asks her a question over its content;
@@ -55,7 +80,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   program stay when its window is shut.
 - `pamba_windows::test::Tester` runs a program and its performer with no window, on every
   system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
-  keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`.
+  keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`, `escape`,
+  `drop_files`, `drop_text`, `press_notification`, `take_task`, `launch`.
 - `Outline` is the same reading as a value. `Outline::problems` finds what stops a person, such
   as a control with no name or a width that is no length. `Outline::to_json` and `Outline::perform` hand a window to a model
   and take back what it does, by the messages a press would send.
@@ -92,9 +118,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - An effect that only asked the window for the keyboard, or to copy, is a `Request`.
 - The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old` in this release, left out of the
   documentation, and is gone before 0.5.0. `old::in_view` stands an old drawing in a new view and
-  `old::from_view` the reverse, so a window moves a part at a time. Files and pictures pasted
-  or dropped, the clipboard read, a voice note and a row of acts that folds are reached through
-  `old` alone in this release.
+  `old::from_view` the reverse, so a window moves a part at a time. A voice note, a received
+  file and a row of acts that folds are reached through `old` alone in this release.
 - What was `pamba::table`, `pamba::Picture`, `pamba::SentName` and the rest that was no part of
   the loop is no longer in `pamba`.
 

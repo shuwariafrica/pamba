@@ -62,6 +62,11 @@
 //!   clipboard. A program whose effects are these needs nothing to perform them.
 //! - [`app`]: one description of a program, which is either run or tested. A program with
 //!   effects of its own gives it what performs them, as a function or as a [`Performer`].
+//!   [`App::identity`] makes it known to Windows as one thing: it runs once, its
+//!   [`Notification`]s carry its name and their presses come back to it, and its taskbar button
+//!   lists its tasks. [`App::cost`] is told what each drawing cost.
+//! - [`languages`], [`Window::language`] and [`collate`]: what a program that speaks several
+//!   languages asks of her computer.
 //! - [`test`](mod@test): the program and its window run with no window and used as a hand uses them:
 //!   find a thing by the name a screen reader says, press it, type where the keyboard stands.
 //! - [`Outline`]: a window as a person meets it, as a value. What a test reads, what a screen
@@ -80,7 +85,8 @@
 //!   change she made has not reached `update`, the field stands as she left it.
 //! - **What is drawn is everybody's.** A view is named for a screen reader by its words or by
 //!   [`name`](view::Element::name); [`Outline::problems`] finds what she reaches that has no
-//!   name. Colours of Windows' theme follow light, dark and a contrast theme. Nothing moves for
+//!   name. What a hand does by dragging, keys do too: a view that takes files dropped on it
+//!   takes them pasted. Colours of Windows' theme follow light, dark and a contrast theme. Nothing moves for
 //!   somebody who has turned Windows' animations off.
 //! - **A value Windows refuses leaves the window standing.** It is left as it stood, and the
 //!   program is told what happened as a [`Trouble`], in the words of what it wrote, through
@@ -116,8 +122,7 @@ mod windows;
 /// The drawing vocabulary this crate had before [`view`], kept out of the documentation and
 /// reachable only so that a program written in it can move to [`view`] a part at a time. It is
 /// not part of what this crate promises, and it is gone before 0.5.0. What it alone still reaches
-/// is files and pictures pasted and dropped, the clipboard read, a voice note and a row of acts
-/// that folds.
+/// is a voice note, a received file and a row of acts that folds.
 #[doc(hidden)]
 #[cfg(windows)]
 pub mod old {
