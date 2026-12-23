@@ -816,6 +816,30 @@ where
         self.settle()
     }
 
+    /// Does `act` in the window as it now stands, as a model that was handed the window's
+    /// [outline](Self::outline) would: each message the act comes to is stepped.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unable`] where the window has no such thing or it does not take the act now,
+    /// and [`Missed::Unsettled`].
+    pub fn perform(&mut self, act: &crate::Act) -> Result<(), Missed> {
+        let outline = self.outline();
+        let sent = outline.perform(act);
+        if sent.is_empty() {
+            return Err(Missed::Unable {
+                name: act.to_json(),
+                stands: outline.to_string(),
+            });
+        }
+        drop(outline);
+        for message in sent {
+            let ((), asked) = ask::hearing(|| self.running.step(message));
+            self.heard(asked);
+        }
+        self.settle()
+    }
+
     /// Strikes `shortcut` with the keyboard on the thing called `name`.
     ///
     /// # Errors
