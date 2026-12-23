@@ -145,3 +145,11 @@ click Hold sale
 wait 800
 invoke Compact
 wait 800
+invoke In a scroller
+wait 1200
+shot wide-in-a-scroller
+find Hold sale
+click Hold sale
+wait 800
+invoke In a scroller
+wait 800

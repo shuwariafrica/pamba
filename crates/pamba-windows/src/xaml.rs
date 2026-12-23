@@ -21,7 +21,9 @@
 //! stands on, and let go with the window; of a control it keeps only an identity to compare, and of
 //! text it made unselectable a weak reference.
 
+use std::any::TypeId;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::thread::LocalKey;
 
@@ -218,6 +220,7 @@ pub(crate) fn gone() {
     arrival::gone();
     carry::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
+    AWAITED.with_borrow_mut(Vec::clear);
     MADE.with_borrow_mut(Vec::clear);
     MOVED_OVER.set(0);
     for wait in [Wait::Press, Wait::News] {
@@ -1289,6 +1292,80 @@ pub(crate) fn laid_size(tag: &str) -> Option<(f64, f64)> {
     Some((element.ActualWidth().ok()?, element.ActualHeight().ok()?))
 }
 
+/// What is done to an element, by its tag, once it stands.
+type Work = Box<dyn FnOnce(&Rc<str>, UIElement)>;
+
+/// Work on an element that is not in the window's tree yet, let go with the component that holds the
+/// element's tag.
+struct Awaited {
+    tag: std::rc::Weak<str>,
+    /// Which work it is, by the type of its closure: one element may wait for several.
+    kind: TypeId,
+    work: Work,
+}
+
+thread_local! {
+    static AWAITED: RefCell<Vec<Awaited>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Carries out `work` on the element tagged `tag` once it stands in the window's tree, which it may
+/// not as the drawing that made it is applied: a scrolling area takes its content in at its first
+/// layout, and one out of sight only once it is shown. It is looked for at each layout, before what
+/// was laid out is drawn, for as long as the tag is held elsewhere: `work` is handed the tag and
+/// keeps none of its own. The same work asked again takes the place of work that waits.
+fn once_in_tree<W: FnOnce(&Rc<str>, UIElement) + 'static>(tag: &Rc<str>, work: W) {
+    let tag = Rc::downgrade(tag);
+    when_reached(move || {
+        let Some(held) = tag.upgrade() else {
+            return;
+        };
+        let kind = TypeId::of::<W>();
+        AWAITED.with_borrow_mut(|waiting| {
+            waiting.retain(|older| older.kind != kind || !older.tag.ptr_eq(&tag));
+        });
+        // Not borrowed while the work runs: it changes the tree.
+        if let Some(element) = tagged(&held) {
+            work(&held, element);
+        } else {
+            let work = Box::new(work);
+            AWAITED.with_borrow_mut(|waiting| waiting.push(Awaited { tag, kind, work }));
+        }
+    });
+}
+
+/// The window's content has been laid out: what waits for an element looks for it again, all in one
+/// walk of the tree.
+fn find_awaited() {
+    if AWAITED.with_borrow(Vec::is_empty) {
+        return;
+    }
+    let mut wanted: HashMap<String, Option<UIElement>> = AWAITED.with_borrow_mut(|waiting| {
+        waiting.retain(|awaited| awaited.tag.strong_count() > 0);
+        let tags = waiting.iter().filter_map(|awaited| awaited.tag.upgrade());
+        tags.map(|tag| (tag.to_string(), None)).collect()
+    });
+    walk(|element| {
+        if let Ok(id) = AutomationProperties::GetAutomationId(element)
+            && !id.is_empty()
+            && let Some(found) = wanted.get_mut(&id.to_string_lossy())
+            && found.is_none()
+        {
+            *found = element.cast().ok();
+        }
+        None::<()>
+    });
+    for awaited in AWAITED.take() {
+        let Some(tag) = awaited.tag.upgrade() else {
+            continue;
+        };
+        if let Some(element) = wanted.get(&*tag).cloned().flatten() {
+            (awaited.work)(&tag, element);
+        } else {
+            AWAITED.with_borrow_mut(|waiting| waiting.push(awaited));
+        }
+    }
+}
+
 /// The element of the window's content that holds the automation identifier `tag`.
 fn tagged(tag: &str) -> Option<UIElement> {
     walk(|element| {
@@ -1953,6 +2030,7 @@ impl Hearing {
                 content.LayoutUpdated(|_, _| {
                     seen::laid_out();
                     deck::laid_out();
+                    find_awaited();
                     retry_due();
                 })
             })

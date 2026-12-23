@@ -95,7 +95,7 @@ impl Component for Shown {
             "pamba-windows: a tip as wide as its content",
             input.clone(),
             move || {
-                tips::widen(tag);
+                tips::widen(&tag);
                 None
             },
         );

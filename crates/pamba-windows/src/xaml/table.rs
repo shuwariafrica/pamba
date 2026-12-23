@@ -22,6 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::ptr;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::thread::{self, ThreadId};
@@ -31,7 +32,7 @@ use windows_core::{
 };
 
 use super::bindings::{Border, UIElement as DrawnElement};
-use super::{root, tagged, when_reached};
+use super::{once_in_tree, tagged};
 use crate::table::Given;
 
 #[allow(
@@ -595,20 +596,16 @@ impl ITableItemProvider_Impl for Peer_Impl {
     }
 }
 
-/// Builds the table `given` draws inside the border tagged `tag`, once the window's root is known,
-/// since the border is found from it. Does nothing where the border is not in the window's content.
-pub(crate) fn draw(tag: &str, given: &Given) {
-    if root().is_none() {
-        let (tag, given) = (tag.to_owned(), given.clone());
-        when_reached(move || draw(&tag, &given));
-        return;
-    }
-    let Some(border) = tagged(tag).and_then(|border| border.cast::<Border>().ok()) else {
-        return;
-    };
-    if let Ok(table) = built(given).and_then(|table| table.cast::<DrawnElement>()) {
-        let _ = border.SetChild(&table);
-    }
+/// Builds the table `given` draws inside the border tagged `tag`, once the border stands in the
+/// window's tree.
+pub(crate) fn draw(tag: &Rc<str>, given: Given) {
+    once_in_tree(tag, move |_, border| {
+        if let Ok(border) = border.cast::<Border>()
+            && let Ok(table) = built(&given).and_then(|table| table.cast::<DrawnElement>())
+        {
+            let _ = border.SetChild(&table);
+        }
+    });
 }
 
 /// The table `given` draws: its heads in the first row, then each row's cells.

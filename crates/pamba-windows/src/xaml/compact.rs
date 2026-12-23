@@ -23,7 +23,7 @@ use super::bindings::{
     MenuFlyoutItemBase, MenuFlyoutSeparator, MenuFlyoutSubItem, Panel, Size, ToggleButton,
     ToggleMenuFlyoutItem, ToolTipService, UIElement, Visibility, VisualTreeHelper, XamlReader,
 };
-use super::{kept, lay_out, onward, root, seen, tagged, when_reached};
+use super::{kept, lay_out, onward, root, seen};
 use crate::acts::{Act, Given, Item, Submenu, Target};
 
 const PRESENTATION: &str = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -105,19 +105,10 @@ fn row_panel(tag: &str) -> Option<Panel> {
     ROWS.with_borrow(|rows| rows.get(tag)?.panel.clone())
 }
 
-/// Writes the compact row tagged `tag` as `given` draws it, making its panel in its border the first
-/// time: once the window's root is known, since the border is found from it.
-pub(super) fn draw(tag: &str, given: &Given) {
-    if root().is_none() {
-        let (tag, given) = (tag.to_owned(), given.clone());
-        when_reached(move || draw(&tag, &given));
-        return;
-    }
-    let Some(border) = tagged(tag).and_then(|border| border.cast::<Border>().ok()) else {
-        return;
-    };
-    let tag: Rc<str> = Rc::from(tag);
-    let Some(panel) = panel_in(&tag, &border) else {
+/// Writes the compact row tagged `tag` as `given` draws it, making its panel in its `border` the
+/// first time.
+pub(super) fn draw(tag: &Rc<str>, border: &Border, given: &Given) {
+    let Some(panel) = panel_in(tag, border) else {
         return;
     };
     let acts: Vec<Shape> = given.acts.iter().map(Shape::of_act).collect();
@@ -125,7 +116,7 @@ pub(super) fn draw(tag: &str, given: &Given) {
     let names: Vec<Option<ElementRef>> =
         given.acts.iter().map(|act| act.reference.clone()).collect();
     let (held_acts, held_names) = ROWS.with_borrow_mut(|rows| {
-        let held = rows.entry(Rc::clone(&tag)).or_default();
+        let held = rows.entry(Rc::clone(tag)).or_default();
         held.panel = Some(panel.clone());
         held.presses = presses(given);
         held.open = given
@@ -160,7 +151,7 @@ pub(super) fn draw(tag: &str, given: &Given) {
     };
     let held = holding(&children, held_acts.len());
     PATCHING.set(true);
-    patch(&tag, &children, &held_acts, &acts, given);
+    patch(tag, &children, &held_acts, &acts, given);
     for (index, act) in given.acts.iter().enumerate() {
         if let Ok(element) = children.GetAt(u32::try_from(index).unwrap_or(u32::MAX)) {
             write_act(&element, act);
@@ -171,7 +162,7 @@ pub(super) fn draw(tag: &str, given: &Given) {
         name_mark(&mark, given.name.as_deref());
         let _ = mark.SetVisibility(Visibility::Visible);
     }
-    write_menu(&tag, &panel);
+    write_menu(tag, &panel);
     let made_anew = held.filter(|(index, element)| {
         children
             .GetAt(u32::try_from(*index).unwrap_or(u32::MAX))
@@ -179,7 +170,7 @@ pub(super) fn draw(tag: &str, given: &Given) {
             || *index >= acts.len()
     });
     if let Some((index, _)) = made_anew {
-        land(&tag, index, &held_acts, &held_names, given);
+        land(tag, index, &held_acts, &held_names, given);
     }
 }
 
