@@ -576,7 +576,7 @@ fn written(
 
 /// Puts `copied` on the clipboard as its whole content, for the program's window, and gives `done`
 /// what came of it: what a menu's Copy does, as Ctrl+C does on a place that
-/// [`copies`](crate::windows::copies) gives.
+/// `copies` gives.
 ///
 /// Called while an effect is performed, on the window's thread. A copy of words alone is written
 /// before this returns, and `done` called then. A copy with a picture reads the picture in a

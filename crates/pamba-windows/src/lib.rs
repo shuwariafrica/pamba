@@ -114,9 +114,9 @@ mod windows;
 
 /// The drawing vocabulary this crate had before [`view`], kept out of the documentation and
 /// reachable only so that a program written in it can move to [`view`] a part at a time. It is
-/// not part of what this crate promises, and it goes once what it alone still reaches has a
-/// face in `view`: files and pictures pasted and dropped, the clipboard read, a row of acts
-/// that folds, and a few things one program needed.
+/// not part of what this crate promises, and it is gone before 0.5.0. What it alone still reaches
+/// is files and pictures pasted and dropped, the clipboard read, a voice note and a row of acts
+/// that folds.
 #[doc(hidden)]
 #[cfg(windows)]
 pub mod old {

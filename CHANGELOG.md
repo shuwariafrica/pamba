@@ -11,40 +11,54 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 
 **What a program is written with**
 
-- `pamba_windows::view` is the crate's own drawing vocabulary: `text`, `button`, `link`,
-  `text_field`, `secret_field`, `checkbox`, `switch`, `choice`, `picker`, `slider`, `progress`,
-  `icon`, `badge`, `picture`, `notice`, `divider`, `expander`, `row`, `column`, `grid`, `layers`,
-  `spacer`, `scroll`, `surface`, `card`, `list`, `shape`, `plan` and `scene`. A view is plain data that carries the
-  messages it sends, so `fn view(&Program) -> Window<Message>` is a pure function and no
+- `pamba_windows::view` is the crate's own drawing vocabulary. A view is plain data that carries
+  the messages it sends, so `fn view(&Program) -> Window<Message>` is a pure function and no
   `Messages` is threaded through a drawing. `View::map` draws a part with messages of its own.
+  - Words and what is read at a glance: `text`, `icon`, `badge`, `picture`, `progress`, `notice`,
+    `divider`.
+  - What she presses and sets: `button`, `link`, `toggle_button`, `checkbox`, `switch`, `choice`,
+    `picker`, `slider`, `Menu`, and `Button::flyout` for any view opened beside a button.
+  - What she types: `text_field`, `secret_field`, `number_field`, `date_field`. A `text_field`
+    with `offers` is a box that finds and does.
+  - Where things stand: `row`, which wraps where told to, `column`, `grid`, `layers`, `spacer`,
+    `scroll`, `surface`, `card`, `expander`, `tabs`, and `split`, whose edge she moves.
+  - Many rows: `list` and `table` build only those in sight. She chooses rows as Windows' own
+    lists let her, opens one by Enter or a double press, and copies the chosen ones with Ctrl+C.
+    A screen reader hears a `table`'s heads as she moves across it.
+  - What you draw: `shape` over a `Path` (lines, curves, arcs, rings, sectors), filled or stroked
+    with a `Color`, a `ThemeColor` or a `Gradient`.
+  - Things placed by measure: `plan`, in units of the program's own under a scale and an origin.
+    She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
+    the program is told once, when her hand rests.
+  - Things placed in depth: `scene`, under a `Camera` she turns by a drag and by the arrow keys,
+    with `block` and `cylinder` for solids that take its light. Each thing is a view, so it is
+    pressed, reached by Tab and read aloud.
+  - A document shown as its author wrote it, and able to do nothing: `document`.
 - What every view takes is said once, in `view::Element`: size, margin, alignment, `grow`, a
   screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
-  `perspective`. `on_drag` tells of a view she takes hold of and moves, and `on_key` of a key
-  struck while the keyboard stands on it.
-- `TextField::offers` gives what a field offers beneath itself as she types, each the program's
-  own value with the words she reads for it.
-- `shape` draws a `Path` (lines, curves, arcs, rings, sectors), filled or stroked with a
-  `Color`, a `ThemeColor` or a `Gradient`.
-- `plan` places things by measure, in units of the program's own under a scale and an origin.
-  She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
-  the program is told once, when her hand rests.
-- `scene` places things in depth under a `Camera` she turns by a drag and by the arrow keys.
-  Each thing is a view, so it is pressed, reached by Tab and read aloud.
-- `list` builds only the rows in sight. She chooses rows as Windows' own lists let her, opens
-  one by Enter or a double press, and copies the chosen rows with Ctrl+C.
-- `pamba_windows::test::Tester` runs a program and its performer with no window, on every
-  system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
-  keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`. `Outline` is the same reading as a
-  value, and `Outline::problems` finds what she reaches that has no name.
+  `perspective`. `on_drag` tells of a view she takes hold of and moves, `on_key` of a key struck
+  while the keyboard stands on it, and `carries` and `accepts` let her carry one view onto
+  another.
 - What a program asks of its window is a `Request`, a value `update` returns: `focus`,
-  `scroll_to`, `announce`, `copy` and `copy_private`. A program whose only effects are requests
-  writes `type Effect = Request` and `run(program, view)`; one with effects of its own holds a
-  request in one of them and calls `Request::perform` for it.
+  `scroll_to`, `announce`, `copy`, `copy_private`, `open_file`, `save_file`, `print`, `notify`,
+  `hide`, `show` and `quit`. A program whose only effects are requests writes
+  `type Effect = Request` and `run(program, view)`; one with effects of its own holds a request
+  in one of them and calls `Request::perform` for it.
 - `app(program, view)` describes a program once, and is then `.run()` in its window or
   `.test()` with none.
 - `Window::placement` and `on_placement` keep where she left the window; `on_size` and
   `on_active` tell how large it is and whether she works in it; `shortcut` gives it a key of its
-  own; `title_bar` stands views beside its name; `waiting` marks the taskbar; `App::log` receives each thing the window found wrong, in words.
+  own; `title_bar` stands views beside its name; `dialog` asks her a question over its content;
+  `waiting` marks the taskbar; `tray` stands an icon beside the clock, and `on_close` lets a
+  program stay when its window is shut.
+- `pamba_windows::test::Tester` runs a program and its performer with no window, on every
+  system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
+  keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`.
+- `Outline` is the same reading as a value. `Outline::problems` finds what stops a person, such
+  as a control with no name. `Outline::to_json` and `Outline::perform` hand a window to a model
+  and take back what it does, by the messages a press would send.
+- `App::log` is handed a `Trouble` for each thing the window met and dealt with, in the words of
+  what the program wrote and with the place in its source.
 - `pamba-windows` builds on every system. It draws on Windows alone.
 
 **What changed beneath**
@@ -74,11 +88,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - `run(program, effects, performer, view)` is `app(program, view).performer(performer)
   .begin_with(effects).run()`, and `.perform(function)` where nothing is subscribed to.
 - An effect that only asked the window for the keyboard, or to copy, is a `Request`.
-- The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old` in this release, and is gone before
-  0.5.0. `old::in_view` stands an old drawing in a new view and `old::from_view` the reverse, so
-  a window moves a part at a time. Printing a document, choosing a file, asking for a date, a
-  dialog, a voice note and carrying a thing onto another are reached through `old` alone in this
-  release.
+- The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old` in this release, left out of the
+  documentation, and is gone before 0.5.0. `old::in_view` stands an old drawing in a new view and
+  `old::from_view` the reverse, so a window moves a part at a time. Files and pictures pasted
+  or dropped, the clipboard read, a voice note and a row of acts that folds are reached through
+  `old` alone in this release.
 - What was `pamba::table`, `pamba::Picture`, `pamba::SentName` and the rest that was no part of
   the loop is no longer in `pamba`.
 
