@@ -84,6 +84,7 @@ pub struct Window<M> {
     pub(crate) tasks: Vec<(Box<str>, Box<str>)>,
     pub(crate) task: Option<SendsOf<String, M>>,
     pub(crate) launch: Option<SendsOf<Vec<String>, M>>,
+    pub(crate) language: Option<Box<str>>,
 }
 
 /// The program's icon beside the clock, which stands there while a window's drawing gives it:
@@ -278,6 +279,7 @@ impl<M> Window<M> {
             tasks: Vec::new(),
             task: None,
             launch: None,
+            language: None,
         }
     }
 
@@ -422,6 +424,65 @@ impl<M> Window<M> {
     /// The program's icon beside the clock: see [`Tray`].
     pub fn tray(mut self, tray: Tray<M>) -> Self {
         self.tray = Some(tray);
+        self
+    }
+
+    /// The language the window's words are in, by its tag, such as `sw`, `en-GB` or `ar-EG`:
+    /// what a program that speaks several languages says of the one it now draws in. A screen
+    /// reader then says the words as that language's. Where the language is written from the
+    /// right, the whole window is laid out from the right: a [`row`](crate::view::row) runs
+    /// from the right, and [`Align::Start`](crate::view::Align::Start) is the right.
+    ///
+    /// With none said, the words are taken to be in the language she has set Windows to, and
+    /// the window is laid out from the left. [`languages`](crate::languages) gives the
+    /// languages she has asked for, for a program to choose among those it speaks.
+    ///
+    /// ```
+    /// use pamba_windows::Window;
+    ///
+    /// // The words a program draws, in each language it speaks. The compiler holds every
+    /// // language to every word: one added here is missing in each until it is given.
+    /// trait Words {
+    ///     fn title(&self) -> &'static str;
+    ///     fn pressed(&self, times: u32) -> String;
+    /// }
+    ///
+    /// struct English;
+    /// struct Kiswahili;
+    ///
+    /// impl Words for English {
+    ///     fn title(&self) -> &'static str {
+    ///         "Counter"
+    ///     }
+    ///     fn pressed(&self, times: u32) -> String {
+    ///         match times {
+    ///             1 => "Pressed once".to_owned(),
+    ///             times => format!("Pressed {times} times"),
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// impl Words for Kiswahili {
+    ///     fn title(&self) -> &'static str {
+    ///         "Kihesabu"
+    ///     }
+    ///     fn pressed(&self, times: u32) -> String {
+    ///         format!("Imebonyezwa mara {times}")
+    ///     }
+    /// }
+    ///
+    /// fn view(count: u32, kiswahili: bool) -> Window<()> {
+    ///     let (words, language): (&dyn Words, _) = if kiswahili {
+    ///         (&Kiswahili, "sw")
+    ///     } else {
+    ///         (&English, "en")
+    ///     };
+    ///     Window::new(words.title(), words.pressed(count)).language(language)
+    /// }
+    /// # drop(view(1, true));
+    /// ```
+    pub fn language(mut self, tag: impl AsRef<str>) -> Self {
+        self.language = Some(tag.as_ref().into());
         self
     }
 

@@ -157,7 +157,10 @@ impl fmt::Display for Missed {
                 stands,
             } => write!(
                 formatter,
-                "the keyboard stands on nothing that takes this:\n{stands}"
+                "the keyboard stands on nothing that takes this. A case presses a thing first, \
+                 or the program asks the keyboard somewhere: `app(..).begin_with(vec![focus(id)])` \
+                 has a window open ready to be typed in, where Windows alone would choose what \
+                 holds the keyboard:\n{stands}"
             ),
         }
     }

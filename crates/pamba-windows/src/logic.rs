@@ -10,6 +10,7 @@ mod files;
 mod flow;
 mod fold;
 pub mod known;
+pub mod language;
 pub mod letters;
 pub mod paper;
 mod picture;

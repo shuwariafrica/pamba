@@ -101,6 +101,7 @@
 
 mod acts;
 mod app;
+mod language;
 #[doc(hidden)]
 pub mod logic;
 mod outline;
@@ -141,6 +142,7 @@ pub mod old {
 
 pub use acts::Act;
 pub use app::{App, Cost, Fault, app, run};
+pub use language::{collate, languages};
 
 pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};
 pub use logic::{FileType, Open, Opened, Save, Unchosen, Unopened};

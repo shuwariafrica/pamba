@@ -103,6 +103,7 @@ fn lowered<M: 'static>(
     if let Some((count, words)) = window.waiting {
         made = made.needs(crate::windows::Needs::count(count, String::from(words)));
     }
+    crate::windows::xaml::speaks(window.language.as_deref());
     stands_around(
         Around {
             close: window.close,

@@ -583,6 +583,7 @@ impl fmt::Display for Problem {
 /// ```
 pub struct Outline<M> {
     title: String,
+    language: Option<String>,
     /// The lengths said in the drawing that are none.
     wrong: Vec<crate::view::Wrong>,
     things: Vec<Thing<M>>,
@@ -616,6 +617,7 @@ impl<M> Outline<M> {
         });
         Self {
             title: window.title.to_string(),
+            language: window.language.as_deref().map(str::to_owned),
             wrong,
             things,
             shortcuts: window
@@ -640,6 +642,7 @@ impl<M> Outline<M> {
         });
         Self {
             title: String::new(),
+            language: None,
             wrong,
             things,
             shortcuts: Vec::new(),
@@ -650,6 +653,12 @@ impl<M> Outline<M> {
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// The language the window says its words are in, by its tag, where it says one.
+    #[must_use]
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 
     /// The keys the window answers wherever the keyboard stands in it.
