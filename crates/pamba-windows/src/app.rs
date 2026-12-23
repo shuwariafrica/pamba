@@ -44,7 +44,11 @@ pub struct App<P: Program, W, V> {
     performer: W,
     effects: Vec<P::Effect>,
     view: V,
+    log: Option<Log>,
 }
+
+/// What is told each thing the window found.
+pub(crate) type Log = std::rc::Rc<dyn Fn(&str)>;
 
 /// `program`, to be drawn by `view`, which is called after every step with the program as that
 /// step left it.
@@ -81,6 +85,7 @@ where
         performer: (),
         effects: Vec::new(),
         view,
+        log: None,
     }
 }
 
@@ -92,7 +97,22 @@ impl<P: Program, W, V> App<P, W, V> {
             performer,
             effects: self.effects,
             view: self.view,
+            log: self.log,
         }
+    }
+
+    /// Has `line` called with one line of words for each thing the window finds wrong as it
+    /// runs and deals with: something of a drawing Windows refused as it was written, which is
+    /// left as it stood; a name the drawing gave to two things; the keyboard asked to
+    /// something the drawing did not show; keys of hers that reached no field. Each line says
+    /// what it was in the words of the drawing, with the place in the program's source where
+    /// it has one.
+    ///
+    /// A program writes the lines where it keeps its own log, so that what went wrong at a
+    /// customer's is read there and not only seen. With none, they are written nowhere.
+    pub fn log(mut self, line: impl Fn(&str) + 'static) -> Self {
+        self.log = Some(std::rc::Rc::new(line));
+        self
     }
 
     /// The effects the program's making asked for, performed as it starts.
@@ -118,7 +138,13 @@ where
     pub fn run(self) -> Result<(), Fault> {
         #[cfg(windows)]
         {
-            crate::windows::run::run(self.program, self.effects, self.performer, self.view)
+            crate::windows::run::run(
+                self.program,
+                self.effects,
+                self.performer,
+                self.view,
+                self.log,
+            )
         }
         #[cfg(not(windows))]
         {
@@ -127,6 +153,7 @@ where
                 performer: _,
                 effects: _,
                 view: _,
+                log: _,
             } = self;
             Err(Fault::NotWindows)
         }
