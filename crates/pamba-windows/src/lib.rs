@@ -112,12 +112,12 @@ mod window;
 #[cfg(windows)]
 mod windows;
 
-/// The drawing vocabulary this crate had before [`view`]: Microsoft's `windows-reactor`, given
-/// again whole, with what the crate built on it. It stands while programs move to `view`, and is
-/// gone before 0.5.0. What it alone still reaches (a document shown and printed, a voice note
-/// from bytes that came from outside, a file chosen, a date asked for, a dialog, a thing carried
-/// by hand from one place to another) is used through it: [`in_view`](old::in_view) stands such a
-/// drawing in a view.
+/// The drawing vocabulary this crate had before [`view`], kept out of the documentation and
+/// reachable only so that a program written in it can move to [`view`] a part at a time. It is
+/// not part of what this crate promises, and it goes once what it alone still reaches has a
+/// face in `view`: files and pictures pasted and dropped, the clipboard read, a row of acts
+/// that folds, and a few things one program needed.
+#[doc(hidden)]
 #[cfg(windows)]
 pub mod old {
     pub use crate::windows::*;
@@ -143,14 +143,15 @@ pub use acts::Act;
 pub use app::{App, Fault, app, run};
 
 pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};
+pub use logic::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
 pub use pamba::{
     Dispatcher, Loop, Manual, PerformWith, Performer, Program, ROOM, Running, Sender, Turn, Unsent,
     Unsettled,
 };
 pub use request::{
-    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, hide, notify, print,
-    quit, scroll_to, show,
+    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, hide, notify, open_file,
+    print, quit, save_file, scroll_to, show,
 };
 pub use trouble::Trouble;
 pub use window::{Backdrop, Dialog, Placement, Tray, Window};
