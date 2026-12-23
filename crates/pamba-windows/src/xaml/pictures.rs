@@ -16,7 +16,7 @@ use super::bindings::{
     PointerEventHandler, PointerRoutedEventArgs, RoutedEventArgs, ScrollView, ScrollingZoomMode,
     SoftwareBitmap, SoftwareBitmapSource, UIElement,
 };
-use super::{tagged, when_reached};
+use super::{kept, tagged, when_reached};
 
 /// An image source XAML shows `picture` through: a bitmap copied from its pixels, already in the
 /// form Windows draws, so that no decoder of Windows reads the picture's bytes.
@@ -306,7 +306,7 @@ pub(crate) fn menu(tag: Rc<str>, items: Acts) {
             item.SetText(&HSTRING::from(&**words))?;
             let tag = tag.to_string();
             // The item lives as long as its menu, and the handler with it.
-            std::mem::forget(item.Click(move |_, _| {
+            kept(item.Click(move |_, _| {
                 chosen(&tag, index);
             })?);
             list.Append(&item.cast::<MenuFlyoutItemBase>()?)?;
