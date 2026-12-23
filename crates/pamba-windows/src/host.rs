@@ -132,7 +132,9 @@ impl<M: 'static> Messages<M> {
 
     /// A callback that sends what `map` makes of the value a control reports, each time it is
     /// called: a control whose every activation counts is wired with this or
-    /// [`message`](Self::message), and a press with [`callback_press`](Self::callback_press).
+    /// [`message`](Self::message), and a press with [`callback_press`](Self::callback_press). What a
+    /// person types before the keyboard comes where this message's step asks it is typed at
+    /// nothing; only a press keeps it for that place.
     ///
     /// Give `map` no captures where the value alone says what happened: such a callback is the
     /// same one at every drawing, and its control is left as it is.
@@ -162,7 +164,8 @@ impl<M: 'static> Messages<M> {
 
     /// A callback that sends `message` each time it is called: a control whose every activation
     /// counts, such as one that adds one at each press, is wired with this, and a press with
-    /// [`press`](Self::press).
+    /// [`press`](Self::press). What a person types before the keyboard comes where this message's
+    /// step asks it is typed at nothing; only a press keeps it for that place.
     pub fn message(&self, message: M) -> Callback<()>
     where
         M: Clone,
