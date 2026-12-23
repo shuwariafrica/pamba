@@ -65,7 +65,9 @@
 //! - [`test`](mod@test): the program and its window run with no window and used as a hand uses them:
 //!   find a thing by the name a screen reader says, press it, type where the keyboard stands.
 //! - [`Outline`]: a window as a person meets it, as a value. What a test reads, what a screen
-//!   reader is held against, and what a program hands a model that acts for somebody.
+//!   reader is held against, and what a program hands a model that acts for somebody: written
+//!   as JSON by [`Outline::to_json`], with what the model answers read as an [`Act`] and made
+//!   the messages her own hand would send by [`Outline::perform`].
 //!
 //! # What holds
 //!
@@ -96,6 +98,7 @@
     )
 )]
 
+mod acts;
 mod app;
 #[doc(hidden)]
 pub mod logic;
@@ -134,6 +137,7 @@ pub mod old {
     }
 }
 
+pub use acts::Act;
 pub use app::{App, Fault, app, run};
 
 pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};

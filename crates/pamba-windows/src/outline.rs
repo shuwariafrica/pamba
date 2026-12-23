@@ -88,6 +88,13 @@ impl Role {
     }
 }
 
+/// A kind of thing by its plain words, as an outline prints it: `text field`, `toggle button`.
+impl fmt::Display for Role {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.words())
+    }
+}
+
 /// One thing in a window as a person meets it.
 pub struct Thing<M> {
     /// What kind of thing it is.
@@ -314,6 +321,35 @@ impl<M> Thing<M> {
     pub fn take(&self, act: &str) -> Option<M> {
         let at = self.menu.iter().position(|words| words == act)?;
         self.acts.get(at)?.as_ref().map(|press| press(()))
+    }
+
+    /// What can be done to it now, each by the name of its [`Act`](crate::Act) as that act's
+    /// JSON writes it: `press`, `type`, `choose` and so on. `accept` says that a thing carried
+    /// may be let go on it.
+    #[must_use]
+    pub fn can(&self) -> Vec<&'static str> {
+        let able = self.enabled;
+        [
+            (self.press.is_some() && able, "press"),
+            (self.change.is_some() && able, "type"),
+            (self.submit.is_some() && able, "enter"),
+            (self.choose.is_some() && able, "choose"),
+            (self.close.is_some(), "close"),
+            (self.acts.iter().any(Option::is_some), "take"),
+            (self.date.is_some() && able, "set date"),
+            (self.number.is_some() && able, "set number"),
+            (self.slide.is_some() && able, "slide"),
+            (self.press_row.is_some(), "press row"),
+            (self.select.is_some(), "select"),
+            (self.open.is_some(), "open"),
+            (!self.keys.is_empty(), "strike"),
+            (self.drag.is_some(), "drag"),
+            (self.carried.is_some(), "carry"),
+            (self.accepts.is_some(), "accept"),
+        ]
+        .into_iter()
+        .filter_map(|(can, act)| can.then_some(act))
+        .collect()
     }
 
     /// Whether a press does anything to it.
