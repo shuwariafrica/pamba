@@ -7,6 +7,21 @@ so. -->
 
 ## 0.5.0-alpha.15
 
+Every program with a `TextBox` or an `AutoSuggestBox` should take this release for the first three
+faults below. The first two were in every release before it. A program that hears `ListView::on_item_invoked` changes as
+said below, and no other does.
+
+- A box keeps what a person types, in the order typed, while other news is drawn. Where a drawing
+  came between the box's telling its new text and the program's taking it, the program's older text
+  was written over the box and the caret moved back, so that 0722555202 could stand as 0720225552
+  with nothing told.
+- What a person types straight after clicking in a field stands in it, also where the window is busy
+  and hears her keys before her click. Her first letters were lost there, some with nothing told.
+  Where they cannot be given in the order typed, as with a Backspace among them, or in a
+  `PasswordBox`, none is given and `Told::Lost` says how many.
+- A click where a person moved her pointer while a drawing was still being laid out is taken. It was
+  dropped, since 0.5.0-alpha.1, as a press on something she had not seen, so that a field she clicked
+  in did not take the keyboard, and what she typed next went nowhere with nothing told.
 - `carrying(child, thing)` draws `child` so that a person carries `thing` by pressing it and
   drawing it away, by Windows' drag and drop. `Carrying::copied` gives another program the words
   and the table of a `Copied` that is not protected, `Carrying::can_carry(false)` keeps it from
