@@ -75,6 +75,8 @@ pub enum ThemeColor {
     TextDisabled,
     /// The person's accent: what is hers now, what is chosen, the foremost press.
     Accent,
+    /// Words and signs that stand on a ground of the [accent](Self::Accent).
+    OnAccent,
     /// Words drawn in the accent on the window's ground.
     AccentText,
     /// The window's own ground.
