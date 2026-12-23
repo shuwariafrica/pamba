@@ -151,10 +151,6 @@ impl Program for Booking {
                 };
                 self.booked.push(said.clone());
                 return vec![Effect::Focus(Field::Name), Effect::Say(said)];
-                        self.booked.push(said.clone());
-                        vec![Effect::Focus(Field::Name), Effect::Say(said)]
-                    }
-                };
             }
             Message::Clear => {
                 let booked = std::mem::take(&mut self.booked);
