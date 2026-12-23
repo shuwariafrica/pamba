@@ -56,6 +56,7 @@
       tap NAME            a finger put down and lifted where ON would press
       rest MS NAME        a finger put down there and kept still so long before it is lifted
       slide NAME RIGHT DOWN  as PULL, by a finger
+      take NAME RIGHT DOWN  as SLIDE, once the finger has rested there for half a second
       pinch NAME FROM TO  two fingers put down about that middle, FROM pixels apart, moved until they are TO apart
       focus               writes the name, kind and class of the control that holds the keyboard
       wheel X Y N [ctrl]  the pointer to a place and the wheel turned N notches there, away from her where N is above
@@ -348,7 +349,7 @@ function Split-Pull {
 function Send-Touch {
     [CmdletBinding()]
     [OutputType([void])]
-    param([Parameter(Mandatory)][int[]] $From, [Parameter(Mandatory)][int[]] $To, [int] $Moves = 20)
+    param([Parameter(Mandatory)][int[]] $From, [Parameter(Mandatory)][int[]] $To, [int] $Moves = 20, [int] $Rests = 0)
     process {
         if (-not $script:fingers) {
             if (-not [Pamba.Hand]::InitializeTouchInjection(2, 1)) { throw 'Windows refused to let a finger be injected' }
@@ -357,6 +358,11 @@ function Send-Touch {
         Assert-Front
         if (-not [Pamba.Hand]::Fingers($From, 0x10006)) { throw "no finger went down at $From" }
         Start-Sleep -Milliseconds 30
+        # Windows lifts a finger it hears nothing of, so one that rests says again and again where it is.
+        for ($rested = 0; $rested -lt $Rests; $rested++) {
+            [void][Pamba.Hand]::Fingers($From, 0x20006)
+            Start-Sleep -Milliseconds 30
+        }
         foreach ($move in 1..$Moves) {
             $now = foreach ($at in 0..($From.Count - 1)) { $From[$at] + [int](($To[$at] - $From[$at]) * $move / $Moves) }
             [void][Pamba.Hand]::Fingers($now, 0x20006)
@@ -578,6 +584,11 @@ try {
                 $name, $right, $down = Split-Pull -Given $rest
                 $at = Get-Middle -Name $name
                 Send-Touch -From $at -To ($at[0] + $right), ($at[1] + $down)
+            }
+            'take' {
+                $name, $right, $down = Split-Pull -Given $rest
+                $at = Get-Middle -Name $name
+                Send-Touch -From $at -To ($at[0] + $right), ($at[1] + $down) -Rests 17
             }
             'pinch' {
                 $name, $from, $to = Split-Pull -Given $rest
