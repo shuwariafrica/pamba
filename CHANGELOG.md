@@ -41,7 +41,7 @@ said below, and no other does.
 - `ui::raised(depth, content)` stands `content` above what is beneath it, with Windows' shadow, at a
   `Depth`: `Depth::CARD`, `Depth::FORWARD` or `Depth::above(pixels)`.
 - `text_scale()` gives the factor a person has set Windows' text size to, from 1 to 2.25.
-- A `data_table` draws its heads smaller and with no box, marks the head it is ordered by with an
+- A `Table` draws its heads smaller and with no box, marks the head its rows are ordered by with an
   arrow, and keeps 16 pixels between two columns.
 - `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
 - An `act_row`, a `fact_line`, a `data_table`, a menu of `ShownPicture::menu`, a tip made
