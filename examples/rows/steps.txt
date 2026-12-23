@@ -119,3 +119,29 @@ wait 1200
 shot wide-open-again
 click Add a note
 wait 800
+invoke Other sale
+wait 1200
+shot wide-other-sale
+click Send receipt
+wait 800
+invoke Other sale
+wait 1200
+shot wide-first-sale-back
+click Refund
+wait 800
+invoke Compact
+wait 1200
+invoke Other sale
+wait 1200
+shot compact-other-sale
+find Send receipt
+click Send receipt
+wait 800
+invoke Other sale
+wait 1200
+shot compact-first-sale-back
+find Hold sale
+click Hold sale
+wait 800
+invoke Compact
+wait 800
