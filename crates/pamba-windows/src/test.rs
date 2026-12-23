@@ -79,7 +79,9 @@ use std::sync::Arc;
 
 use pamba::{Loop, Manual, Performer, Program};
 
-use crate::outline::{Outline, Problem, Thing};
+use crate::ask::{self, Ask};
+use crate::outline::{Outline, Problem, Role, Thing};
+use crate::view::Id;
 use crate::window::Window;
 
 /// How many steps a tester lets one act of a person come to before it says the program does not
@@ -107,6 +109,15 @@ pub enum Missed {
     },
     /// The program was still stepping after ten thousand steps.
     Unsettled,
+    /// The keyboard stands on nothing that takes what the case typed. `asked` is what the
+    /// program last asked the keyboard to that the window did not draw, where that is why.
+    /// `stands` is the window's outline as it stood.
+    NoKeyboard {
+        /// What the program asked the keyboard to and the drawing gave to nothing.
+        asked: Option<String>,
+        /// The window as it stood.
+        stands: String,
+    },
 }
 
 impl fmt::Display for Missed {
@@ -124,6 +135,20 @@ impl fmt::Display for Missed {
             Self::Unsettled => {
                 formatter.write_str("the program was still stepping after ten thousand steps")
             }
+            Self::NoKeyboard {
+                asked: Some(asked),
+                stands,
+            } => write!(
+                formatter,
+                "the program asked the keyboard to {asked}, which the window does not draw:\n{stands}"
+            ),
+            Self::NoKeyboard {
+                asked: None,
+                stands,
+            } => write!(
+                formatter,
+                "the keyboard stands on nothing that takes this:\n{stands}"
+            ),
         }
     }
 }
@@ -136,6 +161,28 @@ pub struct Tester<P: Program, W: Performer<P>, V> {
     running: Loop<P, W>,
     threads: Arc<Manual>,
     view: V,
+    keyboard: Keyboard,
+    announced: Vec<String>,
+    shown: Vec<String>,
+}
+
+/// Where the keyboard stands in a tester's window.
+#[derive(Clone, Debug, Default)]
+enum Keyboard {
+    /// On nothing the tester knows of: where a window stands as it opens.
+    #[default]
+    Nowhere,
+    /// Where the program asked it, at the thing called so or the first inside it that takes it.
+    /// `selected` says that a field there holds its text selected, so that typing replaces it.
+    Asked { id: Id, selected: bool },
+    /// On the thing she pressed, known by its id where it has one and else by its kind and name.
+    Pressed {
+        id: Option<Id>,
+        role: Role,
+        name: String,
+    },
+    /// The program asked it to something the drawing gave to nothing.
+    Unreached(String),
 }
 
 impl<P, V> Tester<P, (), V>
@@ -162,11 +209,18 @@ where
     pub fn with(program: P, effects: Vec<P::Effect>, performer: W, view: V) -> Self {
         let threads = Manual::new();
         let dispatcher: Arc<dyn pamba::Dispatcher> = threads.clone();
+        // What the effects of its making ask of the window is heard as any step's is.
+        let (running, asked) =
+            ask::hearing(|| Loop::start(program, effects, performer, dispatcher));
         let mut tester = Self {
-            running: Loop::start(program, effects, performer, dispatcher),
+            running,
             threads,
             view,
+            keyboard: Keyboard::Nowhere,
+            announced: Vec::new(),
+            shown: Vec::new(),
         };
+        tester.heard(asked);
         // A program that never settles at its start is found at the first act.
         let _ = tester.settle();
         tester
@@ -205,8 +259,223 @@ where
     ///
     /// [`Missed::Unsettled`] where the program does not settle.
     pub fn tell(&mut self, message: P::Message) -> Result<(), Missed> {
-        self.running.step(message);
+        let ((), asked) = ask::hearing(|| self.running.step(message));
+        self.heard(asked);
         self.settle()
+    }
+
+    /// Takes what a step asked of the window: the keyboard goes where it was last asked, and
+    /// what was said and brought into sight is kept for the case to read.
+    fn heard(&mut self, asked: Vec<Ask>) {
+        for ask in asked {
+            match ask {
+                Ask::Focus(id) => {
+                    self.keyboard = Keyboard::Asked { id, selected: true };
+                }
+                Ask::ScrollTo(id) => self.shown.push(format!("{id:?}")),
+                Ask::Announce(words) => self.announced.push(words),
+            }
+        }
+        // An ask is for the drawing that follows it: one the drawing gives to nothing is lost.
+        if let Keyboard::Asked { id, .. } = &self.keyboard {
+            let drawn = self.outline(|outline| outline.keyboard_at(id).is_some());
+            if !drawn {
+                self.keyboard = Keyboard::Unreached(format!("{id:?}"));
+            }
+        }
+    }
+
+    /// What a screen reader was told through [`announce`](crate::announce), in order, since the
+    /// program began.
+    pub fn announced(&self) -> &[String] {
+        &self.announced
+    }
+
+    /// What the program asked to be brought into sight through
+    /// [`scroll_to`](crate::scroll_to), each as its id prints, in order.
+    pub fn brought_into_sight(&self) -> &[String] {
+        &self.shown
+    }
+
+    /// The name of the thing the keyboard stands on, where it stands on anything the window
+    /// draws.
+    pub fn focused(&self) -> Option<String> {
+        let keyboard = self.keyboard.clone();
+        self.outline(|outline| Self::held(outline, &keyboard).map(|thing| thing.name.clone()))
+    }
+
+    /// The thing of `outline` the keyboard stands on.
+    fn held<'o, 'a>(
+        outline: &'o Outline<'a, P::Message>,
+        keyboard: &Keyboard,
+    ) -> Option<&'o Thing<'a, P::Message>>
+    where
+        P::Message: 'a,
+    {
+        match keyboard {
+            Keyboard::Nowhere | Keyboard::Unreached(_) => None,
+            Keyboard::Asked { id, .. } | Keyboard::Pressed { id: Some(id), .. } => {
+                outline.keyboard_at(id)
+            }
+            Keyboard::Pressed {
+                id: None,
+                role,
+                name,
+            } => outline
+                .things()
+                .iter()
+                .find(|thing| thing.role == *role && thing.name == *name && thing.takes_keyboard()),
+        }
+    }
+
+    /// Does to the thing the keyboard stands on what `act` makes of it, and steps the message
+    /// that comes of it.
+    fn at_keyboard(
+        &mut self,
+        act: impl FnOnce(&Thing<'_, P::Message>, bool) -> Option<P::Message>,
+    ) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        let outline = Outline::of(&window);
+        let selected = matches!(self.keyboard, Keyboard::Asked { selected: true, .. });
+        let sent = Self::held(&outline, &self.keyboard)
+            .and_then(|thing| act(thing, selected))
+            .ok_or_else(|| Missed::NoKeyboard {
+                asked: match &self.keyboard {
+                    Keyboard::Unreached(asked) => Some(asked.clone()),
+                    _ => None,
+                },
+                stands: outline.to_string(),
+            });
+        drop(outline);
+        drop(window);
+        let sent = sent?;
+        // What she typed stands in the field: what she types next follows it.
+        if let Keyboard::Asked { selected, .. } = &mut self.keyboard {
+            *selected = false;
+        }
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
+    /// Types `text` where the keyboard stands, as her hand does without looking: into the field
+    /// the program sent the keyboard to, or the one she last pressed. Where the program's ask
+    /// brought the keyboard to a field, what it held is replaced, as Windows holds such a
+    /// field's text selected; typed on, the text follows what stands.
+    ///
+    /// ```
+    /// use pamba_windows::test::{Missed, Tester};
+    /// use pamba_windows::view::{Element as _, button, column, text, text_field};
+    /// use pamba_windows::{Performer, Program, Running, Sender, Window, focus};
+    ///
+    /// #[derive(Default)]
+    /// struct Till {
+    ///     paying: bool,
+    ///     amount: String,
+    ///     taken: Vec<String>,
+    /// }
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Pay,
+    ///     Amount(String),
+    ///     Take,
+    /// }
+    ///
+    /// #[derive(Debug, PartialEq, Eq, Hash)]
+    /// struct Amount;
+    ///
+    /// enum Effect {
+    ///     Focus,
+    /// }
+    ///
+    /// impl Program for Till {
+    ///     type Message = Message;
+    ///     type Effect = Effect;
+    ///     type Subscription = !;
+    ///
+    ///     fn update(&mut self, message: Message) -> Vec<Effect> {
+    ///         match message {
+    ///             Message::Pay => {
+    ///                 self.paying = true;
+    ///                 return vec![Effect::Focus];
+    ///             }
+    ///             Message::Amount(amount) => self.amount = amount,
+    ///             Message::Take => {
+    ///                 self.taken.push(std::mem::take(&mut self.amount));
+    ///                 self.paying = false;
+    ///             }
+    ///         }
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// struct Windows;
+    ///
+    /// impl Performer<Till> for Windows {
+    ///     fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
+    ///         match effect {
+    ///             Effect::Focus => focus(Amount),
+    ///         }
+    ///     }
+    ///
+    ///     fn subscribe(&mut self, never: &!, _messages: Sender<Message>) -> Running {
+    ///         *never
+    ///     }
+    /// }
+    ///
+    /// fn view(till: &Till) -> Window<Message> {
+    ///     let paying = till.paying.then(|| {
+    ///         text_field(till.amount.as_str())
+    ///             .label("Amount")
+    ///             .on_change(Message::Amount)
+    ///             .on_submit(Message::Take)
+    ///             .id(Amount)
+    ///     });
+    ///     Window::new("Till", column((button("Pay").on_press(Message::Pay), paying)))
+    /// }
+    ///
+    /// let mut till = Tester::with(Till::default(), Vec::new(), Windows, view);
+    /// // Typed before anything was pressed, the figure has nowhere to go.
+    /// assert!(matches!(till.type_text("500"), Err(Missed::NoKeyboard { .. })));
+    ///
+    /// // "Pay", then the figure and Enter without looking: the program sent the keyboard there.
+    /// till.press("Pay")?;
+    /// assert_eq!(till.focused().as_deref(), Some("Amount"));
+    /// till.type_text("500")?;
+    /// till.enter()?;
+    /// assert_eq!(till.program().taken, ["500"]);
+    /// # Ok::<(), Missed>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::NoKeyboard`] where the keyboard stands on nothing that takes typing, which says
+    /// what the program asked it to where the drawing gave that to nothing; and
+    /// [`Missed::Unsettled`].
+    pub fn type_text(&mut self, text: &str) -> Result<(), Missed> {
+        self.at_keyboard(|thing, selected| {
+            let stood = thing.value.as_deref().unwrap_or_default();
+            let typed = if selected {
+                text.to_owned()
+            } else {
+                format!("{stood}{text}")
+            };
+            thing.type_text(typed)
+        })
+    }
+
+    /// Presses Enter where the keyboard stands: a field's own press, or the press of a button.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::NoKeyboard`] where the keyboard stands on nothing Enter does anything to, and
+    /// [`Missed::Unsettled`].
+    pub fn enter(&mut self) -> Result<(), Missed> {
+        self.at_keyboard(|thing, _| match thing.role {
+            Role::TextField => thing.submit(),
+            _ => thing.press(),
+        })
     }
 
     /// Runs what the performer spawned and takes what it sent, until nothing is left.
@@ -215,10 +484,9 @@ where
     ///
     /// [`Missed::Unsettled`] where the program does not settle.
     pub fn settle(&mut self) -> Result<(), Missed> {
-        self.threads
-            .settle(&mut self.running, MOST_STEPS)
-            .map(|_| ())
-            .map_err(|_| Missed::Unsettled)
+        let (settled, asked) = ask::hearing(|| self.threads.settle(&mut self.running, MOST_STEPS));
+        self.heard(asked);
+        settled.map(|_| ()).map_err(|_| Missed::Unsettled)
     }
 
     /// Does to the thing called `name` what `act` makes of it, and steps the message that comes
@@ -240,9 +508,23 @@ where
                 stands: outline.to_string(),
             }),
         };
+        // A press brings the keyboard to what was pressed, where it takes the keyboard.
+        let pressed = outline
+            .find(name)
+            .filter(|thing| thing.takes_keyboard())
+            .map(|thing| Keyboard::Pressed {
+                id: thing.id.clone(),
+                role: thing.role,
+                name: thing.name.clone(),
+            });
         drop(outline);
         drop(window);
-        self.running.step(sent?);
+        let sent = sent?;
+        if let Some(pressed) = pressed {
+            self.keyboard = pressed;
+        }
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
         self.settle()
     }
 
@@ -256,7 +538,9 @@ where
         self.act(name, |thing| thing.press())
     }
 
-    /// Makes the text of the field called `name` be `text`, as typing or pasting does.
+    /// Presses the field called `name` and makes its text be `text`, as a pointer's press on it
+    /// and typing or pasting does. A case that holds where the program sends the keyboard types
+    /// with [`type_text`](Self::type_text), which goes to whatever has it.
     ///
     /// # Errors
     ///

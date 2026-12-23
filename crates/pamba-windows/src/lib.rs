@@ -12,6 +12,7 @@
 )]
 
 mod app;
+mod ask;
 #[doc(hidden)]
 pub mod logic;
 mod outline;
@@ -39,12 +40,13 @@ pub mod old {
         view: impl Into<crate::view::View<M>>,
         messages: &Messages<M>,
     ) -> ui::View {
-        let lowering = crate::windows::lower::Lowering::new(messages.did(), messages.pressed());
+        let lowering = crate::windows::lower::Lowering::new(messages);
         crate::windows::lower::view(view.into(), &lowering)
     }
 }
 
 pub use app::{App, Fault, app, run};
+pub use ask::{announce, focus, scroll_to};
 pub use outline::{Outline, Problem, Role, Thing};
 pub use pamba::{
     Dispatcher, Loop, Manual, Performer, Program, ROOM, Running, Sender, Turn, Unsent, Unsettled,

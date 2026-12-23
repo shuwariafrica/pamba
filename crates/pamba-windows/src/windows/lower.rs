@@ -30,6 +30,27 @@ thread_local! {
     static APPEARANCE: Cell<Appearance> = const { Cell::new(Appearance::Light) };
 }
 
+/// What does her Enter in a field, given the control the keyboard came to.
+type Entered = Rc<dyn Fn(Option<crate::windows::xaml::Control>)>;
+
+thread_local! {
+    /// What Enter means in each field the latest drawing gave an id and a press of its own, by
+    /// that id: what the window does with an Enter she struck before the keyboard had come to
+    /// the field.
+    static ENTERED: std::cell::RefCell<std::collections::HashMap<crate::view::Id, Entered>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A drawing begins: what the one before said of its fields is forgotten.
+pub(crate) fn begins() {
+    ENTERED.with_borrow_mut(std::collections::HashMap::clear);
+}
+
+/// What Enter does in the field the latest drawing calls `id`, where it does anything.
+pub(crate) fn entered_at(id: &crate::view::Id) -> Option<Entered> {
+    ENTERED.with_borrow(|entered| entered.get(id).cloned())
+}
+
 /// From now a drawing resolves the theme's colours for `appearance`.
 pub(crate) fn appears(appearance: Appearance) {
     APPEARANCE.set(appearance);
@@ -42,6 +63,8 @@ pub(crate) struct Lowering<M> {
     /// Takes the message of a press: what she types after it is kept for the place its step asks
     /// the keyboard to.
     pressed: Rc<dyn Fn(M)>,
+    /// Takes the message of her Enter in a field, struck before the keyboard had come there.
+    entered: Rc<dyn Fn(M, Option<crate::windows::xaml::Control>)>,
 }
 
 impl<M> Clone for Lowering<M> {
@@ -49,23 +72,33 @@ impl<M> Clone for Lowering<M> {
         Self {
             did: Rc::clone(&self.did),
             pressed: Rc::clone(&self.pressed),
+            entered: Rc::clone(&self.entered),
         }
     }
 }
 
 impl<M: 'static> Lowering<M> {
-    pub(crate) fn new(did: Rc<dyn Fn(M)>, pressed: Rc<dyn Fn(M)>) -> Self {
-        Self { did, pressed }
+    pub(crate) fn new(messages: &crate::windows::host::Messages<M>) -> Self {
+        Self {
+            did: messages.did(),
+            pressed: messages.pressed(),
+            entered: messages.entered(),
+        }
     }
 
     /// Where a part's messages go: to where the whole's do, each as `wrap` makes of it.
     pub(crate) fn part<N: 'static>(&self, wrap: impl Fn(N) -> M + 'static) -> Lowering<N> {
         let wrap = Rc::new(wrap);
-        let (did, pressed) = (Rc::clone(&self.did), Rc::clone(&self.pressed));
-        let (for_did, for_pressed) = (Rc::clone(&wrap), wrap);
+        let (did, pressed, entered) = (
+            Rc::clone(&self.did),
+            Rc::clone(&self.pressed),
+            Rc::clone(&self.entered),
+        );
+        let (for_did, for_pressed, for_entered) = (Rc::clone(&wrap), Rc::clone(&wrap), wrap);
         Lowering {
             did: Rc::new(move |message| did(for_did(message))),
             pressed: Rc::new(move |message| pressed(for_pressed(message))),
+            entered: Rc::new(move |message, control| entered(for_entered(message), control)),
         }
     }
 }
@@ -756,6 +789,18 @@ fn text_field<M: 'static>(
     id: Option<crate::view::Id>,
     lowering: &Lowering<M>,
 ) -> Engine {
+    // Enter in a field of one line is the field's own press. What it means is also kept by the
+    // field's id, for an Enter she strikes before the keyboard has come.
+    let submit = field.submit.clone().filter(|_| !field.lines);
+    if let (Some(id), Some(submit)) = (&id, &submit) {
+        let (entered, submit) = (Rc::clone(&lowering.entered), Rc::clone(submit));
+        ENTERED.with_borrow_mut(|kept| {
+            kept.insert(
+                id.clone(),
+                Rc::new(move |control| entered(submit(), control)),
+            );
+        });
+    }
     let changed = field.change.map(|change| {
         let did = Rc::clone(&lowering.did);
         Callback::new(move |text: Rc<str>| did(change(text.to_string())))
@@ -815,7 +860,6 @@ fn text_field<M: 'static>(
     // Enter in a field of one line is the field's own press. The field stands in the same two
     // elements whether or not it has a press or anything wrong, so that neither appearing takes
     // the keyboard from it.
-    let submit = field.submit.filter(|_| !field.lines);
     let pressed = Rc::clone(&lowering.pressed);
     let made = Border::new()
         .on_key_down(RoutedCallback::new(move |key: KeyEventInfo| {
@@ -830,28 +874,7 @@ fn text_field<M: 'static>(
         }))
         .content(made);
     let mut parts = vec![KeyedView::new("field", made)];
-    if let Some(wrong) = wrong {
-        // What is wrong stands beneath the field, with a sign that says so without colour.
-        let sign = FontIcon::new()
-            .glyph("\u{E783}")
-            .font_size(14.0)
-            .foreground(ThemeBrush::SystemCritical)
-            .vertical_alignment(VerticalAlignment::Top)
-            .margin(Thickness::new(0.0, 2.0, 0.0, 0.0));
-        let words = TextBlock::new()
-            .text(wrong)
-            .font_size(12.0)
-            .foreground(ThemeBrush::SystemCritical)
-            .text_wrapping(TextWrapping::Wrap)
-            .automation_live_setting(windows_reactor::AutomationLiveSetting::Assertive)
-            .grid_column(1);
-        let said = Grid::new()
-            .columns([GridLength::Auto, GridLength::STAR])
-            .column_spacing(6.0)
-            .grid_row(1)
-            .keyed_children([KeyedView::new("sign", sign), KeyedView::new("words", words)]);
-        parts.push(KeyedView::new("wrong", said));
-    }
+    parts.extend(wrong.map(wrong_beneath));
     Grid::new()
         .rows([GridLength::Auto, GridLength::Auto])
         .row_spacing(4.0)
@@ -859,18 +882,43 @@ fn text_field<M: 'static>(
         .into()
 }
 
+/// What is wrong in a field, as it stands beneath the field: in Windows' colour for what is
+/// wrong, with a sign that says so without colour, and said by a screen reader as it appears.
+fn wrong_beneath(wrong: &str) -> KeyedView {
+    let sign = FontIcon::new()
+        .glyph("\u{E783}")
+        .font_size(14.0)
+        .foreground(ThemeBrush::SystemCritical)
+        .vertical_alignment(VerticalAlignment::Top)
+        .margin(Thickness::new(0.0, 2.0, 0.0, 0.0));
+    let words = TextBlock::new()
+        .text(wrong)
+        .font_size(12.0)
+        .foreground(ThemeBrush::SystemCritical)
+        .text_wrapping(TextWrapping::Wrap)
+        .automation_live_setting(windows_reactor::AutomationLiveSetting::Assertive)
+        .grid_column(1);
+    let said = Grid::new()
+        .columns([GridLength::Auto, GridLength::STAR])
+        .column_spacing(6.0)
+        .grid_row(1)
+        .keyed_children([KeyedView::new("sign", sign), KeyedView::new("words", words)]);
+    KeyedView::new("wrong", said)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use windows_reactor::nameless;
 
     use super::{Lowering, view};
     use crate::Outline;
-    use crate::view::{Element as _, View, button, column, row, text, text_field};
+    use crate::view::{Element as _, View, button, column, row, secret_field, text, text_field};
 
     fn drawn(given: View<()>) -> windows_reactor::View {
-        view(given, &Lowering::new(Rc::new(|()| ()), Rc::new(|()| ())))
+        view(
+            given,
+            &Lowering::new(&crate::windows::host::Messages::windowless()),
+        )
     }
 
     #[test]
@@ -878,7 +926,7 @@ mod tests {
         let named = || -> [View<()>; 5] {
             [
                 text_field("").name("Search").into(),
-                text_field("").secret().name("Password").into(),
+                secret_field("").name("Password").into(),
                 text_field("").label("Name").into(),
                 button(row((text("Save"), text("Ctrl+S"))))
                     .on_press(())

@@ -15,7 +15,8 @@ fn lowered<M: 'static>(
     window: Window<M>,
     messages: &Messages<M>,
 ) -> crate::windows::window::Window {
-    let lowering = Lowering::new(messages.did(), messages.pressed());
+    lower::begins();
+    let lowering = Lowering::new(messages);
     let mut visuals = WindowVisuals::new().backdrop(match window.backdrop {
         Backdrop::None => SystemBackdrop::None,
         Backdrop::Mica => SystemBackdrop::Mica,
