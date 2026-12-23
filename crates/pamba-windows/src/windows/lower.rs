@@ -430,7 +430,7 @@ pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine 
     clippy::too_many_lines,
     reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind drawn"
 )]
-fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Engine {
+fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) -> Engine {
     let View { attrs, kind } = view;
     let mut attrs = attrs.0;
     // A field stands inside other elements, and only the field itself is what a screen reader
@@ -475,6 +475,12 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             let used = opens
                 || moved_press.is_some()
                 || said.is_some_and(|said| said.drag.is_some() || !said.keys.is_empty());
+            // What a bare button holds is the whole of what is seen, so it takes its whole
+            // room, as what it holds would: a card that is a press is as wide as a card.
+            if button.style == crate::view::ButtonStyle::Bare {
+                stood.across = stood.across.or(Some(Align::Fill));
+                stood.down = stood.down.or(Some(Align::Fill));
+            }
             pressed(*button, named, used, id, lowering)
         }
         Kind::Toggle(toggle) => toggle_of(*toggle, id, lowering),
@@ -511,6 +517,27 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
                 .value(i32::try_from(count).unwrap_or(i32::MAX))
                 .into(),
         ),
+        Kind::Document(shown) => {
+            // A document is known by the program's id for it, by which it is printed, and
+            // else by its place among the drawing's documents.
+            let known_by = id.clone().unwrap_or_else(|| {
+                crate::view::Id::new(format!(
+                    "pamba-document-{}",
+                    TABLES.replace(TABLES.get() + 1)
+                ))
+            });
+            let mut made = crate::windows::document::document(known_by, shown.html);
+            if let Some(name) = said.and_then(|said| said.name.as_deref()) {
+                made = made.automation_name(name);
+            }
+            if let Some(told) = shown.shown {
+                let did = Rc::clone(&lowering.did);
+                made = made.on_shown(Callback::new(move |stands: Result<(), crate::Unshown>| {
+                    did(told(stands));
+                }));
+            }
+            made.into()
+        }
         Kind::Divider => {
             let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
             // Down a row, across anything else.

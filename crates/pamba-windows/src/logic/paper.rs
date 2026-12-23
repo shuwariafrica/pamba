@@ -3,21 +3,19 @@
 use std::fmt;
 use std::num::NonZeroU32;
 
-use super::Printer;
+use std::error::Error;
 
 /// A print of a document: the printer it goes to, and what it puts on paper.
 ///
 /// Made from a [`Printer`] alone, it puts one copy of every page on paper, portrait. What else a
 /// print takes - the paper's size and tray, its quality, both sides or one - is the printer's own:
-/// she sets it in Windows' settings for the printer, which
-/// [`open_settings`](crate::windows::open_settings) with [`SettingsPage::Printers`](crate::windows::SettingsPage)
-/// opens.
+/// she sets it in Windows' settings for the printer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Print {
-    pub(super) to: Printer,
-    pub(super) copies: Copies,
-    pub(super) pages: Vec<Pages>,
-    pub(super) orientation: PageOrientation,
+    pub(crate) to: Printer,
+    pub(crate) copies: Copies,
+    pub(crate) pages: Vec<Pages>,
+    pub(crate) orientation: PageOrientation,
 }
 
 impl Print {
@@ -96,7 +94,7 @@ impl Default for Copies {
 ///
 /// A document's pages are counted when a print naming some is carried out, laid out as that print
 /// lays them, and a print with a run reaching past the last is refused then, before anything goes
-/// to paper: [`Unprinted::NoSuchPage`](super::Unprinted::NoSuchPage).
+/// to paper: [`Unprinted::NoSuchPage`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Pages {
     first: NonZeroU32,
@@ -158,7 +156,7 @@ pub enum PageOrientation {
 /// The engine's words for runs of pages, as [`Pages`] writes each, joined by commas, and nothing
 /// for every page. The runs are said as their union, each page once, in the document's order: the
 /// engine drops a run that starts before the one said ahead of it, and stops on a page said twice.
-pub(super) fn ranges(pages: &[Pages]) -> String {
+pub(crate) fn ranges(pages: &[Pages]) -> String {
     let mut runs = pages.to_vec();
     runs.sort_by_key(|run| run.first);
     let mut union: Vec<Pages> = Vec::with_capacity(runs.len());
@@ -183,11 +181,110 @@ pub(super) fn ranges(pages: &[Pages]) -> String {
 }
 
 /// The first of `pages`, in the order given, that names a page past the document's `count`.
-pub(super) fn past(pages: &[Pages], count: u32) -> Option<Pages> {
+pub(crate) fn past(pages: &[Pages], count: u32) -> Option<Pages> {
     pages
         .iter()
         .copied()
         .find(|run| run.first.get() > count || run.last.is_some_and(|last| last.get() > count))
+}
+
+/// Why a document is not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unshown {
+    /// The web view's engine did not start: Windows has none, or the engine could not make the
+    /// folder it keeps. Windows' code, where it gave one: the web view does not always say why.
+    NoEngine(Option<i32>),
+    /// The engine started and refused a step of making the view inert, as one too old for a step
+    /// does, so it was given nothing. Windows' code.
+    Refused(i32),
+    /// The engine did not load the document. Its own status for why.
+    Unloaded(i32),
+    /// The engine's process ended while the document stood.
+    Stopped,
+}
+
+impl fmt::Display for Unshown {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoEngine(Some(code)) => {
+                write!(
+                    formatter,
+                    "the web view's engine did not start (0x{code:08X})"
+                )
+            }
+            Self::NoEngine(None) => formatter.write_str("the web view's engine did not start"),
+            Self::Refused(code) => write!(
+                formatter,
+                "the web view's engine refused a step of making it inert (0x{code:08X})"
+            ),
+            Self::Unloaded(status) => write!(
+                formatter,
+                "the web view's engine did not load the document (status {status})"
+            ),
+            Self::Stopped => formatter.write_str("the web view's engine stopped"),
+        }
+    }
+}
+
+impl Error for Unshown {}
+
+/// Where a print goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Printer {
+    /// The printer Windows holds as the person's default.
+    Default,
+    /// The printer of this name, as Windows lists it.
+    Named(String),
+}
+
+/// Why a document was not printed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unprinted {
+    /// The drawing that followed the ask gave no document that name, or the document left the
+    /// drawing before its turn came. Nothing was sent to a printer.
+    NoDocument,
+    /// The document could not be shown, so there was nothing to print.
+    Unshown(Unshown),
+    /// Windows has no printer of the name given, or none by default, or the printer does not
+    /// answer.
+    NoPrinter,
+    /// A run of pages asked reaches past the document's last page, as the print lays the document
+    /// out: the document's count of pages, and the first run asked, in the order given, that
+    /// reaches past it. Nothing was printed.
+    NoSuchPage { pages: u32, refused: Pages },
+    /// The engine took the print and then said it failed, and no more.
+    Failed,
+    /// The engine refused the print. Windows' code.
+    Refused(i32),
+    /// The document left the drawing, or its engine stopped, while the engine had the print in
+    /// hand. Whether it printed is not known: asking again may print it twice.
+    Unheard,
+}
+
+impl fmt::Display for Unprinted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoDocument => formatter.write_str("no document of that name is shown"),
+            Self::Unshown(why) => write!(formatter, "the document is not shown: {why}"),
+            Self::NoPrinter => formatter.write_str("the printer is not there or does not answer"),
+            Self::NoSuchPage { pages, refused } => write!(
+                formatter,
+                "the pages {refused} reach past the document's {pages}"
+            ),
+            Self::Failed => formatter.write_str("the print failed"),
+            Self::Refused(code) => write!(formatter, "the print was refused (0x{code:08X})"),
+            Self::Unheard => formatter.write_str("the document left before its print was heard of"),
+        }
+    }
+}
+
+impl Error for Unprinted {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Unshown(why) => Some(why),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

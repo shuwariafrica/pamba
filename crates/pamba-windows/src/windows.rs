@@ -26,7 +26,7 @@ mod copies;
 mod days;
 mod deck;
 mod depth;
-mod document;
+pub(crate) mod document;
 mod dragged;
 mod drawn;
 mod dropping;

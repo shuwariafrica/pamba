@@ -63,6 +63,9 @@ pub enum Request {
 thread_local! {
     /// What is asked while a tester steps a program on this thread, in place of a window.
     static HEARD: RefCell<Option<Vec<Request>>> = const { RefCell::new(None) };
+    /// The documents asked to be printed while a tester steps a program on this thread, each as
+    /// its id prints.
+    static PRINTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Runs `step` with what it asks of the window kept and returned, and no window asked.
@@ -71,6 +74,72 @@ pub(crate) fn hearing<T>(step: impl FnOnce() -> T) -> (T, Vec<Request>) {
     let made = step();
     let heard = HEARD.replace(before).unwrap_or_default();
     (made, heard)
+}
+
+/// The documents asked to be printed since this was last read, where a tester heard them.
+pub(crate) fn printed() -> Vec<String> {
+    PRINTED.take()
+}
+
+/// Asks for the document the drawing calls `id` to be printed, and sends what `message` makes of
+/// what came of it: what a program's performer calls for the effect that says a document goes to
+/// paper.
+///
+/// `print` is a [`Printer`](crate::Printer) alone, for one copy of every page, or a
+/// [`Print`](crate::Print) that says more. It is carried out once the drawing that follows the
+/// step stands and the document does, so a document may be printed by the step that first shows
+/// it. No window of Windows' is opened. `Ok` is Windows taking the document for the printer.
+///
+/// ```
+/// use pamba_windows::{Printer, Sender, Unprinted, print};
+///
+/// #[derive(Debug, PartialEq, Eq, Hash)]
+/// struct Receipt;
+///
+/// enum Message {
+///     Printed(Result<(), Unprinted>),
+/// }
+///
+/// enum Effect {
+///     PrintReceipt,
+/// }
+///
+/// fn perform(effect: Effect, messages: &Sender<Message>) {
+///     match effect {
+///         Effect::PrintReceipt => print(Receipt, Printer::Default, messages, Message::Printed),
+///     }
+/// }
+/// # let _ = perform;
+/// ```
+///
+/// In a [`Tester`](crate::test::Tester) nothing is printed: the ask is kept for the case to
+/// read, and answered as printed.
+#[track_caller]
+pub fn print<M: Send + 'static>(
+    id: impl Hash + Eq + Debug + 'static,
+    print: impl Into<crate::Print>,
+    messages: &Sender<M>,
+    message: impl FnOnce(Result<(), crate::Unprinted>) -> M + 'static,
+) {
+    let id = Id::new(id);
+    if HEARD.with_borrow(Option::is_some) {
+        PRINTED.with_borrow_mut(|printed| printed.push(format!("{id:?}")));
+        // The loop outlives the step that asked.
+        let _ = messages.send(message(Ok(())));
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let messages = messages.clone();
+        crate::windows::document::print(id, print, move |printed| {
+            let _ = messages.send(message(printed));
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        drop(print.into());
+        let _ = messages.send(message(Err(crate::Unprinted::NoDocument)));
+    }
 }
 
 impl Request {

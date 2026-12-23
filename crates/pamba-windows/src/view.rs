@@ -75,8 +75,8 @@ pub use plan::{Plan, PlanView, plan};
 pub use scene::{Camera, Scene, Stance, scene};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
-    Badge, Divider, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge, divider,
-    expander, icon, notice, picture, progress,
+    Badge, Divider, Document, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge,
+    divider, document, expander, icon, notice, picture, progress,
 };
 pub use split::{Split, split};
 pub use surface::{Surface, SurfaceView, card, surface};
@@ -106,6 +106,7 @@ pub(crate) enum Kind<M> {
     Divider,
     Badge(u32),
     Picture(Box<show::PictureSpec>),
+    Document(Box<show::DocumentSpec<M>>),
     Notice(Box<show::NoticeSpec<M>>),
     Expander(Box<show::ExpanderSpec<M>>),
     Line(Box<layout::LineSpec<M>>),
@@ -203,6 +204,7 @@ impl<M> Debug for View<M> {
             Kind::Divider => "Divider",
             Kind::Badge(_) => "Badge",
             Kind::Picture(_) => "Picture",
+            Kind::Document(_) => "Document",
             Kind::Notice(_) => "Notice",
             Kind::Expander(_) => "Expander",
             Kind::Line(_) => "Line",
