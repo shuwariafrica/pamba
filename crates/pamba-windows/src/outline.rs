@@ -959,7 +959,7 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         Kind::Slider(slider) => {
             let called = name.or(slider.label.as_deref()).unwrap_or_default();
             let mut met = thing(Role::Slider, called.to_owned());
-            met.value = Some(slider.value.to_string());
+            met.value = Some(slider.stands().to_string());
             met.enabled = slider.change.is_some();
             met.slide = slider
                 .change

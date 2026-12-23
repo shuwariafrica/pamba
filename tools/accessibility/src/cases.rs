@@ -1,11 +1,11 @@
 //! What is drawn and read: each kind of view, in each state that changes what is said of it.
 
 use pamba_windows::view::{
-    Angle, ButtonStyle, Element as _, KeyboardKey, Menu, Path, Selection, Severity, Shortcut, Sign,
-    Surface, TextStyle, ThemeColor, Track, Transform, View, badge, button, card, checkbox, choice,
-    column, divider, expander, grid, icon, layers, link, list, notice, picker, picture, plan,
-    progress, row, scene, scroll, secret_field, shape, slider, spacer, surface, switch, text,
-    text_field,
+    Angle, ButtonStyle, Column, Date, Element as _, KeyboardKey, Menu, Path, Selection, Severity,
+    Shortcut, Sign, Sorted, Surface, TextStyle, ThemeColor, Track, Transform, View, badge, button,
+    card, checkbox, choice, column, date_field, divider, expander, grid, icon, layers, link, list,
+    notice, number_field, picker, picture, plan, progress, row, scene, scroll, secret_field, shape,
+    slider, spacer, split, surface, switch, table, tabs, text, text_field, toggle_button,
 };
 
 /// One thing drawn, by what it is.
@@ -282,6 +282,71 @@ pub(crate) const ALL: &[Case] = &[
             )
             .width(40.0)
             .height(40.0)
+            .into()
+        },
+    },
+    Case {
+        name: "a table, its heads pressed and not",
+        view: || {
+            let cells = |at: usize| {
+                vec![
+                    text(format!("Person {at}")).into(),
+                    text("0722").into(),
+                    text(format!("{}00", at + 1)).into(),
+                ]
+            };
+            table(
+                [
+                    Column::new("Name").on_press(()).sorted(Some(Sorted::Up)),
+                    Column::new("Phone"),
+                    Column::new("Owed").figures().on_press(()),
+                ],
+                3,
+                cells,
+            )
+            .selected(&Selection::one(1))
+            .on_select(|_| ())
+            .name("Clients")
+            .height(220.0)
+            .into()
+        },
+    },
+    Case {
+        name: "parts side by side, and one of several in front",
+        view: || {
+            let pages = || [(1_u8, "Day"), (2, "Week")];
+            column((
+                split(text("Everybody"), text("Asha Mwangi"))
+                    .size(200.0)
+                    .on_resize(|_| ())
+                    .name("Width of the list")
+                    .height(80.0),
+                tabs(pages(), Some(&2)).on_choose(|_| ()).name("Pages"),
+                text("This week"),
+                row((
+                    toggle_button("Bold", true).on_change(|_| ()),
+                    toggle_button("Italic", false).on_change(|_| ()),
+                ))
+                .wrap(),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "a day and a number she sets",
+        view: || {
+            column((
+                date_field(Date::new(1990, 5, 17))
+                    .label("Born")
+                    .on_change(|_| ()),
+                date_field(None).name("Leaves").on_change(|_| ()),
+                number_field(Some(3.0))
+                    .label("Visits")
+                    .range(0.0..=20.0)
+                    .step(1.0)
+                    .on_change(|_| ()),
+                number_field(None).name("Discount").on_change(|_| ()),
+            ))
             .into()
         },
     },

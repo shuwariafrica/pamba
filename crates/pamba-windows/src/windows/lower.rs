@@ -960,7 +960,7 @@ fn slider_of<M: 'static>(
     let mut control = windows_reactor::Slider::new()
         .minimum(slider.least)
         .maximum(slider.most)
-        .value(slider.value);
+        .value(slider.stands());
     if let Some(step) = slider.step {
         control = control.step_frequency(step);
     }

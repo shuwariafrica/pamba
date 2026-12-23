@@ -6853,6 +6853,227 @@ pub struct IUIAutomationFocusChangedEventHandler_Vtbl {
 }
 impl windows_core::RuntimeName for IUIAutomationFocusChangedEventHandler {}
 windows_core::imp::define_interface!(
+    IUIAutomationGridPattern,
+    IUIAutomationGridPattern_Vtbl,
+    0x414c3cdc_856b_4f5b_8538_3131c6302550
+);
+windows_core::imp::interface_hierarchy!(IUIAutomationGridPattern, windows_core::IUnknown);
+impl IUIAutomationGridPattern {
+    pub unsafe fn GetItem(
+        &self,
+        row: i32,
+        column: i32,
+    ) -> windows_core::Result<IUIAutomationElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetItem)(
+                windows_core::Interface::as_raw(self),
+                row,
+                column,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn CurrentRowCount(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentRowCount)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentColumnCount(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentColumnCount)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedRowCount(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedRowCount)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedColumnCount(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedColumnCount)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct IUIAutomationGridPattern_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub GetItem: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        i32,
+        i32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CurrentRowCount:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
+    pub CurrentColumnCount:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
+    pub CachedRowCount:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
+    pub CachedColumnCount:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationGridPattern_Impl: windows_core::IUnknownImpl {
+    fn GetItem(&self, row: i32, column: i32) -> windows_core::Result<IUIAutomationElement>;
+    fn CurrentRowCount(&self) -> windows_core::Result<i32>;
+    fn CurrentColumnCount(&self) -> windows_core::Result<i32>;
+    fn CachedRowCount(&self) -> windows_core::Result<i32>;
+    fn CachedColumnCount(&self) -> windows_core::Result<i32>;
+}
+impl IUIAutomationGridPattern_Vtbl {
+    pub const fn new<Identity: IUIAutomationGridPattern_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn GetItem<
+            Identity: IUIAutomationGridPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            row: i32,
+            column: i32,
+            element: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationGridPattern_Impl::GetItem(
+                    this,
+                    core::mem::transmute_copy(&row),
+                    core::mem::transmute_copy(&column),
+                ) {
+                    Ok(ok__) => {
+                        element.cast::<IUIAutomationElement>().write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        element.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentRowCount<
+            Identity: IUIAutomationGridPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut i32,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationGridPattern_Impl::CurrentRowCount(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentColumnCount<
+            Identity: IUIAutomationGridPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut i32,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationGridPattern_Impl::CurrentColumnCount(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedRowCount<
+            Identity: IUIAutomationGridPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut i32,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationGridPattern_Impl::CachedRowCount(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedColumnCount<
+            Identity: IUIAutomationGridPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut i32,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationGridPattern_Impl::CachedColumnCount(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            GetItem: GetItem::<Identity, OFFSET>,
+            CurrentRowCount: CurrentRowCount::<Identity, OFFSET>,
+            CurrentColumnCount: CurrentColumnCount::<Identity, OFFSET>,
+            CachedRowCount: CachedRowCount::<Identity, OFFSET>,
+            CachedColumnCount: CachedColumnCount::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationGridPattern as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for IUIAutomationGridPattern {}
+windows_core::imp::define_interface!(
     IUIAutomationPropertyChangedEventHandler,
     IUIAutomationPropertyChangedEventHandler_Vtbl,
     0x40cd37d4_c756_4b0c_8c6f_bddfeeb13b50
@@ -9042,8 +9263,10 @@ pub type TreeScope = i32;
 pub const UIA_ButtonControlTypeId: i32 = 50000;
 pub const UIA_CheckBoxControlTypeId: i32 = 50002;
 pub const UIA_ComboBoxControlTypeId: i32 = 50003;
+pub const UIA_DataGridControlTypeId: i32 = 50028;
 pub const UIA_EditControlTypeId: i32 = 50004;
 pub const UIA_ExpandCollapsePatternId: i32 = 10005;
+pub const UIA_GridPatternId: i32 = 10006;
 pub const UIA_GroupControlTypeId: i32 = 50026;
 pub type UIA_HWND = *mut core::ffi::c_void;
 pub const UIA_HyperlinkControlTypeId: i32 = 50005;
@@ -9057,7 +9280,11 @@ pub const UIA_RangeValuePatternId: i32 = 10003;
 pub const UIA_SelectionItemPatternId: i32 = 10010;
 pub const UIA_SelectionPatternId: i32 = 10001;
 pub const UIA_SliderControlTypeId: i32 = 50015;
+pub const UIA_SpinnerControlTypeId: i32 = 50016;
 pub const UIA_StatusBarControlTypeId: i32 = 50017;
+pub const UIA_TabControlTypeId: i32 = 50018;
+pub const UIA_TabItemControlTypeId: i32 = 50019;
+pub const UIA_TableControlTypeId: i32 = 50036;
 pub const UIA_TextControlTypeId: i32 = 50020;
 pub const UIA_TitleBarControlTypeId: i32 = 50037;
 pub const UIA_TogglePatternId: i32 = 10015;
