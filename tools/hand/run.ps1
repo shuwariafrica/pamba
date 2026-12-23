@@ -37,9 +37,10 @@ try {
     foreach ($file in $files) {
         Clear-Content -LiteralPath $out
         # A hand in a process of its own, so that one that stops leaves nothing to the next.
+        $given = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $hand, '-Steps', $file.FullName, '-Out', $out, '-Programs', $Programs
         & {
             $ErrorActionPreference = 'Continue'
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File $hand -Steps $file.FullName -Out $out -Programs $Programs 2>&1
+            powershell.exe @given 2>&1
         } | Out-Null
         if ($LASTEXITCODE -eq 0) {
             $lines.Add("ok   $($file.BaseName)")
