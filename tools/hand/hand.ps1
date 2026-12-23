@@ -181,6 +181,7 @@ function Invoke-Click {
     [OutputType([void])]
     param([Parameter(Mandatory)][int] $X, [Parameter(Mandatory)][int] $Y)
     process {
+        Assert-Front
         Move-Pointer -X $X -Y $Y
         Send-LeftButton -Down $true
         Send-LeftButton -Down $false
@@ -197,7 +198,7 @@ function Assert-Front {
         $now = [Pamba.Hand]::GetForegroundWindow()
         $holder = if ($now -eq [IntPtr]::Zero) { $null } else { [Windows.Automation.AutomationElement]::FromHandle($now).Current }
         if ($null -eq $holder -or $holder.ProcessId -ne $script:front.Current.ProcessId) {
-            throw "the keys would go to `"$(if ($null -ne $holder) { $holder.Name })`", which is in front"
+            throw "`"$(if ($null -ne $holder) { $holder.Name })`" is in front, and would take what this hand does"
         }
     }
 }
@@ -245,6 +246,7 @@ function Send-Drag {
         [Parameter(Mandatory)][int] $Y2
     )
     process {
+        Assert-Front
         Move-Pointer -X $X1 -Y $Y1
         Send-LeftButton -Down $true
         foreach ($part in 1..20) {
@@ -294,9 +296,16 @@ try {
                 $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 }
                 $window = if ($null -eq $process) { [IntPtr]::Zero } else { $process.MainWindowHandle }
                 if ($window -eq [IntPtr]::Zero) { throw "process $rest has no window to bring to the front" }
-                [void][Pamba.Hand]::SetForegroundWindow($window)
+                # Windows lets a program put a window in front only where that program had the last input, and a hand
+                # started with no window has had none until it strikes a key: Alt alone does nothing by itself.
+                if ([Pamba.Hand]::GetForegroundWindow() -ne $window) {
+                    [Pamba.Hand]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+                    [void][Pamba.Hand]::SetForegroundWindow($window)
+                    [Pamba.Hand]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+                }
                 $script:front = [Windows.Automation.AutomationElement]::FromHandle($window)
                 Start-Sleep -Milliseconds 400
+                Assert-Front
             }
             'move' { Move-Pointer -X $places[0] -Y $places[1] }
             'click' { Invoke-Click -X $places[0] -Y $places[1] }
@@ -350,6 +359,7 @@ try {
             'keys' {
                 Assert-Front
                 [System.Windows.Forms.SendKeys]::SendWait($rest.Replace('{SPACE}', ' '))
+                Assert-Front
                 Start-Sleep -Milliseconds 120
             }
             'type' {
@@ -450,6 +460,8 @@ try {
                 while ($pending.Count -gt 0) {
                     $element, $depth = $pending.Pop()
                     $current = $element.Current
+                    # An element the program took out since it was found has no kind.
+                    if ($null -eq $current.ControlType) { continue }
                     $kind = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
                     $said = ('  ' * $depth) + "$kind `"$($current.Name)`""
                     $held = $null
