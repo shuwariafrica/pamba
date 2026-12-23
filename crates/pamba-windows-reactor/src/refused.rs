@@ -147,6 +147,7 @@ fn range(kind: ObjectType, property: PropertyId) -> Option<Range> {
         // windows-reactor's own: the setters of its release assert these.
         (_, P::GridRow | P::GridColumn) => Range::WholeNonNegative,
         (_, P::GridRowSpan | P::GridColumnSpan) => Range::WholePositive,
+        (_, P::Margin) => Range::Finite,
         (_, P::Padding | P::BorderThickness | P::CornerRadius) => Range::FiniteNonNegative,
         (_, P::FontSize) => Range::FinitePositive,
         (K::TextBlock, P::LineHeight) => Range::FiniteNonNegative,
