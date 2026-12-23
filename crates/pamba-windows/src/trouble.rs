@@ -50,6 +50,16 @@ pub enum Trouble {
         /// Why it is not taken.
         why: String,
     },
+    /// A drawing said a length of a view that is none: below nought, or no number. The view is
+    /// drawn without it. [`Outline::problems`](crate::Outline::problems) finds these in a case.
+    NoLength {
+        /// What it was said of: `width`, `min_height`.
+        what: String,
+        /// The value as given.
+        value: String,
+        /// Where the program said it: its file, line and column.
+        said_at: String,
+    },
     /// Windows refused something as it was written or asked. It was left as it stood.
     Windows {
         /// What was being written or asked, in a few words.
@@ -107,6 +117,14 @@ impl fmt::Display for Trouble {
                     "{what} was given {value}, which is not drawn: {why}"
                 )
             }
+            Self::NoLength {
+                what,
+                value,
+                said_at,
+            } => write!(
+                formatter,
+                "{what}({value}) at {said_at} is no length: the view is drawn without it"
+            ),
             Self::Windows {
                 what,
                 code,

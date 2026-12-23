@@ -485,12 +485,6 @@ try {
                 $x, $y = Get-Middle -Name $name
                 Send-Drag -X1 $x -Y1 $y -X2 ($x + $right) -Y2 ($y + $down)
             }
-            'carry' {
-                $name, $other = $rest -split ' > ', 2
-                if ($null -eq $other) { throw 'a carry names what is carried and what it is carried onto' }
-                $from, $to = (Get-Middle -Name $name), (Get-Middle -Name $other)
-                Send-Drag -X1 $from[0] -Y1 $from[1] -X2 $to[0] -Y2 $to[1]
-            }
             'selected' {
                 $pattern = $null
                 if ((Find-NamedElement -Name $rest).TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {

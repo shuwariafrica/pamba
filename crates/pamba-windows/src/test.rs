@@ -791,6 +791,18 @@ where
         self.settle()
     }
 
+    /// Brings the keyboard into the thing called `name` from outside it, as Tab or a press on
+    /// something inside it does. A view is found by a case where it has a
+    /// [name](crate::view::Element::name).
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it is not told of the keyboard's coming,
+    /// or where the program does not settle.
+    pub fn focus_in(&mut self, name: &str) -> Result<(), Missed> {
+        self.act(name, Thing::focus_in)
+    }
+
     /// Takes hold of the thing called `from`, carries it onto the thing called `onto` and lets
     /// go.
     ///
