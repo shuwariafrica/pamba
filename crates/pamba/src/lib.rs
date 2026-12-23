@@ -25,6 +25,6 @@ mod run;
 
 pub use mailbox::{Dispatcher, Sender, Unsent};
 pub use manual::{Manual, Unsettled};
-pub use performer::{Performer, Running};
+pub use performer::{PerformWith, Performer, Running};
 pub use program::Program;
 pub use run::{Loop, ROOM, Turn};

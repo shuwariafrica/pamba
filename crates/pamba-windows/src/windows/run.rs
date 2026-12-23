@@ -139,6 +139,27 @@ fn keyed<M: 'static>(
         .into()
 }
 
+/// Puts `text` on the clipboard for the window, and tells the window's log where it could not.
+pub(crate) fn copy(text: String, private: bool) {
+    use crate::windows::clipboard::Copied;
+    let copied = if private {
+        Copied::protected(text)
+    } else {
+        Copied::plain(text)
+    };
+    crate::windows::clipboard::copy(&copied, |done| {
+        if let Err(uncopied) = done {
+            crate::windows::told::now(crate::windows::Told::Unwritten(
+                crate::windows::told::Unwritten {
+                    what: "what was copied to the clipboard",
+                    code: 0,
+                    message: uncopied.to_string(),
+                },
+            ));
+        }
+    });
+}
+
 pub(crate) fn run<P, W, V>(
     program: P,
     effects: Vec<P::Effect>,

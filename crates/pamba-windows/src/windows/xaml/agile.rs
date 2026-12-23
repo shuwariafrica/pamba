@@ -8,7 +8,7 @@
 use windows_core::{IInspectable, Interface as _};
 use windows_reference::IReference;
 
-pub(super) fn boxed<D>(handler: D) -> windows_core::Result<IInspectable>
+pub(crate) fn boxed<D>(handler: D) -> windows_core::Result<IInspectable>
 where
     D: windows_core::Interface
         + windows_core::RuntimeType

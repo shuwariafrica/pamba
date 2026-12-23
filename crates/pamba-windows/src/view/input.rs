@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 
-use super::{Attrs, Kind, SendsOf, View, element};
+use super::{Attrs, Kind, SendsAt, SendsOf, View, element};
 
 /// How something on or off is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -85,7 +85,7 @@ pub(crate) struct ChoiceSpec<M> {
     pub(crate) chosen: Option<usize>,
     pub(crate) look: ChoiceLook,
     pub(crate) label: Option<Box<str>>,
-    pub(crate) choose: Option<SendsOf<usize, M>>,
+    pub(crate) choose: Option<SendsAt<M>>,
 }
 
 /// One of several, as [`choice`] and [`picker`] give it. `T` is the program's own value for an
@@ -191,12 +191,7 @@ impl<M, T: Clone + 'static> Choice<M, T> {
     pub fn on_choose(mut self, message: impl Fn(T) -> M + 'static) -> Self {
         let values = Rc::clone(&self.values);
         self.spec.choose = Some(Rc::new(move |at: usize| {
-            // An option Windows reports is one of those given it.
-            let value = values.get(at).or_else(|| values.first());
-            match value {
-                Some(value) => message(value.clone()),
-                None => unreachable!("a choice with no option reports none chosen"),
-            }
+            values.get(at).map(|value| message(value.clone()))
         }));
         self
     }

@@ -7,7 +7,7 @@
 use pamba_windows::view::{
     Element as _, TextStyle, button, card, column, each, row, text, text_field,
 };
-use pamba_windows::{Fault, Performer, Program, Running, Sender, Window, app, focus};
+use pamba_windows::{Fault, Program, Request, Window, focus, run};
 
 #[derive(Default)]
 struct Till {
@@ -32,24 +32,19 @@ enum Place {
     Pay,
 }
 
-#[derive(Debug, PartialEq)]
-enum Effect {
-    Focus(Place),
-}
-
 impl Program for Till {
     type Message = Message;
-    type Effect = Effect;
+    type Effect = Request;
     type Subscription = !;
 
-    fn update(&mut self, message: Message) -> Vec<Effect> {
+    fn update(&mut self, message: Message) -> Vec<Request> {
         match message {
             // A payment already open is not opened again: her second press does nothing.
             Message::Pay if self.paying.is_some() => Vec::new(),
             Message::Pay => {
                 self.paying = Some(String::new());
                 self.wrong = None;
-                vec![Effect::Focus(Place::Amount)]
+                vec![focus(Place::Amount)]
             }
             Message::Amount(amount) => {
                 self.paying = self.paying.as_ref().map(|_| amount);
@@ -60,7 +55,7 @@ impl Program for Till {
                 Some(Ok(amount)) if amount > 0 => {
                     self.taken.push(amount);
                     self.paying = None;
-                    vec![Effect::Focus(Place::Pay)]
+                    vec![focus(Place::Pay)]
                 }
                 Some(_) => {
                     self.wrong = Some("Enter the amount in whole shillings");
@@ -71,23 +66,9 @@ impl Program for Till {
             Message::Cancel => {
                 self.paying = None;
                 self.wrong = None;
-                vec![Effect::Focus(Place::Pay)]
+                vec![focus(Place::Pay)]
             }
         }
-    }
-}
-
-struct Windows;
-
-impl Performer<Till> for Windows {
-    fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
-        match effect {
-            Effect::Focus(place) => focus(place),
-        }
-    }
-
-    fn subscribe(&mut self, never: &!, _messages: Sender<Message>) -> Running {
-        *never
     }
 }
 
@@ -128,22 +109,19 @@ fn view(till: &Till) -> Window<Message> {
 }
 
 fn main() -> Result<(), Fault> {
-    app(Till::default(), view).performer(Windows).run()
+    run(Till::default(), view)
 }
 
 #[cfg(test)]
 mod tests {
     use pamba_windows::test::{Missed, Tester};
 
-    use super::{Effect, Message, Place, Till, Windows, view};
-    use pamba_windows::Program as _;
+    use super::{Message, Place, Till, view};
+    use pamba_windows::{Program as _, focus};
 
     #[test]
     fn pay_sends_the_keyboard_to_the_amount() {
-        assert_eq!(
-            Till::default().update(Message::Pay),
-            [Effect::Focus(Place::Amount)]
-        );
+        assert_eq!(Till::default().update(Message::Pay), [focus(Place::Amount)]);
     }
 
     #[test]
@@ -157,7 +135,7 @@ mod tests {
 
     #[test]
     fn pay_a_figure_and_enter_take_the_payment_without_a_look() -> Result<(), Missed> {
-        let mut till = Tester::with(Till::default(), Vec::new(), Windows, view);
+        let mut till = Tester::new(Till::default(), view);
         till.press("Pay")?;
         till.type_text("500")?;
         till.enter()?;

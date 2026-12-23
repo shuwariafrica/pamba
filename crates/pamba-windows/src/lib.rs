@@ -56,10 +56,12 @@
 //!   ([`view::plan`]) and in depth ([`view::scene`]). A view carries the messages it sends, and
 //!   what every view takes is said once, in [`view::Element`].
 //! - [`Window`]: what the window is called, how large it first is, where she left it.
-//! - [`app`]: a program that asks for effects is given the [`Performer`] that carries them out,
-//!   the effects its making asked for, and where to write what the window finds wrong.
-//! - [`focus`], [`scroll_to`], [`announce`]: what a performer asks of the window for an effect.
-//!   The keyboard goes to the view the drawing gave an [id](view::Element::id).
+//! - [`Request`]: what a program asks of its window, as a value `update` returns:
+//!   [`focus`] sends the keyboard to the view the drawing gave an [id](view::Element::id),
+//!   [`scroll_to`] brings one into sight, [`announce`] tells a screen reader, [`copy`] fills the
+//!   clipboard. A program whose effects are these needs nothing to perform them.
+//! - [`app`]: one description of a program, which is either run or tested. A program with
+//!   effects of its own gives it what performs them, as a function or as a [`Performer`].
 //! - [`test`](mod@test): the program and its window run with no window and used as a hand uses them:
 //!   find a thing by the name a screen reader says, press it, type where the keyboard stands.
 //! - [`Outline`]: a window as a person meets it, as a value. What a test reads, what a screen
@@ -95,10 +97,10 @@
 )]
 
 mod app;
-mod ask;
 #[doc(hidden)]
 pub mod logic;
 mod outline;
+mod request;
 pub mod test;
 pub mod view;
 mod window;
@@ -133,9 +135,13 @@ pub mod old {
 }
 
 pub use app::{App, Fault, app, run};
-pub use ask::{announce, focus, scroll_to};
+
 pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
 pub use pamba::{
-    Dispatcher, Loop, Manual, Performer, Program, ROOM, Running, Sender, Turn, Unsent, Unsettled,
+    Dispatcher, Loop, Manual, PerformWith, Performer, Program, ROOM, Running, Sender, Turn, Unsent,
+    Unsettled,
+};
+pub use request::{
+    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, scroll_to,
 };
 pub use window::{Backdrop, Placement, Window};
