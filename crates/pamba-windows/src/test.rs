@@ -157,14 +157,17 @@ impl Error for Missed {}
 
 /// A program run with no window, and its window used as a hand uses it: see the
 /// [module](self).
-pub struct Tester<P: Program, W: Performer<P>, V> {
+pub struct Tester<P: Program, W: Performer<P> = ()> {
     running: Loop<P, W>,
     threads: Arc<Manual>,
-    view: V,
+    view: Draws<P>,
     keyboard: Keyboard,
     announced: Vec<String>,
     shown: Vec<String>,
 }
+
+/// What draws a program's window.
+type Draws<P> = Box<dyn Fn(&P) -> Window<<P as Program>::Message>>;
 
 /// Where the keyboard stands in a tester's window.
 #[derive(Clone, Debug, Default)]
@@ -185,28 +188,31 @@ enum Keyboard {
     Unreached(String),
 }
 
-impl<P, V> Tester<P, (), V>
+impl<P> Tester<P>
 where
     P: Program,
     (): Performer<P>,
-    V: Fn(&P) -> Window<P::Message>,
 {
     /// A program that asks for no effect, begun, with the function that draws its window.
-    pub fn new(program: P, view: V) -> Self {
+    pub fn new(program: P, view: impl Fn(&P) -> Window<P::Message> + 'static) -> Self {
         Self::with(program, Vec::new(), (), view)
     }
 }
 
-impl<P, W, V> Tester<P, W, V>
+impl<P, W> Tester<P, W>
 where
     P: Program,
     W: Performer<P>,
-    V: Fn(&P) -> Window<P::Message>,
 {
     /// A program begun with the effects its making asked for and what performs them, with the
     /// function that draws its window. Work the performer spawns runs on the calling thread, in
     /// the order asked, each time the tester settles.
-    pub fn with(program: P, effects: Vec<P::Effect>, performer: W, view: V) -> Self {
+    pub fn with(
+        program: P,
+        effects: Vec<P::Effect>,
+        performer: W,
+        view: impl Fn(&P) -> Window<P::Message> + 'static,
+    ) -> Self {
         let threads = Manual::new();
         let dispatcher: Arc<dyn pamba::Dispatcher> = threads.clone();
         // What the effects of its making ask of the window is heard as any step's is.
@@ -215,7 +221,7 @@ where
         let mut tester = Self {
             running,
             threads,
-            view,
+            view: Box::new(view),
             keyboard: Keyboard::Nowhere,
             announced: Vec::new(),
             shown: Vec::new(),
@@ -550,6 +556,38 @@ where
         self.act(name, |thing| thing.type_text(text))
     }
 
+    /// Chooses the option whose words are `option` in the choice called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no choice is called so, where it offers no such option or cannot be
+    /// changed now, or where the program does not settle after it.
+    pub fn choose(&mut self, name: &str, option: &str) -> Result<(), Missed> {
+        self.act(name, |thing| thing.choose(option))
+    }
+
+    /// Moves the slider called `name` to `value`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no slider is called so, where it cannot be moved now, or where the
+    /// program does not settle after it.
+    pub fn slide(&mut self, name: &str, value: f64) -> Result<(), Missed> {
+        self.act(name, |thing| thing.slide(value))
+    }
+
+    /// Takes the act called `act` from the menu of the thing called `name`, as a right press on
+    /// it and a press on the act does. An act inside another's list is called by both with
+    /// ` > ` between.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called `name`, where its menu does not offer `act` now, or
+    /// where the program does not settle after it.
+    pub fn take(&mut self, name: &str, act: &str) -> Result<(), Missed> {
+        self.act(name, |thing| thing.take(act))
+    }
+
     /// Presses Enter in the field called `name`.
     ///
     /// # Errors
@@ -561,7 +599,7 @@ where
     }
 }
 
-impl<P: Program, W: Performer<P>, V> fmt::Debug for Tester<P, W, V> {
+impl<P: Program, W: Performer<P>> fmt::Debug for Tester<P, W> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_struct("Tester").finish_non_exhaustive()
     }

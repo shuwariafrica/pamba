@@ -16,8 +16,24 @@ pub enum Role {
     Heading(u8),
     /// Something she presses.
     Button,
+    /// Words she presses that take her somewhere.
+    Link,
     /// A field she types in.
     TextField,
+    /// A box that holds a tick or none.
+    Checkbox,
+    /// A switch that stands on or off.
+    Switch,
+    /// One of several.
+    Choice,
+    /// A number she sets along a range.
+    Slider,
+    /// How far something has come.
+    Progress,
+    /// Something that needs saying, in the place it concerns.
+    Notice,
+    /// A part that opens beneath its heading.
+    Expander,
     /// Things that belong together under one name.
     Group,
     /// Something drawn that tells what its name says: a shape, a chart, a picture.
@@ -30,7 +46,15 @@ impl Role {
             Self::Text => "text",
             Self::Heading(_) => "heading",
             Self::Button => "button",
+            Self::Link => "link",
             Self::TextField => "text field",
+            Self::Checkbox => "checkbox",
+            Self::Switch => "switch",
+            Self::Choice => "choice",
+            Self::Slider => "slider",
+            Self::Progress => "progress",
+            Self::Notice => "notice",
+            Self::Expander => "expander",
             Self::Group => "group",
             Self::Picture => "picture",
         }
@@ -49,6 +73,11 @@ pub struct Thing<'a, M> {
     pub value: Option<String>,
     /// What is said to be wrong with what it holds.
     pub wrong: Option<String>,
+    /// The options she chooses among, where it is one of several, by the words of each.
+    pub options: Vec<String>,
+    /// What its menu offers, by the words of each act; an act inside another's list is written
+    /// after it with ` > ` between.
+    pub menu: Vec<String>,
     /// Whether it can be used now.
     pub enabled: bool,
     /// The program's own name for it, where it has one.
@@ -60,6 +89,10 @@ pub struct Thing<'a, M> {
     press: Option<Sent<'a, (), M>>,
     change: Option<Sent<'a, String, M>>,
     submit: Option<Sent<'a, (), M>>,
+    choose: Option<Sent<'a, usize, M>>,
+    slide: Option<Sent<'a, f64, M>>,
+    /// What each act of `menu` sends, in the same order; none for one that cannot be taken now.
+    acts: Vec<Option<Sent<'a, (), M>>>,
 }
 
 /// What an act on a thing sends.
@@ -106,6 +139,32 @@ impl<M> Thing<'_, M> {
             .map(|submit| submit(()))
     }
 
+    /// The message it sends where she chooses the option whose words are `option`.
+    #[must_use]
+    pub fn choose(&self, option: &str) -> Option<M> {
+        let at = self.options.iter().position(|words| words == option)?;
+        self.choose
+            .as_ref()
+            .filter(|_| self.enabled)
+            .map(|choose| choose(at))
+    }
+
+    /// The message it sends where she moves it to `value`, where it is a number along a range.
+    #[must_use]
+    pub fn slide(&self, value: f64) -> Option<M> {
+        self.slide
+            .as_ref()
+            .filter(|_| self.enabled)
+            .map(|slide| slide(value))
+    }
+
+    /// The message the act of its menu called `act` sends, where the menu offers it now.
+    #[must_use]
+    pub fn take(&self, act: &str) -> Option<M> {
+        let at = self.menu.iter().position(|words| words == act)?;
+        self.acts.get(at)?.as_ref().map(|press| press(()))
+    }
+
     /// Whether a press does anything to it.
     #[must_use]
     pub const fn pressable(&self) -> bool {
@@ -121,8 +180,32 @@ impl<M> Thing<'_, M> {
     /// Whether the keyboard can stand on it: something she presses or types in.
     #[must_use]
     pub const fn takes_keyboard(&self) -> bool {
-        matches!(self.role, Role::Button | Role::TextField)
-            && (self.enabled || self.change.is_some())
+        matches!(
+            self.role,
+            Role::Button
+                | Role::Link
+                | Role::TextField
+                | Role::Checkbox
+                | Role::Switch
+                | Role::Choice
+                | Role::Slider
+                | Role::Expander
+        ) && (self.enabled || self.change.is_some())
+    }
+
+    /// Whether it is of a kind the keyboard stands on, whether or not it can be used now.
+    const fn takes_keyboard_kind(&self) -> bool {
+        matches!(
+            self.role,
+            Role::Button
+                | Role::Link
+                | Role::TextField
+                | Role::Checkbox
+                | Role::Switch
+                | Role::Choice
+                | Role::Slider
+                | Role::Expander
+        )
     }
 
     /// Whether it stands inside what the program calls `id`.
@@ -264,7 +347,7 @@ impl<'a, M: 'a> Outline<'a, M> {
     pub fn find(&self, name: &str) -> Option<&Thing<'a, M>> {
         let called = || self.things.iter().filter(|thing| thing.name == name);
         called()
-            .find(|thing| thing.role != Role::Text && !matches!(thing.role, Role::Heading(_)))
+            .find(|thing| thing.takes_keyboard_kind())
             .or_else(|| called().next())
     }
 
@@ -310,7 +393,8 @@ impl<'a, M: 'a> Outline<'a, M> {
         let mut problems = Vec::new();
         let mut ids: Vec<&Id> = Vec::new();
         for (at, thing) in self.things.iter().enumerate() {
-            let reached = matches!(thing.role, Role::Button | Role::TextField);
+            // A picture and a bar of progress are met only by their names, too.
+            let reached = thing.takes_keyboard_kind() || matches!(thing.role, Role::Progress);
             if reached && thing.name.trim().is_empty() {
                 problems.push(Problem::Nameless {
                     role: thing.role,
@@ -343,15 +427,21 @@ impl<M> fmt::Display for Outline<'_, M> {
             if let Some(value) = &thing.value {
                 write!(formatter, " = {value:?}")?;
             }
-            let mut acts: Vec<&str> = Vec::new();
+            let mut acts: Vec<String> = Vec::new();
             if thing.press.is_some() {
-                acts.push("press");
+                acts.push("press".to_owned());
             }
             if thing.change.is_some() {
-                acts.push("type");
+                acts.push("type".to_owned());
             }
             if thing.submit.is_some() {
-                acts.push("enter");
+                acts.push("enter".to_owned());
+            }
+            if thing.choose.is_some() {
+                acts.push(format!("choose: {}", thing.options.join(" | ")));
+            }
+            if thing.slide.is_some() {
+                acts.push("slide".to_owned());
             }
             if !thing.enabled {
                 write!(formatter, " (not available)")?;
@@ -362,6 +452,18 @@ impl<M> fmt::Display for Outline<'_, M> {
                 write!(formatter, " wrong: {wrong:?}")?;
             }
             writeln!(formatter)?;
+            for (act, press) in thing.menu.iter().zip(&thing.acts) {
+                write!(formatter, "{:width$}", "", width = 4 + 2 * thing.depth)?;
+                writeln!(
+                    formatter,
+                    "menu {act:?}{}",
+                    if press.is_some() {
+                        ""
+                    } else {
+                        " (not available)"
+                    }
+                )?;
+            }
         }
         Ok(())
     }
@@ -381,7 +483,26 @@ fn words<M>(view: &View<M>, into: &mut String) {
     match &view.kind {
         Kind::Text(text) => add(&text.words),
         Kind::Button(button) => words(&button.content, into),
-        Kind::TextField(_) | Kind::Empty | Kind::Spacer(_) | Kind::Shape(_) => {}
+        Kind::TextField(_)
+        | Kind::Empty
+        | Kind::Spacer(_)
+        | Kind::Shape(_)
+        | Kind::Choice(_)
+        | Kind::Slider(_)
+        | Kind::Progress(_)
+        | Kind::Icon(_)
+        | Kind::Divider => {}
+        Kind::Toggle(toggle) => add(&toggle.words),
+        Kind::Notice(notice) => {
+            add(&notice.title);
+            add(&notice.words);
+        }
+        Kind::Expander(expander) => {
+            words(&expander.header, into);
+            if expander.open {
+                words(&expander.content, into);
+            }
+        }
         Kind::Line(line) => line.children.iter().for_each(|child| words(child, into)),
         Kind::Layers(children) => children.iter().for_each(|child| words(child, into)),
         Kind::Grid(grid) => grid.children.iter().for_each(|child| words(child, into)),
@@ -400,6 +521,10 @@ pub(crate) fn words_of<M>(view: &View<M>, into: &mut String) {
 }
 
 /// Each thing a person meets in `view`, in the order read, given to `each`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind read"
+)]
 pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(Thing<'a, M>)) {
     let said: Option<&AttrSet<M>> = view.attrs.get();
     if said.is_some_and(|said| said.hidden) {
@@ -408,6 +533,10 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
     let name = said.and_then(|said| said.name.as_deref());
     let id = said.and_then(|said| said.id.clone());
     let depth = at.depth;
+    let mut menu = Vec::new();
+    if let Some(given) = said.and_then(|said| said.menu.as_ref()) {
+        offered(&given.lines, "", &mut menu);
+    }
     let thing = |role: Role, name: String| Thing {
         role,
         name,
@@ -417,9 +546,14 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
         id: id.clone(),
         depth,
         within: at.within.clone(),
+        options: Vec::new(),
+        menu: menu.iter().map(|(words, _)| words.clone()).collect(),
         press: None,
         change: None,
         submit: None,
+        choose: None,
+        slide: None,
+        acts: menu.iter().map(|(_, press)| press.clone()).collect(),
     };
     // A container a program names is a group a screen reader says; one it does not is only its
     // children. What it holds stands inside it, by its id where it has one.
@@ -459,9 +593,103 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
                 name.map_or_else(|| text.words.to_string(), str::to_owned),
             ));
         }
-        Kind::Button(button) => each(pressed(button, name, thing(Role::Button, String::new()))),
+        Kind::Button(button) => {
+            let role = match button.style {
+                crate::view::ButtonStyle::Link => Role::Link,
+                _ => Role::Button,
+            };
+            each(pressed(button, name, thing(role, String::new())));
+        }
         Kind::TextField(field) => {
             each(typed_in(field, name, thing(Role::TextField, String::new())));
+        }
+        Kind::Icon(_) | Kind::Divider => {
+            // A sign is met only where the program names what it says.
+            if let (Kind::Icon(_), Some(name)) = (&view.kind, name) {
+                each(thing(Role::Picture, name.to_owned()));
+            }
+        }
+        Kind::Toggle(toggle) => {
+            let role = match toggle.look {
+                crate::view::input::ToggleLook::Checkbox => Role::Checkbox,
+                crate::view::input::ToggleLook::Switch => Role::Switch,
+            };
+            let mut met = thing(role, name.unwrap_or(&toggle.words).to_owned());
+            met.value = Some(if toggle.on { "on" } else { "off" }.to_owned());
+            met.enabled = toggle.change.is_some();
+            let on = toggle.on;
+            met.press = toggle
+                .change
+                .as_ref()
+                .map(|change| -> Sent<'a, (), M> { Rc::new(move |()| change(!on)) });
+            each(met);
+        }
+        Kind::Choice(choice) => {
+            let called = name.or(choice.label.as_deref()).unwrap_or_default();
+            let mut met = thing(Role::Choice, called.to_owned());
+            met.options = choice.options.iter().map(ToString::to_string).collect();
+            met.value = choice
+                .chosen
+                .and_then(|chosen| choice.options.get(chosen))
+                .map(ToString::to_string);
+            met.enabled = choice.choose.is_some();
+            met.choose = choice
+                .choose
+                .as_ref()
+                .map(|choose| -> Sent<'a, usize, M> { Rc::new(move |at| choose(at)) });
+            each(met);
+        }
+        Kind::Slider(slider) => {
+            let called = name.or(slider.label.as_deref()).unwrap_or_default();
+            let mut met = thing(Role::Slider, called.to_owned());
+            met.value = Some(slider.value.to_string());
+            met.enabled = slider.change.is_some();
+            met.slide = slider
+                .change
+                .as_ref()
+                .map(|change| -> Sent<'a, f64, M> { Rc::new(move |value| change(value)) });
+            each(met);
+        }
+        Kind::Progress(progress) => {
+            let mut met = thing(Role::Progress, name.unwrap_or_default().to_owned());
+            met.value = progress
+                .done
+                .map(|done| format!("{:.0}%", done.clamp(0.0, 1.0) * 100.0));
+            each(met);
+        }
+        Kind::Notice(notice) => {
+            let mut met = thing(Role::Notice, name.unwrap_or(&notice.title).to_owned());
+            met.value = Some(notice.words.to_string());
+            met.press = notice
+                .close
+                .as_ref()
+                .map(|close| -> Sent<'a, (), M> { Rc::new(move |()| close()) });
+            each(met);
+        }
+        Kind::Expander(expander) => {
+            let called = name.map_or_else(
+                || {
+                    let mut said = String::new();
+                    words(&expander.header, &mut said);
+                    said
+                },
+                str::to_owned,
+            );
+            let mut met = thing(Role::Expander, called);
+            met.value = Some(if expander.open { "open" } else { "shut" }.to_owned());
+            let open = expander.open;
+            met.press = expander
+                .toggle
+                .as_ref()
+                .map(|toggle| -> Sent<'a, (), M> { Rc::new(move |()| toggle(!open)) });
+            each(met);
+            if expander.open {
+                let within = At {
+                    depth: depth + 1,
+                    within: at.within.clone(),
+                };
+                walk(&expander.content, &within, each);
+            }
         }
         Kind::Line(line) => {
             let at = group(each);
@@ -504,6 +732,30 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
     }
 }
 
+/// What a menu offers, each act by its words with what it sends, an act inside another's list
+/// written after it.
+fn offered<'a, M: 'a>(
+    lines: &'a [crate::view::menu::MenuLine<M>],
+    under: &str,
+    into: &mut Vec<(String, Option<Sent<'a, (), M>>)>,
+) {
+    use crate::view::menu::MenuLine;
+    for line in lines {
+        match line {
+            MenuLine::Item { words, press } => into.push((
+                format!("{under}{words}"),
+                press
+                    .as_ref()
+                    .map(|press| -> Sent<'a, (), M> { Rc::new(move |()| press()) }),
+            )),
+            MenuLine::Separator => {}
+            MenuLine::Submenu { words, lines } => {
+                offered(lines, &format!("{under}{words} > "), into);
+            }
+        }
+    }
+}
+
 /// A button as a person meets it: called by the name it was given, or else by its words.
 fn pressed<'a, M: 'a>(
     button: &'a crate::view::control::ButtonSpec<M>,
@@ -518,7 +770,8 @@ fn pressed<'a, M: 'a>(
         },
         str::to_owned,
     );
-    met.enabled = button.press.is_some();
+    // A button that opens a menu is used by its menu.
+    met.enabled = button.press.is_some() || !met.menu.is_empty();
     met.press = button
         .press
         .as_ref()
@@ -570,8 +823,17 @@ pub(crate) fn wrapped<'a, N: 'a, M: 'a>(
         id: thing.id,
         depth: thing.depth,
         within: thing.within,
+        options: thing.options,
+        menu: thing.menu,
         press: through(thing.press, wrap),
         change: through(thing.change, wrap),
         submit: through(thing.submit, wrap),
+        choose: through(thing.choose, wrap),
+        slide: through(thing.slide, wrap),
+        acts: thing
+            .acts
+            .into_iter()
+            .map(|press| through(press, wrap))
+            .collect(),
     }
 }

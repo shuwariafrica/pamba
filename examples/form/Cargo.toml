@@ -1,0 +1,18 @@
+[package]
+name = "form"
+description = "A form whose questions depend on her answers, and that says what is wrong where it is wrong"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

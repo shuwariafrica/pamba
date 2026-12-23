@@ -37,24 +37,35 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 pub(crate) mod control;
+pub(crate) mod input;
 pub(crate) mod layout;
+pub(crate) mod menu;
 mod motion;
 mod paint;
 mod path;
 pub(crate) mod plan;
 pub(crate) mod shape;
+pub(crate) mod show;
 pub(crate) mod surface;
 pub(crate) mod text;
 
-pub use control::{Button, ButtonStyle, SecretField, TextField, button, secret_field, text_field};
+pub use control::{
+    Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
+};
+pub use input::{Choice, Slider, Toggle, checkbox, choice, picker, slider, switch};
 pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
+pub use menu::Menu;
 pub use motion::{Axis, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
 pub use shape::{Cap, Fit, Join, Shape, shape};
+pub use show::{
+    Divider, Expander, Icon, Notice, Progress, Severity, Sign, divider, expander, icon, notice,
+    progress,
+};
 pub use surface::{Surface, SurfaceView, card, surface};
 pub use text::{Text, TextStyle, Weight, text};
 
@@ -71,6 +82,14 @@ pub(crate) enum Kind<M> {
     Text(Box<text::TextSpec>),
     Button(Box<control::ButtonSpec<M>>),
     TextField(Box<control::TextFieldSpec<M>>),
+    Toggle(Box<input::ToggleSpec<M>>),
+    Choice(Box<input::ChoiceSpec<M>>),
+    Slider(Box<input::SliderSpec<M>>),
+    Progress(show::ProgressSpec),
+    Icon(Box<show::IconSpec>),
+    Divider,
+    Notice(Box<show::NoticeSpec<M>>),
+    Expander(Box<show::ExpanderSpec<M>>),
     Line(Box<layout::LineSpec<M>>),
     Layers(Vec<View<M>>),
     Grid(Box<layout::GridSpec<M>>),
@@ -153,6 +172,14 @@ impl<M> Debug for View<M> {
             Kind::Text(_) => "Text",
             Kind::Button(_) => "Button",
             Kind::TextField(_) => "TextField",
+            Kind::Toggle(_) => "Toggle",
+            Kind::Choice(_) => "Choice",
+            Kind::Slider(_) => "Slider",
+            Kind::Progress(_) => "Progress",
+            Kind::Icon(_) => "Icon",
+            Kind::Divider => "Divider",
+            Kind::Notice(_) => "Notice",
+            Kind::Expander(_) => "Expander",
             Kind::Line(_) => "Line",
             Kind::Layers(_) => "Layers",
             Kind::Grid(_) => "Grid",
@@ -490,10 +517,10 @@ pub(crate) struct AttrSet<M> {
     pub(crate) heading: Option<u8>,
     pub(crate) live: Option<Live>,
     pub(crate) tooltip: Option<Box<str>>,
+    pub(crate) menu: Option<Menu<M>>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
-    pub(crate) messages: std::marker::PhantomData<fn() -> M>,
 }
 
 impl<M> Default for AttrSet<M> {
@@ -523,10 +550,10 @@ impl<M> Default for AttrSet<M> {
             heading: None,
             live: None,
             tooltip: None,
+            menu: None,
             transform: None,
             motion: None,
             perspective: None,
-            messages: std::marker::PhantomData,
         }
     }
 }
@@ -742,6 +769,14 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn tooltip(mut self, words: impl Into<Box<str>>) -> Self {
         self.attrs().set().tooltip = Some(words.into());
+        self
+    }
+
+    /// What can be done with the view, in a list that opens beside it: see [`Menu`]. An empty
+    /// menu is none.
+    #[must_use]
+    fn menu(mut self, menu: Menu<M>) -> Self {
+        self.attrs().set().menu = (!menu.is_empty()).then_some(menu);
         self
     }
 
