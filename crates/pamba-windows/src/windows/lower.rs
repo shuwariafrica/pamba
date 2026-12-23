@@ -1362,35 +1362,41 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     // What stands in the scene, each with the place it is ranked by: a view as it is, and a
     // solid as each of its faces.
     let mut stand_in: Vec<((f64, f64, f64), Standing<M>)> = Vec::new();
+    // How far the farthest corner of each stands, which they are painted in the order of.
+    let mut farthest: Vec<f64> = Vec::new();
     for child in scene.children {
         let said = child.attrs.get();
         let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
-        match &child.kind {
-            Kind::Solid(solid) => {
-                let name = said.and_then(|said| said.name.clone());
-                let faces = match solid.form {
-                    crate::view::scene::Form::Block(wide, high, deep) => {
-                        crate::logic::scene::block(spot, (wide, high, deep)).to_vec()
-                    }
-                    crate::view::scene::Form::Cylinder(radius, high) => {
-                        crate::logic::scene::cylinder(spot, radius, high)
-                    }
-                };
-                for (at, face) in faces.into_iter().enumerate() {
-                    // The solid is called by its first face, which is its top.
-                    let called = name.clone().filter(|_| at == 0);
-                    stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
+        if let Kind::Solid(solid) = &child.kind {
+            let name = said.and_then(|said| said.name.clone());
+            let faces = match solid.form {
+                crate::view::scene::Form::Block(wide, high, deep) => {
+                    crate::logic::scene::block(spot, (wide, high, deep)).to_vec()
                 }
+                crate::view::scene::Form::Cylinder(radius, high) => {
+                    crate::logic::scene::cylinder(spot, radius, high)
+                }
+            };
+            for (at, face) in faces.into_iter().enumerate() {
+                // The solid is called by its first face, which is its top.
+                let called = name.clone().filter(|_| at == 0);
+                let size = (face.size.0 * scene.unit, face.size.1 * scene.unit);
+                farthest.push(seen.farthest(face.spot, face.stance, size));
+                stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
             }
-            _ => stand_in.push((spot, Standing::View(child))),
+        } else {
+            // A view is as large as it says it is; one that says nothing is ranked by
+            // its middle.
+            let size = said.map_or((0.0, 0.0), |said| {
+                (said.width.unwrap_or(0.0), said.height.unwrap_or(0.0))
+            });
+            let stance = said.map_or_default(|said| said.stance);
+            farthest.push(seen.farthest(spot, stance, size));
+            stand_in.push((spot, Standing::View(child)));
         }
     }
-    // Each thing's rank by how near it stands: what is nearer is painted later.
-    let mut nearness: Vec<(usize, f64)> = stand_in
-        .iter()
-        .enumerate()
-        .map(|(at, (spot, _))| (at, seen.nearness(*spot)))
-        .collect();
+    // Each thing's rank by how far its farthest corner stands: the farthest is painted first.
+    let mut nearness: Vec<(usize, f64)> = farthest.iter().copied().enumerate().collect();
     nearness.sort_by(|one, other| one.1.total_cmp(&other.1));
     let mut ranks = vec![0_i32; nearness.len()];
     for (rank, (at, _)) in nearness.iter().enumerate() {
