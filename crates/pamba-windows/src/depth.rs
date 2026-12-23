@@ -91,8 +91,13 @@ impl Component for Raised {
         }
     }
 
-    fn view(&self, given: &Self::Input, _context: &mut ViewContext<Self>) -> View {
-        crate::xaml::raise(&self.tag, given.depth.0);
+    fn view(&self, given: &Self::Input, context: &mut ViewContext<Self>) -> View {
+        let (tag, depth) = (Rc::clone(&self.tag), given.depth);
+        // Once the drawing stands: it may have put another element in the content's place.
+        context.use_effect("pamba-windows: what is raised", given.clone(), move || {
+            crate::xaml::raise(&tag, depth.0);
+            None
+        });
         Border::new()
             .automation_id(&*self.tag)
             .content(given.content.clone())
