@@ -335,7 +335,9 @@ impl<M> Window<M> {
 
     /// A key the window answers wherever the keyboard stands in it, before whatever holds the
     /// keyboard hears it: what the program is sent when she strikes `shortcut`. A key that
-    /// types, with neither Ctrl nor Alt, is hers to type and is not taken.
+    /// types, with neither Ctrl nor Alt, is hers to type and is not taken. While a
+    /// [dialog](Self::dialog) or a [flyout](crate::view::Element::flyout) stands, it holds the
+    /// keyboard and the window's keys are not answered.
     ///
     /// ```
     /// use pamba_windows::Window;

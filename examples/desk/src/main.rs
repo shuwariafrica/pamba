@@ -348,9 +348,14 @@ mod tests {
     fn a_tag_is_asked_for_where_she_pressed_and_escape_adds_none() -> Result<(), Missed> {
         let mut desk = desk().test();
         desk.press("Add a tag")?;
-        // The keyboard is in the question, and what is behind it takes no press.
+        // The keyboard is in the question, and what is behind it takes no press and no key
+        // of the window's.
         assert_eq!(desk.focused().as_deref(), Some("Tag"));
         assert!(matches!(desk.press("Delete"), Err(Missed::Behind { .. })));
+        assert!(matches!(
+            desk.strike(Shortcut::ctrl('K')),
+            Err(Missed::Unable { .. })
+        ));
         desk.type_text("Pays late")?;
         desk.enter()?;
         assert!(desk.says("Pays late"));
