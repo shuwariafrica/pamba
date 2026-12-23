@@ -1,19 +1,16 @@
 use std::fmt;
 
 use crate::mailbox::Sender;
-use crate::program::{Never, Program};
+use crate::program::Program;
 
-/// Where a program's side effects happen on one platform: it reads each step's moment, carries
-/// out the effects the program asks for and runs its subscriptions.
+/// Where a program's side effects happen on one platform: it carries out the effects the program
+/// asks for and runs its subscriptions.
 ///
 /// The loop calls every method on its own thread, between steps, so none may block: work that
 /// waits is moved off the thread with [`Sender::spawn`] or the performer's own means, and its
 /// outcome sent as a message. What a performer holds - handles, connections, a store - is
 /// invisible to the program.
 pub trait Performer<P: Program> {
-    /// The moment the next step runs at.
-    fn moment(&mut self) -> P::Moment;
-
     /// Carries out `effect`. Whatever comes of it, a failure included, is sent through `messages`
     /// as a message of the program's; one sent before `perform` returns is taken after the
     /// present step's remaining effects.
@@ -29,19 +26,17 @@ pub trait Performer<P: Program> {
     ) -> Running;
 }
 
-/// Performs for a program that asks for no effect, holds no subscription and reads no clock.
+/// Performs for a program that asks for no effect and holds no subscription.
 impl<P> Performer<P> for ()
 where
-    P: Program<Effect = Never, Subscription = Never, Moment = ()>,
+    P: Program<Effect = !, Subscription = !>,
 {
-    fn moment(&mut self) {}
-
-    fn perform(&mut self, effect: Never, _messages: &Sender<P::Message>) {
-        match effect {}
+    fn perform(&mut self, effect: !, _messages: &Sender<P::Message>) {
+        effect
     }
 
-    fn subscribe(&mut self, subscription: &Never, _messages: Sender<P::Message>) -> Running {
-        match *subscription {}
+    fn subscribe(&mut self, subscription: &!, _messages: Sender<P::Message>) -> Running {
+        *subscription
     }
 }
 
