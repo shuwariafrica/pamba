@@ -157,8 +157,8 @@ pub use pamba::{
     Unsettled,
 };
 pub use request::{
-    ByWindow, Notification, Request, WindowEffect, announce, copy, copy_private, focus, hide,
-    notify, open_file, print, quit, save_file, scroll_to, show, withdraw,
+    ByWindow, Notification, Request, Sound, WindowEffect, announce, copy, copy_private, focus,
+    hide, notify, open_file, print, quit, save_file, scroll_to, show, sound, withdraw,
 };
 pub use trouble::Trouble;
 pub use window::{Backdrop, Dialog, Placement, Tray, Window};

@@ -185,6 +185,7 @@ pub struct Tester<P: Program, W: Performer<P> = ByWindow> {
     hidden: bool,
     ended: bool,
     notifications: Vec<crate::Notification>,
+    sounds: Vec<crate::Sound>,
 }
 
 /// What draws a program's window.
@@ -255,6 +256,7 @@ where
             hidden: false,
             ended: false,
             notifications: Vec::new(),
+            sounds: Vec::new(),
         };
         tester.heard(asked);
         // A program that never settles at its start is found at the first act.
@@ -322,6 +324,7 @@ where
                 Request::Withdraw(tag) => self
                     .notifications
                     .retain(|stands| stands.tag.as_deref() != Some(tag.as_str())),
+                Request::Sound(sound) => self.sounds.push(sound),
             }
         }
         self.printed.append(&mut ask::printed());
@@ -373,6 +376,12 @@ where
     /// takes no closing.
     pub const fn ended(&self) -> bool {
         self.ended
+    }
+
+    /// The sounds the program has had Windows play through [`sound`](crate::sound), in order,
+    /// since it began.
+    pub fn sounds(&self) -> &[crate::Sound] {
+        &self.sounds
     }
 
     /// The notifications of the program's that stand in Windows' notification centre, the
