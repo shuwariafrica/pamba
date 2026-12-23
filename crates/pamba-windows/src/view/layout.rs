@@ -46,8 +46,11 @@ pub fn row<M>(children: impl Views<M>) -> Line<M> {
     line(false, children)
 }
 
-/// Views one beneath the other, each as high as it needs and as wide as the column. A child that
-/// [grows](super::Element::grow) takes its share of the room the others leave.
+/// Views one beneath the other, each as high as it needs. Words, a field and whatever else holds
+/// other views take the column's width; a control with a width of its own, as a button, keeps
+/// it and stands at the column's start, unless it or [`Line::align`] says
+/// [`Align::Fill`]. A child that [grows](super::Element::grow) takes its share of the room the
+/// others leave.
 pub fn column<M>(children: impl Views<M>) -> Line<M> {
     line(true, children)
 }
