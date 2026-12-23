@@ -1,0 +1,8 @@
+# What stands in depth is pressed where it is drawn, and Tab goes from one thing to the next.
+program floor
+on Front,
+sees Front has taken 1750
+keys {TAB}
+keyboard Counter, 4250 taken, serving
+keys {ENTER}
+sees Counter has taken 4500

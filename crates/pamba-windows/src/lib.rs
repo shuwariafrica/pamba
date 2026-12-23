@@ -108,11 +108,11 @@ mod window;
 mod windows;
 
 /// The drawing vocabulary this crate had before [`view`]: Microsoft's `windows-reactor`, given
-/// again whole, with what the crate built on it. It stays while programs move to `view`, and
-/// goes once they have. What it alone still reaches (a document shown and printed, a picture
-/// and a voice note from bytes that came from outside, a file chosen, the clipboard, a thing
-/// carried by hand from one place to another) is used through it until each has its own face
-/// in `view`: [`in_view`](old::in_view) stands such a drawing in a view.
+/// again whole, with what the crate built on it. It stands while programs move to `view`, and is
+/// gone before 0.5.0. What it alone still reaches (a document shown and printed, a voice note
+/// from bytes that came from outside, a file chosen, a date asked for, a dialog, a thing carried
+/// by hand from one place to another) is used through it: [`in_view`](old::in_view) stands such a
+/// drawing in a view.
 #[cfg(windows)]
 pub mod old {
     pub use crate::windows::*;

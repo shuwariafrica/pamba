@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Does with the pointer and the keys what a person at the machine would, one step after another, and writes what
-    the clipboard and the keyboard's focus hold where a step asks.
+    Does with the pointer and the keys what a person at the machine would, one step after another, writes what a step
+    asks for, and stops at the first thing she should have seen and did not.
 
 .DESCRIPTION
     Run on the signed-in desktop: a session with no desktop has no pointer. It runs under Windows PowerShell 5.1,
@@ -10,6 +10,9 @@
     waits for the first to end. A step that types stops the hand where another program's window is in front. Each line
     of the steps file is one step:
 
+      # WORDS             nothing: what a reader of the steps is told
+      program NAME ARGS   starts NAME.exe of the folder PROGRAMS, brings its window to the front, and ends it after the
+                          last step
       front PROCESS       brings the first window of a process, by its number or its name, to the front, so that the
                           steps after it fall on it
       move X Y            the pointer to a place
@@ -23,6 +26,7 @@
       drag X1 Y1 X2 Y2    the left button down at the first place, across in twenty moves, up at the second
       across NAME         the same from just inside the left edge of the element ON finds by NAME to just inside its
                           right edge, at its middle height
+      pull NAME RIGHT DOWN  the same from the middle of the element ON finds by NAME, so far to the right and down
       selected NAME       writes the text selected in the element ON finds by NAME, as UI Automation reads it, or that
                           it offers no text
       keys TEXT           keys as System.Windows.Forms.SendKeys writes them: ^c is Ctrl+C, {TAB} is Tab; {SPACE} is the
@@ -42,6 +46,12 @@
                           where AltGr+C types a letter, or 00000409 for US
       cursor              writes which of Windows' pointer shapes is shown: arrow, text, west-east and so on
       touch X1 Y1 X2 Y2   a finger down at the first place, across in twenty moves, up at the second
+      sees WORDS          stops the hand unless, within five seconds, something in the front window is called WORDS or
+                          holds them
+      unseen WORDS        stops the hand where anything in the front window is called WORDS or holds them
+      in-sight NAME       as SEES, for the element ON finds by NAME: it stands inside the front window, on the screen
+      keyboard NAME       as SEES, for the keyboard: what holds it is called NAME
+      copied TEXT         as SEES, for the clipboard's text, where \t is a tab and \n the end of a line
       focus               writes the name, kind and class of the control that holds the keyboard
       wheel X Y N [ctrl]  the pointer to a place and the wheel turned N notches there, away from her where N is above
                           nought, with Ctrl held where the step says so
@@ -53,7 +63,10 @@
     The file of steps, one to a line.
 
 .PARAMETER Out
-    The file the answers are written to, one line for each step that asks.
+    The file the answers are written to, one line for each step that asks, and why the hand stopped where it did.
+
+.PARAMETER Programs
+    The folder of the programs a PROGRAM step names.
 #>
 [CmdletBinding()]
 [OutputType([void])]
@@ -64,7 +77,10 @@ param(
 
     [Parameter(Mandatory)]
     [ValidateNotNullOrEmpty()]
-    [string] $Out
+    [string] $Out,
+
+    [ValidateScript({ Test-Path -LiteralPath $_ -PathType Container })]
+    [string] $Programs
 )
 
 Set-StrictMode -Version Latest
@@ -256,6 +272,51 @@ function Send-Drag {
     }
 }
 
+function Set-Front {
+    [CmdletBinding()]
+    [OutputType([void])]
+    param([Parameter(Mandatory)][IntPtr] $Window)
+    process {
+        # Windows lets a program put a window in front only where that program had the last input, and a hand
+        # started with no window has had none until it strikes a key: Alt alone does nothing by itself.
+        if ([Pamba.Hand]::GetForegroundWindow() -ne $Window) {
+            [Pamba.Hand]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+            [void][Pamba.Hand]::SetForegroundWindow($Window)
+            [Pamba.Hand]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+        }
+        $script:front = [Windows.Automation.AutomationElement]::FromHandle($Window)
+        Start-Sleep -Milliseconds 400
+        Assert-Front
+    }
+}
+
+function Wait-Until {
+    [CmdletBinding()]
+    [OutputType([void])]
+    param([Parameter(Mandatory)][scriptblock] $Condition, [Parameter(Mandatory)][string] $Otherwise)
+    process {
+        $began = [Diagnostics.Stopwatch]::StartNew()
+        while (-not (& $Condition)) {
+            if ($began.Elapsed.TotalSeconds -gt 5) { throw $Otherwise }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+function Test-Seen {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string] $Words)
+    process {
+        foreach ($element in $script:front.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
+            if ($element.Current.Name -ceq $Words) { return $true }
+            $held = $null
+            if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref] $held) -and $held.Current.Value -ceq $Words) { return $true }
+        }
+        $false
+    }
+}
+
 function Get-Focus {
     [CmdletBinding()]
     [OutputType([string])]
@@ -275,6 +336,7 @@ if (-not [Pamba.Hand]::SetProcessDpiAwarenessContext([IntPtr] -4)) { [void][Pamb
 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $script:fingers = $false
 $script:front = $null
+$script:started = $null
 $answers = [System.Collections.Generic.List[string]]::new()
 
 $desktop = [System.Threading.Mutex]::new($false, 'Global\pamba-hand')
@@ -286,9 +348,9 @@ try {
 }
 $step = ''
 try {
-    foreach ($line in Get-Content -LiteralPath $Steps) {
+    foreach ($line in Get-Content -LiteralPath $Steps -Encoding utf8) {
         $step = $line.Trim()
-        if ($step.Length -eq 0) { continue }
+        if ($step.Length -eq 0 -or $step.StartsWith('#')) { continue }
         $verb, $rest = $step -split '\s+', 2
         $places = if ($null -ne $rest -and $verb -in 'move', 'click', 'double', 'drag') { $rest -split '\s+' | ForEach-Object { [int] $_ } } else { @() }
         switch ($verb) {
@@ -296,16 +358,37 @@ try {
                 $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 }
                 $window = if ($null -eq $process) { [IntPtr]::Zero } else { $process.MainWindowHandle }
                 if ($window -eq [IntPtr]::Zero) { throw "process $rest has no window to bring to the front" }
-                # Windows lets a program put a window in front only where that program had the last input, and a hand
-                # started with no window has had none until it strikes a key: Alt alone does nothing by itself.
-                if ([Pamba.Hand]::GetForegroundWindow() -ne $window) {
-                    [Pamba.Hand]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-                    [void][Pamba.Hand]::SetForegroundWindow($window)
-                    [Pamba.Hand]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+                Set-Front -Window $window
+            }
+            'program' {
+                if (-not $Programs) { throw 'a program step needs the folder of the programs' }
+                $named, $given = $rest -split '\s+', 2
+                $start = @{ FilePath = Join-Path $Programs "$named.exe"; PassThru = $true }
+                if ($given) { $start.ArgumentList = $given }
+                $script:started = Start-Process @start
+                Wait-Until -Otherwise "$named showed no window" -Condition {
+                    $script:started.Refresh()
+                    $script:started.MainWindowHandle -ne [IntPtr]::Zero
                 }
-                $script:front = [Windows.Automation.AutomationElement]::FromHandle($window)
-                Start-Sleep -Milliseconds 400
-                Assert-Front
+                Set-Front -Window $script:started.MainWindowHandle
+            }
+            'sees' { Wait-Until -Otherwise 'it was never seen' -Condition { Test-Seen -Words $rest } }
+            'unseen' { if (Test-Seen -Words $rest) { throw 'it is there' } }
+            'in-sight' {
+                Wait-Until -Otherwise 'it was never in sight' -Condition {
+                    $now = (Find-NamedElement -Name $rest).Current
+                    -not $now.IsOffscreen -and (Get-FrontWindow).Contains($now.BoundingRectangle)
+                }
+            }
+            'keyboard' {
+                Wait-Until -Otherwise "the keyboard never came there: $(Get-Focus)" -Condition {
+                    $held = [Windows.Automation.AutomationElement]::FocusedElement
+                    $null -ne $held -and $held.Current.Name -ceq $rest
+                }
+            }
+            'copied' {
+                $text = $rest.Replace('\t', "`t").Replace('\n', "`r`n")
+                Wait-Until -Otherwise 'it was never on the clipboard' -Condition { [System.Windows.Forms.Clipboard]::GetText().TrimEnd() -ceq $text }
             }
             'move' { Move-Pointer -X $places[0] -Y $places[1] }
             'click' { Invoke-Click -X $places[0] -Y $places[1] }
@@ -346,6 +429,12 @@ try {
                 $named = Find-Named -Name $rest
                 $middle = [int]($named.Top + $named.Height / 2)
                 Send-Drag -X1 ([int]$named.Left + 2) -Y1 $middle -X2 ([int]$named.Right - 2) -Y2 $middle
+            }
+            'pull' {
+                if ($rest -notmatch '^(?<name>.+) (?<right>-?\d+) (?<down>-?\d+)$') { throw 'a pull names what it takes hold of and how far' }
+                $named = Find-Named -Name $Matches.name
+                $x, $y = [int]($named.Left + $named.Width / 2), [int]($named.Top + $named.Height / 2)
+                Send-Drag -X1 $x -Y1 $y -X2 ($x + [int] $Matches.right) -Y2 ($y + [int] $Matches.down)
             }
             'selected' {
                 $pattern = $null
@@ -484,6 +573,7 @@ try {
     throw
 } finally {
     Set-Content -LiteralPath $Out -Value $answers -Encoding utf8
+    if ($null -ne $script:started -and -not $script:started.HasExited) { $script:started.Kill() }
     $desktop.ReleaseMutex()
     $desktop.Dispose()
 }

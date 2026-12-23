@@ -1,0 +1,9 @@
+# Pay, a figure and Enter, without a look: by the pointer, then by the keys alone, one payment on the heels of another.
+program till
+on Pay
+keys 500{ENTER}
+sees Taken today: 500
+keyboard Pay
+keys {ENTER}100{ENTER}{ENTER}200{ENTER}{ENTER}300{ENTER}
+sees Taken today: 1100
+sees Payment 4: 300
