@@ -6,12 +6,16 @@
 .DESCRIPTION
     Run on the signed-in desktop: a session with no desktop has no pointer. It runs under Windows PowerShell 5.1,
     which a clean Windows 11 has, since UI Automation's managed client is a .NET Framework assembly. Places are in
-    the screen's own pixels. Each line of the steps file is one step:
+    the screen's own pixels. One hand has the desktop at a time, since two would take each other's keys: a second
+    waits for the first to end. A step that types stops the hand where another program's window is in front. Each line
+    of the steps file is one step:
 
       front PROCESS       brings the first window of a process, by its number or its name, to the front, so that the
                           steps after it fall on it
       move X Y            the pointer to a place
       click X Y           the left button pressed and released there
+      with KEY NAME       as ON, with KEY held down: ctrl or shift
+      twice NAME          as ON, twice, as a double click
       on NAME             the same at the middle of the first element of the front window whose UI Automation name
                           is NAME, else the first whose name begins with NAME, so that steps hold at any scale
       at PX PY            the same at a place in hundredths of the front window's width and height, from its top left
@@ -179,6 +183,21 @@ function Invoke-Click {
     }
 }
 
+function Assert-Front {
+    [CmdletBinding()]
+    [OutputType([void])]
+    param()
+    process {
+        # A dialog of the program's own is another window of the same process.
+        if ($null -eq $script:front) { return }
+        $now = [Pamba.Hand]::GetForegroundWindow()
+        $holder = if ($now -eq [IntPtr]::Zero) { $null } else { [Windows.Automation.AutomationElement]::FromHandle($now).Current }
+        if ($null -eq $holder -or $holder.ProcessId -ne $script:front.Current.ProcessId) {
+            throw "the keys would go to `"$(if ($null -ne $holder) { $holder.Name })`", which is in front"
+        }
+    }
+}
+
 function Get-FrontWindow {
     [CmdletBinding()]
     [OutputType([System.Windows.Rect])]
@@ -252,139 +271,172 @@ $script:fingers = $false
 $script:front = $null
 $answers = [System.Collections.Generic.List[string]]::new()
 
-foreach ($line in Get-Content -LiteralPath $Steps) {
-    $step = $line.Trim()
-    if ($step.Length -eq 0) { continue }
-    $verb, $rest = $step -split '\s+', 2
-    $places = if ($null -ne $rest -and $verb -in 'move', 'click', 'double', 'drag') { $rest -split '\s+' | ForEach-Object { [int] $_ } } else { @() }
-    switch ($verb) {
-        'front' {
-            $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Select-Object -First 1 }
-            $window = $process.MainWindowHandle
-            if ($window -eq [IntPtr]::Zero) { throw "process $rest has no window to bring to the front" }
-            [void][Pamba.Hand]::SetForegroundWindow($window)
-            $script:front = [Windows.Automation.AutomationElement]::FromHandle($window)
-            Start-Sleep -Milliseconds 400
-        }
-        'move' { Move-Pointer -X $places[0] -Y $places[1] }
-        'click' { Invoke-Click -X $places[0] -Y $places[1] }
-        'on' {
-            $named = Find-Named -Name $rest
-            Invoke-Click -X ([int]($named.Left + $named.Width / 2)) -Y ([int]($named.Top + $named.Height / 2))
-        }
-        'at' {
-            $parts = $rest -split '\s+' | ForEach-Object { [int] $_ }
-            $bounds = Get-FrontWindow
-            Invoke-Click -X ([int]($bounds.Left + $bounds.Width * $parts[0] / 100)) -Y ([int]($bounds.Top + $bounds.Height * $parts[1] / 100))
-        }
-        'double' {
-            Move-Pointer -X $places[0] -Y $places[1]
-            foreach ($press in 1..2) {
-                Send-LeftButton -Down $true
-                Send-LeftButton -Down $false
+$desktop = [System.Threading.Mutex]::new($false, 'Global\pamba-hand')
+try {
+    if (-not $desktop.WaitOne([TimeSpan]::FromMinutes(5))) { throw 'another hand has had the desktop for five minutes' }
+} catch [System.Threading.AbandonedMutexException] {
+    # The hand before ended without letting go, and the desktop is this one's now.
+    Write-Verbose 'the hand before did not end by itself'
+}
+$step = ''
+try {
+    foreach ($line in Get-Content -LiteralPath $Steps) {
+        $step = $line.Trim()
+        if ($step.Length -eq 0) { continue }
+        $verb, $rest = $step -split '\s+', 2
+        $places = if ($null -ne $rest -and $verb -in 'move', 'click', 'double', 'drag') { $rest -split '\s+' | ForEach-Object { [int] $_ } } else { @() }
+        switch ($verb) {
+            'front' {
+                $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Select-Object -First 1 }
+                $window = $process.MainWindowHandle
+                if ($window -eq [IntPtr]::Zero) { throw "process $rest has no window to bring to the front" }
+                [void][Pamba.Hand]::SetForegroundWindow($window)
+                $script:front = [Windows.Automation.AutomationElement]::FromHandle($window)
+                Start-Sleep -Milliseconds 400
             }
-        }
-        'drag' { Send-Drag -X1 $places[0] -Y1 $places[1] -X2 $places[2] -Y2 $places[3] }
-        'across' {
-            $named = Find-Named -Name $rest
-            $middle = [int]($named.Top + $named.Height / 2)
-            Send-Drag -X1 ([int]$named.Left + 2) -Y1 $middle -X2 ([int]$named.Right - 2) -Y2 $middle
-        }
-        'selected' {
-            $pattern = $null
-            if ((Find-NamedElement -Name $rest).TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
-                $ranges = @($pattern.GetSelection() | ForEach-Object { $_.GetText(-1) })
-                $answers.Add("selected: `"$($ranges -join '|')`"")
-            } else {
-                $answers.Add('selected: no text offered')
+            'move' { Move-Pointer -X $places[0] -Y $places[1] }
+            'click' { Invoke-Click -X $places[0] -Y $places[1] }
+            'on' {
+                $named = Find-Named -Name $rest
+                Invoke-Click -X ([int]($named.Left + $named.Width / 2)) -Y ([int]($named.Top + $named.Height / 2))
             }
-        }
-        'keys' {
-            [System.Windows.Forms.SendKeys]::SendWait($rest.Replace('{SPACE}', ' '))
-            Start-Sleep -Milliseconds 120
-        }
-        'wait' { Start-Sleep -Milliseconds ([int] $rest) }
-        'clear' { [System.Windows.Forms.Clipboard]::Clear() }
-        'clipboard' { $answers.Add("clipboard: `"$([System.Windows.Forms.Clipboard]::GetText())`"") }
-        'formats' {
-            $kept = @([Pamba.Hand]::FormatNames() | Where-Object { $_ -in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard' })
-            $answers.Add("formats: $(if ($kept.Count -eq 0) { 'none' } else { $kept -join ', ' })")
-        }
-        'hold' {
-            $for, $keys = $rest -split '\s+', 2
-            if (-not [Pamba.Hand]::OpenClipboard([IntPtr]::Zero)) { throw 'the clipboard could not be held' }
-            try {
-                [System.Windows.Forms.SendKeys]::SendWait($keys)
-                Start-Sleep -Milliseconds ([int] $for)
-            } finally { [void][Pamba.Hand]::CloseClipboard() }
-        }
-        'layout' {
-            $layout = [Pamba.Hand]::LoadKeyboardLayout($rest, 1)
-            if ($layout -eq [IntPtr]::Zero) { throw "Windows has no keyboard layout $rest" }
-            # WM_INPUTLANGCHANGEREQUEST: the window's thread takes the layout as if she had switched to it.
-            [void][Pamba.Hand]::PostMessage([Pamba.Hand]::GetForegroundWindow(), 0x0050, [IntPtr]::Zero, $layout)
-            Start-Sleep -Milliseconds 300
-        }
-        'cursor' { $answers.Add("cursor: $([Pamba.Hand]::Cursor())") }
-        'touch' {
-            $from = $rest -split '\s+' | ForEach-Object { [int] $_ }
-            if (-not $script:fingers) {
-                if (-not [Pamba.Hand]::InitializeTouchInjection(1, 1)) { throw 'Windows refused to let a finger be injected' }
-                $script:fingers = $true
+            'with' {
+                $key, $name = $rest -split '\s+', 2
+                $code = switch ($key) { 'ctrl' { 0x11 } 'shift' { 0x10 } default { throw "a key this step does not hold: $key" } }
+                $named = Find-Named -Name $name
+                [Pamba.Hand]::keybd_event($code, 0, 0, [UIntPtr]::Zero)
+                try { Invoke-Click -X ([int]($named.Left + $named.Width / 2)) -Y ([int]($named.Top + $named.Height / 2)) }
+                finally { [Pamba.Hand]::keybd_event($code, 0, 2, [UIntPtr]::Zero) }
             }
-            if (-not [Pamba.Hand]::Finger($from[0], $from[1], 0x10006)) { throw "the finger did not go down at $($from[0]) $($from[1])" }
-            Start-Sleep -Milliseconds 60
-            foreach ($part in 1..20) {
-                $x = $from[0] + [int](($from[2] - $from[0]) * $part / 20)
-                $y = $from[1] + [int](($from[3] - $from[1]) * $part / 20)
-                [void][Pamba.Hand]::Finger($x, $y, 0x20006)
-                Start-Sleep -Milliseconds 30
+            'twice' {
+                $named = Find-Named -Name $rest
+                Move-Pointer -X ([int]($named.Left + $named.Width / 2)) -Y ([int]($named.Top + $named.Height / 2))
+                foreach ($press in 1..2) {
+                    Send-LeftButton -Down $true
+                    Send-LeftButton -Down $false
+                }
             }
-            [void][Pamba.Hand]::Finger($from[2], $from[3], 0x40000)
-            Start-Sleep -Milliseconds 120
-        }
-        'focus' { $answers.Add((Get-Focus)) }
-        'wheel' {
-            $parts = $rest -split '\s+'
-            Move-Pointer -X ([int] $parts[0]) -Y ([int] $parts[1])
-            $turn = [int] $parts[2]
-            $held = $parts.Count -gt 3 -and $parts[3] -eq 'ctrl'
-            # MOUSEEVENTF_WHEEL takes a notch as 120, signed, in an unsigned word.
-            $notch = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int](120 * [Math]::Sign($turn))), 0)
-            if ($held) { [Pamba.Hand]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero) }
-            try {
-                foreach ($each in 1..[Math]::Abs($turn)) {
-                    [Pamba.Hand]::mouse_event(0x0800, 0, 0, $notch, [UIntPtr]::Zero)
+            'at' {
+                $parts = $rest -split '\s+' | ForEach-Object { [int] $_ }
+                $bounds = Get-FrontWindow
+                Invoke-Click -X ([int]($bounds.Left + $bounds.Width * $parts[0] / 100)) -Y ([int]($bounds.Top + $bounds.Height * $parts[1] / 100))
+            }
+            'double' {
+                Move-Pointer -X $places[0] -Y $places[1]
+                foreach ($press in 1..2) {
+                    Send-LeftButton -Down $true
+                    Send-LeftButton -Down $false
+                }
+            }
+            'drag' { Send-Drag -X1 $places[0] -Y1 $places[1] -X2 $places[2] -Y2 $places[3] }
+            'across' {
+                $named = Find-Named -Name $rest
+                $middle = [int]($named.Top + $named.Height / 2)
+                Send-Drag -X1 ([int]$named.Left + 2) -Y1 $middle -X2 ([int]$named.Right - 2) -Y2 $middle
+            }
+            'selected' {
+                $pattern = $null
+                if ((Find-NamedElement -Name $rest).TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
+                    $ranges = @($pattern.GetSelection() | ForEach-Object { $_.GetText(-1) })
+                    $answers.Add("selected: `"$($ranges -join '|')`"")
+                } else {
+                    $answers.Add('selected: no text offered')
+                }
+            }
+            'keys' {
+                Assert-Front
+                [System.Windows.Forms.SendKeys]::SendWait($rest.Replace('{SPACE}', ' '))
+                Start-Sleep -Milliseconds 120
+            }
+            'wait' { Start-Sleep -Milliseconds ([int] $rest) }
+            'clear' { [System.Windows.Forms.Clipboard]::Clear() }
+            'clipboard' { $answers.Add("clipboard: `"$([System.Windows.Forms.Clipboard]::GetText())`"") }
+            'formats' {
+                $kept = @([Pamba.Hand]::FormatNames() | Where-Object { $_ -in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard' })
+                $answers.Add("formats: $(if ($kept.Count -eq 0) { 'none' } else { $kept -join ', ' })")
+            }
+            'hold' {
+                $for, $keys = $rest -split '\s+', 2
+                if (-not [Pamba.Hand]::OpenClipboard([IntPtr]::Zero)) { throw 'the clipboard could not be held' }
+                try {
+                    Assert-Front
+                    [System.Windows.Forms.SendKeys]::SendWait($keys)
+                    Start-Sleep -Milliseconds ([int] $for)
+                } finally { [void][Pamba.Hand]::CloseClipboard() }
+            }
+            'layout' {
+                $layout = [Pamba.Hand]::LoadKeyboardLayout($rest, 1)
+                if ($layout -eq [IntPtr]::Zero) { throw "Windows has no keyboard layout $rest" }
+                # WM_INPUTLANGCHANGEREQUEST: the window's thread takes the layout as if she had switched to it.
+                [void][Pamba.Hand]::PostMessage([Pamba.Hand]::GetForegroundWindow(), 0x0050, [IntPtr]::Zero, $layout)
+                Start-Sleep -Milliseconds 300
+            }
+            'cursor' { $answers.Add("cursor: $([Pamba.Hand]::Cursor())") }
+            'touch' {
+                $from = $rest -split '\s+' | ForEach-Object { [int] $_ }
+                if (-not $script:fingers) {
+                    if (-not [Pamba.Hand]::InitializeTouchInjection(1, 1)) { throw 'Windows refused to let a finger be injected' }
+                    $script:fingers = $true
+                }
+                if (-not [Pamba.Hand]::Finger($from[0], $from[1], 0x10006)) { throw "the finger did not go down at $($from[0]) $($from[1])" }
+                Start-Sleep -Milliseconds 60
+                foreach ($part in 1..20) {
+                    $x = $from[0] + [int](($from[2] - $from[0]) * $part / 20)
+                    $y = $from[1] + [int](($from[3] - $from[1]) * $part / 20)
+                    [void][Pamba.Hand]::Finger($x, $y, 0x20006)
                     Start-Sleep -Milliseconds 30
                 }
-            } finally {
-                if ($held) { [Pamba.Hand]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
+                [void][Pamba.Hand]::Finger($from[2], $from[3], 0x40000)
+                Start-Sleep -Milliseconds 120
             }
-            Start-Sleep -Milliseconds 120
-        }
-        'read' {
-            $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
-            $pending = [System.Collections.Generic.Stack[object]]::new()
-            $pending.Push(@($script:front, 0))
-            while ($pending.Count -gt 0) {
-                $element, $depth = $pending.Pop()
-                $current = $element.Current
-                $kind = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
-                $said = ('  ' * $depth) + "$kind `"$($current.Name)`""
-                $held = $null
-                if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref] $held)) { $said += " = `"$($held.Current.Value)`"" }
-                $bounds = $current.BoundingRectangle
-                if (-not $bounds.IsEmpty) { $said += " at $([int] $bounds.Left) $([int] $bounds.Top) $([int] $bounds.Width) $([int] $bounds.Height)" }
-                $answers.Add($said)
-                # Pushed last to first, so that the first child is read next.
-                $children = [System.Collections.Generic.List[object]]::new()
-                $child = $walker.GetFirstChild($element)
-                while ($null -ne $child) { $children.Add($child); $child = $walker.GetNextSibling($child) }
-                for ($at = $children.Count - 1; $at -ge 0; $at--) { $pending.Push(@($children[$at], ($depth + 1))) }
+            'focus' { $answers.Add((Get-Focus)) }
+            'wheel' {
+                $parts = $rest -split '\s+'
+                Move-Pointer -X ([int] $parts[0]) -Y ([int] $parts[1])
+                $turn = [int] $parts[2]
+                $held = $parts.Count -gt 3 -and $parts[3] -eq 'ctrl'
+                # MOUSEEVENTF_WHEEL takes a notch as 120, signed, in an unsigned word.
+                $notch = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int](120 * [Math]::Sign($turn))), 0)
+                if ($held) { [Pamba.Hand]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero) }
+                try {
+                    foreach ($each in 1..[Math]::Abs($turn)) {
+                        [Pamba.Hand]::mouse_event(0x0800, 0, 0, $notch, [UIntPtr]::Zero)
+                        Start-Sleep -Milliseconds 30
+                    }
+                } finally {
+                    if ($held) { [Pamba.Hand]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
+                }
+                Start-Sleep -Milliseconds 120
             }
+            'read' {
+                $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+                $pending = [System.Collections.Generic.Stack[object]]::new()
+                $pending.Push(@($script:front, 0))
+                while ($pending.Count -gt 0) {
+                    $element, $depth = $pending.Pop()
+                    $current = $element.Current
+                    $kind = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+                    $said = ('  ' * $depth) + "$kind `"$($current.Name)`""
+                    $held = $null
+                    if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref] $held)) { $said += " = `"$($held.Current.Value)`"" }
+                    $bounds = $current.BoundingRectangle
+                    if (-not $bounds.IsEmpty) { $said += " at $([int] $bounds.Left) $([int] $bounds.Top) $([int] $bounds.Width) $([int] $bounds.Height)" }
+                    $answers.Add($said)
+                    # Pushed last to first, so that the first child is read next.
+                    $children = [System.Collections.Generic.List[object]]::new()
+                    $child = $walker.GetFirstChild($element)
+                    while ($null -ne $child) { $children.Add($child); $child = $walker.GetNextSibling($child) }
+                    for ($at = $children.Count - 1; $at -ge 0; $at--) { $pending.Push(@($children[$at], ($depth + 1))) }
+                }
+            }
+            default { throw "a step this script does not know: $step" }
         }
-        default { throw "a step this script does not know: $step" }
     }
+} catch {
+    $answers.Add("stopped at `"$step`": $_")
+    throw
+} finally {
+    Set-Content -LiteralPath $Out -Value $answers -Encoding utf8
+    $desktop.ReleaseMutex()
+    $desktop.Dispose()
 }
-
-Set-Content -LiteralPath $Out -Value $answers -Encoding utf8
