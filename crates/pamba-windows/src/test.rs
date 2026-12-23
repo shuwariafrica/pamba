@@ -74,8 +74,8 @@ use std::sync::Arc;
 
 use pamba::{Loop, Manual, Performer, Program};
 
-use crate::ask::{self, Ask};
 use crate::outline::{Outline, Problem, Role, Thing};
+use crate::request::{self as ask, ByWindow, Request};
 use crate::view::Id;
 use crate::window::Window;
 
@@ -152,13 +152,14 @@ impl Error for Missed {}
 
 /// A program run with no window, and its window used as a hand uses it: see the
 /// [module](self).
-pub struct Tester<P: Program, W: Performer<P> = ()> {
+pub struct Tester<P: Program, W: Performer<P> = ByWindow> {
     running: Loop<P, W>,
     threads: Arc<Manual>,
     view: Draws<P>,
     keyboard: Keyboard,
     announced: Vec<String>,
     shown: Vec<String>,
+    clipboard: Option<String>,
 }
 
 /// What draws a program's window.
@@ -187,11 +188,12 @@ impl<P> Tester<P>
 where
     P: Program,
     P::Message: 'static,
-    (): Performer<P>,
+    ByWindow: Performer<P>,
 {
-    /// A program that asks for no effect, begun, with the function that draws its window.
+    /// A program whose effects the window performs by itself, begun, with the function that
+    /// draws its window: [`app(program, view).test()`](crate::App::test).
     pub fn new(program: P, view: impl Fn(&P) -> Window<P::Message> + 'static) -> Self {
-        Self::with(program, Vec::new(), (), view)
+        Self::begun(program, Vec::new(), ByWindow, view)
     }
 }
 
@@ -204,7 +206,7 @@ where
     /// A program begun with the effects its making asked for and what performs them, with the
     /// function that draws its window. Work the performer spawns runs on the calling thread, in
     /// the order asked, each time the tester settles.
-    pub fn with(
+    pub(crate) fn begun(
         program: P,
         effects: Vec<P::Effect>,
         performer: W,
@@ -222,6 +224,7 @@ where
             keyboard: Keyboard::Nowhere,
             announced: Vec::new(),
             shown: Vec::new(),
+            clipboard: None,
         };
         tester.heard(asked);
         // A program that never settles at its start is found at the first act.
@@ -268,14 +271,15 @@ where
 
     /// Takes what a step asked of the window: the keyboard goes where it was last asked, and
     /// what was said and brought into sight is kept for the case to read.
-    fn heard(&mut self, asked: Vec<Ask>) {
+    fn heard(&mut self, asked: Vec<Request>) {
         for ask in asked {
             match ask {
-                Ask::Focus(id) => {
+                Request::Focus(id) => {
                     self.keyboard = Keyboard::Asked { id, selected: true };
                 }
-                Ask::ScrollTo(id) => self.shown.push(format!("{id:?}")),
-                Ask::Announce(words) => self.announced.push(words),
+                Request::ScrollTo(id) => self.shown.push(format!("{id:?}")),
+                Request::Announce(words) => self.announced.push(words),
+                Request::Copy { text, .. } => self.clipboard = Some(text),
             }
         }
         // An ask is for the drawing that follows it: one the drawing gives to nothing is lost.
@@ -291,6 +295,12 @@ where
     /// program began.
     pub fn announced(&self) -> &[String] {
         &self.announced
+    }
+
+    /// What the program last put on the clipboard through [`copy`](crate::copy) or
+    /// [`copy_private`](crate::copy_private).
+    pub fn clipboard(&self) -> Option<&str> {
+        self.clipboard.as_deref()
     }
 
     /// What the program asked to be brought into sight through
@@ -361,8 +371,8 @@ where
     ///
     /// ```
     /// use pamba_windows::test::{Missed, Tester};
-    /// use pamba_windows::view::{Element as _, button, column, text, text_field};
-    /// use pamba_windows::{Performer, Program, Running, Sender, Window, focus};
+    /// use pamba_windows::view::{Element as _, button, column, text_field};
+    /// use pamba_windows::{Program, Request, Window, focus};
     ///
     /// #[derive(Default)]
     /// struct Till {
@@ -381,20 +391,16 @@ where
     /// #[derive(Debug, PartialEq, Eq, Hash)]
     /// struct Amount;
     ///
-    /// enum Effect {
-    ///     Focus,
-    /// }
-    ///
     /// impl Program for Till {
     ///     type Message = Message;
-    ///     type Effect = Effect;
+    ///     type Effect = Request;
     ///     type Subscription = !;
     ///
-    ///     fn update(&mut self, message: Message) -> Vec<Effect> {
+    ///     fn update(&mut self, message: Message) -> Vec<Request> {
     ///         match message {
     ///             Message::Pay => {
     ///                 self.paying = true;
-    ///                 return vec![Effect::Focus];
+    ///                 return vec![focus(Amount)];
     ///             }
     ///             Message::Amount(amount) => self.amount = amount,
     ///             Message::Take => {
@@ -403,20 +409,6 @@ where
     ///             }
     ///         }
     ///         Vec::new()
-    ///     }
-    /// }
-    ///
-    /// struct Windows;
-    ///
-    /// impl Performer<Till> for Windows {
-    ///     fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
-    ///         match effect {
-    ///             Effect::Focus => focus(Amount),
-    ///         }
-    ///     }
-    ///
-    ///     fn subscribe(&mut self, never: &!, _messages: Sender<Message>) -> Running {
-    ///         *never
     ///     }
     /// }
     ///
@@ -431,7 +423,7 @@ where
     ///     Window::new("Till", column((button("Pay").on_press(Message::Pay), paying)))
     /// }
     ///
-    /// let mut till = Tester::with(Till::default(), Vec::new(), Windows, view);
+    /// let mut till = Tester::new(Till::default(), view);
     /// // Typed before anything was pressed, the figure has nowhere to go.
     /// assert!(matches!(till.type_text("500"), Err(Missed::NoKeyboard { .. })));
     ///

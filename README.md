@@ -74,10 +74,35 @@ fn main() {
 | `view` | What stands in the window for a state: a value, made again after every step. Pamba changes on the screen only what differs. |
 
 Nothing in `update` names a window, a thread or a clock, so each rule of a program is tested by
-calling `update` and comparing what it returns. A side effect (save this, send that, put the
-keyboard there) is carried out by a `Performer` you write once, and whatever comes of it comes
-back as a message. Work that should stop when the state no longer wants it, such as a
-connection or a clock, is a subscription the state holds.
+calling `update` and comparing what it returns. What a program asks of its window is a value
+too: `focus(Field::Amount)` sends the keyboard to the view the drawing gave that id, and the
+window carries it out by itself.
+
+```rust
+impl Program for Till {
+    type Message = Message;
+    type Effect = Request;
+    type Subscription = !;
+
+    fn update(&mut self, message: Message) -> Vec<Request> {
+        match message {
+            // "Pay" opens the payment and sends the keyboard to its amount.
+            Message::Pay => {
+                self.paying = Some(String::new());
+                vec![focus(Field::Amount)]
+            }
+            // ...
+        }
+    }
+}
+
+assert_eq!(Till::default().update(Message::Pay), [focus(Field::Amount)]);
+```
+
+A side effect of your own (save this, send that) is a value of a type of yours, carried out by
+a function you give `app(..)`, and whatever comes of it comes back as a message. Work that
+should stop when the state no longer wants it, such as a connection or a clock, is a
+subscription the state holds.
 
 ## What stands in a window
 
@@ -110,7 +135,7 @@ system the program's rules build on:
 ```rust
 use pamba_windows::test::Tester;
 
-let mut till = Tester::with(Till::default(), Vec::new(), Windows, view);
+let mut till = Tester::new(Till::default(), view);
 till.press("Pay")?;
 till.type_text("500")?; // goes where the program sent the keyboard, or fails saying why
 till.enter()?;
