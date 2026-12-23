@@ -38,7 +38,10 @@ use std::rc::Rc;
 
 pub(crate) mod control;
 pub(crate) mod layout;
+mod motion;
 mod paint;
+mod path;
+pub(crate) mod shape;
 pub(crate) mod surface;
 pub(crate) mod text;
 
@@ -46,7 +49,10 @@ pub use control::{Button, ButtonStyle, TextField, button, text_field};
 pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
-pub use paint::{Color, Paint, ThemeColor};
+pub use motion::{Axis, Motion, Passage, Transform};
+pub use paint::{Color, Gradient, Paint, ThemeColor};
+pub use path::{Angle, Path, Sweep};
+pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use surface::{Surface, SurfaceView, card, surface};
 pub use text::{Text, TextStyle, Weight, text};
 
@@ -68,6 +74,7 @@ pub(crate) enum Kind<M> {
     Grid(Box<layout::GridSpec<M>>),
     Scroll(Box<layout::ScrollSpec<M>>),
     Spacer(layout::SpacerSpec),
+    Shape(Box<shape::ShapeSpec>),
     Surface(Box<surface::SurfaceSpec<M>>),
     /// A view of a part's own messages, each made a message of the whole's.
     Mapped(Box<dyn Mapped<M>>),
@@ -148,6 +155,7 @@ impl<M> Debug for View<M> {
             Kind::Grid(_) => "Grid",
             Kind::Scroll(_) => "Scroll",
             Kind::Spacer(_) => "Spacer",
+            Kind::Shape(_) => "Shape",
             Kind::Surface(_) => "Surface",
             Kind::Mapped(_) => "Mapped",
             #[cfg(windows)]
@@ -465,6 +473,9 @@ pub(crate) struct AttrSet<M> {
     pub(crate) heading: Option<u8>,
     pub(crate) live: Option<Live>,
     pub(crate) tooltip: Option<Box<str>>,
+    pub(crate) transform: Option<Transform>,
+    pub(crate) motion: Option<Motion>,
+    pub(crate) perspective: Option<f64>,
     pub(crate) messages: std::marker::PhantomData<fn() -> M>,
 }
 
@@ -492,6 +503,9 @@ impl<M> Default for AttrSet<M> {
             heading: None,
             live: None,
             tooltip: None,
+            transform: None,
+            motion: None,
+            perspective: None,
             messages: std::marker::PhantomData,
         }
     }
@@ -672,6 +686,31 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn tooltip(mut self, words: impl Into<Box<str>>) -> Self {
         self.attrs().set().tooltip = Some(words.into());
+        self
+    }
+
+    /// The view drawn moved, scaled and turned from where layout put it: see [`Transform`].
+    #[must_use]
+    fn transform(mut self, transform: Transform) -> Self {
+        self.attrs().set().transform = Some(transform);
+        self
+    }
+
+    /// What a drawing changes of the view is travelled to, and the view is seen to come and to
+    /// go: see [`Motion`].
+    #[must_use]
+    fn motion(mut self, motion: Motion) -> Self {
+        self.attrs().set().motion = Some(motion);
+        self
+    }
+
+    /// One perspective over everything inside the view, as seen by an eye `eye` effective pixels
+    /// in front of the screen: what is [nearer](Transform::nearer) is drawn larger, and what is
+    /// turned away from her narrows as it recedes. A nearer eye deepens it; 1,000 is a calm
+    /// depth for something the size of a card.
+    #[must_use]
+    fn perspective(mut self, eye: f64) -> Self {
+        self.attrs().set().perspective = Some(eye);
         self
     }
 }

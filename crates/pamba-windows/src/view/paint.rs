@@ -1,4 +1,7 @@
-//! What a thing is drawn in: a colour of the program's, or one of Windows' theme.
+//! What a thing is drawn in: a colour of the program's, one of Windows' theme, or colours that
+//! run into one another.
+
+use std::rc::Rc;
 
 /// A colour: red, green and blue, and how much of what is beneath shows through.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -102,6 +105,73 @@ pub enum ThemeColor {
     NeutralGround,
 }
 
+/// Colours that run into one another along a line across what they fill.
+///
+/// The line's ends are given as shares of the filled thing's own box: `(0.0, 0.0)` is its top
+/// left corner and `(1.0, 1.0)` its bottom right.
+///
+/// ```
+/// use pamba_windows::view::{Color, Gradient};
+///
+/// // From the top down: clear at the top, a tenth of black at the foot.
+/// let shade = Gradient::down([Color::TRANSPARENT, Color::rgba(0, 0, 0, 26)]);
+/// # let _ = shade;
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gradient {
+    pub(crate) from: (f64, f64),
+    pub(crate) to: (f64, f64),
+    pub(crate) stops: Rc<[(f64, Color)]>,
+}
+
+impl Gradient {
+    /// `colors` spaced evenly from left to right.
+    #[must_use]
+    pub fn across(colors: impl IntoIterator<Item = Color>) -> Self {
+        Self::along((0.0, 0.5), (1.0, 0.5), evenly(colors))
+    }
+
+    /// `colors` spaced evenly from the top down.
+    #[must_use]
+    pub fn down(colors: impl IntoIterator<Item = Color>) -> Self {
+        Self::along((0.5, 0.0), (0.5, 1.0), evenly(colors))
+    }
+
+    /// Each colour of `stops` at its share of the way along the line from `from` to `to`.
+    #[must_use]
+    pub fn along(
+        from: (f64, f64),
+        to: (f64, f64),
+        stops: impl IntoIterator<Item = (f64, Color)>,
+    ) -> Self {
+        Self {
+            from,
+            to,
+            stops: stops.into_iter().collect(),
+        }
+    }
+}
+
+fn evenly(colors: impl IntoIterator<Item = Color>) -> Vec<(f64, Color)> {
+    let colors: Vec<Color> = colors.into_iter().collect();
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a gradient holds a handful of colours"
+    )]
+    let last = colors.len().saturating_sub(1).max(1) as f64;
+    colors
+        .into_iter()
+        .enumerate()
+        .map(|(at, color)| {
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "a gradient holds a handful of colours"
+            )]
+            (at as f64 / last, color)
+        })
+        .collect()
+}
+
 /// What a thing is drawn in.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -111,6 +181,14 @@ pub enum Paint {
     Color(Color),
     /// A colour of Windows' theme.
     Theme(ThemeColor),
+    /// Colours that run into one another along a line. Words take the first of them.
+    Gradient(Gradient),
+}
+
+impl From<Gradient> for Paint {
+    fn from(gradient: Gradient) -> Self {
+        Self::Gradient(gradient)
+    }
 }
 
 impl From<Color> for Paint {

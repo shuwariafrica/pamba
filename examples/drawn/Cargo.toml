@@ -1,0 +1,18 @@
+[package]
+name = "drawn"
+description = "Shapes, paints, a view turned and stood in depth, and movement between two drawings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true
