@@ -9,6 +9,8 @@ mod component;
 mod declaration;
 mod flow;
 mod generated;
+// Pamba's addition: the elements made, by the automation identifier each declaration gives.
+mod identified;
 mod ir;
 mod landmark;
 mod lists;
@@ -49,6 +51,7 @@ pub use component::*;
 pub use declaration::*;
 pub use flow::compose_flow_with;
 use generated::*;
+pub use identified::identified;
 use ir::*;
 pub use landmark::compose_landmark_with;
 pub use lists::compose_lists_with;

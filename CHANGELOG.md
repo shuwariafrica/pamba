@@ -28,6 +28,10 @@ so. -->
   `wide_to_content` and what is `wheeled` stand from the first drawing that holds them, also inside
   a `ScrollViewer` or any control that takes its content in as it is laid out. There they stood only
   once a later drawing changed them.
+- A page of many `act_row`s opens faster, and no longer slows every later change in its window. Each
+  row searched the whole window as it was drawn and each time anything was laid out. With 200 rows
+  on one processor, the page now opens in about 2.5 seconds instead of 11, and a change elsewhere in
+  the window shows in about 40 milliseconds instead of 4 to 5 seconds.
 
 API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.15, https://docs.rs/pamba/0.5.0-alpha.15,
 https://docs.rs/pamba-host/0.5.0-alpha.15 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.15.

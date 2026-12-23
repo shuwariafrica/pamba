@@ -48,6 +48,10 @@ it is drawn.
   whose message still waits behind others, is left as the control holds it by every drawing made
   before the program is handed that message. The release wrote the program's older value over it.
   `src/reconcile/plan.rs`, `feedback.rs` and `runtime.rs` and `src/component/mod.rs` call it.
+- `src/identified.rs` is added: `identified`, by which the layer reaches an element by the automation
+  identifier its declaration gives. `src/lib.rs` declares it, and `src/native/winui/objects.rs`
+  records each identifier given and each element released. `src/reconcile/mod.rs` opens an object id's
+  fields to the crate, for its tests.
 - `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
   element reference names can take the keyboard as declared. `src/lib.rs` declares it.
 - `Flyout` tells its program it opened and closed: `src/declaration.rs` declares
