@@ -167,7 +167,8 @@ pub(crate) fn carry_waits() -> bool {
     CARRY_WAITS.with_borrow(|waits| !waits.is_empty())
 }
 
-fn within(element: &DependencyObject, part: &DependencyObject) -> bool {
+/// Whether `element` is `part` or stands inside it in a window's tree.
+pub(super) fn within(element: &DependencyObject, part: &DependencyObject) -> bool {
     let mut at = Some(element.clone());
     while let Some(element) = at {
         if element == *part {
