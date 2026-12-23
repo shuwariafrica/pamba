@@ -524,6 +524,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
                 .content(view_of(area.content, lowering));
             placed(id, scrolled.into())
         }
+        Kind::List(rows) => list_of(*rows, id, lowering),
         Kind::Spacer(_) => placed(id, Border::new().into()),
         Kind::Surface(spec) => {
             lift = spec.surface.depth;
@@ -988,6 +989,72 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
         .row_spacing(grid.spacing.1)
         .keyed_children(children);
     padded(made, grid.padding)
+}
+
+/// Rows built only as Windows shows them: Windows' own list, which keeps its keys, its choosing
+/// and its mark of the keyboard.
+fn list_of<M: 'static>(
+    list: crate::view::list::ListSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    use windows_reactor::{ListView, ListViewSelectionMode, VirtualSource};
+    let (row, rows) = (list.row, lowering.clone());
+    // A row is known by its place, so the rows in sight are drawn anew at each drawing and no
+    // row's key is asked for but when the list's length changes.
+    let source = VirtualSource::new(
+        0,
+        list.len,
+        |at| at as u64,
+        move |at| {
+            let built = row(at);
+            // A row is called by its words, as a screen reader says it on coming to it.
+            let named = built.attrs.get().is_some_and(|said| said.name.is_some());
+            let mut words = String::new();
+            if !named {
+                crate::outline::words_of(&built, &mut words);
+            }
+            let drawn = view(built, &rows);
+            if words.is_empty() {
+                drawn
+            } else {
+                drawn.common(|row| row.automation_name(words))
+            }
+        },
+    );
+    let mut made = ListView::new().virtual_source(source);
+    made = match (&list.selection, &list.press) {
+        (Some(_), _) => made.selection_mode(ListViewSelectionMode::Extended),
+        (None, _) => made.selection_mode(ListViewSelectionMode::None),
+    };
+    if let Some(press) = list.press {
+        let pressed = Rc::clone(&lowering.pressed);
+        made = made.on_item_invoked(Callback::new(
+            move |row: windows_reactor::ItemInvokedInfo| pressed(press(row.index)),
+        ));
+    }
+    let made = match id {
+        Some(id) => crate::windows::arrive::place(id, made).into(),
+        None => made.into(),
+    };
+    let Some(chosen) = list.selection else {
+        return made;
+    };
+    let did = Rc::clone(&lowering.did);
+    let select = list.select.map(|select| -> crate::windows::list::Selected {
+        let did = Rc::clone(&did);
+        Rc::new(move |chosen| did(select(chosen)))
+    });
+    let pressed = Rc::clone(&lowering.pressed);
+    let open = list
+        .open
+        .map(|open| -> crate::windows::list::AtRow { Rc::new(move |at| pressed(open(at))) });
+    made.setting(crate::windows::list::Listed {
+        chosen,
+        select,
+        open,
+        copy: list.copy,
+    })
 }
 
 /// Things placed by measure: a panel of the crate's own, given where each child stands in the

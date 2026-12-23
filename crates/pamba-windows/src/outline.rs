@@ -34,6 +34,10 @@ pub enum Role {
     Notice,
     /// A part that opens beneath its heading.
     Expander,
+    /// Rows, as many as there are.
+    List,
+    /// One row of a list.
+    Row,
     /// Things that belong together under one name.
     Group,
     /// Something drawn that tells what its name says: a shape, a chart, a picture.
@@ -55,6 +59,8 @@ impl Role {
             Self::Progress => "progress",
             Self::Notice => "notice",
             Self::Expander => "expander",
+            Self::List => "list",
+            Self::Row => "row",
             Self::Group => "group",
             Self::Picture => "picture",
         }
@@ -91,6 +97,14 @@ pub struct Thing<M> {
     submit: Option<Sent<(), M>>,
     choose: Option<Sent<usize, M>>,
     slide: Option<Sent<f64, M>>,
+    /// How many rows it has, where it is a list.
+    pub rows: Option<usize>,
+    /// Which of its rows stand chosen, where it is a list she chooses from.
+    pub chosen: Option<crate::view::Selection>,
+    press_row: Option<Sent<usize, M>>,
+    select: Option<Sent<crate::view::Selection, M>>,
+    open: Option<Sent<usize, M>>,
+    copy: Option<Rc<dyn Fn(usize) -> String>>,
     /// What each act of `menu` sends, in the same order; none for one that cannot be taken now.
     acts: Vec<Option<Sent<(), M>>>,
 }
@@ -158,6 +172,46 @@ impl<M> Thing<M> {
             .map(|slide| slide(value))
     }
 
+    /// The message a press of its row at `at` sends, where it is a list whose rows are pressed
+    /// and it has such a row.
+    #[must_use]
+    pub fn press_row(&self, at: usize) -> Option<M> {
+        self.press_row
+            .as_ref()
+            .filter(|_| self.rows.is_some_and(|rows| at < rows))
+            .map(|press| press(at))
+    }
+
+    /// The message it sends where she chooses the rows of `chosen` and no others, where it is a
+    /// list she chooses from.
+    #[must_use]
+    pub fn select(&self, chosen: &crate::view::Selection) -> Option<M> {
+        let rows = self.rows?;
+        self.select
+            .as_ref()
+            .map(|select| select(chosen.within(rows)))
+    }
+
+    /// The message it sends where she opens its first chosen row, by Enter or a double press.
+    #[must_use]
+    pub fn open(&self) -> Option<M> {
+        let first = self.chosen.as_ref()?.first()?;
+        self.open.as_ref().map(|open| open(first))
+    }
+
+    /// What Ctrl+C copies from it: the lines of its chosen rows, where it gives lines.
+    #[must_use]
+    pub fn copied(&self) -> Option<String> {
+        let (copy, chosen) = (self.copy.as_ref()?, self.chosen.as_ref()?);
+        Some(
+            chosen
+                .iter()
+                .map(|at| copy(at))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+
     /// The message the act of its menu called `act` sends, where the menu offers it now.
     #[must_use]
     pub fn take(&self, act: &str) -> Option<M> {
@@ -190,6 +244,7 @@ impl<M> Thing<M> {
                 | Role::Choice
                 | Role::Slider
                 | Role::Expander
+                | Role::List
         ) && (self.enabled || self.change.is_some())
     }
 
@@ -205,6 +260,7 @@ impl<M> Thing<M> {
                 | Role::Choice
                 | Role::Slider
                 | Role::Expander
+                | Role::List
         )
     }
 
@@ -452,6 +508,15 @@ impl<M> fmt::Display for Outline<M> {
             if thing.slide.is_some() {
                 acts.push("slide".to_owned());
             }
+            if thing.press_row.is_some() {
+                acts.push("press a row".to_owned());
+            }
+            if thing.select.is_some() {
+                acts.push("choose rows".to_owned());
+            }
+            if thing.open.is_some() {
+                acts.push("open".to_owned());
+            }
             if !thing.enabled {
                 write!(formatter, " (not available)")?;
             } else if !acts.is_empty() {
@@ -500,6 +565,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Slider(_)
         | Kind::Progress(_)
         | Kind::Icon(_)
+        | Kind::List(_)
         | Kind::Divider => {}
         Kind::Toggle(toggle) => add(&toggle.words),
         Kind::Notice(notice) => {
@@ -562,6 +628,12 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         submit: None,
         choose: None,
         slide: None,
+        rows: None,
+        chosen: None,
+        press_row: None,
+        select: None,
+        open: None,
+        copy: None,
         acts: menu.iter().map(|(_, press)| press.clone()).collect(),
     };
     // A container a program names is a group a screen reader says; one it does not is only its
@@ -728,6 +800,55 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
             let at = group(each);
             walk(&scroll.content, &at, each);
         }
+        Kind::List(list) => {
+            let mut met = thing(Role::List, name.unwrap_or_default().to_owned());
+            met.value = Some(format!("{} rows", list.len));
+            met.rows = Some(list.len);
+            met.chosen.clone_from(&list.selection);
+            met.press_row = list
+                .press
+                .clone()
+                .map(|press| -> Sent<usize, M> { Rc::new(move |at| press(at)) });
+            met.select = list
+                .select
+                .clone()
+                .map(|select| -> Sent<crate::view::Selection, M> {
+                    Rc::new(move |chosen| select(chosen))
+                });
+            met.open = list
+                .open
+                .clone()
+                .map(|open| -> Sent<usize, M> { Rc::new(move |at| open(at)) });
+            met.copy.clone_from(&list.copy);
+            each(met);
+            // A person meets the rows in sight, and an outline the first of them.
+            for row in 0..list.len.min(ROWS_READ) {
+                let built = (list.row)(row);
+                let mut said = String::new();
+                words(&built, &mut said);
+                let mut met = thing(Role::Row, said);
+                met.depth = depth + 1;
+                met.id = None;
+                met.menu = Vec::new();
+                met.acts = Vec::new();
+                met.value = list
+                    .selection
+                    .as_ref()
+                    .filter(|chosen| chosen.contains(row))
+                    .map(|_| "chosen".to_owned());
+                met.press = list
+                    .press
+                    .clone()
+                    .map(|press| -> Sent<(), M> { Rc::new(move |()| press(row)) });
+                each(met);
+                let within = At {
+                    depth: depth + 2,
+                    within: at.within.clone(),
+                };
+                // What stands inside the row is met after it, apart from its plain words.
+                walk_inside(&built, &within, each);
+            }
+        }
         Kind::Surface(surface) => {
             let at = group(each);
             walk(&surface.content, &at, each);
@@ -739,6 +860,19 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         #[cfg(windows)]
         Kind::Old(_) => {}
     }
+}
+
+/// How many rows of a list an outline reads: a person meets the rows in sight.
+pub const ROWS_READ: usize = 40;
+
+/// What stands inside a row that is more than words: each control, which a person reaches
+/// inside the row.
+fn walk_inside<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M>)) {
+    walk(view, at, &mut |thing| {
+        if !matches!(thing.role, Role::Text | Role::Heading(_)) {
+            each(thing);
+        }
+    });
 }
 
 /// What a menu offers, each act by its words with what it sends, an act inside another's list
@@ -842,6 +976,12 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         submit: through(thing.submit, wrap),
         choose: through(thing.choose, wrap),
         slide: through(thing.slide, wrap),
+        rows: thing.rows,
+        chosen: thing.chosen,
+        press_row: through(thing.press_row, wrap),
+        select: through(thing.select, wrap),
+        open: through(thing.open, wrap),
+        copy: thing.copy,
         acts: thing
             .acts
             .into_iter()

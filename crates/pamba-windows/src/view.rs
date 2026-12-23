@@ -39,6 +39,7 @@ use std::rc::Rc;
 pub(crate) mod control;
 pub(crate) mod input;
 pub(crate) mod layout;
+pub(crate) mod list;
 pub(crate) mod menu;
 mod motion;
 mod paint;
@@ -56,6 +57,7 @@ pub use input::{Choice, Slider, Toggle, checkbox, choice, picker, slider, switch
 pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
+pub use list::{List, Selection, list};
 pub use menu::Menu;
 pub use motion::{Axis, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
@@ -94,6 +96,7 @@ pub(crate) enum Kind<M> {
     Layers(Vec<View<M>>),
     Grid(Box<layout::GridSpec<M>>),
     Scroll(Box<layout::ScrollSpec<M>>),
+    List(Box<list::ListSpec<M>>),
     Spacer(layout::SpacerSpec),
     Plan(Box<plan::PlanSpec<M>>),
     Shape(Box<shape::ShapeSpec>),
@@ -184,6 +187,7 @@ impl<M> Debug for View<M> {
             Kind::Layers(_) => "Layers",
             Kind::Grid(_) => "Grid",
             Kind::Scroll(_) => "Scroll",
+            Kind::List(_) => "List",
             Kind::Spacer(_) => "Spacer",
             Kind::Plan(_) => "Plan",
             Kind::Shape(_) => "Shape",

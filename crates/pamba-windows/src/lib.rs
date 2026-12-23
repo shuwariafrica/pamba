@@ -47,7 +47,7 @@ pub mod old {
 
 pub use app::{App, Fault, app, run};
 pub use ask::{announce, focus, scroll_to};
-pub use outline::{Outline, Problem, Role, Thing};
+pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
 pub use pamba::{
     Dispatcher, Loop, Manual, Performer, Program, ROOM, Running, Sender, Turn, Unsent, Unsettled,
 };

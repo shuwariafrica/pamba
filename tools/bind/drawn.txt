@@ -132,3 +132,7 @@ Microsoft.UI.Xaml.UIElement::{add_DoubleTapped, remove_DoubleTapped}
 Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
 Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs::{put_Handled}
 Windows.Foundation.Collections.IVectorView
+
+// Whether Ctrl is held as a key goes down in a list, for Ctrl+C.
+Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
+Windows.UI.Core.CoreVirtualKeyStates
