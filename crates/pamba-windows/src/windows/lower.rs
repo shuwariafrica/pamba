@@ -352,7 +352,13 @@ pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine 
 /// `view` as the engine draws it, stood by its parent as `stood` says.
 fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Engine {
     let View { attrs, kind } = view;
-    let attrs = attrs.0;
+    let mut attrs = attrs.0;
+    // A field stands inside other elements, and only the field itself is what a screen reader
+    // calls by them.
+    let (name, description) = match (&kind, attrs.as_deref_mut()) {
+        (Kind::TextField(_), Some(said)) => (said.name.take(), said.description.take()),
+        _ => (None, None),
+    };
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
     let mut lift = 0.0;
@@ -364,7 +370,13 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             let named = said.is_some_and(|said| said.name.is_some());
             pressed(*button, named, id, lowering)
         }
-        Kind::TextField(field) => text_field(*field, id, lowering),
+        Kind::TextField(field) => {
+            let called = Called {
+                name: name.or_else(|| field.label.clone()),
+                more: more_of(field.error.as_deref(), description.as_deref()),
+            };
+            text_field(*field, &called, id, lowering)
+        }
         Kind::Line(line) => placed(id, line_of(*line, lowering)),
         Kind::Layers(layers) => {
             let mut given = HashSet::new();
@@ -444,7 +456,8 @@ fn pressed<M: 'static>(
     id: Option<crate::view::Id>,
     lowering: &Lowering<M>,
 ) -> Engine {
-    let words = worded(&button.content).map(Box::<str>::from);
+    let mut words = String::new();
+    crate::outline::words_of(&button.content, &mut words);
     let content = view_of(button.content, lowering);
     let mut control = windows_reactor::Button::new().content(content);
     control = match button.style {
@@ -452,8 +465,8 @@ fn pressed<M: 'static>(
         crate::view::ButtonStyle::Accent => control.style(windows_reactor::ButtonStyle::Accent),
         crate::view::ButtonStyle::Subtle => control.style(windows_reactor::ButtonStyle::Subtle),
     };
-    // A press whose words are drawn as a view of their own is still called by them.
-    if let (Some(words), false) = (words, named) {
+    // A press whose words are drawn as views of their own is still called by them.
+    if !named && !words.is_empty() {
         control = control.automation_name(words);
     }
     control = match button.press {
@@ -481,13 +494,19 @@ fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
             Kind::Spacer(spacer) => Some(spacer.length),
             _ => None,
         };
-        tracks.push(match (fixed, grows) {
+        // What is not drawn takes no track, whose spacing would be room left for it.
+        let drawn = !matches!(child.kind, Kind::Empty)
+            && !child.attrs.get().is_some_and(|said| said.hidden);
+        let track = match (fixed, grows) {
             (Some(Some(length)), _) => GridLength::Pixel(length),
             (Some(None), grows) => GridLength::Star(grows.unwrap_or(1.0)),
             (None, Some(share)) => GridLength::Star(share),
             (None, None) => GridLength::Auto,
-        });
-        let index = i32::try_from(at).unwrap_or(i32::MAX);
+        };
+        if drawn {
+            tracks.push(track);
+        }
+        let index = i32::try_from(tracks.len().saturating_sub(1)).unwrap_or(i32::MAX);
         let key = keyed(key_of(&child), at, &mut given);
         let stood = if line.down {
             Stood {
@@ -624,17 +643,24 @@ fn placed(id: Option<crate::view::Id>, made: Engine) -> Engine {
     }
 }
 
-/// The words `view` shows, where it is words alone.
-fn worded<M>(view: &View<M>) -> Option<&str> {
-    match &view.kind {
-        Kind::Text(text) => Some(&text.words),
-        _ => None,
+/// What a screen reader calls a control, and what it says more of it.
+struct Called {
+    name: Option<Box<str>>,
+    more: Option<Box<str>>,
+}
+
+/// What a screen reader says more of a field: what is wrong in it, then what the program says.
+fn more_of(wrong: Option<&str>, description: Option<&str>) -> Option<Box<str>> {
+    match (wrong, description) {
+        (Some(wrong), Some(description)) => Some(format!("{wrong} {description}").into()),
+        (wrong, description) => wrong.or(description).map(Box::from),
     }
 }
 
 /// A field she types in.
 fn text_field<M: 'static>(
     field: crate::view::control::TextFieldSpec<M>,
+    called: &Called,
     id: Option<crate::view::Id>,
     lowering: &Lowering<M>,
 ) -> Engine {
@@ -647,13 +673,16 @@ fn text_field<M: 'static>(
     let made: Engine = if field.secret {
         let mut control = PasswordBox::new().password(&*field.value);
         if let Some(label) = label {
-            control = control.header(label).automation_name(label);
+            control = control.header(label);
         }
         if let Some(words) = &field.placeholder {
             control = control.placeholder_text(words);
         }
-        if let Some(wrong) = wrong {
-            control = control.automation_help_text(wrong);
+        if let Some(name) = &called.name {
+            control = control.automation_name(name);
+        }
+        if let Some(more) = &called.more {
+            control = control.automation_help_text(more);
         }
         if let Some(changed) = changed {
             control = control.on_password_changed(changed);
@@ -672,13 +701,16 @@ fn text_field<M: 'static>(
                 .text_wrapping(TextWrapping::Wrap);
         }
         if let Some(label) = label {
-            control = control.header(label).automation_name(label);
+            control = control.header(label);
         }
         if let Some(words) = &field.placeholder {
             control = control.placeholder_text(words);
         }
-        if let Some(wrong) = wrong {
-            control = control.automation_help_text(wrong);
+        if let Some(name) = &called.name {
+            control = control.automation_name(name);
+        }
+        if let Some(more) = &called.more {
+            control = control.automation_help_text(more);
         }
         if let Some(changed) = changed {
             control = control.on_text_changed(changed);
@@ -733,4 +765,38 @@ fn text_field<M: 'static>(
         .row_spacing(4.0)
         .keyed_children(parts)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use windows_reactor::nameless;
+
+    use super::{Lowering, view};
+    use crate::Outline;
+    use crate::view::{Element as _, View, button, column, row, text, text_field};
+
+    fn drawn(given: View<()>) -> windows_reactor::View {
+        view(given, &Lowering::new(Rc::new(|()| ()), Rc::new(|()| ())))
+    }
+
+    #[test]
+    fn a_control_the_outline_calls_by_a_name_is_called_so_by_a_screen_reader() {
+        let named = || -> [View<()>; 5] {
+            [
+                text_field("").name("Search").into(),
+                text_field("").secret().name("Password").into(),
+                text_field("").label("Name").into(),
+                button(row((text("Save"), text("Ctrl+S"))))
+                    .on_press(())
+                    .into(),
+                button(column(())).on_press(()).name("More").into(),
+            ]
+        };
+        for (given, again) in named().into_iter().zip(named()) {
+            assert_eq!(Outline::of_view(&given).problems(), []);
+            assert_eq!(nameless(&drawn(again)), []);
+        }
+    }
 }
