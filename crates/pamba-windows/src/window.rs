@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::view::{SendsOf, View};
+use crate::view::{Sends, SendsOf, Shortcut, View};
 
 /// What Windows draws behind a window's content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -75,6 +75,8 @@ pub struct Window<M> {
     pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
     pub(crate) active: Option<SendsOf<bool, M>>,
     pub(crate) waiting: Option<(u32, Box<str>)>,
+    pub(crate) shortcuts: Vec<(Shortcut, Sends<M>)>,
+    pub(crate) bar: Option<(View<M>, View<M>)>,
 }
 
 impl<M> Window<M> {
@@ -92,6 +94,8 @@ impl<M> Window<M> {
             sized: None,
             active: None,
             waiting: None,
+            shortcuts: Vec::new(),
+            bar: None,
         }
     }
 
@@ -142,6 +146,45 @@ impl<M> Window<M> {
     /// leaves it for another: what `message` makes of whether it is the window she works in.
     pub fn on_active(mut self, message: impl Fn(bool) -> M + 'static) -> Self {
         self.active = Some(Rc::new(message));
+        self
+    }
+
+    /// A key the window answers wherever the keyboard stands in it, before whatever holds the
+    /// keyboard hears it: what the program is sent when she strikes `shortcut`. A key that
+    /// types, with neither Ctrl nor Alt, is hers to type and is not taken.
+    ///
+    /// ```
+    /// use pamba_windows::Window;
+    /// use pamba_windows::view::Shortcut;
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Find,
+    ///     Close,
+    /// }
+    ///
+    /// let window: Window<Message> = Window::new("Day", "")
+    ///     .shortcut(Shortcut::ctrl('K'), Message::Find)
+    ///     .shortcut(Shortcut::ctrl('W'), Message::Close);
+    /// # drop(window);
+    /// ```
+    pub fn shortcut(mut self, shortcut: Shortcut, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        if shortcut.taken() {
+            self.shortcuts
+                .push((shortcut, Rc::new(move || message.clone())));
+        }
+        self
+    }
+
+    /// What stands in the window's title bar beside its name: `middle` in its middle, as a box
+    /// that finds, and `end` before Windows' own marks, as who is signed in. She still moves the
+    /// window by the bar's free room.
+    pub fn title_bar(mut self, middle: impl Into<View<M>>, end: impl Into<View<M>>) -> Self {
+        self.bar = Some((middle.into(), end.into()));
         self
     }
 

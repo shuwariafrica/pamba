@@ -345,3 +345,49 @@ impl<M> Expander<M> {
         self
     }
 }
+
+/// What a [`Picture`] holds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct PictureSpec {
+    pub(crate) bytes: std::sync::Arc<[u8]>,
+    pub(crate) words: Box<str>,
+}
+
+/// A picture from bytes, as [`picture`] gives it.
+#[must_use = "a view is drawn only where it is given to a window or to another view"]
+pub struct Picture<M> {
+    attrs: Attrs<M>,
+    spec: PictureSpec,
+}
+
+impl<M> super::Element<M> for Picture<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.attrs
+    }
+}
+
+impl<M> From<Picture<M>> for View<M> {
+    fn from(picture: Picture<M>) -> Self {
+        Self {
+            attrs: picture.attrs,
+            kind: Kind::Picture(Box::new(picture.spec)),
+        }
+    }
+}
+
+/// The picture `bytes` hold: a PNG, a JPEG or a WebP, as they came, called `words` by a screen
+/// reader, which say what the picture shows.
+///
+/// The bytes may have come from outside the program. They are read by decoders that hold no
+/// unsafe code, in a child of the program that can reach nothing and is ended where it takes
+/// too long or too much, so a picture made to do harm does none to the program. One that cannot
+/// be read is drawn as its words.
+pub fn picture<M>(bytes: std::sync::Arc<[u8]>, words: impl Into<Box<str>>) -> Picture<M> {
+    Picture {
+        attrs: Attrs::default(),
+        spec: PictureSpec {
+            bytes,
+            words: words.into(),
+        },
+    }
+}

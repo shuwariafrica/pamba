@@ -616,6 +616,23 @@ where
         self.outline().find(name).and_then(Thing::copied)
     }
 
+    /// Strikes a key the window answers wherever the keyboard stands in it.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unable`] where the window does not answer `shortcut`, and
+    /// [`Missed::Unsettled`].
+    pub fn strike(&mut self, shortcut: crate::view::Shortcut) -> Result<(), Missed> {
+        let outline = self.outline();
+        let sent = outline.strike(shortcut).ok_or_else(|| Missed::Unable {
+            name: shortcut.to_string(),
+            stands: outline.to_string(),
+        })?;
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
     /// Presses Enter in the field called `name`.
     ///
     /// # Errors

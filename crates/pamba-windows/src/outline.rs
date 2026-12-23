@@ -366,6 +366,7 @@ impl fmt::Display for Problem {
 pub struct Outline<M> {
     title: String,
     things: Vec<Thing<M>>,
+    shortcuts: Vec<(crate::view::Shortcut, crate::view::Sends<M>)>,
 }
 
 impl<M> Outline<M> {
@@ -375,9 +376,24 @@ impl<M> Outline<M> {
     where
         M: 'static,
     {
-        let mut outline = Self::of_view(&window.content);
-        outline.title = window.title.to_string();
-        outline
+        let mut things = Vec::new();
+        // What stands in the title bar is met first.
+        if let Some((middle, end)) = &window.bar {
+            walk(middle, &At::default(), &mut |thing| things.push(thing));
+            walk(end, &At::default(), &mut |thing| things.push(thing));
+        }
+        walk(&window.content, &At::default(), &mut |thing| {
+            things.push(thing);
+        });
+        Self {
+            title: window.title.to_string(),
+            things,
+            shortcuts: window
+                .shortcuts
+                .iter()
+                .map(|(shortcut, sends)| (*shortcut, Rc::clone(sends)))
+                .collect(),
+        }
     }
 
     /// The outline of one view, as it would stand in a window with no title.
@@ -391,6 +407,7 @@ impl<M> Outline<M> {
         Self {
             title: String::new(),
             things,
+            shortcuts: Vec::new(),
         }
     }
 
@@ -398,6 +415,20 @@ impl<M> Outline<M> {
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// The keys the window answers wherever the keyboard stands in it.
+    pub fn shortcuts(&self) -> impl Iterator<Item = crate::view::Shortcut> + '_ {
+        self.shortcuts.iter().map(|(shortcut, _)| *shortcut)
+    }
+
+    /// The message the window sends where she strikes `shortcut`, where it answers that key.
+    #[must_use]
+    pub fn strike(&self, shortcut: crate::view::Shortcut) -> Option<M> {
+        self.shortcuts
+            .iter()
+            .find(|(held, _)| *held == shortcut)
+            .map(|(_, sends)| sends())
     }
 
     /// Each thing in the window, in the order it is read.
@@ -483,6 +514,9 @@ impl<M> Outline<M> {
 impl<M> fmt::Display for Outline<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(formatter, "window {:?}", self.title)?;
+        for (shortcut, _) in &self.shortcuts {
+            writeln!(formatter, "  key {shortcut}")?;
+        }
         for thing in &self.things {
             write!(formatter, "{:width$}", "", width = 2 + 2 * thing.depth)?;
             match thing.role {
@@ -566,6 +600,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Progress(_)
         | Kind::Icon(_)
         | Kind::List(_)
+        | Kind::Picture(_)
         | Kind::Divider => {}
         Kind::Toggle(toggle) => add(&toggle.words),
         Kind::Notice(notice) => {
@@ -684,6 +719,12 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         }
         Kind::TextField(field) => {
             each(typed_in(field, name, thing(Role::TextField, String::new())));
+        }
+        Kind::Picture(picture) => {
+            each(thing(
+                Role::Picture,
+                name.unwrap_or(&picture.words).to_owned(),
+            ));
         }
         Kind::Icon(_) | Kind::Divider => {
             // A sign is met only where the program names what it says.
