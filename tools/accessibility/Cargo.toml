@@ -1,0 +1,21 @@
+[package]
+name = "accessibility"
+description = "Holds what an outline says of each kind of view against what a screen reader reads of it on Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-core.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true
