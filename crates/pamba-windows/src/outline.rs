@@ -55,6 +55,8 @@ pub struct Thing<'a, M> {
     pub id: Option<Id>,
     /// How many named groups it stands inside.
     pub depth: usize,
+    /// The ids of what it stands inside, the nearest first.
+    within: Option<Rc<Within>>,
     press: Option<Sent<'a, (), M>>,
     change: Option<Sent<'a, String, M>>,
     submit: Option<Sent<'a, (), M>>,
@@ -62,6 +64,19 @@ pub struct Thing<'a, M> {
 
 /// What an act on a thing sends.
 type Sent<'a, T, M> = Rc<dyn Fn(T) -> M + 'a>;
+
+/// The id of something a thing stands inside, and what that stands inside.
+pub(crate) struct Within {
+    id: Id,
+    outer: Option<Rc<Self>>,
+}
+
+/// Where in a window a walk has come to.
+#[derive(Clone, Default)]
+pub(crate) struct At {
+    depth: usize,
+    within: Option<Rc<Within>>,
+}
 
 impl<M> Thing<'_, M> {
     /// The message a press of it sends, where it can be pressed now.
@@ -101,6 +116,25 @@ impl<M> Thing<'_, M> {
     #[must_use]
     pub fn is<T: std::hash::Hash + Eq + fmt::Debug + 'static>(&self, id: &T) -> bool {
         self.id.as_ref().is_some_and(|own| own.is(id))
+    }
+
+    /// Whether the keyboard can stand on it: something she presses or types in.
+    #[must_use]
+    pub const fn takes_keyboard(&self) -> bool {
+        matches!(self.role, Role::Button | Role::TextField)
+            && (self.enabled || self.change.is_some())
+    }
+
+    /// Whether it stands inside what the program calls `id`.
+    fn inside(&self, id: &Id) -> bool {
+        let mut at = self.within.as_ref();
+        while let Some(within) = at {
+            if within.id == *id {
+                return true;
+            }
+            at = within.outer.as_ref();
+        }
+        false
     }
 }
 
@@ -208,7 +242,7 @@ impl<'a, M: 'a> Outline<'a, M> {
     #[must_use]
     pub fn of_view(view: &'a View<M>) -> Self {
         let mut things = Vec::new();
-        walk(view, 0, &mut |thing| things.push(thing));
+        walk(view, &At::default(), &mut |thing| things.push(thing));
         Self { title: "", things }
     }
 
@@ -241,6 +275,16 @@ impl<'a, M: 'a> Outline<'a, M> {
         id: &T,
     ) -> Option<&Thing<'a, M>> {
         self.things.iter().find(|thing| thing.is(id))
+    }
+
+    /// Where the keyboard goes when it is asked to `id`: the thing called so where it takes the
+    /// keyboard, and else the first thing inside what is called so that does.
+    #[must_use]
+    pub fn keyboard_at(&self, id: &Id) -> Option<&Thing<'a, M>> {
+        let takes = || self.things.iter().filter(|thing| thing.takes_keyboard());
+        takes()
+            .find(|thing| thing.id.as_ref() == Some(id))
+            .or_else(|| takes().find(|thing| thing.inside(id)))
     }
 
     /// Whether any words in the window contain `words`.
@@ -356,13 +400,14 @@ pub(crate) fn words_of<M>(view: &View<M>, into: &mut String) {
 }
 
 /// Each thing a person meets in `view`, in the order read, given to `each`.
-pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, depth: usize, each: &mut dyn FnMut(Thing<'a, M>)) {
+pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(Thing<'a, M>)) {
     let said: Option<&AttrSet<M>> = view.attrs.get();
     if said.is_some_and(|said| said.hidden) {
         return;
     }
     let name = said.and_then(|said| said.name.as_deref());
     let id = said.and_then(|said| said.id.clone());
+    let depth = at.depth;
     let thing = |role: Role, name: String| Thing {
         role,
         name,
@@ -371,19 +416,30 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, depth: usize, each: &mut dyn Fn
         enabled: true,
         id: id.clone(),
         depth,
+        within: at.within.clone(),
         press: None,
         change: None,
         submit: None,
     };
     // A container a program names is a group a screen reader says; one it does not is only its
-    // children.
-    let group = |each: &mut dyn FnMut(Thing<'a, M>)| -> usize {
-        match name {
+    // children. What it holds stands inside it, by its id where it has one.
+    let group = |each: &mut dyn FnMut(Thing<'a, M>)| -> At {
+        let depth = match name {
             Some(name) => {
                 each(thing(Role::Group, name.to_owned()));
                 depth + 1
             }
             None => depth,
+        };
+        At {
+            depth,
+            within: match &id {
+                Some(id) => Some(Rc::new(Within {
+                    id: id.clone(),
+                    outer: at.within.clone(),
+                })),
+                None => at.within.clone(),
+            },
         }
     };
     match &view.kind {
@@ -408,40 +464,40 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, depth: usize, each: &mut dyn Fn
             each(typed_in(field, name, thing(Role::TextField, String::new())));
         }
         Kind::Line(line) => {
-            let depth = group(each);
+            let at = group(each);
             for child in &line.children {
-                walk(child, depth, each);
+                walk(child, &at, each);
             }
         }
         Kind::Layers(children) => {
-            let depth = group(each);
+            let at = group(each);
             for child in children {
-                walk(child, depth, each);
+                walk(child, &at, each);
             }
         }
         Kind::Grid(grid) => {
-            let depth = group(each);
+            let at = group(each);
             for child in &grid.children {
-                walk(child, depth, each);
+                walk(child, &at, each);
             }
         }
         Kind::Plan(plan) => {
-            let depth = group(each);
+            let at = group(each);
             for child in &plan.children {
-                walk(child, depth, each);
+                walk(child, &at, each);
             }
         }
         Kind::Scroll(scroll) => {
-            let depth = group(each);
-            walk(&scroll.content, depth, each);
+            let at = group(each);
+            walk(&scroll.content, &at, each);
         }
         Kind::Surface(surface) => {
-            let depth = group(each);
-            walk(&surface.content, depth, each);
+            let at = group(each);
+            walk(&surface.content, &at, each);
         }
         Kind::Mapped(mapped) => {
-            let depth = group(each);
-            mapped.walk(depth, each);
+            let at = group(each);
+            mapped.walk(&at, each);
         }
         #[cfg(windows)]
         Kind::Old(_) => {}
@@ -513,6 +569,7 @@ pub(crate) fn wrapped<'a, N: 'a, M: 'a>(
         enabled: thing.enabled,
         id: thing.id,
         depth: thing.depth,
+        within: thing.within,
         press: through(thing.press, wrap),
         change: through(thing.change, wrap),
         submit: through(thing.submit, wrap),

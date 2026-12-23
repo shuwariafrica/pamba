@@ -1,0 +1,18 @@
+[package]
+name = "till"
+description = "A press that opens a field, the keyboard sent to it, and a figure typed without looking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

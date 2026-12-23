@@ -2,7 +2,7 @@
 
 use pamba_windows::view::{
     Element as _, Path, TextStyle, ThemeColor, Track, View, button, card, column, grid, layers,
-    plan, row, scroll, shape, spacer, text, text_field,
+    plan, row, scroll, secret_field, shape, spacer, text, text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -64,9 +64,8 @@ pub(crate) const ALL: &[Case] = &[
     Case {
         name: "a field of a secret",
         view: || {
-            text_field("hush")
+            secret_field("hush")
                 .label("Password")
-                .secret()
                 .on_change(|_| ())
                 .into()
         },
