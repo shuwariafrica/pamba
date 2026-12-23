@@ -178,6 +178,24 @@ impl WinUiAdapter {
                     flyout,
                     revision,
                 } => self.set_command_bar_flyout(*target, flyout.as_ref(), *revision)?,
+                Mutation::SetSetting { target, setting } => {
+                    let element: IInspectable = self.ui_element(*target)?.cast()?;
+                    let kept = self.settings.entry(*target).or_default();
+                    let held = kept
+                        .iter()
+                        .position(|(id, _)| *id == setting.id())
+                        .map(|at| kept.swap_remove(at).1);
+                    let held = setting.apply(&element, held);
+                    self.settings
+                        .entry(*target)
+                        .or_default()
+                        .push((setting.id(), held));
+                }
+                Mutation::ClearSetting { target, setting } => {
+                    if let Some(kept) = self.settings.get_mut(target) {
+                        kept.retain(|(id, _)| id != setting);
+                    }
+                }
                 Mutation::SetContentDialog { owner, dialog } => {
                     self.set_content_dialog(*owner, *dialog)?;
                 }

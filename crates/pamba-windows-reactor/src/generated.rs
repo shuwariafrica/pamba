@@ -86,6 +86,8 @@ pub enum ObjectType {
     SystemBackdropElement,
     Flow,
     Landmark,
+    /// Pamba's addition: an element made by the kind's own `make`.
+    Custom(ElementKind),
 }
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PropertyId {
@@ -369,6 +371,7 @@ pub fn object_category(kind: ObjectType) -> ObjectCategory {
         ObjectType::Grid => ObjectCategory::Visual,
         ObjectType::StackPanel => ObjectCategory::Visual,
         ObjectType::Flow => ObjectCategory::Visual,
+        ObjectType::Custom(_) => ObjectCategory::Visual,
         ObjectType::Landmark => ObjectCategory::Visual,
         ObjectType::Canvas => ObjectCategory::Visual,
         ObjectType::ScrollViewer => ObjectCategory::Visual,
@@ -683,6 +686,7 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
         ObjectType::Grid => &[],
         ObjectType::StackPanel => &[],
         ObjectType::Flow => &[],
+        ObjectType::Custom(_) => &[],
         ObjectType::Landmark => &[],
         ObjectType::Canvas => &[],
         ObjectType::ScrollViewer => &[],
@@ -2981,7 +2985,7 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
-        ObjectType::Flow => &[RelationContract {
+        ObjectType::Custom(_) | ObjectType::Flow => &[RelationContract {
             id: RelationId::Children,
             child: ObjectCategory::Visual,
             allowed_objects: &[],

@@ -121,7 +121,7 @@ fn reached(kind: ObjectType, declaration: &Declaration) -> Reached {
             Reached::Control(Named::Property(PropertyId::Text))
         }
         // A border made a tab stop takes the keyboard, and Windows gives it no name of its content.
-        K::Border if flag(declaration, PropertyId::IsTabStop) => {
+        K::Border | K::Custom(_) if flag(declaration, PropertyId::IsTabStop) => {
             Reached::Control(Named::Automation)
         }
         K::DatePicker | K::TimePicker | K::ColorPicker | K::CalendarView => {
@@ -132,6 +132,7 @@ fn reached(kind: ObjectType, declaration: &Declaration) -> Reached {
         | K::Grid
         | K::StackPanel
         | K::Flow
+        | K::Custom(_)
         | K::Landmark
         | K::Canvas
         | K::ScrollViewer

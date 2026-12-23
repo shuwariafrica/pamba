@@ -591,6 +591,8 @@ enum GeneratedHandle {
     SystemBackdropElement(native::SystemBackdropElement),
     Flow(native::Panel),
     Landmark(native::Panel),
+    /// Pamba's addition: an element its kind made.
+    Custom(ElementKind, native::UIElement),
 }
 impl GeneratedHandle {
     fn create(
@@ -2318,6 +2320,7 @@ impl GeneratedHandle {
             ObjectType::WebView2 => Self::WebView2(native::WebView2::new()?),
             ObjectType::SwapChainPanel => Self::SwapChainPanel(native::SwapChainPanel::new()?),
             ObjectType::Flow => Self::Flow(flow::composed()?.cast()?),
+            ObjectType::Custom(kind) => Self::Custom(kind, (kind.make)()?.cast()?),
             ObjectType::Landmark => Self::Landmark(landmark::composed()?.cast()?),
             ObjectType::SystemBackdropElement => {
                 Self::SystemBackdropElement(native::SystemBackdropElement::new()?)
@@ -2407,6 +2410,7 @@ impl GeneratedHandle {
             Self::SwapChainPanel(_) => ObjectType::SwapChainPanel,
             Self::SystemBackdropElement(_) => ObjectType::SystemBackdropElement,
             Self::Flow(_) => ObjectType::Flow,
+            Self::Custom(kind, _) => ObjectType::Custom(*kind),
             Self::Landmark(_) => ObjectType::Landmark,
         }
     }
@@ -2492,6 +2496,7 @@ impl GeneratedHandle {
             Self::SwapChainPanel(value) => Ok(value.cast()?),
             Self::SystemBackdropElement(value) => Ok(value.cast()?),
             Self::Flow(value) => Ok(value.cast()?),
+            Self::Custom(_, value) => Ok(value.clone()),
             Self::Landmark(value) => Ok(value.cast()?),
         }
     }
@@ -2501,6 +2506,17 @@ impl GeneratedHandle {
     ) -> Option<Result<GeneratedCollection, WinUiError>> {
         match (self, relation) {
             (Self::Grid(value), RelationId::Children) => Some(
+                value
+                    .cast::<native::IPanel>()
+                    .map_err(Into::into)
+                    .and_then(|object| {
+                        object
+                            .Children()
+                            .map_err(Into::into)
+                            .map(GeneratedCollection::Visual)
+                    }),
+            ),
+            (Self::Custom(_, value), RelationId::Children) => Some(
                 value
                     .cast::<native::IPanel>()
                     .map_err(Into::into)

@@ -189,6 +189,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "drawn"
+version = "0.5.0-alpha.15"
+dependencies = [
+ "pamba",
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "ended"
 version = "0.5.0-alpha.15"
 dependencies = [

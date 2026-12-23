@@ -66,6 +66,30 @@ pub enum Told {
     /// A step's ask for the keyboard still waiting two seconds after it was carried out, for what
     /// it names to be shown: told once, while it goes on waiting.
     Waiting(Waiting),
+    /// Something of a drawing Windows refused as the layer wrote it, left as it stood.
+    Unwritten(Unwritten),
+}
+
+/// Something of a drawing Windows refused as the layer wrote it: what was being written is left
+/// as it stood before, and the window goes on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unwritten {
+    /// What was being written, in a few words.
+    pub what: &'static str,
+    /// The `HRESULT` Windows gave.
+    pub code: i32,
+    /// Windows' words for it, where it has any.
+    pub message: String,
+}
+
+impl fmt::Display for Unwritten {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "Windows refused {} as it was written: {} (0x{:08X})",
+            self.what, self.message, self.code
+        )
+    }
 }
 
 /// A step's ask for the keyboard that Windows refused while what it names stood in the active
@@ -145,6 +169,7 @@ impl fmt::Display for Told {
             Self::Hosting(hosting) => hosting.fmt(formatter),
             Self::Unreached(unreached) => unreached.fmt(formatter),
             Self::Waiting(waiting) => waiting.fmt(formatter),
+            Self::Unwritten(unwritten) => unwritten.fmt(formatter),
         }
     }
 }
@@ -184,4 +209,13 @@ pub(crate) fn now(told: Told) {
     if let Some(callback) = callback {
         callback.call(told);
     }
+}
+
+/// Tells the program that Windows refused `what` as the layer wrote it.
+pub(crate) fn refused(what: &'static str, error: &windows_core::Error) {
+    now(Told::Unwritten(Unwritten {
+        what,
+        code: error.code().0,
+        message: error.message(),
+    }));
 }
