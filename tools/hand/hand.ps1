@@ -326,7 +326,7 @@ function Test-Seen {
 
 function Get-Middle {
     [CmdletBinding()]
-    [OutputType([int])]
+    [OutputType([array])]
     param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Name)
     process {
         $named = Find-Named -Name $Name
@@ -336,7 +336,7 @@ function Get-Middle {
 
 function Split-Pull {
     [CmdletBinding()]
-    [OutputType([string], [int])]
+    [OutputType([array])]
     param([Parameter(Mandatory)][string] $Given)
     process {
         if ($Given -notmatch '^(?<name>.+) (?<first>-?\d+) (?<second>-?\d+)$') { throw 'this step names what it takes hold of and two numbers' }
