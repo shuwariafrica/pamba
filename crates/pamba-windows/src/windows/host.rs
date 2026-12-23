@@ -25,10 +25,7 @@ use crate::windows::document;
 use crate::windows::fill::{self, Checked, LaidOut, Sequence};
 use crate::windows::keys;
 use crate::windows::named::{self, Came};
-use crate::windows::press::{
-    At, Before, Beside, By, Code, Judged, Key, Paired, Put, drawn_under, judge, judged,
-    same_gesture,
-};
+use crate::windows::press::{At, By, Code, Key, Paired, Put};
 use crate::windows::threads::Threads;
 use crate::windows::told::{Told, Unarrived, Unreached, Waiting};
 use crate::windows::watch;
@@ -111,12 +108,11 @@ impl<M: 'static> Messages<M> {
     /// before it.
     pub(crate) fn pressed(&self) -> Rc<dyn Fn(M)> {
         let sender = self.sender.clone();
-        let news = self.news;
         Rc::new(move |message| {
             if let Some(sender) = &sender {
                 let paired = xaml::clicked();
                 xaml::fields::tell_now();
-                pressing(sender, Event::Pressed(message, paired, clock::now(), news));
+                pressing(sender, Event::Pressed(message, paired, clock::now()));
                 let _ = windows_reactor::take_now();
             }
         })
@@ -126,7 +122,6 @@ impl<M: 'static> Messages<M> {
     /// had come there: a key's press on that field, made now.
     pub(crate) fn entered(&self) -> Rc<dyn Fn(M, Option<Control>)> {
         let sender = self.sender.clone();
-        let news = self.news;
         Rc::new(move |message, control| {
             if let Some(sender) = &sender {
                 let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
@@ -137,7 +132,7 @@ impl<M: 'static> Messages<M> {
                     },
                     between: false,
                 });
-                pressing(sender, Event::Pressed(message, paired, clock::now(), news));
+                pressing(sender, Event::Pressed(message, paired, clock::now()));
             }
         })
     }
@@ -287,10 +282,7 @@ impl<M: 'static> Messages<M> {
     {
         // The reactor queues the click when XAML raises it, so this runs before the mark the
         // root's release put after it: the press that raised it is still kept.
-        let news = self.news;
-        self.pressing(move |()| {
-            Event::Pressed(message.clone(), xaml::clicked(), clock::now(), news)
-        })
+        self.pressing(move |()| Event::Pressed(message.clone(), xaml::clicked(), clock::now()))
     }
 
     /// As [`callback`](Self::callback), for a press that reports a value, such as a menu's chosen
@@ -324,8 +316,7 @@ impl<M: 'static> Messages<M> {
     where
         F: Fn(T) -> M + 'static,
     {
-        let news = self.news;
-        self.pressing(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now(), news))
+        self.pressing(move |value| Event::Pressed(map(value), xaml::clicked(), clock::now()))
     }
 
     /// As [`routed`](Self::routed), for a key the program takes for itself where that key is a
@@ -355,7 +346,6 @@ impl<M: 'static> Messages<M> {
         F: Fn(KeyEventInfo) -> Option<M> + 'static,
     {
         let sender = self.sender.clone();
-        let news = self.news;
         RoutedCallback::new(move |key: KeyEventInfo| {
             let repeat = key.status.was_down;
             map(key).is_some_and(|message| {
@@ -363,7 +353,7 @@ impl<M: 'static> Messages<M> {
                     || sender.as_ref().is_some_and(|sender| {
                         pressing(
                             sender,
-                            Event::Pressed(message, xaml::clicked(), clock::now(), news),
+                            Event::Pressed(message, xaml::clicked(), clock::now()),
                         )
                     })
             })
@@ -409,7 +399,7 @@ pub(crate) enum Event<M> {
     Did(M),
     /// A press, with the input that raised it, the instant its callback ran, and how many turns had
     /// taken news when the drawing that made its callback was made.
-    Pressed(M, Paired<Control>, At, u64),
+    Pressed(M, Paired<Control>, At),
     /// The loop's mailbox holds messages.
     Woken,
     /// The window stands.
@@ -487,9 +477,6 @@ struct Host<P: Program, W: Performer<P>, V> {
     slipped: Cell<u64>,
     /// The control of the last press taken, where it is known.
     pressed: Option<Control>,
-    /// The hand's press judged last whose control is known, which the next is judged against as
-    /// one gesture.
-    before: Option<Before<Control>>,
     /// How many turns have taken news from the loop's mailbox: each turn that stepped anything.
     news: u64,
 }
@@ -703,7 +690,6 @@ where
             told: RefCell::new(None),
             slipped: Cell::new(0),
             pressed: None,
-            before: None,
             news: 0,
         }
     }
@@ -715,7 +701,7 @@ where
                 self.running.step(message);
                 xaml::answered();
             }
-            Event::Pressed(message, paired, ran, _) => self.press(message, paired, ran),
+            Event::Pressed(message, paired, ran) => self.press(message, paired, ran),
             Event::Woken => {
                 Self::hand(context);
                 xaml::seen::making(Put::News);

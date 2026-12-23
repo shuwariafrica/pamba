@@ -21,7 +21,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::error::Error;
 use std::fmt;
 use std::hash::Hash;
 use std::panic::Location;
