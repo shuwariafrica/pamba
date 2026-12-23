@@ -338,6 +338,15 @@ fn by_hand<M: 'static>(
     } else {
         engine
     };
+    let engine = match &said.focus_in {
+        Some(comes) => {
+            let (comes, did) = (Rc::clone(comes), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::entered::Entered(Rc::new(move || {
+                did(comes());
+            })))
+        }
+        None => engine,
+    };
     let engine = match &said.accepts {
         Some(accepts) => {
             let (accepts, did) = (Rc::clone(accepts), Rc::clone(&lowering.did));

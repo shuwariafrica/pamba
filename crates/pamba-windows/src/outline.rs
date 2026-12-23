@@ -134,6 +134,7 @@ pub struct Thing<M> {
     drag: Option<Sent<crate::view::Drag, M>>,
     carried: Option<Rc<dyn std::any::Any>>,
     accepts: Option<crate::view::Accepts<M>>,
+    focus_in: Option<Sent<(), M>>,
     /// How many rows it has, where it is a list.
     pub rows: Option<usize>,
     /// Which of its rows stand chosen, where it is a list she chooses from.
@@ -260,6 +261,13 @@ impl<M> Thing<M> {
             drag(at(DragPhase::Moved, by)),
             drag(at(DragPhase::Ended, by)),
         ])
+    }
+
+    /// The message it sends where the keyboard comes into it from outside it, where it is told
+    /// of that.
+    #[must_use]
+    pub fn focus_in(&self) -> Option<M> {
+        self.focus_in.as_ref().map(|comes| comes(()))
     }
 
     /// Whether she can take hold of it and carry it onto another thing.
@@ -926,6 +934,9 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
             .map(|drag| -> Sent<crate::view::Drag, M> { Rc::new(move |moved| drag(moved)) }),
         carried: said.and_then(|said| said.carried.clone()),
         accepts: said.and_then(|said| said.accepts.clone()),
+        focus_in: said
+            .and_then(|said| said.focus_in.clone())
+            .map(|comes| -> Sent<(), M> { Rc::new(move |()| comes()) }),
         rows: None,
         chosen: None,
         press_row: None,
@@ -1322,6 +1333,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         drag: None,
         carried: None,
         accepts: None,
+        focus_in: None,
         rows: None,
         chosen: None,
         press_row: None,
@@ -1495,6 +1507,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             let wrap = Rc::clone(wrap);
             Rc::new(move |carried| accepts(carried).map(|message| wrap(message)))
         }),
+        focus_in: through(thing.focus_in, wrap),
         rows: thing.rows,
         chosen: thing.chosen,
         press_row: through(thing.press_row, wrap),

@@ -172,3 +172,8 @@ Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
 // she carries it.
 Microsoft.UI.Xaml.UIElement::{TransformToVisual, get_ActualOffset}
 Microsoft.UI.Xaml.Media.GeneralTransform::{TransformPoint}
+
+// The keyboard coming into a view from outside it: what held it before, and what takes it.
+Microsoft.UI.Xaml.UIElement::{add_GettingFocus, remove_GettingFocus}
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::{get_OldFocusedElement, get_NewFocusedElement}
+Microsoft.UI.Xaml.DependencyObject::{}

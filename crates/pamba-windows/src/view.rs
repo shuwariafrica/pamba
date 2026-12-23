@@ -590,6 +590,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) carried: Option<Rc<dyn Any>>,
     pub(crate) accepts: Option<Accepts<M>>,
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
+    pub(crate) focus_in: Option<Sends<M>>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
@@ -663,6 +664,7 @@ impl<M> Default for AttrSet<M> {
             carried: None,
             accepts: None,
             keys: Vec::new(),
+            focus_in: None,
             transform: None,
             motion: None,
             perspective: None,
@@ -1042,6 +1044,48 @@ pub trait Element<M>: Sized {
             .set()
             .keys
             .push((shortcut, Rc::new(move || message.clone())));
+        self
+    }
+
+    /// What the program is sent when the keyboard comes into the view from outside it: by Tab,
+    /// by a press on something inside, or by the program's own asking. A move from one thing to
+    /// another inside the view sends nothing. It is how a program knows which of its panes she
+    /// works in, to mark that pane and to give its keys their meaning.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, column, split, text_field};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Works(Pane),
+    ///     Width(f64),
+    /// }
+    ///
+    /// #[derive(Clone, Copy)]
+    /// enum Pane {
+    ///     List,
+    ///     Detail,
+    /// }
+    ///
+    /// fn panes(width: f64) -> View<Message> {
+    ///     split(
+    ///         column(text_field("")).on_focus_in(Message::Works(Pane::List)).name("The list"),
+    ///         column(text_field("")).on_focus_in(Message::Works(Pane::Detail)).name("The detail"),
+    ///     )
+    ///     .size(width)
+    ///     .on_resize(Message::Width)
+    ///     .name("Width of the list")
+    ///     .into()
+    /// }
+    /// # let _ = panes(280.0);
+    /// ```
+    #[must_use]
+    fn on_focus_in(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.attrs().set().focus_in = Some(Rc::new(move || message.clone()));
         self
     }
 
