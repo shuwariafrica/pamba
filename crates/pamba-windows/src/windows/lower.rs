@@ -419,6 +419,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             placed(id, if named { picture(drawn) } else { drawn })
         }
         Kind::Plan(plan) => placed(id, plan_of(*plan, lowering)),
+        Kind::Scene(scene) => placed(id, scene_of(*scene, lowering)),
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(button) => {
             let named = said.is_some_and(|said| said.name.is_some());
@@ -989,6 +990,82 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
         .row_spacing(grid.spacing.1)
         .keyed_children(children);
     padded(made, grid.padding)
+}
+
+/// The side of the square a thing of a scene stands in the middle of, which lets it be turned
+/// and placed about its own centre before Windows has measured it.
+const AROUND: f64 = 4096.0;
+
+/// Things placed in depth: each stands in the middle of a square of its own at the scene's
+/// centre and is drawn by a matrix that turns, places and narrows it, the nearer over the
+/// further.
+fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowering<M>) -> Engine {
+    use crate::logic::scene::Seen;
+    use crate::windows::scene::{Spotted, Turning};
+    let seen = Seen::new(scene.camera, scene.unit);
+    // Each thing's rank by how near it stands: what is nearer is painted later.
+    let mut nearness: Vec<(usize, f64)> = scene
+        .children
+        .iter()
+        .enumerate()
+        .map(|(at, child)| {
+            let spot = child.attrs.get().and_then(|said| said.spot);
+            (at, seen.nearness(spot.unwrap_or((0.0, 0.0, 0.0))))
+        })
+        .collect();
+    nearness.sort_by(|one, other| one.1.total_cmp(&other.1));
+    let mut ranks = vec![0_i32; nearness.len()];
+    for (rank, (at, _)) in nearness.iter().enumerate() {
+        if let Some(held) = ranks.get_mut(*at) {
+            *held = i32::try_from(rank).unwrap_or(i32::MAX);
+        }
+    }
+    let half = AROUND / 2.0;
+    // A canvas alone lets a thing be larger than its room uncut, and knows its children by
+    // their places among each other.
+    let things: Vec<Engine> = scene
+        .children
+        .into_iter()
+        .enumerate()
+        .map(|(at, child)| {
+            let said = child.attrs.get();
+            let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
+            let stance = said.map_or_default(|said| said.stance);
+            // About the square's middle, where the thing's own centre stands.
+            let matrix = crate::logic::scene::about_middle(&seen.matrix(spot, stance), half);
+            let seen_at_all = seen.scale(spot).is_some();
+            let stood = Stood {
+                across: Some(Align::Center),
+                down: Some(Align::Center),
+                ..Stood::default()
+            };
+            Grid::new()
+                .width(AROUND)
+                .height(AROUND)
+                .canvas_left(-half)
+                .canvas_top(-half)
+                .canvas_z_index(ranks.get(at).copied().unwrap_or(0))
+                // What stands at her eye or behind it is not drawn and takes no press.
+                .opacity(if seen_at_all { 1.0 } else { 0.0 })
+                .is_hit_test_visible(seen_at_all)
+                .children([stand(child, lowering, stood)])
+                .setting(Spotted(matrix))
+        })
+        .collect();
+    let centre = windows_reactor::Canvas::new()
+        .width(0.0)
+        .height(0.0)
+        .horizontal_alignment(HorizontalAlignment::Center)
+        .vertical_alignment(VerticalAlignment::Center)
+        .children(things);
+    let did = Rc::clone(&lowering.did);
+    let turned = scene.turned.map(|turned| -> crate::windows::scene::Turns {
+        Rc::new(move |camera| did(turned(camera)))
+    });
+    Grid::new().children([centre.into()]).setting(Turning {
+        camera: scene.camera,
+        turned,
+    })
 }
 
 /// Rows built only as Windows shows them: Windows' own list, which keeps its keys, its choosing
