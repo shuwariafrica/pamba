@@ -256,8 +256,16 @@ pub(crate) fn tag_of(reference: &ElementRef) -> Option<Rc<str>> {
 /// ```
 #[track_caller]
 pub fn place<K: Hash + Eq + Debug + Clone + 'static>(name: K, content: impl Into<View>) -> Border {
-    let reference = named::place(name.clone());
-    let at = Location::caller();
+    place_at(name, content, Location::caller())
+}
+
+/// `content` as the place this drawing calls `name`, named where the program's code says `at`.
+pub(crate) fn place_at<K: Hash + Eq + Debug + Clone + 'static>(
+    name: K,
+    content: impl Into<View>,
+    at: &'static Location<'static>,
+) -> Border {
+    let reference = named::place_at(name.clone(), at);
     let kept = again::kept();
     let tag = ARRIVALS.with_borrow_mut(|arrivals| {
         arrivals.as_mut().map(|arrivals| {

@@ -26,13 +26,15 @@ use crate::windows::copies::copies;
 use crate::windows::window_thread::WindowThread;
 use crate::windows::xaml::pictures::{self as native, Told, Zoom};
 
-/// A picture's bytes, one told from another by the bytes held, not by what they say.
+/// A picture's bytes.
 #[derive(Clone)]
 struct Bytes(Arc<[u8]>);
 
 impl PartialEq for Bytes {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        // A drawing may hold the same picture in bytes of its own: read only where they are not
+        // the very same ones.
+        Arc::ptr_eq(&self.0, &other.0) || self.0 == other.0
     }
 }
 
@@ -191,6 +193,15 @@ struct RowGiven {
     undecoded: Option<Callback<Undecoded>>,
     menu: Option<native::Acts>,
     copy: Option<Copied>,
+    /// Whether it is only looked at: no press, no menu, and no stop for the keyboard.
+    still: bool,
+}
+
+/// The picture `bytes` hold, to be looked at.
+pub(crate) fn still(bytes: Arc<[u8]>, words: impl Into<Rc<str>>) -> View {
+    let mut shown = picture(bytes, words);
+    shown.given.still = true;
+    shown.into()
 }
 
 /// The picture `bytes` hold, in its row, named for a screen reader by `words`: what the program says
@@ -206,6 +217,7 @@ pub fn picture(bytes: Arc<[u8]>, words: impl Into<Rc<str>>) -> ShownPicture {
             undecoded: None,
             menu: None,
             copy: None,
+            still: false,
         },
     }
 }
@@ -426,6 +438,9 @@ impl Component for Row {
             }
             _ => words().into(),
         };
+        if input.still {
+            return shown_picture;
+        }
         let tag = Rc::clone(&self.tag);
         let pressed = input.pressed.clone();
         Button::new()

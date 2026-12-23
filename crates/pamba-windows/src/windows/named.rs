@@ -550,7 +550,7 @@ pub(crate) fn asked() -> Option<Asked> {
 }
 
 /// `control` as the control this drawing calls `name`, named where the program's code says `at`.
-fn named_at<K: Hash + Eq + Debug + 'static, C: Nameable>(
+pub(crate) fn named_at<K: Hash + Eq + Debug + 'static, C: Nameable>(
     name: K,
     control: C,
     at: &'static Location<'static>,
@@ -630,7 +630,14 @@ pub(crate) fn component<K: Hash + Eq + Debug + 'static>(
 /// stands for nothing while no window of the program is being drawn.
 #[track_caller]
 pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
-    let at = Location::caller();
+    place_at(name, Location::caller())
+}
+
+/// As [`place`], named where the program's code says `at`.
+pub(crate) fn place_at<K: Hash + Eq + Debug + 'static>(
+    name: K,
+    at: &'static Location<'static>,
+) -> ElementRef {
     let holder = if again::kept() {
         given(
             NAMED.with_borrow_mut(|named| {
