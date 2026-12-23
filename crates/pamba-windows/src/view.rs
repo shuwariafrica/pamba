@@ -875,7 +875,10 @@ pub trait Element<M>: Sized {
     }
 
     /// She takes hold of the view and moves it, by a pointer, a pen or a finger: the program is
-    /// sent what `message` makes of each [`Drag`], as it begins, as it moves and as it ends.
+    /// sent what `message` makes of each [`Drag`], as it begins, as it moves and as it ends. A
+    /// mouse and a pen take the view at once. A finger takes it once it has rested on it for a
+    /// moment, as on every screen she touches; a finger that moves at once moves what the view
+    /// stands in, so a plan full of things she can move is still moved through by a finger.
     /// The view itself does not move: the program keeps where the thing stands and draws it
     /// there. Whoever uses keys alone is given the same by [`on_key`](Self::on_key).
     ///

@@ -10,6 +10,33 @@ use crate::view::{Drag, DragPhase};
 /// drag: Windows' own slack for a mouse.
 pub const SLACK: f64 = 4.0;
 
+/// How long a finger rests on a view before its moving takes the view: Windows' own measure
+/// for a finger that takes hold of a thing.
+pub const REST: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// What a pointer is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pointer {
+    /// A mouse or a touchpad.
+    Mouse,
+    /// A pen.
+    Pen,
+    /// A finger on the screen.
+    Finger,
+}
+
+/// Whether a pointer that went down on a view and moved past the slack after `rested` takes the
+/// view, or moves what the view stands in. A mouse and a pen take it at once. A finger takes it
+/// only once it has rested there, as on every screen she touches: a finger that moves at once
+/// is moving through what she sees, and a view she can move must not catch it.
+#[must_use]
+pub fn takes(by: Pointer, rested: std::time::Duration) -> bool {
+    match by {
+        Pointer::Mouse | Pointer::Pen => true,
+        Pointer::Finger => rested >= REST,
+    }
+}
+
 /// A pointer held down on a view she may move.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hold {
@@ -87,8 +114,19 @@ impl Hold {
 
 #[cfg(test)]
 mod tests {
-    use super::{Hold, SLACK};
+    use std::time::Duration;
+
+    use super::{Hold, Pointer, REST, SLACK, takes};
     use crate::view::DragPhase;
+
+    #[test]
+    fn a_finger_takes_a_view_only_after_resting_on_it_and_a_mouse_and_a_pen_at_once() {
+        assert!(takes(Pointer::Mouse, Duration::ZERO));
+        assert!(takes(Pointer::Pen, Duration::ZERO));
+        assert!(!takes(Pointer::Finger, Duration::ZERO));
+        assert!(!takes(Pointer::Finger, Duration::from_millis(299)));
+        assert!(takes(Pointer::Finger, REST));
+    }
 
     #[test]
     fn a_pointer_let_go_inside_the_slack_was_a_press_and_tells_nothing() {
