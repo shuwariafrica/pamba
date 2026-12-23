@@ -1080,10 +1080,13 @@ impl Attributes {
             }),
         };
         let list = made.list();
-        // SAFETY: the buffer is at least the size Windows asked for; where this fails, `Drop`
-        // would delete a list never made, so the value is forgotten instead.
+        // SAFETY: the buffer is at least the size Windows asked for.
         if unsafe { InitializeProcThreadAttributeList(list, count, 0, &raw mut size) } == 0 {
             let code = last_code();
+            #[allow(
+                clippy::mem_forget,
+                reason = "`Drop` would delete a list Windows never made"
+            )]
             std::mem::forget(made);
             return Err(code);
         }

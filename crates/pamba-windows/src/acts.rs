@@ -347,8 +347,8 @@ impl fmt::Debug for ActRow {
 /// the next.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Given {
-    /// The tag the row's places know it by, where any act or its mark has a place.
-    pub(crate) tag: Option<Rc<str>>,
+    /// What the row's places know it by, where any act or its mark has a place.
+    pub(crate) stand: Option<Stand>,
     pub(crate) acts: Rc<[Act]>,
     pub(crate) menu: Rc<[Item]>,
     pub(crate) compact: bool,
@@ -437,9 +437,9 @@ impl From<ActRow> for View {
         if crate::refusal::reading() {
             crate::refusal::inside(|| "Act row".to_owned(), &read(&acts, row.compact), true);
         }
-        let tag = routes(&acts, &menu, row.mark.as_ref());
+        let stand = routes(&acts, &menu, row.mark.as_ref());
         let shown = Self::component::<Shown>(Given {
-            tag,
+            stand,
             acts: acts.into(),
             menu: menu.into(),
             compact: row.compact,
@@ -496,24 +496,35 @@ pub(crate) enum Target {
     Mark,
 }
 
-/// A place an act row's drawing gave, the row's tag, what the place is, and whether the newest
-/// drawing gave it.
+/// Where the places of a row's acts find it: the tag of the row that gives them, which the row writes
+/// as it is made and whenever a drawing changes what it holds. A row's tag never follows its places,
+/// which may move from one row to another between drawings.
+#[derive(Clone, Default)]
+pub(crate) struct Stand(Rc<RefCell<Option<Rc<str>>>>);
+
+impl PartialEq for Stand {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// A place an act row's drawing gave, where its row is found, what the place is, and whether the
+/// newest drawing gave it.
 struct Route {
     reference: ElementRef,
-    tag: Rc<str>,
+    row: Stand,
     target: Target,
     drawn: bool,
 }
 
 thread_local! {
     static ROUTES: RefCell<Vec<Route>> = const { RefCell::new(Vec::new()) };
-    /// The number of the next row tag.
-    static NEXT: Cell<u64> = const { Cell::new(0) };
 }
 
-/// Keeps the places of a row's acts and its menu mark, and gives the row's tag: the one any of the
-/// places had at the drawing before, else a new one. Gives none where the row gives no place.
-fn routes(acts: &[Act], menu: &[Item], mark: Option<&ElementRef>) -> Option<Rc<str>> {
+/// Keeps the places of a row's acts and its menu mark, and gives where they find the row: the stand
+/// any of them had at the drawing before, where no other row of this drawing has taken it, else a
+/// new one. Gives none where the row gives no place.
+fn routes(acts: &[Act], menu: &[Item], mark: Option<&ElementRef>) -> Option<Stand> {
     let mut given: Vec<(ElementRef, Target)> = acts
         .iter()
         .filter_map(|act| {
@@ -538,44 +549,42 @@ fn routes(acts: &[Act], menu: &[Item], mark: Option<&ElementRef>) -> Option<Rc<s
         return None;
     }
     Some(ROUTES.with_borrow_mut(|routes| {
-        let tag = routes
+        let row = routes
             .iter()
-            .find(|route| given.iter().any(|(held, _)| held == &route.reference))
-            .map_or_else(
-                || {
-                    let number = NEXT.get();
-                    NEXT.set(number + 1);
-                    Rc::from(format!("pamba-windows-act-row-{number}"))
-                },
-                |route| Rc::clone(&route.tag),
-            );
+            .filter(|route| given.iter().any(|(held, _)| held == &route.reference))
+            .find(|route| {
+                !routes
+                    .iter()
+                    .any(|taken| taken.drawn && taken.row == route.row)
+            })
+            .map_or_default(|route| route.row.clone());
         for (reference, target) in given {
             match routes.iter_mut().find(|route| route.reference == reference) {
                 Some(route) => {
-                    route.tag = Rc::clone(&tag);
+                    route.row = row.clone();
                     route.target = target;
                     route.drawn = true;
                 }
                 None => routes.push(Route {
                     reference,
-                    tag: Rc::clone(&tag),
+                    row: row.clone(),
                     target,
                     drawn: true,
                 }),
             }
         }
-        tag
+        row
     }))
 }
 
-/// The row and what of it the place `reference` is, where a recent drawing gave that place to an
-/// act or a row's menu mark.
+/// The tag of the row and what of it the place `reference` is, where a recent drawing gave that
+/// place to an act or a row's menu mark, and the row has been made.
 pub(crate) fn route_of(reference: &ElementRef) -> Option<(Rc<str>, Target)> {
     ROUTES.with_borrow(|routes| {
         routes
             .iter()
             .find(|route| &route.reference == reference)
-            .map(|route| (Rc::clone(&route.tag), route.target.clone()))
+            .and_then(|route| Some((route.row.0.borrow().clone()?, route.target.clone())))
     })
 }
 
@@ -598,8 +607,17 @@ pub(crate) fn gone() {
 /// The row as drawn: Windows' command bar, which the layer builds inside a border of the drawing
 /// and writes to once each drawing of it stands.
 struct Shown {
-    /// The tag the layer finds the row by, its own for its life where its places give none.
+    /// The tag the layer finds the row by, its own for its life.
     tag: Rc<str>,
+}
+
+impl Shown {
+    /// The places `input` gives find this row from now on.
+    fn stands(&self, input: &Given) {
+        if let Some(stand) = &input.stand {
+            stand.0.replace(Some(Rc::clone(&self.tag)));
+        }
+    }
 }
 
 thread_local! {
@@ -617,40 +635,39 @@ impl Component for Shown {
     type Message = ();
 
     fn create(input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
-        let tag = input.tag.clone().unwrap_or_else(|| {
-            let row = ROWS.get();
-            ROWS.set(row.wrapping_add(1));
-            Rc::from(format!("pamba-windows-row-{row}"))
-        });
-        Self { tag }
+        let row = ROWS.get();
+        ROWS.set(row.wrapping_add(1));
+        let shown = Self {
+            tag: Rc::from(format!("pamba-windows-row-{row}")),
+        };
+        shown.stands(input);
+        shown
     }
 
     fn input_changed(&mut self, input: &Self::Input, _context: &ComponentContext<'_, Self>) {
-        if let Some(tag) = &input.tag {
-            self.tag = Rc::clone(tag);
-        }
+        self.stands(input);
     }
 
     fn view(&self, input: &Self::Input, context: &mut ViewContext<Self>) -> View {
         let (tag, given) = (Rc::clone(&self.tag), input.clone());
         // Once the drawing stands; again whenever a drawing changes what the row holds.
-        context.use_effect(
-            "pamba-windows: a row of acts",
-            (Rc::clone(&self.tag), input.clone()),
-            move || {
-                act_row::draw(&tag, &given);
-                None
-            },
-        );
+        context.use_effect("pamba-windows: a row of acts", input.clone(), move || {
+            act_row::draw(&tag, &given);
+            None
+        });
         Border::new().automation_id(&*self.tag).into()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use windows_reactor::{Callback, Key, Symbol};
+    use std::rc::Rc;
 
-    use super::{Act, Item, act, drawn, separator, submenu};
+    use windows_reactor::{Callback, ElementRef, Key, Symbol};
+
+    use super::{
+        Act, Given, Item, Shown, Target, act, drawing, drawn, route_of, routes, separator, submenu,
+    };
 
     fn named(words: &str) -> Act {
         act(words, Callback::new(|()| {}))
@@ -779,6 +796,82 @@ mod tests {
             "beside an item left out, so last"
         );
         assert_eq!(items(vec![separator(), separator()]), Vec::<Item>::new());
+    }
+
+    /// An act of `words` whose place is `place`.
+    fn placed(words: &str, place: &ElementRef) -> Act {
+        Act {
+            reference: Some(place.clone()),
+            ..named(words)
+        }
+    }
+
+    /// The row `row` drawn with `acts`.
+    fn draws(row: &Shown, acts: Vec<Act>) {
+        row.stands(&Given {
+            stand: routes(&acts, &[], None),
+            acts: acts.into(),
+            menu: Rc::new([]),
+            compact: false,
+            name: None,
+        });
+    }
+
+    fn row(tag: &str) -> Shown {
+        Shown { tag: Rc::from(tag) }
+    }
+
+    fn found(place: &ElementRef) -> Option<(String, Target)> {
+        route_of(place).map(|(row, target)| (row.to_string(), target))
+    }
+
+    fn at(row: &str, words: &str) -> (String, Target) {
+        (row.to_owned(), Target::Act(Rc::from(words)))
+    }
+
+    #[test]
+    fn a_place_that_moves_from_one_row_to_another_and_back_is_found_at_the_row_that_gives_it() {
+        let (sale, client) = (row("sale"), row("client"));
+        let begins = ElementRef::new();
+        for _ in 0..2 {
+            drawing();
+            draws(&sale, vec![placed("Charge", &begins)]);
+            draws(&client, vec![named("Call")]);
+            assert_eq!(found(&begins), Some(at("sale", "Charge")));
+            drawing();
+            draws(&sale, vec![named("Charge")]);
+            draws(&client, vec![placed("Call", &begins)]);
+            assert_eq!(found(&begins), Some(at("client", "Call")));
+        }
+    }
+
+    #[test]
+    fn a_row_given_other_acts_at_other_places_is_found_by_them() {
+        let sale = row("sale");
+        let (charge, refund) = (ElementRef::new(), ElementRef::new());
+        drawing();
+        draws(&sale, vec![placed("Charge", &charge)]);
+        drawing();
+        draws(&sale, vec![placed("Refund", &refund)]);
+        assert_eq!(found(&refund), Some(at("sale", "Refund")));
+    }
+
+    #[test]
+    fn places_one_row_gave_are_found_apart_once_two_rows_give_them() {
+        let (sale, client) = (row("sale"), row("client"));
+        let (charge, call) = (ElementRef::new(), ElementRef::new());
+        drawing();
+        draws(
+            &sale,
+            vec![placed("Charge", &charge), placed("Call", &call)],
+        );
+        for _ in 0..2 {
+            drawing();
+            draws(&client, vec![placed("Call", &call)]);
+            draws(&sale, vec![placed("Charge", &charge)]);
+            assert_eq!(found(&charge), Some(at("sale", "Charge")));
+            assert_eq!(found(&call), Some(at("client", "Call")));
+        }
     }
 
     #[test]

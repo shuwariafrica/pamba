@@ -23,7 +23,7 @@ use super::bindings::{
     MenuFlyoutItemBase, MenuFlyoutSeparator, MenuFlyoutSubItem, Panel, Size, ToggleButton,
     ToggleMenuFlyoutItem, ToolTipService, UIElement, Visibility, VisualTreeHelper, XamlReader,
 };
-use super::{lay_out, onward, root, seen, tagged, when_reached};
+use super::{kept, lay_out, onward, root, seen, tagged, when_reached};
 use crate::acts::{Act, Given, Item, Submenu, Target};
 
 const PRESENTATION: &str = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -307,7 +307,7 @@ fn made_panel(tag: &Rc<str>, border: &Border) -> windows_core::Result<Panel> {
     border.SetChild(&panel)?;
     let watched = tag.to_string();
     // The panel lives as long as its border, and the handler with it.
-    std::mem::forget(
+    kept(
         panel
             .cast::<FrameworkElement>()?
             .LayoutUpdated(move |_, _| laid_out(&watched))?,
@@ -408,7 +408,7 @@ fn mark_names(mark: &UIElement) -> Option<MarkNames> {
 fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::Result<()> {
     let (tag, words) = (tag.to_string(), words.to_string());
     // The element lives as long as the row, and the handler with it.
-    std::mem::forget(button.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
+    kept(button.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
     Ok(())
 }
 
@@ -779,7 +779,7 @@ fn menu_act(tag: &Rc<str>, act: &Act) -> windows_core::Result<MenuFlyoutItemBase
     }
     let (tag, words) = (tag.to_string(), act.words.to_string());
     // The item lives as long as its menu, and the handler with it.
-    std::mem::forget(item.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
+    kept(item.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
     item.cast()
 }
 
