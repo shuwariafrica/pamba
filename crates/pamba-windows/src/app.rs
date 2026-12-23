@@ -506,3 +506,31 @@ where
 {
     app(program, view).run()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Identity;
+
+    #[test]
+    fn an_identifier_is_letters_digits_dots_and_hyphens_from_a_letter_to_a_letter_or_digit() {
+        for taken in ["africa.example.till", "a", "Till-2", "x.y-z.9"] {
+            assert!(Identity::takes(taken), "{taken}");
+        }
+        let long = "a".repeat(101);
+        for refused in [
+            "",
+            "9lives",
+            ".till",
+            "till.",
+            "till-",
+            "my till",
+            "till/one",
+            r"till\one",
+            "till:one",
+            "tíll",
+            long.as_str(),
+        ] {
+            assert!(!Identity::takes(refused), "{refused}");
+        }
+    }
+}
