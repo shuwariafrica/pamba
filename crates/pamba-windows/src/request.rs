@@ -68,6 +68,23 @@ pub enum Request {
     Notify(Notification),
     /// The notifications shown under this tag are taken back: see [`withdraw`].
     Withdraw(String),
+    /// Windows plays one of its own sounds: see [`sound`].
+    Sound(Sound),
+}
+
+/// One of the sounds Windows plays for every program, as she has set them: what a program has
+/// her hear of something she may not be looking at, such as a code that is not known as it is
+/// scanned. Each is the sound she has chosen for that kind of thing, and none where she has
+/// turned Windows' sounds off, so what it tells also stands in the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Sound {
+    /// Something came, or was done.
+    Information,
+    /// Something wants her care.
+    Warning,
+    /// Something is wrong, or was refused.
+    Error,
 }
 
 /// Something Windows tells her for the program while she works elsewhere: a title, the words
@@ -321,6 +338,7 @@ impl Request {
             Some(Self::Quit) => crate::windows::around::quit(),
             Some(Self::Notify(notification)) => crate::windows::around::notify(&notification),
             Some(Self::Withdraw(tag)) => crate::windows::around::withdraw(&tag),
+            Some(Self::Sound(sound)) => crate::windows::around::sound(sound),
             None => {}
         }
         #[cfg(not(windows))]
@@ -483,6 +501,38 @@ pub const fn quit() -> Request {
 /// [`waiting`](crate::Window::waiting).
 pub fn notify(title: impl Into<String>, words: impl Into<String>) -> Request {
     Notification::new(title, words).show()
+}
+
+/// Has Windows play one of its own [sounds](Sound), as she has set it: what tells her of
+/// something without her looking.
+///
+/// ```
+/// use pamba_windows::{Program, Request, Sound, sound};
+///
+/// struct Delivery {
+///     ordered: Vec<&'static str>,
+/// }
+///
+/// impl Program for Delivery {
+///     type Message = String;
+///     type Effect = Request;
+///     type Subscription = !;
+///
+///     // A code that was never ordered is heard as it is scanned.
+///     fn update(&mut self, code: String) -> Vec<Request> {
+///         if self.ordered.contains(&code.as_str()) {
+///             Vec::new()
+///         } else {
+///             vec![sound(Sound::Error)]
+///         }
+///     }
+/// }
+///
+/// let mut delivery = Delivery { ordered: vec!["6001"] };
+/// assert_eq!(delivery.update("7777".into()), [sound(Sound::Error)]);
+/// ```
+pub const fn sound(sound: Sound) -> Request {
+    Request::Sound(sound)
 }
 
 /// Takes back the notifications shown under `tag`, from the screen and from Windows'

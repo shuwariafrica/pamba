@@ -235,6 +235,11 @@ where
     }
 }
 #[inline]
+pub unsafe fn MessageBeep(utype: UINT) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn MessageBeep(utype : UINT) -> windows_core::BOOL);
+    unsafe { MessageBeep(utype) }
+}
+#[inline]
 pub unsafe fn PostMessageW(
     hwnd: Option<HWND>,
     msg: UINT,
