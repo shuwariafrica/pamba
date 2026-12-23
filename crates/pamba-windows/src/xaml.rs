@@ -1332,6 +1332,26 @@ fn once_in_tree<W: FnOnce(&Rc<str>, UIElement) + 'static>(tag: &Rc<str>, work: W
     });
 }
 
+/// Stands the element tagged `tag` `above` effective pixels above what is beneath it, with Windows'
+/// own shadow where it stands above at all, once it is in the window's tree. A shadow Windows
+/// refuses leaves the element as it is drawn, at its place.
+pub(crate) fn raise(tag: &Rc<str>, above: f32) {
+    once_in_tree(tag, move |_, element| {
+        let _ = element.SetTranslation(bindings::Vector3 {
+            X: 0.0,
+            Y: 0.0,
+            Z: above,
+        });
+        if above > 0.0 {
+            if let Ok(shadow) = bindings::ThemeShadow::new() {
+                let _ = element.SetShadow(&shadow);
+            }
+        } else {
+            let _ = element.SetShadow(None::<&bindings::Shadow>);
+        }
+    });
+}
+
 /// The window's content has been laid out: what waits for an element looks for it again.
 fn find_awaited() {
     // Not borrowed while the work runs: it changes the tree.
