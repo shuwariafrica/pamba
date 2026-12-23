@@ -6,7 +6,8 @@ use windows_reactor::{Element, ElementKind, Setting, SettingExt as _, View};
 use super::bindings;
 use super::paint::{brush, theme, themed};
 use crate::view::shape::ShapeSpec;
-use crate::view::{Cap, Fit, Join, Path};
+use crate::view::{Cap, Fit, Join, Paint, Path};
+use crate::windows::appearance::Appearance;
 
 const KIND: ElementKind = ElementKind {
     name: "pamba.shape",
@@ -15,18 +16,37 @@ const KIND: ElementKind = ElementKind {
 
 /// What a shape's element is told to draw.
 #[derive(Clone, Debug, PartialEq)]
-struct Drawn(ShapeSpec);
+struct Drawn {
+    spec: ShapeSpec,
+    /// How Windows draws, where a colour of its theme is in the shape: the same shape is written
+    /// again as that changes.
+    by: Option<Appearance>,
+}
+
+impl Drawn {
+    fn new(spec: ShapeSpec) -> Self {
+        let stroke = spec.stroke.as_ref().map(|(paint, _)| paint);
+        let themed = [spec.fill.as_ref(), stroke]
+            .into_iter()
+            .flatten()
+            .any(|paint| matches!(paint, Paint::Theme(_)));
+        Self {
+            by: themed.then(crate::windows::lower::appearance),
+            spec,
+        }
+    }
+}
 
 /// `shape` as the engine draws it: Windows' own path element, told what to draw.
 pub(crate) fn lowered(shape: ShapeSpec) -> View {
-    Element::new(KIND).setting(Drawn(shape))
+    Element::new(KIND).setting(Drawn::new(shape))
 }
 
 impl Drawn {
     fn write(&self, native: &IInspectable) -> Result<()> {
         let path: bindings::Path = native.cast()?;
         let shape: bindings::Shape = native.cast()?;
-        let spec = &self.0;
+        let spec = &self.spec;
         let geometry = geometry(&spec.path)?;
         path.SetData(&geometry)?;
         let stroke = spec.stroke.as_ref().map(|(paint, _)| paint);
@@ -101,5 +121,33 @@ impl Setting for Drawn {
         if let Err(refused) = self.write(native) {
             crate::windows::told::refused("a shape", &refused);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Drawn;
+    use crate::view::{Color, Kind, Paint, Path, ThemeColor, View, shape};
+    use crate::windows::appearance::Appearance;
+    use crate::windows::lower::appears;
+
+    fn drawn(paint: impl Into<Paint>, by: Appearance) -> Drawn {
+        let view: View<()> = shape(Path::circle(8.0, 8.0, 6.0)).stroke(paint, 2.0).into();
+        let Kind::Shape(spec) = view.kind else {
+            unreachable!("a shape is a shape");
+        };
+        appears(by);
+        let drawn = Drawn::new(*spec);
+        appears(Appearance::Light);
+        drawn
+    }
+
+    #[test]
+    fn a_shape_in_a_colour_of_the_theme_is_drawn_again_as_the_theme_changes() {
+        let success = |by| drawn(ThemeColor::Success, by);
+        assert_ne!(success(Appearance::Light), success(Appearance::Dark));
+        // One in a colour of the program's own is as it was.
+        let red = |by| drawn(Color::hex(0x00_C8_3C_28), by);
+        assert_eq!(red(Appearance::Light), red(Appearance::Dark));
     }
 }
