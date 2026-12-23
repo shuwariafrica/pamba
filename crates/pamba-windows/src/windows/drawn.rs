@@ -84,6 +84,10 @@ macro_rules! element_methods {
         $(
             $(#[$doc])*
             #[must_use]
+            #[allow(
+                clippy::wrong_self_convention,
+                reason = "a builder's method is named as the property it sets"
+            )]
             pub fn $name(mut self, $arg: $type) -> Self {
                 self.$field = self.$field.$name($arg);
                 self

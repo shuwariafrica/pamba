@@ -173,60 +173,16 @@ impl<M: 'static> Messages<M> {
         self.sending(move |()| Event::Did(message.clone()))
     }
 
-    /// The callback of a control's press, for its `on_click`: `message` is taken once for each
-    /// press the person made after the window had shown her what her last press came to and the
-    /// drawing that followed the last news the program took.
+    /// The callback of a control's press, for its `on_click`: `message` is sent for every press, in
+    /// the order she made them. What a press means where another has yet to be answered, or where
+    /// a control has just come under her hand, is for the program's state to say.
     ///
-    /// Of presses of one control made in quick succession, each within the person's double-press
-    /// time of the one before and with no other key pressed between them, the first is judged and
-    /// the rest are no press, by mouse, finger, pen or key alike, so she pauses to press again. A
-    /// press made after she pressed another key is a press of its own however soon it comes, as
-    /// the Enter of a second entry typed or scanned into one field is. A control whose every
-    /// activation counts, as a `RepeatButton` held down, is wired with
-    /// [`message`](Self::message).
-    ///
-    /// A press of a key or a pointer lands only on what she can have seen. A control put under the
-    /// keyboard or a pointer by no input of hers takes no press of either until her double-press
-    /// time has passed since it came there.
-    /// Under the keyboard: Enter, and Space where no field holds the keyboard, are taken from a
-    /// control the layer brought the keyboard to that recently, by the program's ask through
-    /// [`focus`](crate::windows::focus) or as a drawing took out, collapsed or disabled what held it, and
-    /// from one a drawing gave another name, the name a screen reader says, where the keyboard
-    /// rests: Windows keeps the control of a press for another press drawn in its place. Nothing of
-    /// them reaches it. Every other move of the keyboard is hers: a screen reader's, and any
-    /// program's through UI Automation. Where her own press's step brought it there, a key of
-    /// hers that typed into it makes it hers sooner, so a figure typed and entered into a form she
-    /// opened is taken at every pace; where news brought it there, only her own move of the
-    /// keyboard does. Her own move, Tab or an arrow, is never held back. A pointer rests where it
-    /// last moved, a mouse and a hovering pen, or where it last touched, a finger and a pen that
-    /// does not hover. Where it rests on a control a drawing put there, a press, a hyperlink, a
-    /// repeating button or a menu's item pressed and released on it hands the press to the
-    /// program's [`unseen`](crate::logic::Pressed::unseen) in place of itself, as it does a press on such
-    /// a control a drawing made, or moved under the press, within that time; every other control
-    /// takes nothing of it. None of them takes the keyboard: it stays where it stood. A pointer
-    /// moved there after the control came was aimed at it, and its press is hers, as is one on a
-    /// control only her own scroll brought under it. A pause of her double-press time ends all of
-    /// it.
-    ///
-    /// What a press came to is shown at the first frame drawn once the program is
-    /// [`answered`](crate::logic::Pressed::answered). A key's press on a field her own press's step
-    /// brought the keyboard to is not held to that frame once a key of hers has typed into the
-    /// field: her keys reached it in their order. A press she made on the same control before then
-    /// is handed to the program's [`again`](crate::logic::Pressed::again). Every other early press is
-    /// handed to its [`early`](crate::logic::Pressed::early): one on another control before then; one
-    /// made before the drawing that followed news was shown, or on a drawing older than the news,
-    /// whichever control it fell on; and one made while the program says it is not answered for
-    /// another reason. Each says what is taken in its place.
-    ///
-    /// A press asked through UI Automation, as a screen reader's command or voice control asks
-    /// it, carries no instant of its own, so it is judged as made the person's double-press time
-    /// before it ran: one that runs within that time after the window showed what the last press
-    /// came to, or the news, goes to `early`, and so does one asked while the window was busy. A
-    /// program that drives the window waits that long after a press.
+    /// What she types from the instant of the press is kept until the keyboard has come where the
+    /// press's step asks it, through [`focus`](crate::windows::focus), and given there.
     ///
     /// The message names the act; what the person entered is read from the state in `update`, as
-    /// the step that took her entry left it. That rests on the layer: a press, stepped or handed to
-    /// `early` or `again`, comes after every text she entered in a field before it. Where a field
+    /// the step that took her entry left it. That rests on the layer: a press comes after every text
+    /// she entered in a field before it. Where a field
     /// holds text the program has not yet been told of, as when the window was busy while she
     /// typed, the press waits until the field has told it. A message that carries text taken from
     /// the drawing holds the text of the drawing its callback was made by, which behind a busy

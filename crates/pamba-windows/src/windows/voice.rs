@@ -391,7 +391,7 @@ impl Component for Row {
         let stepped = tag.clone();
         context.use_effect("pamba-windows: a voice note's step", (), move || {
             crate::windows::xaml::when_reached(move || {
-                crate::windows::xaml::voice::step(&stepped, STEP, PAGE)
+                crate::windows::xaml::voice::step(&stepped, STEP, PAGE);
             });
             None
         });
@@ -404,7 +404,7 @@ impl Component for Row {
             move || {
                 if let Some(place) = place {
                     crate::windows::xaml::when_reached(move || {
-                        crate::windows::xaml::voice::place(&tag, &place)
+                        crate::windows::xaml::voice::place(&tag, &place);
                     });
                 }
                 None
