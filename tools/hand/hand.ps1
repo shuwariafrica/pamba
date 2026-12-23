@@ -27,6 +27,10 @@
                           it offers no text
       keys TEXT           keys as System.Windows.Forms.SendKeys writes them: ^c is Ctrl+C, {TAB} is Tab; {SPACE} is the
                           space bar
+      type MS TEXT        TEXT a letter at a time, MS apart
+      right NAME          the right button pressed and released where ON would press
+      resize X Y W H      moves and sizes the front window, in the screen's own pixels
+      fill, restore       has the front window fill its screen, or stand as it stood before
       wait MS             a pause
       clear               empties the clipboard
       clipboard           writes the clipboard's text
@@ -287,8 +291,8 @@ try {
         $places = if ($null -ne $rest -and $verb -in 'move', 'click', 'double', 'drag') { $rest -split '\s+' | ForEach-Object { [int] $_ } } else { @() }
         switch ($verb) {
             'front' {
-                $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Select-Object -First 1 }
-                $window = $process.MainWindowHandle
+                $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 }
+                $window = if ($null -eq $process) { [IntPtr]::Zero } else { $process.MainWindowHandle }
                 if ($window -eq [IntPtr]::Zero) { throw "process $rest has no window to bring to the front" }
                 [void][Pamba.Hand]::SetForegroundWindow($window)
                 $script:front = [Windows.Automation.AutomationElement]::FromHandle($window)
@@ -347,6 +351,37 @@ try {
                 Assert-Front
                 [System.Windows.Forms.SendKeys]::SendWait($rest.Replace('{SPACE}', ' '))
                 Start-Sleep -Milliseconds 120
+            }
+            'type' {
+                $apart, $text = $rest -split '\s+', 2
+                foreach ($letter in $text.ToCharArray()) {
+                    Assert-Front
+                    [System.Windows.Forms.SendKeys]::SendWait([string] $letter)
+                    Start-Sleep -Milliseconds ([int] $apart)
+                }
+            }
+            'right' {
+                $named = Find-Named -Name $rest
+                Move-Pointer -X ([int]($named.Left + $named.Width / 2)) -Y ([int]($named.Top + $named.Height / 2))
+                [Pamba.Hand]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 40
+                [Pamba.Hand]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 300
+            }
+            'resize' {
+                $to = $rest -split '\s+' | ForEach-Object { [int] $_ }
+                $change = $script:front.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
+                $change.Move($to[0], $to[1])
+                $change.Resize($to[2], $to[3])
+                Start-Sleep -Milliseconds 300
+            }
+            'fill' {
+                $script:front.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Maximized')
+                Start-Sleep -Milliseconds 500
+            }
+            'restore' {
+                $script:front.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Normal')
+                Start-Sleep -Milliseconds 500
             }
             'wait' { Start-Sleep -Milliseconds ([int] $rest) }
             'clear' { [System.Windows.Forms.Clipboard]::Clear() }
@@ -420,7 +455,7 @@ try {
                     $held = $null
                     if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref] $held)) { $said += " = `"$($held.Current.Value)`"" }
                     $bounds = $current.BoundingRectangle
-                    if (-not $bounds.IsEmpty) { $said += " at $([int] $bounds.Left) $([int] $bounds.Top) $([int] $bounds.Width) $([int] $bounds.Height)" }
+                    if ($bounds -is [System.Windows.Rect] -and -not $bounds.IsEmpty) { $said += " at $([int] $bounds.Left) $([int] $bounds.Top) $([int] $bounds.Width) $([int] $bounds.Height)" }
                     $answers.Add($said)
                     # Pushed last to first, so that the first child is read next.
                     $children = [System.Collections.Generic.List[object]]::new()
