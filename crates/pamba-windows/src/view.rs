@@ -590,9 +590,44 @@ pub(crate) struct AttrSet<M> {
     pub(crate) carried: Option<Rc<dyn Any>>,
     pub(crate) accepts: Option<Accepts<M>>,
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
+    pub(crate) focus_in: Option<Sends<M>>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
+    /// Each length said of the view that is no length: not drawn, and told where it was said.
+    pub(crate) wrong: Vec<Wrong>,
+}
+
+/// A number said of a view that it cannot be drawn by: a length below nought, or no number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wrong {
+    /// What it was said of: `width`, `min_height`.
+    pub(crate) what: &'static str,
+    pub(crate) value: f64,
+    /// Where the program said it.
+    pub(crate) at: &'static Location<'static>,
+}
+
+impl<M> AttrSet<M> {
+    /// `length` where it is one, and nothing, with a note of where it was said, where it is
+    /// below nought or no number.
+    fn length(
+        &mut self,
+        what: &'static str,
+        length: f64,
+        at: &'static Location<'static>,
+    ) -> Option<f64> {
+        if length.is_finite() && length >= 0.0 {
+            Some(length)
+        } else {
+            self.wrong.push(Wrong {
+                what,
+                value: length,
+                at,
+            });
+            None
+        }
+    }
 }
 
 impl<M> Default for AttrSet<M> {
@@ -629,9 +664,11 @@ impl<M> Default for AttrSet<M> {
             carried: None,
             accepts: None,
             keys: Vec::new(),
+            focus_in: None,
             transform: None,
             motion: None,
             perspective: None,
+            wrong: Vec::new(),
         }
     }
 }
@@ -671,52 +708,92 @@ pub trait Element<M>: Sized {
         self
     }
 
-    /// How wide the view is.
+    /// How wide the view is. A length below nought, or one that is no number, is not drawn:
+    /// the view is as wide as it needs, and [`Outline::problems`](crate::Outline::problems)
+    /// and the window's log say where it was said. The same holds of each length here.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, text};
+    /// use pamba_windows::{Outline, Problem};
+    ///
+    /// // A width reckoned from a window too narrow for it.
+    /// let total: View<()> = text("Total").width(120.0 - 200.0).into();
+    /// let problems = Outline::of_view(&total).problems();
+    /// assert!(matches!(
+    ///     problems.as_slice(),
+    ///     [Problem::NoLength { what: "width", .. }]
+    /// ));
+    /// ```
     #[must_use]
+    #[track_caller]
     fn width(mut self, width: f64) -> Self {
-        self.attrs().set().width = Some(width);
+        let said = self.attrs().set();
+        said.width = said.length("width", width, Location::caller());
         self
     }
 
     /// How high the view is.
     #[must_use]
+    #[track_caller]
     fn height(mut self, height: f64) -> Self {
-        self.attrs().set().height = Some(height);
+        let said = self.attrs().set();
+        said.height = said.length("height", height, Location::caller());
         self
     }
 
     /// The least the view is wide.
     #[must_use]
+    #[track_caller]
     fn min_width(mut self, width: f64) -> Self {
-        self.attrs().set().min_width = Some(width);
+        let said = self.attrs().set();
+        said.min_width = said.length("min_width", width, Location::caller());
         self
     }
 
     /// The most the view is wide.
     #[must_use]
+    #[track_caller]
     fn max_width(mut self, width: f64) -> Self {
-        self.attrs().set().max_width = Some(width);
+        let said = self.attrs().set();
+        said.max_width = said.length("max_width", width, Location::caller());
         self
     }
 
     /// The least the view is high.
     #[must_use]
+    #[track_caller]
     fn min_height(mut self, height: f64) -> Self {
-        self.attrs().set().min_height = Some(height);
+        let said = self.attrs().set();
+        said.min_height = said.length("min_height", height, Location::caller());
         self
     }
 
     /// The most the view is high.
     #[must_use]
+    #[track_caller]
     fn max_height(mut self, height: f64) -> Self {
-        self.attrs().set().max_height = Some(height);
+        let said = self.attrs().set();
+        said.max_height = said.length("max_height", height, Location::caller());
         self
     }
 
     /// The room kept clear around the view.
     #[must_use]
+    #[track_caller]
     fn margin(mut self, margin: impl Into<Edges>) -> Self {
-        self.attrs().set().margin = Some(margin.into());
+        let (margin, at) = (margin.into(), Location::caller());
+        let said = self.attrs().set();
+        // Room may be less than none, which draws a view over its neighbour; it may not be
+        // no number.
+        let sides = [margin.left, margin.top, margin.right, margin.bottom];
+        match sides.into_iter().find(|side| !side.is_finite()) {
+            Some(side) => said.wrong.push(Wrong {
+                what: "margin",
+                value: side,
+                at,
+            }),
+            None => said.margin = Some(margin),
+        }
         self
     }
 
@@ -743,8 +820,10 @@ pub trait Element<M>: Sized {
     /// In a [`row`] or a [`column`](fn@column), the view takes this share of the room the others leave: two
     /// views that grow by 1 and 2 take a third and two thirds of it.
     #[must_use]
+    #[track_caller]
     fn grow(mut self, share: f64) -> Self {
-        self.attrs().set().grow = Some(share);
+        let said = self.attrs().set();
+        said.grow = said.length("grow", share, Location::caller());
         self
     }
 
@@ -816,8 +895,13 @@ pub trait Element<M>: Sized {
 
     /// How much of the view is seen, from 0 to 1.
     #[must_use]
+    #[track_caller]
     fn opacity(mut self, opacity: f64) -> Self {
-        self.attrs().set().opacity = Some(opacity);
+        let said = self.attrs().set();
+        // More than all of it is all of it.
+        said.opacity = said
+            .length("opacity", opacity, Location::caller())
+            .map(|seen| seen.min(1.0));
         self
     }
 
@@ -875,7 +959,10 @@ pub trait Element<M>: Sized {
     }
 
     /// She takes hold of the view and moves it, by a pointer, a pen or a finger: the program is
-    /// sent what `message` makes of each [`Drag`], as it begins, as it moves and as it ends.
+    /// sent what `message` makes of each [`Drag`], as it begins, as it moves and as it ends. A
+    /// mouse and a pen take the view at once. A finger takes it once it has rested on it for a
+    /// moment, as on every screen she touches; a finger that moves at once moves what the view
+    /// stands in, so a plan full of things she can move is still moved through by a finger.
     /// The view itself does not move: the program keeps where the thing stands and draws it
     /// there. Whoever uses keys alone is given the same by [`on_key`](Self::on_key).
     ///
@@ -977,6 +1064,48 @@ pub trait Element<M>: Sized {
             .set()
             .keys
             .push((shortcut, Rc::new(move || message.clone())));
+        self
+    }
+
+    /// What the program is sent when the keyboard comes into the view from outside it: by Tab,
+    /// by a press on something inside, or by the program's own asking. A move from one thing to
+    /// another inside the view sends nothing. It is how a program knows which of its panes she
+    /// works in, to mark that pane and to give its keys their meaning.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, column, split, text_field};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Works(Pane),
+    ///     Width(f64),
+    /// }
+    ///
+    /// #[derive(Clone, Copy)]
+    /// enum Pane {
+    ///     List,
+    ///     Detail,
+    /// }
+    ///
+    /// fn panes(width: f64) -> View<Message> {
+    ///     split(
+    ///         column(text_field("")).on_focus_in(Message::Works(Pane::List)).name("The list"),
+    ///         column(text_field("")).on_focus_in(Message::Works(Pane::Detail)).name("The detail"),
+    ///     )
+    ///     .size(width)
+    ///     .on_resize(Message::Width)
+    ///     .name("Width of the list")
+    ///     .into()
+    /// }
+    /// # let _ = panes(280.0);
+    /// ```
+    #[must_use]
+    fn on_focus_in(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.attrs().set().focus_in = Some(Rc::new(move || message.clone()));
         self
     }
 

@@ -26,6 +26,7 @@ mod dragged;
 mod drawn;
 mod dropping;
 mod ended;
+mod entered;
 pub(crate) mod files;
 mod fill;
 mod flow;

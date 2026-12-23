@@ -298,6 +298,14 @@ fn trouble(told: crate::windows::Told) -> crate::Trouble {
                 again_at: twice.again.to_string(),
             }
         }
+        // A length the vocabulary itself did not draw, told by the place it was said at.
+        Told::Slip(Slip::Refused(refused)) if refused.element == lower::A_VIEW => {
+            Trouble::NoLength {
+                what: refused.property,
+                value: refused.value,
+                said_at: refused.at,
+            }
+        }
         Told::Slip(Slip::Refused(refused)) => Trouble::Refused {
             what: format!("{} {}", refused.element, refused.property),
             value: refused.value,

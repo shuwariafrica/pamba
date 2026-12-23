@@ -1499,6 +1499,51 @@ unsafe impl Send for Geometry {}
 unsafe impl Sync for Geometry {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GettingFocusEventArgs(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    GettingFocusEventArgs,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(GettingFocusEventArgs, RoutedEventArgs);
+impl GettingFocusEventArgs {
+    pub fn OldFocusedElement(&self) -> windows_core::Result<DependencyObject> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).OldFocusedElement)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn NewFocusedElement(&self) -> windows_core::Result<DependencyObject> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).NewFocusedElement)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeType for GettingFocusEventArgs {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IGettingFocusEventArgs>();
+}
+unsafe impl windows_core::Interface for GettingFocusEventArgs {
+    type Vtable = <IGettingFocusEventArgs as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IGettingFocusEventArgs as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for GettingFocusEventArgs {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Input.GettingFocusEventArgs";
+}
+unsafe impl Send for GettingFocusEventArgs {}
+unsafe impl Sync for GettingFocusEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GradientBrush(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     GradientBrush,
@@ -2353,6 +2398,24 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IGeometry_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IGettingFocusEventArgs,
+    IGettingFocusEventArgs_Vtbl,
+    0x37fd3af0_bd3c_5bf5_a9cd_71a1e87af950,
+    b"Microsoft.UI.Xaml.Input.IGettingFocusEventArgs"
+);
+#[repr(C)]
+pub struct IGettingFocusEventArgs_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub OldFocusedElement: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub NewFocusedElement: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IGradientBrush,
@@ -3812,8 +3875,13 @@ pub struct IUIElement_Vtbl {
     RemoveAccessKeyInvoked: usize,
     ProcessKeyboardAccelerators: usize,
     RemoveProcessKeyboardAccelerators: usize,
-    GettingFocus: usize,
-    RemoveGettingFocus: usize,
+    pub GettingFocus: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemoveGettingFocus:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
     LosingFocus: usize,
     RemoveLosingFocus: usize,
     NoFocusCandidateFound: usize,
@@ -7912,6 +7980,32 @@ impl UIElement {
                 self.clone(),
                 token__,
                 windows_core::Interface::vtable(self).RemoveManipulationCompleted,
+            ))
+        }
+    }
+    pub fn GettingFocus<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(windows_core::Ref<Self>, windows_core::Ref<GettingFocusEventArgs>)
+            + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <TypedEventHandler<Self, GettingFocusEventArgs>>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).GettingFocus)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemoveGettingFocus,
             ))
         }
     }

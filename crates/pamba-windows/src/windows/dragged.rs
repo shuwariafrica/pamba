@@ -6,6 +6,11 @@
 //! a pen and a finger, and which the view keeps to itself: what holds the view, such as a plan
 //! she moves by a drag of its ground, does not move while she moves the view.
 //!
+//! A finger takes the view only once it has rested on it, by the rule of
+//! [`takes`](crate::logic::drag::takes). A finger that moves at once, and two fingers drawn
+//! apart, are left to what the view stands in, so a day full of visits is still moved through
+//! and made nearer by a finger.
+//!
 //! A drag is never also a press. A button she can move has its press heard here and not by the
 //! engine, and a press Windows raises for a hold that became a drag is not sent on.
 
@@ -15,7 +20,7 @@ use std::rc::Rc;
 use windows_core::{IInspectable, Interface as _, Ref, Result};
 use windows_reactor::Setting;
 
-use crate::logic::drag::Hold;
+use crate::logic::drag::{Hold, Pointer, SLACK, takes};
 use crate::view::Drag;
 use crate::windows::drawn::{Ui, bindings, element};
 use crate::windows::xaml::agile::boxed;
@@ -61,6 +66,11 @@ struct Shared {
     within: Cell<(f64, f64)>,
     /// Where in the window the pointer last went down.
     down: Cell<(f64, f64)>,
+    /// What went down last, and when.
+    pressed: Cell<(Pointer, std::time::Instant)>,
+    /// Whether the hold under way is the view's or is left to what the view stands in: not yet
+    /// known while a finger has neither rested nor moved.
+    ours: Cell<Option<bool>>,
     /// Her hold on the view, from the first move after the pointer went down until she lets go.
     hold: Cell<Option<Hold>>,
     /// What a drawing made while she holds the view asks to be told of the next drag.
@@ -137,10 +147,32 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
         let (Some(shared), Some(args)) = (moving.get(), args.as_ref()) else {
             return;
         };
-        // Hers alone: what holds the view does not move with it.
-        let _ = args.SetHandled(true);
-        if let Ok(total) = args.Cumulative() {
-            moved(shared, come(&total));
+        let Ok(total) = args.Cumulative() else {
+            return;
+        };
+        let by = come(&total);
+        if shared.ours.get().is_none() {
+            // Two fingers drawn apart are making what she sees nearer, and are not the view's.
+            let pinched = (total.Scale - 1.0).abs() > 0.01;
+            if pinched {
+                shared.ours.set(Some(false));
+            } else if by.0.hypot(by.1) > SLACK {
+                let (pointer, since) = shared.pressed.get();
+                shared.ours.set(Some(takes(pointer, since.elapsed())));
+            }
+        }
+        match shared.ours.get() {
+            // Left to what the view stands in, which hears it next.
+            Some(false) => {}
+            // Hers alone: what holds the view does not move with it.
+            Some(true) => {
+                let _ = args.SetHandled(true);
+                moved(shared, by);
+            }
+            // Not yet known: nothing moves for it.
+            None => {
+                let _ = args.SetHandled(true);
+            }
         }
     })?;
     let ending = Ui::new(Rc::clone(shared));
@@ -148,6 +180,9 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
         let (Some(shared), Some(args)) = (ending.get(), args.as_ref()) else {
             return;
         };
+        if shared.ours.get() == Some(false) {
+            return;
+        }
         let _ = args.SetHandled(true);
         if let Some(hold) = shared.hold.take() {
             if hold.began() {
@@ -208,6 +243,19 @@ fn hear_presses(shared: &Rc<Shared>) -> Result<(bindings::RoutedEvent, IInspecta
                     .GetCurrentPoint(&shared.element)
                     .and_then(|point| point.Position())
             {
+                let pointer = match args
+                    .Pointer()
+                    .and_then(|pointer| pointer.PointerDeviceType())
+                {
+                    Ok(bindings::PointerDeviceType::Touch) => Pointer::Finger,
+                    Ok(bindings::PointerDeviceType::Pen) => Pointer::Pen,
+                    _ => Pointer::Mouse,
+                };
+                shared.pressed.set((pointer, std::time::Instant::now()));
+                // A mouse and a pen take the view at once.
+                shared
+                    .ours
+                    .set((pointer != Pointer::Finger).then_some(true));
                 shared.within.set((f64::from(at.X), f64::from(at.Y)));
                 if let Ok(at) = args
                     .GetCurrentPoint(None)
@@ -231,8 +279,12 @@ impl Setting for Dragged {
 
     fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
+        // Across and down, and two fingers drawn apart, which is passed on whole to what the
+        // view stands in.
         let across_and_down = bindings::ManipulationModes(
-            bindings::ManipulationModes::TranslateX.0 | bindings::ManipulationModes::TranslateY.0,
+            bindings::ManipulationModes::TranslateX.0
+                | bindings::ManipulationModes::TranslateY.0
+                | bindings::ManipulationModes::Scale.0,
         );
         if let Err(refused) = element.SetManipulationMode(across_and_down) {
             crate::windows::told::refused("a view's following of her hand", &refused);
@@ -243,6 +295,8 @@ impl Setting for Dragged {
             ended: Cell::new(false),
             within: Cell::new((0.0, 0.0)),
             down: Cell::new((0.0, 0.0)),
+            pressed: Cell::new((Pointer::Mouse, std::time::Instant::now())),
+            ours: Cell::new(Some(true)),
             hold: Cell::new(None),
             next: RefCell::new(None),
         });

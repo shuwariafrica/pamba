@@ -207,6 +207,7 @@ fn common<M: 'static>(
 ) -> Engine {
     let none = AttrSet::default();
     let said = attrs.unwrap_or(&none);
+    tell_wrong(&said.wrong);
     let wants = said.align_x.or(stood.across);
     // A view with a most it may be wide fills its room up to that, from the side it stands at.
     // Windows has no such place: it stands what stretches in the middle, and what stands at a
@@ -280,6 +281,36 @@ fn common<M: 'static>(
     }
 }
 
+/// What a length that is none is told as given to: the vocabulary's own refusal, apart from
+/// what Windows refuses of an element.
+pub(crate) const A_VIEW: &str = "view";
+
+thread_local! {
+    /// The places in the program's source whose wrong length the window's log was told of:
+    /// each is told once while the window stands, and not at every drawing.
+    static TOLD_WRONG: std::cell::RefCell<HashSet<(&'static str, u32, u32)>> =
+        std::cell::RefCell::new(HashSet::new());
+}
+
+/// Tells the window's log of each length said of a view that is none, once for each place it
+/// was said at.
+fn tell_wrong(wrong: &[crate::view::Wrong]) {
+    for wrong in wrong {
+        let place = (wrong.at.file(), wrong.at.line(), wrong.at.column());
+        if TOLD_WRONG.with_borrow_mut(|told| told.insert(place)) {
+            crate::windows::told::now(crate::windows::Told::Slip(crate::logic::Slip::Refused(
+                crate::logic::Refused {
+                    element: A_VIEW.to_owned(),
+                    property: wrong.what.to_owned(),
+                    value: wrong.value.to_string(),
+                    why: "it is below nought or no number".to_owned(),
+                    at: wrong.at.to_string(),
+                },
+            )));
+        }
+    }
+}
+
 /// What her hand does with a view, asked of its element: moving it, carrying it onto another,
 /// taking what is carried onto it, and the keys it answers.
 fn by_hand<M: 'static>(
@@ -307,6 +338,15 @@ fn by_hand<M: 'static>(
         })
     } else {
         engine
+    };
+    let engine = match &said.focus_in {
+        Some(comes) => {
+            let (comes, did) = (Rc::clone(comes), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::entered::Entered(Rc::new(move || {
+                did(comes());
+            })))
+        }
+        None => engine,
     };
     let engine = match &said.accepts {
         Some(accepts) => {
@@ -1366,35 +1406,41 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     // What stands in the scene, each with the place it is ranked by: a view as it is, and a
     // solid as each of its faces.
     let mut stand_in: Vec<((f64, f64, f64), Standing<M>)> = Vec::new();
+    // How far the farthest corner of each stands, which they are painted in the order of.
+    let mut farthest: Vec<f64> = Vec::new();
     for child in scene.children {
         let said = child.attrs.get();
         let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
-        match &child.kind {
-            Kind::Solid(solid) => {
-                let name = said.and_then(|said| said.name.clone());
-                let faces = match solid.form {
-                    crate::view::scene::Form::Block(wide, high, deep) => {
-                        crate::logic::scene::block(spot, (wide, high, deep)).to_vec()
-                    }
-                    crate::view::scene::Form::Cylinder(radius, high) => {
-                        crate::logic::scene::cylinder(spot, radius, high)
-                    }
-                };
-                for (at, face) in faces.into_iter().enumerate() {
-                    // The solid is called by its first face, which is its top.
-                    let called = name.clone().filter(|_| at == 0);
-                    stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
+        if let Kind::Solid(solid) = &child.kind {
+            let name = said.and_then(|said| said.name.clone());
+            let faces = match solid.form {
+                crate::view::scene::Form::Block(wide, high, deep) => {
+                    crate::logic::scene::block(spot, (wide, high, deep)).to_vec()
                 }
+                crate::view::scene::Form::Cylinder(radius, high) => {
+                    crate::logic::scene::cylinder(spot, radius, high)
+                }
+            };
+            for (at, face) in faces.into_iter().enumerate() {
+                // The solid is called by its first face, which is its top.
+                let called = name.clone().filter(|_| at == 0);
+                let size = (face.size.0 * scene.unit, face.size.1 * scene.unit);
+                farthest.push(seen.farthest(face.spot, face.stance, size));
+                stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
             }
-            _ => stand_in.push((spot, Standing::View(child))),
+        } else {
+            // A view is as large as it says it is; one that says nothing is ranked by
+            // its middle.
+            let size = said.map_or((0.0, 0.0), |said| {
+                (said.width.unwrap_or(0.0), said.height.unwrap_or(0.0))
+            });
+            let stance = said.map_or_default(|said| said.stance);
+            farthest.push(seen.farthest(spot, stance, size));
+            stand_in.push((spot, Standing::View(child)));
         }
     }
-    // Each thing's rank by how near it stands: what is nearer is painted later.
-    let mut nearness: Vec<(usize, f64)> = stand_in
-        .iter()
-        .enumerate()
-        .map(|(at, (spot, _))| (at, seen.nearness(*spot)))
-        .collect();
+    // Each thing's rank by how far its farthest corner stands: the farthest is painted first.
+    let mut nearness: Vec<(usize, f64)> = farthest.iter().copied().enumerate().collect();
     nearness.sort_by(|one, other| one.1.total_cmp(&other.1));
     let mut ranks = vec![0_i32; nearness.len()];
     for (rank, (at, _)) in nearness.iter().enumerate() {
