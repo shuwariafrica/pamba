@@ -139,6 +139,15 @@ impl Reader {
         Ok(named)
     }
 
+    /// The tabs of a strip, each by its words: Windows stands them in a list of its own inside it.
+    fn tabs(&self, element: &IUIAutomationElement) -> Result<Vec<(String, IUIAutomationElement)>> {
+        let mut tabs = self.named(element, UIA_TabItemControlTypeId)?;
+        for child in self.children(element)? {
+            tabs.extend(self.tabs(&child)?);
+        }
+        Ok(tabs)
+    }
+
     /// `element` as a thing of an outline, where an outline speaks of its kind.
     #[allow(
         non_upper_case_globals,
@@ -182,7 +191,7 @@ impl Reader {
                 )
             }
             UIA_TabControlTypeId => {
-                let tabs = self.named(element, UIA_TabItemControlTypeId)?;
+                let tabs = self.tabs(element)?;
                 let front = tabs.iter().find(|(_, tab)| picked(tab));
                 let front = front.map(|(words, _)| words.clone());
                 options = Some(tabs.into_iter().map(|(words, _)| words).collect());

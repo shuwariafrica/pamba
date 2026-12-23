@@ -1,8 +1,9 @@
-# With a finger: a visit tapped is that visit, one slid away is moved, and two fingers bring the hours nearer.
-program day
+# With a finger: a visit tapped is that visit, one slid away is moved, and two fingers bring the hours nearer about the
+# hour between them.
+program day 3
 tap Client 2,
 sees Client 2 at 08:45
 slide Client 3, 120 0
 sees Client 3 moved to 10:30
 pinch The day 200 400
-sees 240 pixels to the hour, from 09:42
+sees 240 pixels to the hour, from 09:48
