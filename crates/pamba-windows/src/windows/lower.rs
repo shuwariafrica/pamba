@@ -149,14 +149,23 @@ struct Stood {
 fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood) -> Engine {
     let none = AttrSet::default();
     let said = attrs.unwrap_or(&none);
-    // Windows stands a thing of a stated width in the middle of a wider room. A program that
-    // states a width and no place means the start, as every other thing there stands.
-    let narrowed = said.width.is_some() || said.max_width.is_some();
+    let wants = said.align_x.or(stood.across);
+    // A view with a most it may be wide fills its room up to that, from the side it stands at.
+    // Windows has no such place: it stands what stretches in the middle, and what stands at a
+    // side only as wide as it needs. So such a view is stood in a column of its own that fills
+    // up to its most.
+    let capped = match (said.max_width.filter(|_| said.width.is_none()), wants) {
+        (Some(most), None | Some(Align::Start)) => Some((most, false)),
+        (Some(most), Some(Align::End)) => Some((most, true)),
+        _ => None,
+    };
+    // Windows stands a thing of a stated size in the middle of a larger room. A program that
+    // states a size and no place means the start, where every other thing there stands.
+    let align_x = match capped {
+        Some(_) => None,
+        None => wants.or(said.width.map(|_| Align::Start)),
+    };
     let shortened = said.height.is_some() || said.max_height.is_some();
-    let align_x = said
-        .align_x
-        .or(stood.across)
-        .or(narrowed.then_some(Align::Start));
     let align_y = said
         .align_y
         .or(stood.down)
@@ -171,84 +180,107 @@ fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood) -> Engine
     if nothing {
         return engine;
     }
-    let engine = engine.common(|mut element| {
-        if let Some(width) = said.width {
-            element = element.width(width);
-        }
-        if let Some(height) = said.height {
-            element = element.height(height);
-        }
-        if let Some(width) = said.min_width {
-            element = element.min_width(width);
-        }
-        if let Some(width) = said.max_width {
-            element = element.max_width(width);
-        }
-        if let Some(height) = said.min_height {
-            element = element.min_height(height);
-        }
-        if let Some(height) = said.max_height {
-            element = element.max_height(height);
-        }
-        if let Some(margin) = said.margin {
-            element = element.margin(thickness(margin));
-        }
-        if let Some(align) = align_x {
-            element = element.horizontal_alignment(across(align));
-        }
-        if let Some(align) = align_y {
-            element = element.vertical_alignment(down(align));
-        }
-        if let Some(opacity) = said.opacity {
-            element = element.opacity(opacity);
-        }
-        if let Some(name) = &said.name {
-            element = element.automation_name(name);
-        }
-        if let Some(description) = &said.description {
-            element = element.automation_help_text(description);
-        }
-        if let Some(level) = said.heading {
-            element = element.automation_heading_level(heading(level));
-        }
-        if let Some(live) = said.live {
-            element = element.automation_live_setting(match live {
-                Live::Polite => windows_reactor::AutomationLiveSetting::Polite,
-                Live::Assertive => windows_reactor::AutomationLiveSetting::Assertive,
-            });
-        }
-        if let Some(row) = stood.row {
-            element = element.grid_row(row);
-        }
-        if let Some(column) = stood.column {
-            element = element.grid_column(column);
-        }
-        if let Some(rows) = stood.rows {
-            element = element.grid_row_span(rows);
-        }
-        if let Some(columns) = stood.columns {
-            element = element.grid_column_span(columns);
-        }
-        element
-    });
-    let engine = if said.hidden {
+    let engine = engine.common(|element| own(element, said, capped.is_some(), align_x));
+    let engine = match &said.tooltip {
+        Some(words) => engine.tooltip(words),
+        None => engine,
+    };
+    let engine = match capped {
+        Some((most, false)) => Grid::new()
+            .columns([GridLength::Star(1.0).max(most)])
+            .children([engine])
+            .into(),
+        Some((most, true)) => Grid::new()
+            .columns([GridLength::STAR, GridLength::Star(1.0e6).max(most)])
+            .children([engine.common(|element| element.grid_column(1))])
+            .into(),
+        None => engine,
+    };
+    // Where it stands in what holds it is said of the outermost element it is drawn as.
+    let engine = engine.common(|element| held(element, said.margin, align_y, stood));
+    if said.hidden {
         engine.setting(Hidden)
     } else {
         engine
-    };
-    match &said.tooltip {
-        Some(words) => engine.tooltip(words),
-        None => engine,
     }
 }
 
-/// `grid` with `padding` inside its edge, where there is any.
-fn padded(grid: Grid, padding: Edges) -> Engine {
-    if padding == Edges::NONE {
-        grid.into()
-    } else {
-        grid.setting(Padded(padding))
+/// What a view says of itself, written to its own element. `capped` says that its greatest
+/// width is held by a column around it and not by itself.
+fn own<M>(
+    mut element: windows_reactor::Common,
+    said: &AttrSet<M>,
+    capped: bool,
+    align_x: Option<Align>,
+) -> windows_reactor::Common {
+    if let Some(width) = said.width {
+        element = element.width(width);
     }
+    if let Some(height) = said.height {
+        element = element.height(height);
+    }
+    if let Some(width) = said.min_width {
+        element = element.min_width(width);
+    }
+    if let (Some(width), false) = (said.max_width, capped) {
+        element = element.max_width(width);
+    }
+    if let Some(height) = said.min_height {
+        element = element.min_height(height);
+    }
+    if let Some(height) = said.max_height {
+        element = element.max_height(height);
+    }
+    if let Some(align) = align_x {
+        element = element.horizontal_alignment(across(align));
+    }
+    if let Some(opacity) = said.opacity {
+        element = element.opacity(opacity);
+    }
+    if let Some(name) = &said.name {
+        element = element.automation_name(name);
+    }
+    if let Some(description) = &said.description {
+        element = element.automation_help_text(description);
+    }
+    if let Some(level) = said.heading {
+        element = element.automation_heading_level(heading(level));
+    }
+    if let Some(live) = said.live {
+        element = element.automation_live_setting(match live {
+            Live::Polite => windows_reactor::AutomationLiveSetting::Polite,
+            Live::Assertive => windows_reactor::AutomationLiveSetting::Assertive,
+        });
+    }
+    element
+}
+
+/// Where a view stands in what holds it, written to the outermost element it is drawn as.
+fn held(
+    mut element: windows_reactor::Common,
+    margin: Option<Edges>,
+    align_y: Option<Align>,
+    stood: Stood,
+) -> windows_reactor::Common {
+    if let Some(margin) = margin {
+        element = element.margin(thickness(margin));
+    }
+    if let Some(align) = align_y {
+        element = element.vertical_alignment(down(align));
+    }
+    if let Some(row) = stood.row {
+        element = element.grid_row(row);
+    }
+    if let Some(column) = stood.column {
+        element = element.grid_column(column);
+    }
+    if let Some(rows) = stood.rows {
+        element = element.grid_row_span(rows);
+    }
+    if let Some(columns) = stood.columns {
+        element = element.grid_column_span(columns);
+    }
+    element
 }
 
 const fn heading(level: u8) -> windows_reactor::AutomationHeadingLevel {
@@ -263,6 +295,15 @@ const fn heading(level: u8) -> windows_reactor::AutomationHeadingLevel {
         7 => Level::Level7,
         8 => Level::Level8,
         _ => Level::Level9,
+    }
+}
+
+/// `grid` with `padding` inside its edge, where there is any.
+fn padded(grid: Grid, padding: Edges) -> Engine {
+    if padding == Edges::NONE {
+        grid.into()
+    } else {
+        grid.setting(Padded(padding))
     }
 }
 
