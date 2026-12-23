@@ -598,7 +598,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) wrong: Vec<Wrong>,
 }
 
-/// A length said of a view that is no length: below nought, or no number.
+/// A number said of a view that it cannot be drawn by: a length below nought, or no number.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Wrong {
     /// What it was said of: `width`, `min_height`.
@@ -779,8 +779,21 @@ pub trait Element<M>: Sized {
 
     /// The room kept clear around the view.
     #[must_use]
+    #[track_caller]
     fn margin(mut self, margin: impl Into<Edges>) -> Self {
-        self.attrs().set().margin = Some(margin.into());
+        let (margin, at) = (margin.into(), Location::caller());
+        let said = self.attrs().set();
+        // Room may be less than none, which draws a view over its neighbour; it may not be
+        // no number.
+        let sides = [margin.left, margin.top, margin.right, margin.bottom];
+        match sides.into_iter().find(|side| !side.is_finite()) {
+            Some(side) => said.wrong.push(Wrong {
+                what: "margin",
+                value: side,
+                at,
+            }),
+            None => said.margin = Some(margin),
+        }
         self
     }
 
@@ -807,8 +820,10 @@ pub trait Element<M>: Sized {
     /// In a [`row`] or a [`column`](fn@column), the view takes this share of the room the others leave: two
     /// views that grow by 1 and 2 take a third and two thirds of it.
     #[must_use]
+    #[track_caller]
     fn grow(mut self, share: f64) -> Self {
-        self.attrs().set().grow = Some(share);
+        let said = self.attrs().set();
+        said.grow = said.length("grow", share, Location::caller());
         self
     }
 
@@ -880,8 +895,13 @@ pub trait Element<M>: Sized {
 
     /// How much of the view is seen, from 0 to 1.
     #[must_use]
+    #[track_caller]
     fn opacity(mut self, opacity: f64) -> Self {
-        self.attrs().set().opacity = Some(opacity);
+        let said = self.attrs().set();
+        // More than all of it is all of it.
+        said.opacity = said
+            .length("opacity", opacity, Location::caller())
+            .map(|seen| seen.min(1.0));
         self
     }
 
