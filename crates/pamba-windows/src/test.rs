@@ -160,6 +160,7 @@ pub struct Tester<P: Program, W: Performer<P> = ByWindow> {
     announced: Vec<String>,
     shown: Vec<String>,
     clipboard: Option<String>,
+    printed: Vec<String>,
 }
 
 /// What draws a program's window.
@@ -225,6 +226,7 @@ where
             announced: Vec::new(),
             shown: Vec::new(),
             clipboard: None,
+            printed: Vec::new(),
         };
         tester.heard(asked);
         // A program that never settles at its start is found at the first act.
@@ -282,6 +284,7 @@ where
                 Request::Copy { text, .. } => self.clipboard = Some(text),
             }
         }
+        self.printed.append(&mut ask::printed());
         // An ask is for the drawing that follows it: one the drawing gives to nothing is lost.
         if let Keyboard::Asked { id, .. } = &self.keyboard {
             let drawn = self.outline().keyboard_at(id).is_some();
@@ -295,6 +298,12 @@ where
     /// program began.
     pub fn announced(&self) -> &[String] {
         &self.announced
+    }
+
+    /// The documents the program has asked to be printed through [`print`](crate::print), each
+    /// as its id prints, in order. Nothing is printed in a case: each ask is answered as printed.
+    pub fn printed(&self) -> &[String] {
+        &self.printed
     }
 
     /// What the program last put on the clipboard through [`copy`](crate::copy) or

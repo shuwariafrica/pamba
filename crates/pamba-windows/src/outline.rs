@@ -54,6 +54,8 @@ pub enum Role {
     Dialog,
     /// Rows she reads across, under heads.
     Table,
+    /// A document shown as its author wrote it.
+    Document,
 }
 
 impl Role {
@@ -81,6 +83,7 @@ impl Role {
             Self::NumberField => "number field",
             Self::Dialog => "dialog",
             Self::Table => "table",
+            Self::Document => "document",
         }
     }
 }
@@ -582,8 +585,9 @@ impl<M> Outline<M> {
         let mut problems = Vec::new();
         let mut ids: Vec<&Id> = Vec::new();
         for (at, thing) in self.things.iter().enumerate() {
-            // A picture and a bar of progress are met only by their names, too.
-            let reached = thing.takes_keyboard_kind() || matches!(thing.role, Role::Progress);
+            // A bar of progress and a document are met only by their names, too.
+            let reached = thing.takes_keyboard_kind()
+                || matches!(thing.role, Role::Progress | Role::Document);
             if reached && thing.name.trim().is_empty() {
                 problems.push(Problem::Nameless {
                     role: thing.role,
@@ -710,6 +714,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::List(_)
         | Kind::Table(_)
         | Kind::Picture(_)
+        | Kind::Document(_)
         | Kind::Badge(_)
         | Kind::Divider => {}
         Kind::Toggle(toggle) => add(&toggle.words),
@@ -856,6 +861,9 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 Role::Picture,
                 name.unwrap_or(&picture.words).to_owned(),
             ));
+        }
+        Kind::Document(_) => {
+            each(thing(Role::Document, name.unwrap_or_default().to_owned()));
         }
         Kind::Icon(_) | Kind::Divider => {
             // A sign is met only where the program names what it says.

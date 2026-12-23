@@ -136,12 +136,13 @@ pub mod old {
 
 pub use app::{App, Fault, app, run};
 
+pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};
 pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
 pub use pamba::{
     Dispatcher, Loop, Manual, PerformWith, Performer, Program, ROOM, Running, Sender, Turn, Unsent,
     Unsettled,
 };
 pub use request::{
-    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, scroll_to,
+    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, print, scroll_to,
 };
 pub use window::{Backdrop, Dialog, Placement, Window};

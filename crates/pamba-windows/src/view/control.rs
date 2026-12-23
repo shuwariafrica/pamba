@@ -18,8 +18,9 @@ pub enum ButtonStyle {
     /// a page does. A screen reader calls it a link.
     Link,
     /// Nothing of the button's own but the mark of the keyboard and a faint ground under a
-    /// pointer: what it holds is the whole of what is seen, and fills it. For a thing the
-    /// program draws itself that is pressed: a visit in a day, a tile, a row.
+    /// pointer: what it holds is the whole of what is seen, and fills it, and the button fills
+    /// the room it is given across unless it says where it stands. For a thing the program
+    /// draws itself that is pressed: a visit in a day, a tile, a card, a row.
     Bare,
 }
 
