@@ -160,3 +160,10 @@ Windows.UI.Core.CorePhysicalKeyStatus
 // A view she takes hold of and moves, heard even where what stands in it takes her press, as a button does.
 Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerMovedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, ReleasePointerCaptures}
 Microsoft.UI.Xaml.RoutedEvent::{}
+
+// How far a hand has moved a view since it took hold, as it moves and as it lets go.
+Microsoft.UI.Xaml.Input.ManipulationDeltaRoutedEventArgs::{get_Cumulative}
+Microsoft.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs::{get_Cumulative, put_Handled}
+
+// The press of a button she can also take hold of and move, heard so that a drag is never also a press.
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}

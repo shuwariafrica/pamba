@@ -201,6 +201,7 @@ fn common<M: 'static>(
     stood: Stood,
     lift: f64,
     lowering: &Lowering<M>,
+    press: Option<crate::view::Sends<M>>,
 ) -> Engine {
     let none = AttrSet::default();
     let said = attrs.unwrap_or(&none);
@@ -259,9 +260,14 @@ fn common<M: 'static>(
     let engine = match &said.drag {
         Some(drag) => {
             let (drag, did) = (Rc::clone(drag), Rc::clone(&lowering.did));
-            engine.setting(crate::windows::dragged::Dragged(Rc::new(move |moved| {
-                did(drag(moved));
-            })))
+            let press = press.map(|press| -> Rc<dyn Fn()> {
+                let pressed = Rc::clone(&lowering.pressed);
+                Rc::new(move || pressed(press()))
+            });
+            engine.setting(crate::windows::dragged::Dragged {
+                told: Rc::new(move |moved| did(drag(moved))),
+                press,
+            })
         }
         None => engine,
     };
@@ -445,6 +451,9 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
     let mut lift = 0.0;
+    // The press of a button she can also move is heard with the drag, which knows the one from
+    // the other.
+    let mut moved_press = None;
     let made = match kind {
         Kind::Empty => Border::new().width(0.0).height(0.0).into(),
         Kind::Shape(shape) => {
@@ -455,9 +464,13 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         Kind::Plan(plan) => placed(id, plan_of(*plan, lowering)),
         Kind::Scene(scene) => placed(id, scene_of(*scene, lowering)),
         Kind::Text(text) => placed(id, words(&text)),
-        Kind::Button(button) => {
+        Kind::Button(mut button) => {
             let named = said.is_some_and(|said| said.name.is_some());
-            pressed(*button, named, opens, id, lowering)
+            if said.is_some_and(|said| said.drag.is_some()) {
+                moved_press = button.press.take();
+            }
+            let used = opens || moved_press.is_some();
+            pressed(*button, named, used, id, lowering)
         }
         Kind::Toggle(toggle) => toggle_of(*toggle, id, lowering),
         Kind::Choice(choice) => choice_of(*choice, id, lowering),
@@ -584,7 +597,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         Some(menu) => made.menu(menu_of(menu, lowering)),
         None => made,
     };
-    common(made, said, stood, lift, lowering)
+    common(made, said, stood, lift, lowering, moved_press)
 }
 
 /// `drawn` as something a screen reader calls by the name it is given.
