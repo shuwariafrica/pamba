@@ -1,6 +1,8 @@
 //! A window, as a value the program's drawing returns.
 
-use crate::view::View;
+use std::rc::Rc;
+
+use crate::view::{SendsOf, View};
 
 /// What Windows draws behind a window's content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -16,6 +18,23 @@ pub enum Backdrop {
     MicaAlt,
     /// Acrylic: what is behind the window, blurred. Windows' backdrop for what is shown briefly.
     Acrylic,
+}
+
+/// Where a window stands on the screen and how large it is, in the screen's own pixels: what a
+/// program keeps as she leaves, and gives back at its next start so that the window stands
+/// where she left it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Placement {
+    /// Its left edge, from the left of the screens.
+    pub x: i32,
+    /// Its top edge, from the top of the screens.
+    pub y: i32,
+    /// How wide it is while it does not fill a screen.
+    pub width: i32,
+    /// How high it is while it does not fill a screen.
+    pub height: i32,
+    /// Whether it fills its screen.
+    pub maximized: bool,
 }
 
 /// A window: what it is called and what stands in it.
@@ -51,6 +70,11 @@ pub struct Window<M> {
     pub(crate) size: Option<(f64, f64)>,
     pub(crate) least: Option<(f64, f64)>,
     pub(crate) backdrop: Backdrop,
+    pub(crate) placement: Option<Placement>,
+    pub(crate) placed: Option<SendsOf<Placement, M>>,
+    pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
+    pub(crate) active: Option<SendsOf<bool, M>>,
+    pub(crate) waiting: Option<(u32, Box<str>)>,
 }
 
 impl<M> Window<M> {
@@ -63,6 +87,11 @@ impl<M> Window<M> {
             size: None,
             least: None,
             backdrop: Backdrop::default(),
+            placement: None,
+            placed: None,
+            sized: None,
+            active: None,
+            waiting: None,
         }
     }
 
@@ -82,6 +111,46 @@ impl<M> Window<M> {
     /// What Windows draws behind the window's content.
     pub fn backdrop(mut self, backdrop: Backdrop) -> Self {
         self.backdrop = backdrop;
+        self
+    }
+
+    /// Where the window first stands, as she left it the last time: read once, as the window
+    /// opens. A place that is on no screen now, as after a screen was taken away, is brought
+    /// onto one by Windows.
+    pub fn placement(mut self, placement: Placement) -> Self {
+        self.placement = Some(placement);
+        self
+    }
+
+    /// What the program is sent as the window opens and whenever she moves or sizes it: what
+    /// `message` makes of where it then stands. A program keeps it, writes it where its
+    /// settings are kept, and gives it to [`placement`](Self::placement) at its next start.
+    pub fn on_placement(mut self, message: impl Fn(Placement) -> M + 'static) -> Self {
+        self.placed = Some(Rc::new(message));
+        self
+    }
+
+    /// What the program is sent as the window opens and whenever the size of its inside
+    /// changes: what `message` makes of its width and height in effective pixels. A drawing
+    /// that lays itself out differently in a narrow window reads the width it was last sent.
+    pub fn on_size(mut self, message: impl Fn(f64, f64) -> M + 'static) -> Self {
+        self.sized = Some(Rc::new(move |(width, height)| message(width, height)));
+        self
+    }
+
+    /// What the program is sent as the window opens and whenever she comes to work in it or
+    /// leaves it for another: what `message` makes of whether it is the window she works in.
+    pub fn on_active(mut self, message: impl Fn(bool) -> M + 'static) -> Self {
+        self.active = Some(Rc::new(message));
+        self
+    }
+
+    /// So many things wait for her: while any does, the window's button on the taskbar carries
+    /// the count, which a screen reader says with `words`, and where more come to wait while
+    /// she works in another window the button flashes once and stays lit until she comes back.
+    /// A count of nought takes the mark away.
+    pub fn waiting(mut self, count: u32, words: impl Into<Box<str>>) -> Self {
+        self.waiting = (count > 0).then(|| (count, words.into()));
         self
     }
 }

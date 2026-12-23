@@ -14,6 +14,7 @@ use crate::windows::lower::{self, Lowering};
 fn lowered<M: 'static>(
     window: Window<M>,
     messages: &Messages<M>,
+    told: Option<&windows_reactor::Callback<crate::windows::Told>>,
 ) -> crate::windows::window::Window {
     lower::begins();
     let lowering = Lowering::new(messages);
@@ -34,11 +35,49 @@ fn lowered<M: 'static>(
             max_height: None,
         });
     }
-    crate::windows::window::Window::new(lower::view(window.content, &lowering))
+    if let Some(placement) = window.placement {
+        visuals = visuals.initial_placement(windows_reactor::WindowPlacement {
+            x: placement.x,
+            y: placement.y,
+            width: placement.width,
+            height: placement.height,
+            maximized: placement.maximized,
+        });
+    }
+    let mut made = crate::windows::window::Window::new(lower::view(window.content, &lowering))
         .title(String::from(window.title))
         .visuals(visuals)
         // The theme's colours are resolved for how Windows draws now, so a change is a drawing.
-        .on_appearance(messages.appeared())
+        .on_appearance(messages.appeared());
+    if let Some(placed) = window.placed {
+        made = made.on_placement(
+            messages.callback(move |at: windows_reactor::WindowPlacement| {
+                placed(crate::window::Placement {
+                    x: at.x,
+                    y: at.y,
+                    width: at.width,
+                    height: at.height,
+                    maximized: at.maximized,
+                })
+            }),
+        );
+    }
+    if let Some(sized) = window.sized {
+        made =
+            made.on_size(messages.callback(move |size: windows_reactor::WindowSize| {
+                sized((size.width, size.height))
+            }));
+    }
+    if let Some(active) = window.active {
+        made = made.on_active(messages.callback(move |works: bool| active(works)));
+    }
+    if let Some(told) = told {
+        made = made.on_told(told.clone());
+    }
+    if let Some((count, words)) = window.waiting {
+        made = made.needs(crate::windows::Needs::count(count, String::from(words)));
+    }
+    made
 }
 
 pub(crate) fn run<P, W, V>(
@@ -46,6 +85,7 @@ pub(crate) fn run<P, W, V>(
     effects: Vec<P::Effect>,
     performer: W,
     view: V,
+    log: Option<crate::app::Log>,
 ) -> Result<(), Fault>
 where
     P: Program + 'static,
@@ -55,17 +95,21 @@ where
 {
     let view = Rc::new(view);
     let timed = crate::windows::times::asked();
+    // One callback for the window's life: each thing it finds, as a line of words.
+    let told = log.map(|log| {
+        windows_reactor::Callback::new(move |told: crate::windows::Told| log(&told.to_string()))
+    });
     host::run(program, effects, performer, move |program, messages| {
         if timed {
             let began = std::time::Instant::now();
             let drawn = view(program);
             crate::windows::times::note("drawn", began.elapsed(), 0);
             let began = std::time::Instant::now();
-            let lowered = lowered(drawn, messages);
+            let lowered = lowered(drawn, messages, told.as_ref());
             crate::windows::times::note("lowered", began.elapsed(), 0);
             lowered
         } else {
-            lowered(view(program), messages)
+            lowered(view(program), messages, told.as_ref())
         }
     })
     .map_err(|fault| Fault::Windows {

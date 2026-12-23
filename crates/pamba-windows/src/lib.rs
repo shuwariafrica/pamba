@@ -51,4 +51,4 @@ pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
 pub use pamba::{
     Dispatcher, Loop, Manual, Performer, Program, ROOM, Running, Sender, Turn, Unsent, Unsettled,
 };
-pub use window::{Backdrop, Window};
+pub use window::{Backdrop, Placement, Window};
