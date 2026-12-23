@@ -818,12 +818,9 @@ nameable!(
 /// edits (Backspace, Delete, a caret key, Escape) stands among what she typed, where what the
 /// keyboard came to takes no typing, a `PasswordBox` included, or where the ask is given up. In
 /// that time no key of hers presses what holds the keyboard: her Enter waits for the keyboard's
-/// coming, and a Space where no field holds the keyboard is kept as typing. Her Enter is then
-/// handed to the program's [`ahead`](crate::logic::Pressed::ahead) where all she typed before it stands in
-/// the place, and the keys that did not arrive to its [`lost`](crate::logic::Pressed::lost), each with
-/// `name` where it is of the program's [`Place`](crate::logic::Pressed::Place) type. The window's
-/// [`on_told`](crate::windows::Window::on_told) is told of every key that did not arrive, as
-/// [`Told::Lost`](crate::windows::Told::Lost).
+/// coming, and a Space where no field holds the keyboard is kept as typing. An Enter that waited
+/// presses nothing. The window's [`on_told`](crate::windows::Window::on_told) is told of it and of
+/// every key that did not arrive, as [`Told::Lost`](crate::windows::Told::Lost).
 ///
 /// Where the keyboard comes to a field of one line by this ask, the field's text is selected
 /// before anything she typed ahead is given there, and an ask of the field that already holds the
