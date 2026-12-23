@@ -12,7 +12,8 @@
 //! its width, change what the row's fold reads (the acts' fold orders, one act's words, the first
 //! act there or not, Charge's sign), give Refund twice and mark Print foremost too, draw the row
 //! at a table row's compact size, draw another sale's acts where the row stands, each with a place
-//! of its own, and ask the keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was; "Plain
+//! of its own, draw the row in a scrolling area made with it, and ask the keyboard of Discount's
+//! place and of the mark's; "Draw again" draws it all as it was; "Plain
 //! Charge soon", "Narrow soon" and "Wide soon" make their change two seconds after the press, while
 //! the keyboard rests where she left it. Each act
 //! pressed, each ask, each change and each thing the layer tells is appended a line each to the
@@ -43,9 +44,9 @@ mod shown {
 
     use pamba::{Never, Performer, Pressed, Program, Running, Sender};
     use pamba_windows::ui::{
-        Border, Button, Callback, KeyEventInfo, StackPanel, Symbol, TextBlock, TextBox, ThemeBrush,
-        Thickness, View, VirtualKey, WindowPlacement, WindowVisuals, act, act_row, separator,
-        submenu,
+        Border, Button, Callback, KeyEventInfo, ScrollViewer, StackPanel, Symbol, TextBlock,
+        TextBox, ThemeBrush, Thickness, View, VirtualKey, WindowPlacement, WindowVisuals, act,
+        act_row, separator, submenu,
     };
     use pamba_windows::{Fault, Messages, Nameable as _, Told, Window};
 
@@ -83,6 +84,8 @@ mod shown {
         Compact,
         /// The row holds another sale's acts, none of whose places the first sale's row gave.
         OtherSale,
+        /// The pane's content stands in a scrolling area, which takes it in at its first layout.
+        Scrolled,
     }
 
     /// The places the program asks the keyboard of.
@@ -362,14 +365,20 @@ mod shown {
     }
 
     fn view(rows: &Rows, messages: &Messages<Message>) -> Window {
+        let held = StackPanel::new().spacing(8.0).children((
+            TextBlock::new().text("Ways in"),
+            row(rows, messages),
+            beneath(rows, messages),
+        ));
+        let held: View = if rows.has(Change::Scrolled) {
+            ScrollViewer::new().content(held).into()
+        } else {
+            held.into()
+        };
         let pane = Border::new()
             .width(rows.width)
             .background(ThemeBrush::SolidBackground)
-            .content(StackPanel::new().spacing(8.0).children((
-                TextBlock::new().text("Ways in"),
-                row(rows, messages),
-                beneath(rows, messages),
-            )));
+            .content(held);
         let presses = StackPanel::new().spacing(8.0).children([
             press("Wide", Message::Width(900.0), messages),
             press("Middle", Message::Width(500.0), messages),
@@ -395,6 +404,7 @@ mod shown {
             press("Compact", Message::Toggle(Change::Compact), messages),
             press("Drop Void", Message::Toggle(Change::DropVoid), messages),
             press("Other sale", Message::Toggle(Change::OtherSale), messages),
+            press("In a scroller", Message::Toggle(Change::Scrolled), messages),
             press("Ask Discount", Message::Ask(Place::Discount), messages),
             press("Ask the mark", Message::Ask(Place::Mark), messages),
             press("Draw again", Message::DrawAgain, messages),

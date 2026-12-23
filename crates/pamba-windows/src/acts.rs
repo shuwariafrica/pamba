@@ -652,7 +652,7 @@ impl Component for Shown {
         let (tag, given) = (Rc::clone(&self.tag), input.clone());
         // Once the drawing stands; again whenever a drawing changes what the row holds.
         context.use_effect("pamba-windows: a row of acts", input.clone(), move || {
-            act_row::draw(&tag, &given);
+            act_row::draw(&tag, given);
             None
         });
         Border::new().automation_id(&*self.tag).into()

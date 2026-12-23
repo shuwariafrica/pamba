@@ -134,12 +134,22 @@ wait 1200
 invoke Other sale
 wait 1200
 shot compact-other-sale
+find Send receipt
 click Send receipt
 wait 800
 invoke Other sale
 wait 1200
 shot compact-first-sale-back
-click Refund
+find Hold sale
+click Hold sale
 wait 800
 invoke Compact
+wait 800
+invoke In a scroller
+wait 1200
+shot wide-in-a-scroller
+find Hold sale
+click Hold sale
+wait 800
+invoke In a scroller
 wait 800

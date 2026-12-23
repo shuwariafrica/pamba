@@ -24,6 +24,10 @@ so. -->
 - `Window::on_active` tells whether the window is the one a person works in.
 - `drawn_size(name)` gives the size a named part of the drawing stands at.
 - `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
+- An `act_row`, a `fact_line`, a `data_table`, a menu of `ShownPicture::menu`, a tip made
+  `wide_to_content` and what is `wheeled` stand from the first drawing that holds them, also inside
+  a `ScrollViewer` or any control that takes its content in as it is laid out. There they stood only
+  once a later drawing changed them.
 
 ## 0.5.0-alpha.13
 
