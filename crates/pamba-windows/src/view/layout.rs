@@ -11,6 +11,8 @@ pub(crate) struct LineSpec<M> {
     pub(crate) padding: Edges,
     /// Where each child stands across the line, unless the child says for itself.
     pub(crate) across: Option<Align>,
+    /// Whether a row's children go on to a further row where one does not hold them.
+    pub(crate) wraps: bool,
 }
 
 element! {
@@ -27,6 +29,7 @@ fn line<M>(down: bool, children: impl Views<M>) -> Line<M> {
             spacing: 8.0,
             padding: Edges::NONE,
             across: None,
+            wraps: false,
         },
     }
 }
@@ -73,6 +76,23 @@ impl<M> Line<M> {
     /// column, unless the child says for itself.
     pub fn align(mut self, across: Align) -> Self {
         self.spec.across = Some(across);
+        self
+    }
+
+    /// A row's children go on to a further row where the row's width does not hold them all, as
+    /// words do on a line: tiles, tags, the marks of a toolbar in a narrow window. Each child
+    /// is as wide as it needs, and the rows stand as far apart as the children do.
+    ///
+    /// ```
+    /// use pamba_windows::view::{View, button, each, row};
+    ///
+    /// fn tags(tags: &[&str]) -> View<()> {
+    ///     row(each(tags.iter().map(|tag| button(*tag).on_press(())))).wrap().into()
+    /// }
+    /// # let _ = tags(&["Regular", "Allergy", "Owes"]);
+    /// ```
+    pub fn wrap(mut self) -> Self {
+        self.spec.wraps = true;
         self
     }
 }
@@ -206,6 +226,8 @@ pub(crate) struct ScrollSpec<M> {
     pub(crate) content: View<M>,
     pub(crate) across: bool,
     pub(crate) down: bool,
+    /// Whether it opens at its end and follows its end as more is added.
+    pub(crate) at_end: bool,
 }
 
 element! {
@@ -222,6 +244,7 @@ pub fn scroll<M>(content: impl Into<View<M>>) -> Scroll<M> {
             content: content.into(),
             across: false,
             down: true,
+            at_end: false,
         },
     }
 }
@@ -231,6 +254,14 @@ impl<M> Scroll<M> {
     pub fn across(mut self) -> Self {
         self.spec.across = true;
         self.spec.down = false;
+        self
+    }
+
+    /// The content opens at its end and stays there as more is added while she stands at the
+    /// end, as a conversation does: once she has moved back to read, what she reads stays
+    /// where it is. For content that moves down.
+    pub fn keep_at_end(mut self) -> Self {
+        self.spec.at_end = true;
         self
     }
 

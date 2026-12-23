@@ -13,6 +13,8 @@ pub(crate) enum ToggleLook {
     Checkbox,
     /// A switch: a setting that holds from the moment it is turned.
     Switch,
+    /// A button that stays pressed: something on while she works, as bold in a line of marks.
+    Button,
 }
 
 /// What a [`Toggle`] holds.
@@ -61,6 +63,13 @@ pub fn switch<M>(words: impl Into<Box<str>>, on: bool) -> Toggle<M> {
     toggle(words, on, ToggleLook::Switch)
 }
 
+/// A button that stays pressed while `on`, showing `words`: something that is on while she
+/// works and is turned by a press, as bold is among the marks over a text. A screen reader says
+/// whether it is pressed.
+pub fn toggle_button<M>(words: impl Into<Box<str>>, on: bool) -> Toggle<M> {
+    toggle(words, on, ToggleLook::Button)
+}
+
 impl<M> Toggle<M> {
     /// What the program is sent when she turns it: what `message` makes of how it then stands.
     /// With none, it cannot be turned and is drawn so.
@@ -77,6 +86,8 @@ pub(crate) enum ChoiceLook {
     Open,
     /// The chosen option alone, and the rest in a list that opens.
     Closed,
+    /// Each option a tab in a strip, the chosen one drawn as in front.
+    Tabs,
 }
 
 /// What a [`Choice`] holds once it is a view.
@@ -86,6 +97,8 @@ pub(crate) struct ChoiceSpec<M> {
     pub(crate) look: ChoiceLook,
     pub(crate) label: Option<Box<str>>,
     pub(crate) choose: Option<SendsAt<M>>,
+    /// What closing a tab sends, where she may close tabs.
+    pub(crate) close: Option<SendsAt<M>>,
 }
 
 /// One of several, as [`choice`] and [`picker`] give it. `T` is the program's own value for an
@@ -135,6 +148,7 @@ where
             look,
             label: None,
             choose: None,
+            close: None,
         },
     }
 }
@@ -186,7 +200,53 @@ where
     one_of(options, chosen, ChoiceLook::Closed)
 }
 
+/// One of several as tabs in a strip: each option is the program's own value with the words on
+/// its tab, and `chosen` is the tab in front. The program draws beneath the strip what the
+/// chosen tab holds, so only that is built.
+///
+/// She moves among tabs by a press, by the arrows where the keyboard stands on the strip, and
+/// by Ctrl+Tab. With [`on_close`](Choice::on_close) each tab has a mark that closes it.
+///
+/// ```
+/// use pamba_windows::view::{View, column, tabs, text};
+///
+/// #[derive(Clone, Copy, PartialEq)]
+/// enum Page {
+///     Day,
+///     Week,
+/// }
+///
+/// fn pages(page: Page) -> View<Page> {
+///     column((
+///         tabs([(Page::Day, "Day"), (Page::Week, "Week")], Some(&page)).on_choose(|page| page),
+///         match page {
+///             Page::Day => text("Today's visits"),
+///             Page::Week => text("This week's visits"),
+///         },
+///     ))
+///     .into()
+/// }
+/// # let _ = pages(Page::Day);
+/// ```
+pub fn tabs<M, T, W>(options: impl IntoIterator<Item = (T, W)>, chosen: Option<&T>) -> Choice<M, T>
+where
+    T: PartialEq,
+    W: Into<Box<str>>,
+{
+    one_of(options, chosen, ChoiceLook::Tabs)
+}
+
 impl<M, T: Clone + 'static> Choice<M, T> {
+    /// She may close a tab, and the program is sent what `message` makes of that tab's value.
+    /// The tab stands until the program stops giving it. For [`tabs`] alone.
+    pub fn on_close(mut self, message: impl Fn(T) -> M + 'static) -> Self {
+        let values = Rc::clone(&self.values);
+        self.spec.close = Some(Rc::new(move |at: usize| {
+            values.get(at).map(|value| message(value.clone()))
+        }));
+        self
+    }
+
     /// What the program is sent when she chooses: what `message` makes of the option's value.
     pub fn on_choose(mut self, message: impl Fn(T) -> M + 'static) -> Self {
         let values = Rc::clone(&self.values);
@@ -250,6 +310,208 @@ impl<M> Slider<M> {
     }
 
     /// What the number is, shown above the slider and said by a screen reader as its name.
+    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
+        self.spec.label = Some(label.into());
+        self
+    }
+}
+
+/// A day of the calendar, by its year, its month from 1 to 12 and its day of the month: a
+/// booking's day, a birthday. It holds no time and no place, so it is the same day wherever the
+/// computer is.
+///
+/// ```
+/// use pamba_windows::view::Date;
+///
+/// assert!(Date::new(2028, 2, 29).is_some());
+/// assert!(Date::new(2027, 2, 29).is_none());
+/// assert!(Date::new(2027, 1, 31) < Date::new(2027, 2, 1));
+/// assert_eq!(Date::new(2027, 3, 9).map(|day| day.to_string()).as_deref(), Some("2027-03-09"));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Date {
+    year: i32,
+    month: u8,
+    day: u8,
+}
+
+impl Date {
+    /// The day of that year, month and day of the month, where the calendar has such a day
+    /// between the years 1602 and 9999, which are the days Windows' own calendar shows.
+    #[must_use]
+    pub const fn new(year: i32, month: u8, day: u8) -> Option<Self> {
+        if year < 1602 || year > 9999 || month < 1 || month > 12 || day < 1 {
+            return None;
+        }
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+        let days = match month {
+            2 if leap => 29,
+            2 => 28,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        if day > days {
+            return None;
+        }
+        Some(Self { year, month, day })
+    }
+
+    /// Its year.
+    #[must_use]
+    pub const fn year(self) -> i32 {
+        self.year
+    }
+
+    /// Its month, from 1 to 12.
+    #[must_use]
+    pub const fn month(self) -> u8 {
+        self.month
+    }
+
+    /// Its day of the month, from 1.
+    #[must_use]
+    pub const fn day(self) -> u8 {
+        self.day
+    }
+}
+
+/// A day as `2027-03-09`: its year, month and day of the month, each in figures.
+impl std::fmt::Display for Date {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "{:04}-{:02}-{:02}",
+            self.year, self.month, self.day
+        )
+    }
+}
+
+/// What a [`DateField`] holds.
+pub(crate) struct DateSpec<M> {
+    pub(crate) value: Option<Date>,
+    pub(crate) first: Option<Date>,
+    pub(crate) last: Option<Date>,
+    pub(crate) label: Option<Box<str>>,
+    pub(crate) placeholder: Option<Box<str>>,
+    pub(crate) change: Option<SendsOf<Option<Date>, M>>,
+}
+
+element! {
+    /// A day she picks from a calendar, as [`date_field`] gives it.
+    DateField<M>(DateSpec<M>) => Date
+}
+
+/// A day she picks from a calendar that opens beneath the field, holding `value` or no day.
+/// The calendar is Windows' own, in her language, her calendar and her first day of the week.
+///
+/// ```
+/// use pamba_windows::view::{Date, View, date_field};
+///
+/// fn born(held: Option<Date>) -> View<Option<Date>> {
+///     date_field(held).label("Born").on_change(|day| day).into()
+/// }
+/// # let _ = born(Date::new(1990, 5, 17));
+/// ```
+pub fn date_field<M>(value: Option<Date>) -> DateField<M> {
+    DateField {
+        attrs: Attrs::default(),
+        spec: DateSpec {
+            value,
+            first: None,
+            last: None,
+            label: None,
+            placeholder: None,
+            change: None,
+        },
+    }
+}
+
+impl<M> DateField<M> {
+    /// What the program is sent when she picks a day or clears the field: what `message` makes
+    /// of the day it then holds.
+    pub fn on_change(mut self, message: impl Fn(Option<Date>) -> M + 'static) -> Self {
+        self.spec.change = Some(Rc::new(message));
+        self
+    }
+
+    /// The days she may pick: none before the first of `days` and none after the last. A value
+    /// outside them is shown as no day.
+    pub fn range(mut self, days: RangeInclusive<Date>) -> Self {
+        self.spec.first = Some(*days.start());
+        self.spec.last = Some(*days.end());
+        self
+    }
+
+    /// What the day is, shown above the field and said by a screen reader as its name.
+    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
+        self.spec.label = Some(label.into());
+        self
+    }
+
+    /// Words shown in the field while it holds no day.
+    pub fn placeholder(mut self, words: impl Into<Box<str>>) -> Self {
+        self.spec.placeholder = Some(words.into());
+        self
+    }
+}
+
+/// What a [`NumberField`] holds.
+pub(crate) struct NumberSpec<M> {
+    pub(crate) value: Option<f64>,
+    pub(crate) least: Option<f64>,
+    pub(crate) most: Option<f64>,
+    pub(crate) step: Option<f64>,
+    pub(crate) label: Option<Box<str>>,
+    pub(crate) change: Option<SendsOf<Option<f64>, M>>,
+}
+
+element! {
+    /// A number she types or steps, as [`number_field`] gives it.
+    NumberField<M>(NumberSpec<M>) => Number
+}
+
+/// A number she types, holding `value` or nothing: Windows' own field for one, which takes
+/// figures in her own way of writing them, and with [`step`](NumberField::step) is moved by the
+/// arrows and by marks of its own.
+///
+/// The program is told when she leaves the field or presses Enter in it, and not at each key:
+/// what she has half typed is no number yet.
+pub fn number_field<M>(value: Option<f64>) -> NumberField<M> {
+    NumberField {
+        attrs: Attrs::default(),
+        spec: NumberSpec {
+            value,
+            least: None,
+            most: None,
+            step: None,
+            label: None,
+            change: None,
+        },
+    }
+}
+
+impl<M> NumberField<M> {
+    /// What the program is sent when the number changes: what `message` makes of the number it
+    /// then holds, or of none where it was cleared or holds no number.
+    pub fn on_change(mut self, message: impl Fn(Option<f64>) -> M + 'static) -> Self {
+        self.spec.change = Some(Rc::new(message));
+        self
+    }
+
+    /// The least and the most the number may be: one outside them is brought to the nearer.
+    pub fn range(mut self, range: RangeInclusive<f64>) -> Self {
+        self.spec.least = Some(*range.start());
+        self.spec.most = Some(*range.end());
+        self
+    }
+
+    /// The arrows up and down, and two marks in the field, move the number by `step`.
+    pub fn step(mut self, step: f64) -> Self {
+        self.spec.step = Some(step);
+        self
+    }
+
+    /// What the number is, shown above the field and said by a screen reader as its name.
     pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
         self.spec.label = Some(label.into());
         self

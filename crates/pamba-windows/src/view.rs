@@ -50,14 +50,19 @@ pub(crate) mod plan;
 pub(crate) mod scene;
 pub(crate) mod shape;
 pub(crate) mod show;
+mod split;
 pub(crate) mod surface;
+pub(crate) mod table;
 pub(crate) mod text;
 
 pub use control::{
     Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
 };
-pub use input::{Choice, Slider, Toggle, checkbox, choice, picker, slider, switch};
-pub use keys::{Key as KeyboardKey, Shortcut};
+pub use input::{
+    Choice, Date, DateField, NumberField, Slider, Toggle, checkbox, choice, date_field,
+    number_field, picker, slider, switch, tabs, toggle_button,
+};
+pub use keys::{KeyboardKey, Shortcut};
 pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
@@ -73,7 +78,9 @@ pub use show::{
     Badge, Divider, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge, divider,
     expander, icon, notice, picture, progress,
 };
+pub use split::{Split, split};
 pub use surface::{Surface, SurfaceView, card, surface};
+pub use table::{Column, Sorted, Table, table};
 pub use text::{Text, TextStyle, Weight, text};
 
 /// What stands in a window, or in a part of one: see the [module](self).
@@ -92,6 +99,8 @@ pub(crate) enum Kind<M> {
     Toggle(Box<input::ToggleSpec<M>>),
     Choice(Box<input::ChoiceSpec<M>>),
     Slider(Box<input::SliderSpec<M>>),
+    Date(Box<input::DateSpec<M>>),
+    Number(Box<input::NumberSpec<M>>),
     Progress(show::ProgressSpec),
     Icon(Box<show::IconSpec>),
     Divider,
@@ -104,6 +113,7 @@ pub(crate) enum Kind<M> {
     Grid(Box<layout::GridSpec<M>>),
     Scroll(Box<layout::ScrollSpec<M>>),
     List(Box<list::ListSpec<M>>),
+    Table(Box<table::TableSpec<M>>),
     Spacer(layout::SpacerSpec),
     Plan(Box<plan::PlanSpec<M>>),
     Scene(Box<scene::SceneSpec<M>>),
@@ -186,6 +196,8 @@ impl<M> Debug for View<M> {
             Kind::Toggle(_) => "Toggle",
             Kind::Choice(_) => "Choice",
             Kind::Slider(_) => "Slider",
+            Kind::Date(_) => "Date",
+            Kind::Number(_) => "Number",
             Kind::Progress(_) => "Progress",
             Kind::Icon(_) => "Icon",
             Kind::Divider => "Divider",
@@ -198,6 +210,7 @@ impl<M> Debug for View<M> {
             Kind::Grid(_) => "Grid",
             Kind::Scroll(_) => "Scroll",
             Kind::List(_) => "List",
+            Kind::Table(_) => "Table",
             Kind::Spacer(_) => "Spacer",
             Kind::Plan(_) => "Plan",
             Kind::Scene(_) => "Scene",

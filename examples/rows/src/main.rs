@@ -1,5 +1,5 @@
-//! A hundred thousand rows she finds in, orders, chooses from and copies. Only the rows in sight
-//! are built, so the list costs what the screen holds.
+//! A hundred thousand rows she finds in, orders, chooses from and copies, as a table Windows
+//! reads as one. Only the rows in sight are built, so the table costs what the screen holds.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -7,8 +7,8 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use pamba_windows::view::{
-    Align, Element as _, Selection, Sign, TextStyle, Track, View, button, column, grid, icon, list,
-    row, spacer, text, text_field,
+    Column, Element as _, Selection, Sorted, TextStyle, View, column, row, spacer, table, text,
+    text_field,
 };
 use pamba_windows::{Fault, Program, Window, run};
 
@@ -200,32 +200,21 @@ impl Clients {
     }
 }
 
-/// The widths of a row's columns, which its heads stand over.
-const COLUMNS: [Track; 3] = [Track::Fill(1.0), Track::Fixed(140.0), Track::Fixed(90.0)];
-
-fn head(clients: &Clients, by: By, words: &str) -> View<Message> {
-    let ordered = (clients.by == by).then(|| {
-        icon(if clients.descending {
-            Sign::DOWN
-        } else {
-            Sign::UP
-        })
-        .size(10.0)
-    });
-    button(row((text(words).caption(), ordered)).spacing(4.0))
-        .subtle()
+/// The head of the column the rows are ordered `by`, which a press orders by: its words, the
+/// mark of its order, and what a screen reader says of it.
+fn head(clients: &Clients, by: By, words: &str) -> Column<Message> {
+    Column::new(words)
         .on_press(Message::Order(by))
+        .sorted((clients.by == by).then_some(if clients.descending {
+            Sorted::Down
+        } else {
+            Sorted::Up
+        }))
         .name(match (clients.by == by, clients.descending) {
             (true, false) => format!("{words}, ordered upwards"),
             (true, true) => format!("{words}, ordered downwards"),
             (false, _) => format!("{words}, not ordered"),
         })
-        .align_x(if by == By::Owed {
-            Align::End
-        } else {
-            Align::Start
-        })
-        .into()
 }
 
 fn view(clients: &Clients) -> Window<Message> {
@@ -237,20 +226,24 @@ fn view(clients: &Clients) -> Window<Message> {
             .and_then(|at| all.get(*at as usize))
             .map(|client| (client.name.clone(), client.phone.clone(), client.owed))
     };
-    let rows = list(clients.shown.len(), move |row| {
-        let Some((name, phone, owed)) = client(&all, &shown, row) else {
-            return View::empty();
-        };
-        grid(
-            COLUMNS,
-            (
-                text(name).one_line(),
-                text(phone).secondary().one_line(),
-                text(owed.to_string()).one_line().align_x(Align::End),
-            ),
-        )
-        .into()
-    })
+    let rows = table(
+        [
+            head(clients, By::Name, "Name"),
+            Column::new("Phone").width(140.0),
+            head(clients, By::Owed, "Owed").figures().width(90.0),
+        ],
+        clients.shown.len(),
+        move |row| {
+            let Some((name, phone, owed)) = client(&all, &shown, row) else {
+                return Vec::new();
+            };
+            vec![
+                text(name).one_line().into(),
+                text(phone).secondary().one_line().into(),
+                text(owed.to_string()).one_line().into(),
+            ]
+        },
+    )
     .selected(&clients.selection())
     .on_select(Message::Chose)
     .on_open(Message::Open)
@@ -286,16 +279,6 @@ fn view(clients: &Clients) -> Window<Message> {
                     .width(260.0),
                 text(count).secondary(),
             )),
-            grid(
-                COLUMNS,
-                (
-                    head(clients, By::Name, "Name"),
-                    text("Phone").caption().secondary().align_y(Align::Center),
-                    head(clients, By::Owed, "Owed"),
-                ),
-            )
-            // A list's rows stand in from its edge by Windows' own measure.
-            .padding((16.0, 0.0, 12.0, 0.0)),
             rows,
         ))
         .spacing(8.0)
