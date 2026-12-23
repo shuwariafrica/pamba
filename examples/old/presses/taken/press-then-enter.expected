@@ -1,3 +1,0 @@
-mark: a mouse press on Press and then Enter on it inside the double-press time
-focus: "Press" ControlType.Button Button
-taken: pressed, armed Nothing
