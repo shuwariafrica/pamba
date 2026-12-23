@@ -45,6 +45,7 @@ mod motion;
 mod paint;
 mod path;
 pub(crate) mod plan;
+pub(crate) mod scene;
 pub(crate) mod shape;
 pub(crate) mod show;
 pub(crate) mod surface;
@@ -63,6 +64,7 @@ pub use motion::{Axis, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
+pub use scene::{Camera, Scene, Stance, scene};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
     Divider, Expander, Icon, Notice, Progress, Severity, Sign, divider, expander, icon, notice,
@@ -99,6 +101,7 @@ pub(crate) enum Kind<M> {
     List(Box<list::ListSpec<M>>),
     Spacer(layout::SpacerSpec),
     Plan(Box<plan::PlanSpec<M>>),
+    Scene(Box<scene::SceneSpec<M>>),
     Shape(Box<shape::ShapeSpec>),
     Surface(Box<surface::SurfaceSpec<M>>),
     /// A view of a part's own messages, each made a message of the whole's.
@@ -190,6 +193,7 @@ impl<M> Debug for View<M> {
             Kind::List(_) => "List",
             Kind::Spacer(_) => "Spacer",
             Kind::Plan(_) => "Plan",
+            Kind::Scene(_) => "Scene",
             Kind::Shape(_) => "Shape",
             Kind::Surface(_) => "Surface",
             Kind::Mapped(_) => "Mapped",
@@ -508,6 +512,8 @@ pub(crate) struct AttrSet<M> {
     pub(crate) at: Option<(f64, f64)>,
     pub(crate) extent: Option<(f64, f64)>,
     pub(crate) pinned: (bool, bool),
+    pub(crate) spot: Option<(f64, f64, f64)>,
+    pub(crate) stance: Stance,
     pub(crate) opacity: Option<f64>,
     pub(crate) hidden: bool,
     pub(crate) name: Option<Box<str>>,
@@ -541,6 +547,8 @@ impl<M> Default for AttrSet<M> {
             at: None,
             extent: None,
             pinned: (false, false),
+            spot: None,
+            stance: Stance::Facing,
             opacity: None,
             hidden: false,
             name: None,
@@ -715,6 +723,21 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn pinned_down(mut self) -> Self {
         self.attrs().set().pinned.1 = true;
+        self
+    }
+
+    /// In a [`scene`], where the view's centre stands, in the scene's units from its centre: so
+    /// far to her right, so far up, and so far towards her, at no turn of the scene.
+    #[must_use]
+    fn place(mut self, right: f64, up: f64, towards: f64) -> Self {
+        self.attrs().set().spot = Some((right, up, towards));
+        self
+    }
+
+    /// In a [`scene`], how the view stands at its place: see [`Stance`].
+    #[must_use]
+    fn stance(mut self, stance: Stance) -> Self {
+        self.attrs().set().stance = stance;
         self
     }
 

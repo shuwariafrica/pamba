@@ -1,87 +1,141 @@
 # Pamba
 
-*Pamba* (Swahili: to decorate, to adorn) is the loop a native program runs on, written in Rust.
+*Pamba* (Swahili: to decorate, to adorn) is a library for writing Windows programs in Rust. You
+say what stands in the window and what the program does. Pamba draws it with Windows' own
+WinUI 3, and makes every call into Windows so that your program makes none.
 
 > **Status:** pre-release and under active development. The API is not yet stable.
 
-A program is state that answers each message by changing and by returning the side effects it wants, as data. It
-names no platform, no thread and no clock, so the same program runs under any platform's window, and each of its
-rules is tested with a function call and a comparison.
-
 ```rust
-use pamba::{Never, Program};
+use pamba_windows::view::{button, column, text};
+use pamba_windows::{Fault, Program, Window, run};
 
 struct Counter {
     count: u32,
 }
 
+#[derive(Clone)]
 enum Message {
-    Increment,
-    Saved,
-}
-
-#[derive(Debug, PartialEq)]
-enum Effect {
-    Save(u32),
+    Add,
 }
 
 impl Program for Counter {
     type Message = Message;
-    type Effect = Effect;
-    type Subscription = Never;
-    type Moment = ();
+    type Effect = !;
+    type Subscription = !;
 
-    fn update(&mut self, message: Message, _now: &()) -> Vec<Effect> {
+    fn update(&mut self, message: Message) -> Vec<!> {
         match message {
-            Message::Increment => {
-                self.count += 1;
-                vec![Effect::Save(self.count)]
-            }
-            Message::Saved => Vec::new(),
+            Message::Add => self.count += 1,
         }
+        Vec::new()
     }
 }
 
-let mut counter = Counter { count: 0 };
-assert_eq!(counter.update(Message::Increment, &()), [Effect::Save(1)]);
+fn view(counter: &Counter) -> Window<Message> {
+    Window::new(
+        "Counter",
+        column((
+            text(format!("Pressed {} times", counter.count)),
+            button("Press").on_press(Message::Add),
+        ))
+        .padding(24.0),
+    )
+}
+
+fn main() -> Result<(), Fault> {
+    run(Counter { count: 0 }, view)
+}
 ```
 
-## What a program is made of
+`Cargo.toml` names two crates, and `build.rs` is one line, which puts the Windows App runtime
+beside your program so that nothing has to be installed on the computer it runs on:
 
-| | What it is | Who writes it |
-| --- | --- | --- |
-| `Program` | The state, how it answers a message, and what it stays subscribed to. | Once, for every platform. |
-| `Effect` | A side effect asked for once, as a value: save this, send that. | The program's own type. |
-| `Subscription` | Something attended to while the state says so: a connection, a clock, a file. | The program's own type. |
-| `Moment` | What the clocks read when a step runs, handed to `update`. | The program's own type. |
-| `Performer` | Carries the effects out and runs the subscriptions on one platform. | Once a platform. |
-| `Loop` | Runs a program with its performer on the thread that draws. | Pamba. |
+```toml
+[dependencies]
+pamba-windows = "0.5.0-alpha.16"
 
-## What the loop guarantees
+[build-dependencies]
+pamba-windows-build = "0.5.0-alpha.16"
+```
 
-- One message at a time. A step's effects are performed, in the order returned, before the next message is taken.
-- When an effect is performed, exactly the subscriptions of the state that asked for it are running.
-- Nothing a subscription sent reaches the program once that subscription is stopped. A piece of work that can be
-  cancelled or superseded is a subscription held by the state that wants it.
-- Messages from one sender arrive in the order sent, from any thread.
-- The mailbox is bounded. A source on another thread that outruns the loop waits; nothing is dropped. The loop's own
-  thread never waits.
-- A long burst is taken a bounded number of messages at a time, so the thread that draws is never held.
+```rust
+fn main() {
+    pamba_windows_build::self_contained();
+}
+```
 
-## Testing a program
+## A program is three things
 
-A rule of the program is a call of `update` and a comparison of what it returns. A program together with its real
-performer runs under `pamba::Manual`, a dispatcher driven by hand: no window, no second thread, and the case decides
-the order everything happens in.
+| | What it is |
+| --- | --- |
+| Its state | Any type of yours. |
+| `update` | How the state answers a message: something she did, something that arrived. It changes the state and returns the side effects it wants, as values of a type of yours. |
+| `view` | What stands in the window for a state: a value, made again after every step. Pamba changes on the screen only what differs. |
+
+Nothing in `update` names a window, a thread or a clock, so each rule of a program is tested by
+calling `update` and comparing what it returns. A side effect (save this, send that, put the
+keyboard there) is carried out by a `Performer` you write once, and whatever comes of it comes
+back as a message. Work that should stop when the state no longer wants it, such as a
+connection or a clock, is a subscription the state holds.
+
+## What stands in a window
+
+A view is plain data. A press, a typed letter and a chosen row each carry the message they
+send. Every view takes the same things: its size and place, the name a screen reader says, a
+tooltip, a menu, an id the program asks the keyboard to, a transform and movement.
+
+| | |
+| --- | --- |
+| Words | `text`, with Windows' own steps of type |
+| What she presses | `button` (standard, accent, subtle, bare), `link`, `Menu` |
+| What she types | `text_field` (label, placeholder, what is wrong beneath it), `secret_field` |
+| What she sets | `checkbox`, `switch`, `choice`, `picker`, `slider` |
+| What she reads at a glance | `progress`, `icon`, `notice`, `divider`, `expander` |
+| Where things stand | `row`, `column`, `grid`, `layers`, `spacer`, `scroll`, `surface`, `card` |
+| Many rows | `list`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
+| What you draw | `shape` over a `Path` (lines, curves, arcs, rings), filled or stroked with a colour, a colour of Windows' theme or a `Gradient` |
+| Things placed by measure | `plan`: hours across and lanes down, a room in metres; she moves and scales it by wheel, touchpad and finger |
+| Things placed in depth | `scene`: each thing at a place in three dimensions under a camera she turns, drawn the same where Windows draws in software |
+
+What you draw yourself is pressed, reached by Tab and read aloud like anything else, because
+each thing in a plan or a scene is a view. Colours of Windows' theme follow light, dark and a
+contrast theme. Nothing moves for somebody who has turned Windows' animations off.
+
+## Testing
+
+A rule is a call of `update`. The window is tested as a hand uses it, with no window, on any
+system the program's rules build on:
+
+```rust
+use pamba_windows::test::Tester;
+
+let mut till = Tester::with(Till::default(), Vec::new(), Windows, view);
+till.press("Pay")?;
+till.type_text("500")?; // goes where the program sent the keyboard, or fails saying why
+till.enter()?;
+assert!(till.says("Taken today: 500"));
+assert_eq!(till.problems(), []); // nothing she reaches is without a name
+```
+
+`Outline` is the same reading as a value: each thing in the window in the order it is read,
+with its name, what it holds and what can be done to it. It is what a test presses, what a
+screen reader is held against, and what a program hands a model that acts for somebody: each
+act comes to the message her own press would send.
 
 ## Crates
 
 | Crate | Builds on | What it is |
 | --- | --- | --- |
-| `pamba` | every platform | The loop. No dependency and no `unsafe`. |
-| `pamba-host` | every platform | What a program asks of its computer, with no window: leaving the screen to another person. |
-| `pamba-windows` | Windows | The Windows layer: a program drawn with WinUI 3. Empty elsewhere. |
-| `pamba-windows-build` | every platform | What a Windows program's build script calls: the Windows App runtime staged beside the executable, so the program needs no runtime installed. |
+| `pamba-windows` | every system; draws on Windows | A Windows program: what stands in its window, how it is run, and how it is tested. It gives `pamba`'s names again, so a Windows program names this crate alone. |
+| `pamba` | every system | A program's rules apart from any platform, and the loop that runs them. No dependency and no `unsafe`. A crate that holds only rules names this one. |
+| `pamba-windows-build` | every system | What a Windows program's build script calls. |
+| `pamba-host` | every system | What a program asks of its computer with no window: its places on disk, other processes, one running instance. |
+
+The examples under `examples/` are whole programs: `counter` (a first window), `form`
+(questions that depend on her answers), `till` (the keyboard sent where the next thing goes),
+`rows` (a hundred thousand rows found in, ordered, chosen and copied), `day` (a day drawn as
+time), `drawn` (shapes, depth and movement) and `floor` (a scene in depth with live figures).
 
 ## Verifying a release
 

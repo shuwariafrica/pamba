@@ -582,6 +582,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         Kind::Layers(children) => children.iter().for_each(|child| words(child, into)),
         Kind::Grid(grid) => grid.children.iter().for_each(|child| words(child, into)),
         Kind::Plan(plan) => plan.children.iter().for_each(|child| words(child, into)),
+        Kind::Scene(scene) => scene.children.iter().for_each(|child| words(child, into)),
         Kind::Scroll(scroll) => words(&scroll.content, into),
         Kind::Surface(surface) => words(&surface.content, into),
         Kind::Mapped(mapped) => mapped.words(into),
@@ -793,6 +794,12 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         Kind::Plan(plan) => {
             let at = group(each);
             for child in &plan.children {
+                walk(child, &at, each);
+            }
+        }
+        Kind::Scene(scene) => {
+            let at = group(each);
+            for child in &scene.children {
                 walk(child, &at, each);
             }
         }
