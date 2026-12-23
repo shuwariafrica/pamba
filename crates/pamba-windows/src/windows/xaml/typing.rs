@@ -464,6 +464,11 @@ pub(super) fn down(args: &KeyRoutedEventArgs) -> bool {
     TYPING.with_borrow_mut(|typing| typing.down(code, in_field, made, || false))
 }
 
+/// The key now going down is one the window answers itself: she typed nothing by it.
+pub(crate) fn taken() {
+    TYPING.with_borrow_mut(|typing| typing.key = None);
+}
+
 /// Whether the key `code` presses what holds the keyboard: Enter, and Space where no field holds
 /// it.
 pub(super) fn presses(code: i32, in_field: bool) -> bool {

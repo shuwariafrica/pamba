@@ -37,6 +37,18 @@ fn sizes_are_told_below_zero_or_infinite_and_auto_is_not() {
 }
 
 #[test]
+fn a_margin_is_told_unless_finite_and_may_be_below_zero() {
+    for value in NOT_FINITE {
+        let margin = Thickness::new(0.0, value, 0.0, 0.0);
+        assert_eq!(
+            told(Grid::new().margin(margin)),
+            one("Margin", &format!("(0, {value}, 0, 0)"), Range::Finite)
+        );
+    }
+    assert_eq!(told(Grid::new().margin(Thickness::uniform(-4.0))), []);
+}
+
+#[test]
 fn least_sizes_are_told_unless_finite_and_at_least_zero() {
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         let text = value.to_string();
