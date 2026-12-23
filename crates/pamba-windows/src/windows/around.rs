@@ -477,6 +477,7 @@ unsafe extern "system" fn heard(
 pub(crate) fn gone() {
     let gone = STATE.with_borrow_mut(Option::take);
     crate::windows::known::gone();
+    crate::windows::outside::gone();
     if let Some(mut gone) = gone {
         take_icon(&mut gone);
         // SAFETY: the subclass was set on this window by this module.

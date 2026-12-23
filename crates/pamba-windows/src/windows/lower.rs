@@ -362,6 +362,19 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
+    let engine = if said.files.is_some() || said.words_in.is_some() {
+        let files = said.files.clone().map(|files| -> Rc<dyn Fn(Vec<_>)> {
+            let did = Rc::clone(&lowering.did);
+            Rc::new(move |paths| did(files(paths)))
+        });
+        let words = said.words_in.clone().map(|words| -> Rc<dyn Fn(String)> {
+            let did = Rc::clone(&lowering.did);
+            Rc::new(move |given| did(words(given)))
+        });
+        crate::windows::outside::taking(engine, files, words)
+    } else {
+        engine
+    };
     if said.keys.is_empty() {
         engine
     } else {

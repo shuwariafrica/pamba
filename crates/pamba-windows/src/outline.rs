@@ -141,6 +141,8 @@ pub struct Thing<M> {
     drag: Option<Sent<crate::view::Drag, M>>,
     carried: Option<Rc<dyn std::any::Any>>,
     accepts: Option<crate::view::Accepts<M>>,
+    files: Option<Sent<Vec<std::path::PathBuf>, M>>,
+    words_in: Option<Sent<String, M>>,
     focus_in: Option<Sent<(), M>>,
     /// What her putting it down sends, where it is a flyout or a dialog.
     dismiss: Option<Sent<(), M>>,
@@ -272,6 +274,20 @@ impl<M> Thing<M> {
         ])
     }
 
+    /// The message it sends of files brought to it from outside the program, dropped on it or
+    /// pasted with the keyboard in it, where it takes them.
+    #[must_use]
+    pub fn give_files(&self, files: Vec<std::path::PathBuf>) -> Option<M> {
+        self.files.as_ref().map(|takes| takes(files))
+    }
+
+    /// The message it sends of words brought to it from outside the program, where it takes
+    /// them.
+    #[must_use]
+    pub fn give_text(&self, words: impl Into<String>) -> Option<M> {
+        self.words_in.as_ref().map(|takes| takes(words.into()))
+    }
+
     /// The message her putting it down sends, by Escape or by a press outside it, where it is
     /// a flyout or a dialog.
     #[must_use]
@@ -370,6 +386,8 @@ impl<M> Thing<M> {
             (self.drag.is_some(), "drag"),
             (self.carried.is_some(), "carry"),
             (self.accepts.is_some(), "accept"),
+            (self.files.is_some(), "take files"),
+            (self.words_in.is_some(), "take text"),
             (self.dismiss.is_some(), "dismiss"),
         ]
         .into_iter()
@@ -839,6 +857,12 @@ impl<M> fmt::Display for Outline<M> {
             if thing.accepts.is_some() {
                 acts.push("take what is carried".to_owned());
             }
+            if thing.files.is_some() {
+                acts.push("take files".to_owned());
+            }
+            if thing.words_in.is_some() {
+                acts.push("take words".to_owned());
+            }
             if thing.dismiss.is_some() {
                 acts.push("escape".to_owned());
             }
@@ -1029,6 +1053,8 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
             .map(|drag| -> Sent<crate::view::Drag, M> { Rc::new(move |moved| drag(moved)) }),
         carried: said.and_then(|said| said.carried.clone()),
         accepts: said.and_then(|said| said.accepts.clone()),
+        files: said.and_then(|said| said.files.clone()),
+        words_in: said.and_then(|said| said.words_in.clone()),
         focus_in: said
             .and_then(|said| said.focus_in.clone())
             .map(|comes| -> Sent<(), M> { Rc::new(move |()| comes()) }),
@@ -1396,6 +1422,8 @@ fn behind_a_flyout<M>(things: &mut [Thing<M>]) {
             thing.drag = None;
             thing.carried = None;
             thing.accepts = None;
+            thing.files = None;
+            thing.words_in = None;
             thing.focus_in = None;
             thing.dismiss = None;
             thing.press_row = None;
@@ -1465,6 +1493,8 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         drag: None,
         carried: None,
         accepts: None,
+        files: None,
+        words_in: None,
         focus_in: None,
         dismiss: None,
         rows: None,
@@ -1640,6 +1670,8 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             let wrap = Rc::clone(wrap);
             Rc::new(move |carried| accepts(carried).map(|message| wrap(message)))
         }),
+        files: through(thing.files, wrap),
+        words_in: through(thing.words_in, wrap),
         focus_in: through(thing.focus_in, wrap),
         dismiss: through(thing.dismiss, wrap),
         rows: thing.rows,

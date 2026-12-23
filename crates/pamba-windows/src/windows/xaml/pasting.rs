@@ -71,6 +71,15 @@ pub(crate) fn tell(tag: &str, pasted: Attached) {
     }
 }
 
+/// Whether the keyboard stands on a field she types in, which takes a paste by itself.
+pub(crate) fn in_a_field() -> bool {
+    let focused =
+        super::root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
+    focused.is_some_and(|focused| {
+        focused.cast::<TextBox>().is_ok() || focused.cast::<super::bindings::PasswordBox>().is_ok()
+    })
+}
+
 /// The keyboard is coming to `element`: where it is a text box inside a box heard, its paste is
 /// heard from now on.
 pub(super) fn reached(element: Option<&IInspectable>) {

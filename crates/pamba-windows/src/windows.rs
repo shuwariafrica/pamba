@@ -45,6 +45,7 @@ pub(crate) mod named;
 mod nameless;
 mod native;
 mod offers;
+pub(crate) mod outside;
 mod paste;
 mod pictures;
 mod plan;
