@@ -38,7 +38,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
   `perspective`. `on_drag` tells of a view she takes hold of and moves, `on_key` of a key struck
   while the keyboard stands on it, and `carries` and `accepts` let her carry one view onto
-  another.
+  another. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
+  view, and until then moves what the view stands in.
 - What a program asks of its window is a `Request`, a value `update` returns: `focus`,
   `scroll_to`, `announce`, `copy`, `copy_private`, `open_file`, `save_file`, `print`, `notify`,
   `hide`, `show` and `quit`. A program whose only effects are requests writes
@@ -55,7 +56,7 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
   keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`.
 - `Outline` is the same reading as a value. `Outline::problems` finds what stops a person, such
-  as a control with no name. `Outline::to_json` and `Outline::perform` hand a window to a model
+  as a control with no name or a width that is no length. `Outline::to_json` and `Outline::perform` hand a window to a model
   and take back what it does, by the messages a press would send.
 - `App::log` is handed a `Trouble` for each thing the window met and dealt with, in the words of
   what the program wrote and with the place in its source.
