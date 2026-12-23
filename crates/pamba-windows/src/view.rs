@@ -593,6 +593,40 @@ pub(crate) struct AttrSet<M> {
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
+    /// Each length said of the view that is no length: not drawn, and told where it was said.
+    pub(crate) wrong: Vec<Wrong>,
+}
+
+/// A length said of a view that is no length: below nought, or no number.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Wrong {
+    /// What it was said of: `width`, `min_height`.
+    pub(crate) what: &'static str,
+    pub(crate) value: f64,
+    /// Where the program said it.
+    pub(crate) at: &'static Location<'static>,
+}
+
+impl<M> AttrSet<M> {
+    /// `length` where it is one, and nothing, with a note of where it was said, where it is
+    /// below nought or no number.
+    fn length(
+        &mut self,
+        what: &'static str,
+        length: f64,
+        at: &'static Location<'static>,
+    ) -> Option<f64> {
+        if length.is_finite() && length >= 0.0 {
+            Some(length)
+        } else {
+            self.wrong.push(Wrong {
+                what,
+                value: length,
+                at,
+            });
+            None
+        }
+    }
 }
 
 impl<M> Default for AttrSet<M> {
@@ -632,6 +666,7 @@ impl<M> Default for AttrSet<M> {
             transform: None,
             motion: None,
             perspective: None,
+            wrong: Vec::new(),
         }
     }
 }
@@ -671,45 +706,72 @@ pub trait Element<M>: Sized {
         self
     }
 
-    /// How wide the view is.
+    /// How wide the view is. A length below nought, or one that is no number, is not drawn:
+    /// the view is as wide as it needs, and [`Outline::problems`](crate::Outline::problems)
+    /// and the window's log say where it was said. The same holds of each length here.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, text};
+    /// use pamba_windows::{Outline, Problem};
+    ///
+    /// // A width reckoned from a window too narrow for it.
+    /// let total: View<()> = text("Total").width(120.0 - 200.0).into();
+    /// let problems = Outline::of_view(&total).problems();
+    /// assert!(matches!(
+    ///     problems.as_slice(),
+    ///     [Problem::NoLength { what: "width", .. }]
+    /// ));
+    /// ```
     #[must_use]
+    #[track_caller]
     fn width(mut self, width: f64) -> Self {
-        self.attrs().set().width = Some(width);
+        let said = self.attrs().set();
+        said.width = said.length("width", width, Location::caller());
         self
     }
 
     /// How high the view is.
     #[must_use]
+    #[track_caller]
     fn height(mut self, height: f64) -> Self {
-        self.attrs().set().height = Some(height);
+        let said = self.attrs().set();
+        said.height = said.length("height", height, Location::caller());
         self
     }
 
     /// The least the view is wide.
     #[must_use]
+    #[track_caller]
     fn min_width(mut self, width: f64) -> Self {
-        self.attrs().set().min_width = Some(width);
+        let said = self.attrs().set();
+        said.min_width = said.length("min_width", width, Location::caller());
         self
     }
 
     /// The most the view is wide.
     #[must_use]
+    #[track_caller]
     fn max_width(mut self, width: f64) -> Self {
-        self.attrs().set().max_width = Some(width);
+        let said = self.attrs().set();
+        said.max_width = said.length("max_width", width, Location::caller());
         self
     }
 
     /// The least the view is high.
     #[must_use]
+    #[track_caller]
     fn min_height(mut self, height: f64) -> Self {
-        self.attrs().set().min_height = Some(height);
+        let said = self.attrs().set();
+        said.min_height = said.length("min_height", height, Location::caller());
         self
     }
 
     /// The most the view is high.
     #[must_use]
+    #[track_caller]
     fn max_height(mut self, height: f64) -> Self {
-        self.attrs().set().max_height = Some(height);
+        let said = self.attrs().set();
+        said.max_height = said.length("max_height", height, Location::caller());
         self
     }
 
