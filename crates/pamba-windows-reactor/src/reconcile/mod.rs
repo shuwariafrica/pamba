@@ -7,6 +7,8 @@ mod plan;
 mod relations;
 mod retirement;
 mod runtime;
+// Pamba's addition: what a control reported and the program has not been handed.
+mod unheard;
 mod virtualization;
 
 pub use feedback::*;
@@ -292,15 +294,26 @@ impl<E> NativeEvent<E> {
 
 pub struct NativeEventDispatch {
     event: Option<EventCall>,
+    /// The property whose native value the event reports.
+    reports: Option<(ObjectId, PropertyId)>,
     active: Rc<Cell<bool>>,
 }
 
 impl NativeEventDispatch {
-    fn new(event: EventCall, active: Rc<Cell<bool>>) -> Self {
+    fn new(
+        event: EventCall,
+        reports: Option<(ObjectId, PropertyId)>,
+        active: Rc<Cell<bool>>,
+    ) -> Self {
         Self {
             event: Some(event),
+            reports,
             active,
         }
+    }
+
+    pub(crate) fn reports(&self) -> Option<(ObjectId, PropertyId)> {
+        self.reports
     }
 
     pub fn invoke(&mut self) {
@@ -439,6 +452,7 @@ pub struct RetainedGraph {
     objects: Vec<RetainedSlot>,
     free: Vec<u32>,
     window_title_bar: Option<(ObjectId, WindowTitleBarHeight)>,
+    unheard: Vec<unheard::Unheard>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

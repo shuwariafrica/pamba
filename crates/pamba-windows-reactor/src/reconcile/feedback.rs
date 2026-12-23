@@ -228,6 +228,9 @@ impl RetainedGraph {
         }
         match observation {
             Observation::SetProperty { object, property } => {
+                // Pamba: a value the program declared last is news to it while it has not been
+                // handed the one between.
+                let unheard = self.is_unheard(object, property.id);
                 let retained = self.get_mut(object);
                 let property_id = property.id;
                 let baseline = retained
@@ -282,6 +285,7 @@ impl RetainedGraph {
                 // notification produced it. The effective value read back from a coerced write
                 // is settled too; a deferred notification must not report it as an edit.
                 let settled = match baseline {
+                    Some(_) if unheard => false,
                     Some(index) if retained.baselines[index].property == property => {
                         retained.baselines.swap_remove(index);
                         true
