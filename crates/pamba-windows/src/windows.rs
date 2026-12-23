@@ -54,6 +54,7 @@ mod printers;
 mod received;
 mod refusal;
 pub(crate) mod run;
+mod scene;
 mod scroll;
 mod sizes;
 mod spooler;

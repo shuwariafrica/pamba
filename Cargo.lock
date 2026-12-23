@@ -134,6 +134,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "floor"
+version = "0.5.0-alpha.15"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "form"
 version = "0.5.0-alpha.15"
 dependencies = [
