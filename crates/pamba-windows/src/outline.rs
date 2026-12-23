@@ -62,7 +62,7 @@ impl Role {
 }
 
 /// One thing in a window as a person meets it.
-pub struct Thing<'a, M> {
+pub struct Thing<M> {
     /// What kind of thing it is.
     pub role: Role,
     /// What a screen reader calls it: empty where it has no name, which
@@ -86,17 +86,17 @@ pub struct Thing<'a, M> {
     pub depth: usize,
     /// The ids of what it stands inside, the nearest first.
     within: Option<Rc<Within>>,
-    press: Option<Sent<'a, (), M>>,
-    change: Option<Sent<'a, String, M>>,
-    submit: Option<Sent<'a, (), M>>,
-    choose: Option<Sent<'a, usize, M>>,
-    slide: Option<Sent<'a, f64, M>>,
+    press: Option<Sent<(), M>>,
+    change: Option<Sent<String, M>>,
+    submit: Option<Sent<(), M>>,
+    choose: Option<Sent<usize, M>>,
+    slide: Option<Sent<f64, M>>,
     /// What each act of `menu` sends, in the same order; none for one that cannot be taken now.
-    acts: Vec<Option<Sent<'a, (), M>>>,
+    acts: Vec<Option<Sent<(), M>>>,
 }
 
 /// What an act on a thing sends.
-type Sent<'a, T, M> = Rc<dyn Fn(T) -> M + 'a>;
+type Sent<T, M> = Rc<dyn Fn(T) -> M>;
 
 /// The id of something a thing stands inside, and what that stands inside.
 pub(crate) struct Within {
@@ -111,7 +111,7 @@ pub(crate) struct At {
     within: Option<Rc<Within>>,
 }
 
-impl<M> Thing<'_, M> {
+impl<M> Thing<M> {
     /// The message a press of it sends, where it can be pressed now.
     #[must_use]
     pub fn press(&self) -> Option<M> {
@@ -221,7 +221,7 @@ impl<M> Thing<'_, M> {
     }
 }
 
-impl<M> fmt::Debug for Thing<'_, M> {
+impl<M> fmt::Debug for Thing<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Thing")
@@ -307,44 +307,53 @@ impl fmt::Display for Problem {
 ///     "window \"Guests\"\n  text \"2 guests\"\n  text field \"Name\" = \"\" (type)\n  button \"Add\" (press)\n"
 /// );
 /// ```
-pub struct Outline<'a, M> {
-    title: &'a str,
-    things: Vec<Thing<'a, M>>,
+pub struct Outline<M> {
+    title: String,
+    things: Vec<Thing<M>>,
 }
 
-impl<'a, M: 'a> Outline<'a, M> {
+impl<M> Outline<M> {
     /// The outline of `window`.
     #[must_use]
-    pub fn of(window: &'a Window<M>) -> Self {
+    pub fn of(window: &Window<M>) -> Self
+    where
+        M: 'static,
+    {
         let mut outline = Self::of_view(&window.content);
-        outline.title = &window.title;
+        outline.title = window.title.to_string();
         outline
     }
 
     /// The outline of one view, as it would stand in a window with no title.
     #[must_use]
-    pub fn of_view(view: &'a View<M>) -> Self {
+    pub fn of_view(view: &View<M>) -> Self
+    where
+        M: 'static,
+    {
         let mut things = Vec::new();
         walk(view, &At::default(), &mut |thing| things.push(thing));
-        Self { title: "", things }
+        Self {
+            title: String::new(),
+            things,
+        }
     }
 
     /// What the window is called.
     #[must_use]
-    pub const fn title(&self) -> &str {
-        self.title
+    pub fn title(&self) -> &str {
+        &self.title
     }
 
     /// Each thing in the window, in the order it is read.
     #[must_use]
-    pub fn things(&self) -> &[Thing<'a, M>] {
+    pub fn things(&self) -> &[Thing<M>] {
         &self.things
     }
 
     /// The first thing called exactly `name` that a person can act on, or else the first thing
     /// of any kind called so.
     #[must_use]
-    pub fn find(&self, name: &str) -> Option<&Thing<'a, M>> {
+    pub fn find(&self, name: &str) -> Option<&Thing<M>> {
         let called = || self.things.iter().filter(|thing| thing.name == name);
         called()
             .find(|thing| thing.takes_keyboard_kind())
@@ -356,14 +365,14 @@ impl<'a, M: 'a> Outline<'a, M> {
     pub fn find_id<T: std::hash::Hash + Eq + fmt::Debug + 'static>(
         &self,
         id: &T,
-    ) -> Option<&Thing<'a, M>> {
+    ) -> Option<&Thing<M>> {
         self.things.iter().find(|thing| thing.is(id))
     }
 
     /// Where the keyboard goes when it is asked to `id`: the thing called so where it takes the
     /// keyboard, and else the first thing inside what is called so that does.
     #[must_use]
-    pub fn keyboard_at(&self, id: &Id) -> Option<&Thing<'a, M>> {
+    pub fn keyboard_at(&self, id: &Id) -> Option<&Thing<M>> {
         let takes = || self.things.iter().filter(|thing| thing.takes_keyboard());
         takes()
             .find(|thing| thing.id.as_ref() == Some(id))
@@ -415,7 +424,7 @@ impl<'a, M: 'a> Outline<'a, M> {
     }
 }
 
-impl<M> fmt::Display for Outline<'_, M> {
+impl<M> fmt::Display for Outline<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         writeln!(formatter, "window {:?}", self.title)?;
         for thing in &self.things {
@@ -525,7 +534,7 @@ pub(crate) fn words_of<M>(view: &View<M>, into: &mut String) {
     clippy::too_many_lines,
     reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind read"
 )]
-pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(Thing<'a, M>)) {
+pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M>)) {
     let said: Option<&AttrSet<M>> = view.attrs.get();
     if said.is_some_and(|said| said.hidden) {
         return;
@@ -557,7 +566,7 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
     };
     // A container a program names is a group a screen reader says; one it does not is only its
     // children. What it holds stands inside it, by its id where it has one.
-    let group = |each: &mut dyn FnMut(Thing<'a, M>)| -> At {
+    let group = |each: &mut dyn FnMut(Thing<M>)| -> At {
         let depth = match name {
             Some(name) => {
                 each(thing(Role::Group, name.to_owned()));
@@ -620,8 +629,8 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
             let on = toggle.on;
             met.press = toggle
                 .change
-                .as_ref()
-                .map(|change| -> Sent<'a, (), M> { Rc::new(move |()| change(!on)) });
+                .clone()
+                .map(|change| -> Sent<(), M> { Rc::new(move |()| change(!on)) });
             each(met);
         }
         Kind::Choice(choice) => {
@@ -635,8 +644,8 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
             met.enabled = choice.choose.is_some();
             met.choose = choice
                 .choose
-                .as_ref()
-                .map(|choose| -> Sent<'a, usize, M> { Rc::new(move |at| choose(at)) });
+                .clone()
+                .map(|choose| -> Sent<usize, M> { Rc::new(move |at| choose(at)) });
             each(met);
         }
         Kind::Slider(slider) => {
@@ -646,8 +655,8 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
             met.enabled = slider.change.is_some();
             met.slide = slider
                 .change
-                .as_ref()
-                .map(|change| -> Sent<'a, f64, M> { Rc::new(move |value| change(value)) });
+                .clone()
+                .map(|change| -> Sent<f64, M> { Rc::new(move |value| change(value)) });
             each(met);
         }
         Kind::Progress(progress) => {
@@ -662,8 +671,8 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
             met.value = Some(notice.words.to_string());
             met.press = notice
                 .close
-                .as_ref()
-                .map(|close| -> Sent<'a, (), M> { Rc::new(move |()| close()) });
+                .clone()
+                .map(|close| -> Sent<(), M> { Rc::new(move |()| close()) });
             each(met);
         }
         Kind::Expander(expander) => {
@@ -680,8 +689,8 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
             let open = expander.open;
             met.press = expander
                 .toggle
-                .as_ref()
-                .map(|toggle| -> Sent<'a, (), M> { Rc::new(move |()| toggle(!open)) });
+                .clone()
+                .map(|toggle| -> Sent<(), M> { Rc::new(move |()| toggle(!open)) });
             each(met);
             if expander.open {
                 let within = At {
@@ -734,10 +743,10 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, at: &At, each: &mut dyn FnMut(T
 
 /// What a menu offers, each act by its words with what it sends, an act inside another's list
 /// written after it.
-fn offered<'a, M: 'a>(
-    lines: &'a [crate::view::menu::MenuLine<M>],
+fn offered<M: 'static>(
+    lines: &[crate::view::menu::MenuLine<M>],
     under: &str,
-    into: &mut Vec<(String, Option<Sent<'a, (), M>>)>,
+    into: &mut Vec<(String, Option<Sent<(), M>>)>,
 ) {
     use crate::view::menu::MenuLine;
     for line in lines {
@@ -745,8 +754,8 @@ fn offered<'a, M: 'a>(
             MenuLine::Item { words, press } => into.push((
                 format!("{under}{words}"),
                 press
-                    .as_ref()
-                    .map(|press| -> Sent<'a, (), M> { Rc::new(move |()| press()) }),
+                    .clone()
+                    .map(|press| -> Sent<(), M> { Rc::new(move |()| press()) }),
             )),
             MenuLine::Separator => {}
             MenuLine::Submenu { words, lines } => {
@@ -757,11 +766,11 @@ fn offered<'a, M: 'a>(
 }
 
 /// A button as a person meets it: called by the name it was given, or else by its words.
-fn pressed<'a, M: 'a>(
-    button: &'a crate::view::control::ButtonSpec<M>,
+fn pressed<M: 'static>(
+    button: &crate::view::control::ButtonSpec<M>,
     name: Option<&str>,
-    mut met: Thing<'a, M>,
-) -> Thing<'a, M> {
+    mut met: Thing<M>,
+) -> Thing<M> {
     met.name = name.map_or_else(
         || {
             let mut said = String::new();
@@ -774,17 +783,17 @@ fn pressed<'a, M: 'a>(
     met.enabled = button.press.is_some() || !met.menu.is_empty();
     met.press = button
         .press
-        .as_ref()
-        .map(|press| -> Sent<'a, (), M> { Rc::new(move |()| press()) });
+        .clone()
+        .map(|press| -> Sent<(), M> { Rc::new(move |()| press()) });
     met
 }
 
 /// A field as a person meets it: called by the name it was given, or else by its label.
-fn typed_in<'a, M: 'a>(
-    field: &'a crate::view::control::TextFieldSpec<M>,
+fn typed_in<M: 'static>(
+    field: &crate::view::control::TextFieldSpec<M>,
     name: Option<&str>,
-    mut met: Thing<'a, M>,
-) -> Thing<'a, M> {
+    mut met: Thing<M>,
+) -> Thing<M> {
     met.name = name
         .or(field.label.as_deref())
         .map_or_else(String::new, str::to_owned);
@@ -793,26 +802,29 @@ fn typed_in<'a, M: 'a>(
     met.enabled = !field.read_only;
     met.change = field
         .change
-        .as_ref()
-        .map(|change| -> Sent<'a, String, M> { Rc::new(move |text| change(text)) });
+        .clone()
+        .map(|change| -> Sent<String, M> { Rc::new(move |text| change(text)) });
     met.submit = field
         .submit
-        .as_ref()
+        .clone()
         .filter(|_| !field.lines)
-        .map(|submit| -> Sent<'a, (), M> { Rc::new(move |()| submit()) });
+        .map(|submit| -> Sent<(), M> { Rc::new(move |()| submit()) });
     met
 }
 
 /// A thing of a part's own messages, as a thing of the whole's.
-pub(crate) fn wrapped<'a, N: 'a, M: 'a>(
-    thing: Thing<'a, N>,
-    wrap: &'a Rc<dyn Fn(N) -> M>,
-) -> Thing<'a, M> {
-    fn through<'a, T: 'a, N: 'a, M: 'a>(
-        sent: Option<Sent<'a, T, N>>,
-        wrap: &'a Rc<dyn Fn(N) -> M>,
-    ) -> Option<Sent<'a, T, M>> {
-        sent.map(|sent| -> Sent<'a, T, M> { Rc::new(move |value| wrap(sent(value))) })
+pub(crate) fn wrapped<N: 'static, M: 'static>(
+    thing: Thing<N>,
+    wrap: &Rc<dyn Fn(N) -> M>,
+) -> Thing<M> {
+    fn through<T: 'static, N: 'static, M: 'static>(
+        sent: Option<Sent<T, N>>,
+        wrap: &Rc<dyn Fn(N) -> M>,
+    ) -> Option<Sent<T, M>> {
+        sent.map(|sent| -> Sent<T, M> {
+            let wrap = Rc::clone(wrap);
+            Rc::new(move |value| wrap(sent(value)))
+        })
     }
     Thing {
         role: thing.role,
