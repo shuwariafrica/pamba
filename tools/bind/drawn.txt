@@ -167,3 +167,8 @@ Microsoft.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs::{get_Cumulative, p
 
 // The press of a button she can also take hold of and move, heard so that a drag is never also a press.
 Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
+
+// Where a view she may drop a thing on stands in the window, and a view drawn away from where layout put it while
+// she carries it.
+Microsoft.UI.Xaml.UIElement::{TransformToVisual, get_ActualOffset}
+Microsoft.UI.Xaml.Media.GeneralTransform::{TransformPoint}

@@ -45,9 +45,9 @@ use self::bindings::{
     CryptographicBuffer, IRandomAccessStream, InMemoryRandomAccessStream, PdfDocument,
 };
 pub use self::hosting::{EngineWindow, Hosting, HostingStep, Stage};
-pub use self::paper::{Copies, PageOrientation, Pages, Print};
-use self::paper::{past, ranges};
 use self::prints::Prints;
+pub use crate::logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};
+use crate::logic::paper::{past, ranges};
 use crate::windows::again;
 use crate::windows::spooler::{self, Sheet, Unread};
 use crate::windows::told::Told;
@@ -70,7 +70,6 @@ use crate::windows::told::Told;
 mod bindings;
 mod folder;
 mod hosting;
-mod paper;
 mod prints;
 
 /// The margin a print leaves at each edge of the paper, in the engine's inches: 1 cm.
@@ -104,105 +103,6 @@ const OFF_THE_NETWORK: &str = r#"--proxy-server=http://0.0.0.0:1 --proxy-bypass-
 /// a document longer than Windows counts, or fewer bytes written than it holds: Windows' own code
 /// for a failure it names no further.
 const E_FAIL: i32 = i32::from_ne_bytes(0x8000_4005_u32.to_ne_bytes());
-
-/// Why a document is not shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unshown {
-    /// The web view's engine did not start: Windows has none, or the engine could not make the
-    /// folder it keeps. Windows' code, where it gave one: the web view does not always say why.
-    NoEngine(Option<i32>),
-    /// The engine started and refused a step of making the view inert, as one too old for a step
-    /// does, so it was given nothing. Windows' code.
-    Refused(i32),
-    /// The engine did not load the document. Its own status for why.
-    Unloaded(i32),
-    /// The engine's process ended while the document stood.
-    Stopped,
-}
-
-impl fmt::Display for Unshown {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoEngine(Some(code)) => {
-                write!(
-                    formatter,
-                    "the web view's engine did not start (0x{code:08X})"
-                )
-            }
-            Self::NoEngine(None) => formatter.write_str("the web view's engine did not start"),
-            Self::Refused(code) => write!(
-                formatter,
-                "the web view's engine refused a step of making it inert (0x{code:08X})"
-            ),
-            Self::Unloaded(status) => write!(
-                formatter,
-                "the web view's engine did not load the document (status {status})"
-            ),
-            Self::Stopped => formatter.write_str("the web view's engine stopped"),
-        }
-    }
-}
-
-impl Error for Unshown {}
-
-/// Where a print goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Printer {
-    /// The printer Windows holds as the person's default.
-    Default,
-    /// The printer of this name, as Windows lists it.
-    Named(String),
-}
-
-/// Why a document was not printed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unprinted {
-    /// The drawing that followed the ask gave no document that name, or the document left the
-    /// drawing before its turn came. Nothing was sent to a printer.
-    NoDocument,
-    /// The document could not be shown, so there was nothing to print.
-    Unshown(Unshown),
-    /// Windows has no printer of the name given, or none by default, or the printer does not
-    /// answer.
-    NoPrinter,
-    /// A run of pages asked reaches past the document's last page, as the print lays the document
-    /// out: the document's count of pages, and the first run asked, in the order given, that
-    /// reaches past it. Nothing was printed.
-    NoSuchPage { pages: u32, refused: Pages },
-    /// The engine took the print and then said it failed, and no more.
-    Failed,
-    /// The engine refused the print. Windows' code.
-    Refused(i32),
-    /// The document left the drawing, or its engine stopped, while the engine had the print in
-    /// hand. Whether it printed is not known: asking again may print it twice.
-    Unheard,
-}
-
-impl fmt::Display for Unprinted {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoDocument => formatter.write_str("no document of that name is shown"),
-            Self::Unshown(why) => write!(formatter, "the document is not shown: {why}"),
-            Self::NoPrinter => formatter.write_str("the printer is not there or does not answer"),
-            Self::NoSuchPage { pages, refused } => write!(
-                formatter,
-                "the pages {refused} reach past the document's {pages}"
-            ),
-            Self::Failed => formatter.write_str("the print failed"),
-            Self::Refused(code) => write!(formatter, "the print was refused (0x{code:08X})"),
-            Self::Unheard => formatter.write_str("the document left before its print was heard of"),
-        }
-    }
-}
-
-impl Error for Unprinted {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Unshown(why) => Some(why),
-            _ => None,
-        }
-    }
-}
 
 /// What answers the asker of a print.
 type Done = Box<dyn FnOnce(Result<(), Unprinted>)>;

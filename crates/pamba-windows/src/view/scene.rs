@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::{Angle, Attrs, SendsOf, View, Views, collected, element};
+use super::{Angle, Attrs, Paint, SendsOf, ThemeColor, View, Views, collected, element};
 
 /// From where a scene is seen: how far it is turned about its upright axis, how far it is
 /// tipped towards her, and how far her eye stands from its centre.
@@ -145,6 +145,92 @@ impl<M> Scene<M> {
     /// has made of it.
     pub fn on_camera(mut self, message: impl Fn(Camera) -> M + 'static) -> Self {
         self.spec.turned = Some(Rc::new(message));
+        self
+    }
+}
+
+/// The form of a [`Solid`], in the scene's units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Form {
+    /// So wide, so high and so deep.
+    Block(f64, f64, f64),
+    /// Upright, of this radius and this height.
+    Cylinder(f64, f64),
+}
+
+/// What a [`Solid`] holds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SolidSpec {
+    pub(crate) form: Form,
+    pub(crate) paint: Paint,
+}
+
+element! {
+    /// A solid body in a scene, as [`block`] and [`cylinder`] give it.
+    Solid<M>(SolidSpec) => Solid
+}
+
+/// A block in a [`scene`], so wide, so high and so deep in the scene's units, its centre at the
+/// [place](super::Element::place) it is given: a counter, a shelf, a bar of a chart whose height
+/// is a figure.
+///
+/// A solid takes the scene's light: its top is brightest, and each side as bright as it is
+/// turned to the light, which stands over her left shoulder at no turn and turns with the
+/// scene. So she sees which way a thing faces and how high it stands, which flat things cannot
+/// show. It is drawn the same where Windows draws in software. Under a contrast theme it is
+/// drawn in its paint alone, with an edge.
+///
+/// A solid takes no press and is said by no screen reader unless it is given a
+/// [name](super::Element::name). What she presses and reads on it is another view placed at
+/// its face.
+///
+/// ```
+/// use pamba_windows::view::{Element as _, ThemeColor, View, block, each, scene, text};
+///
+/// // What each month took, as a bar as high as its figure, with the figure over it.
+/// fn takings(months: &[(&str, f64)]) -> View<()> {
+///     scene((
+///         each(months.iter().enumerate().map(|(at, (_, taken))| {
+///             block(0.6, *taken, 0.6)
+///                 .paint(ThemeColor::Accent)
+///                 .place(at as f64, taken / 2.0, 0.0)
+///         })),
+///         each(months.iter().enumerate().map(|(at, (month, taken))| {
+///             text(format!("{month}: {taken:.1}")).place(at as f64, taken + 0.4, 0.0)
+///         })),
+///     ))
+///     .name("Takings by month")
+///     .into()
+/// }
+/// # let _ = takings(&[("May", 2.5)]);
+/// ```
+pub fn block<M>(width: f64, height: f64, depth: f64) -> Solid<M> {
+    Solid {
+        attrs: Attrs::default(),
+        spec: SolidSpec {
+            form: Form::Block(width, height, depth),
+            paint: Paint::Theme(ThemeColor::Card),
+        },
+    }
+}
+
+/// An upright cylinder in a [`scene`], of `radius` and `height` in the scene's units, its
+/// centre at the [place](super::Element::place) it is given: a table, a tank, a post. It takes
+/// the light as a [`block`] does, and its wall is seen to be round by it.
+pub fn cylinder<M>(radius: f64, height: f64) -> Solid<M> {
+    Solid {
+        attrs: Attrs::default(),
+        spec: SolidSpec {
+            form: Form::Cylinder(radius, height),
+            paint: Paint::Theme(ThemeColor::Card),
+        },
+    }
+}
+
+impl<M> Solid<M> {
+    /// What the solid is made of: the colour of its faces in full light.
+    pub fn paint(mut self, paint: impl Into<Paint>) -> Self {
+        self.spec.paint = paint.into();
         self
     }
 }

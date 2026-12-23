@@ -1,12 +1,13 @@
-//! A shop floor in depth. Each till is a thing she presses and hears named, with what it has
-//! taken standing over it as a live figure and as the height of its bar. She turns the floor by
-//! dragging it and by the arrow keys.
+//! A shop floor in depth. Each till is a counter that stands where it stands in the shop, with
+//! what it has taken as a solid bar on it, as high as its figure, and a press over it that she
+//! hears named. The solids take the light, so she sees at a glance which till has taken most
+//! and where it stands. She turns the floor by dragging it and by the arrow keys.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use pamba_windows::view::{
-    Angle, Camera, Color, Element as _, Stance, Surface, TextStyle, ThemeColor, View, button,
-    column, each, row, scene, spacer, surface, text,
+    Angle, Camera, Color, Element as _, Stance, Surface, TextStyle, ThemeColor, View, block,
+    button, column, cylinder, each, row, scene, spacer, surface, text,
 };
 use pamba_windows::{Fault, Program, Window, run};
 
@@ -67,6 +68,9 @@ const BUSY: Surface = Surface::new()
     .corners(6.0)
     .padding_xy(12.0, 6.0);
 
+/// How high a till's counter stands, in the scene's units.
+const COUNTER: f64 = 0.5;
+
 /// The most a till has taken, which the tallest bar stands for.
 fn most(floor: &Floor) -> f64 {
     f64::from(
@@ -86,20 +90,27 @@ fn view(floor: &Floor) -> Window<Message> {
         .width(520.0)
         .height(360.0)
         .stance(Stance::Flat);
+    // Each till's counter, half a unit high, and a round table by the door.
+    let counters = floor.tills.iter().map(|till| {
+        block(1.5, COUNTER, 0.9)
+            .paint(ThemeColor::Card)
+            .place(till.at.0, COUNTER / 2.0, till.at.1)
+    });
+    let table = cylinder(0.7, 0.45)
+        .paint(Color::hex(0x8A_6A_4A))
+        .place(0.0, 0.225, -0.2)
+        .name("The table by the door");
     let bars = floor.tills.iter().map(|till| {
-        // How much it has taken, as how tall its bar stands: up to two units.
+        // How much it has taken, as how tall its bar stands on its counter: up to two units.
         let tall = 2.0 * f64::from(till.taken) / most;
-        surface(
-            Surface::new()
-                .ground_color(Color::hex(0x00_78_D4).with_alpha(200))
-                .corners(3.0),
-            View::empty(),
-        )
-        .width(28.0)
-        .height(tall * 48.0)
-        // A thing stands by its centre, so the bar's stands half its height up.
-        .place(till.at.0, tall / 2.0, till.at.1)
-        .stance(Stance::Standing)
+        block(0.5, tall, 0.5)
+            .paint(if till.busy {
+                Color::hex(0xD8_8A_00)
+            } else {
+                Color::hex(0x00_78_D4)
+            })
+            // A thing stands by its centre, so the bar's stands half its height up.
+            .place(till.at.0, COUNTER + tall / 2.0, till.at.1)
     });
     let tills = floor.tills.iter().enumerate().map(|(at, till)| {
         let tall = 2.0 * f64::from(till.taken) / most;
@@ -119,9 +130,9 @@ fn view(floor: &Floor) -> Window<Message> {
             till.taken,
             if till.busy { "serving" } else { "free" }
         ))
-        .place(till.at.0, tall + 0.6, till.at.1)
+        .place(till.at.0, COUNTER + tall + 0.6, till.at.1)
     });
-    let floor_seen = scene((ground, each(bars), each(tills)))
+    let floor_seen = scene((ground, each(counters), table, each(bars), each(tills)))
         .camera(floor.camera)
         .on_camera(Message::Turned)
         .name("The shop floor. Turn it with the arrow keys.")

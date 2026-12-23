@@ -114,6 +114,7 @@ fn main() -> Result<(), Fault> {
 
 #[cfg(test)]
 mod tests {
+    use pamba_windows::Act;
     use pamba_windows::test::{Missed, Tester};
 
     use super::{Message, Place, Till, view};
@@ -147,6 +148,43 @@ mod tests {
         till.enter()?;
         assert!(till.says("Enter the amount in whole shillings"));
         assert_eq!(till.problems(), []);
+        Ok(())
+    }
+
+    #[test]
+    fn a_model_handed_the_window_pays_by_the_same_messages_as_a_hand() -> Result<(), Missed> {
+        let mut till = Tester::new(Till::default(), view);
+        // What stands in the window, as a model is handed it.
+        let stands = till.outline().to_json();
+        assert!(
+            stands.contains(r#""role":"button","name":"Pay","can":["press"]"#),
+            "{stands}"
+        );
+        let at = |till: &Tester<Till>, name: &str| {
+            let outline = till.outline();
+            outline
+                .things()
+                .iter()
+                .position(|thing| thing.name == name)
+                .unwrap_or(usize::MAX)
+        };
+        // What it answers with, read as acts and done.
+        let pay = at(&till, "Pay");
+        till.perform(&Act::Press { at: pay })?;
+        let amount = at(&till, "Amount");
+        for answer in [
+            format!(r#"{{"act":"type","at":{amount},"text":"750"}}"#),
+            format!(r#"{{"act":"enter","at":{amount}}}"#),
+        ] {
+            let act = Act::from_json(&answer).ok_or(Missed::Unsettled)?;
+            till.perform(&act)?;
+        }
+        assert!(till.says("Taken today: 750"));
+        // An act on what is no longer there does nothing and says so.
+        assert!(matches!(
+            till.perform(&Act::Enter { at: amount }),
+            Err(Missed::Unable { .. })
+        ));
         Ok(())
     }
 }

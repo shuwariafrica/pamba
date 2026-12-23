@@ -18,8 +18,9 @@ pub enum ButtonStyle {
     /// a page does. A screen reader calls it a link.
     Link,
     /// Nothing of the button's own but the mark of the keyboard and a faint ground under a
-    /// pointer: what it holds is the whole of what is seen, and fills it. For a thing the
-    /// program draws itself that is pressed: a visit in a day, a tile, a row.
+    /// pointer: what it holds is the whole of what is seen, and fills it, and the button fills
+    /// the room it is given across unless it says where it stands. For a thing the program
+    /// draws itself that is pressed: a visit in a day, a tile, a card, a row.
     Bare,
 }
 
@@ -28,6 +29,8 @@ pub(crate) struct ButtonSpec<M> {
     pub(crate) content: View<M>,
     pub(crate) press: Option<Sends<M>>,
     pub(crate) style: ButtonStyle,
+    /// What opens beside the button at its press, and what the program is sent as it shuts.
+    pub(crate) flyout: Option<(View<M>, Option<Sends<M>>)>,
 }
 
 element! {
@@ -63,6 +66,7 @@ pub fn button<M>(content: impl Into<View<M>>) -> Button<M> {
             content: content.into(),
             press: None,
             style: ButtonStyle::Standard,
+            flyout: None,
         },
     }
 }
@@ -85,6 +89,50 @@ impl<M> Button<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// The button's press opens `content` beside it, over the window: a few settings, a short
+    /// form, more about the thing pressed. It shuts at Escape, at a press outside it, and when
+    /// the keyboard leaves it. Any view stands in it, and what it sends reaches the program as
+    /// from anywhere.
+    ///
+    /// ```
+    /// use pamba_windows::view::{View, button, checkbox, column};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Owing(bool),
+    ///     Regular(bool),
+    /// }
+    ///
+    /// fn filter(owing: bool, regular: bool) -> View<Message> {
+    ///     button("Filter")
+    ///         .flyout(column((
+    ///             checkbox("Owes money", owing).on_change(Message::Owing),
+    ///             checkbox("Regular", regular).on_change(Message::Regular),
+    ///         )))
+    ///         .into()
+    /// }
+    /// # let _ = filter(false, true);
+    /// ```
+    pub fn flyout(mut self, content: impl Into<View<M>>) -> Self {
+        let closed = self.spec.flyout.take().and_then(|(_, closed)| closed);
+        self.spec.flyout = Some((content.into(), closed));
+        self
+    }
+
+    /// What the program is sent when the button's [flyout](Self::flyout) shuts.
+    pub fn on_flyout_closed(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        let closed: Sends<M> = Rc::new(move || message.clone());
+        self.spec.flyout = Some(match self.spec.flyout.take() {
+            Some((content, _)) => (content, Some(closed)),
+            None => (View::empty(), Some(closed)),
+        });
         self
     }
 
