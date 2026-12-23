@@ -135,7 +135,7 @@ pub fn print<M: Send + 'static>(
     message: impl FnOnce(Result<(), crate::Unprinted>) -> M + 'static,
 ) {
     let id = Id::new(id);
-    if HEARD.with_borrow(Option::is_some) {
+    if heard_by_a_tester() {
         PRINTED.with_borrow_mut(|printed| printed.push(format!("{id:?}")));
         // The loop outlives the step that asked.
         let _ = messages.send(message(Ok(())));
@@ -246,6 +246,88 @@ pub fn copy_private(text: impl Into<String>) -> Request {
         text: text.into(),
         private: true,
     }
+}
+
+/// Whether a tester is stepping a program on this thread, with no window to ask.
+fn heard_by_a_tester() -> bool {
+    HEARD.with_borrow(Option::is_some)
+}
+
+/// Shows Windows' own dialog for opening a file over the window, reads the file she chose, and
+/// sends what `message` makes of its path and bytes, or of none where she closed the dialog
+/// without choosing: what a program's performer calls for the effect that takes a file in.
+///
+/// The window takes no input while the dialog stands and goes on drawing. `open` says which
+/// kinds of file are offered and the most bytes a file may hold, so that a file made to
+/// exhaust the program is refused before it is read.
+///
+/// ```
+/// use pamba_windows::{FileType, Open, Opened, Sender, Unopened, open_file};
+///
+/// enum Message {
+///     Chosen(Result<Option<Opened>, Unopened>),
+/// }
+///
+/// enum Effect {
+///     ChoosePicture,
+/// }
+///
+/// fn perform(effect: Effect, messages: &Sender<Message>) {
+///     match effect {
+///         // Pictures of at most eight million bytes.
+///         Effect::ChoosePicture => {
+///             let open = Open::new(8_000_000).file_type(FileType::new("Pictures", ["png", "jpg"]));
+///             open_file(&open, messages, Message::Chosen);
+///         }
+///     }
+/// }
+/// # let _ = perform;
+/// ```
+///
+/// In a [`Tester`](crate::test::Tester) no dialog is shown: the ask is answered as closed
+/// without a choice, and a case sends the message of a file chosen itself, with
+/// [`tell`](crate::test::Tester::tell).
+pub fn open_file<M: Send + 'static>(
+    open: &crate::Open,
+    messages: &Sender<M>,
+    message: impl FnOnce(Result<Option<crate::Opened>, crate::Unopened>) -> M + 'static,
+) {
+    if heard_by_a_tester() || cfg!(not(windows)) {
+        let _ = messages.send(message(Ok(None)));
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let messages = messages.clone();
+        crate::windows::files::open_file(open, move |opened| {
+            let _ = messages.send(message(opened));
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = open;
+}
+
+/// Shows Windows' own dialog for saving a file over the window, and sends what `message` makes
+/// of the path she chose, or of none where she closed the dialog without choosing. Nothing is
+/// written: the program writes the file where she said. As [`open_file`] otherwise.
+pub fn save_file<M: Send + 'static>(
+    save: &crate::Save,
+    messages: &Sender<M>,
+    message: impl FnOnce(Result<Option<std::path::PathBuf>, crate::Unchosen>) -> M + 'static,
+) {
+    if heard_by_a_tester() || cfg!(not(windows)) {
+        let _ = messages.send(message(Ok(None)));
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let messages = messages.clone();
+        crate::windows::files::save_file(save, move |saved| {
+            let _ = messages.send(message(saved));
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = save;
 }
 
 /// Takes the window from the screen and from the taskbar, and the program goes on: what a

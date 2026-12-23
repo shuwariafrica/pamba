@@ -270,6 +270,57 @@ pub(crate) fn copy(text: String, private: bool) {
     });
 }
 
+/// What the layer beneath tells, in the words of what a program wrote.
+fn trouble(told: crate::windows::Told) -> crate::Trouble {
+    use crate::Trouble;
+    use crate::logic::{CannotTake, GivenTo, Slip};
+    use crate::windows::Told;
+    match told {
+        Told::Slip(Slip::AskedNotDrawn(asked)) => Trouble::IdNotDrawn {
+            id: asked.name,
+            asked_at: asked.at.to_string(),
+        },
+        Told::Slip(Slip::AskedCannotTake(asked)) => Trouble::CannotFocus {
+            id: asked.name,
+            asked_at: asked.at.to_string(),
+            why: match asked.why {
+                CannotTake::Disabled { .. } => "it is not available now".to_owned(),
+                CannotTake::OutOfSight { .. } => "it is out of sight".to_owned(),
+                _ => "nothing in it takes the keyboard".to_owned(),
+            },
+        },
+        Told::Slip(Slip::GivenTwice(twice))
+            if matches!(twice.to, GivenTo::Control | GivenTo::Place) =>
+        {
+            Trouble::IdTwice {
+                id: twice.name,
+                first_at: twice.first.to_string(),
+                again_at: twice.again.to_string(),
+            }
+        }
+        Told::Slip(Slip::Refused(refused)) => Trouble::Refused {
+            what: format!("{} {}", refused.element, refused.property),
+            value: refused.value,
+            why: refused.why,
+        },
+        Told::Slip(Slip::Nameless(nameless)) => Trouble::Nameless {
+            what: nameless.control,
+            within: nameless.at,
+        },
+        Told::Lost(lost) => Trouble::KeysLost {
+            keys: lost.lost.keys,
+            enter: lost.lost.taking,
+            meant_for: lost.place,
+        },
+        Told::Unwritten(unwritten) => Trouble::Windows {
+            what: unwritten.what.to_owned(),
+            code: unwritten.code,
+            message: unwritten.message,
+        },
+        other => Trouble::Other(other.to_string()),
+    }
+}
+
 pub(crate) fn run<P, W, V>(
     program: P,
     effects: Vec<P::Effect>,
@@ -285,9 +336,9 @@ where
 {
     let view = Rc::new(view);
     let timed = crate::windows::times::asked();
-    // One callback for the window's life: each thing it finds, as a line of words.
+    // One callback for the window's life: each thing it finds, in the vocabulary's words.
     let told = log.map(|log| {
-        windows_reactor::Callback::new(move |told: crate::windows::Told| log(&told.to_string()))
+        windows_reactor::Callback::new(move |told: crate::windows::Told| log(&trouble(told)))
     });
     host::run(program, effects, performer, move |program, messages| {
         if timed {
