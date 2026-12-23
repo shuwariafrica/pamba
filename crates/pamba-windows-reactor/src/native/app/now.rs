@@ -2,9 +2,7 @@
 //! ends. Windows' queue gives the window her next key ahead of work the engine puts behind it, so
 //! a step that must be taken before that key is taken inside the event of the key before it.
 //!
-//! XAML holds the element an event is at by a bare pointer while its handler runs, and reads it
-//! after (`eventmgr.cpp`, `CEventManager::RaiseRoutedEventBubbling`, at `microsoft-ui-xaml`
-//! ce8220b). So an element taken out inside an event is kept until the event has ended.
+//! What a drawing takes out is let go a second later ([`keep`]).
 
 use super::*;
 
@@ -24,16 +22,90 @@ pub(super) struct Open {
 
 thread_local! {
     static OPEN: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
-    /// The elements taken out inside the event Windows is raising; none outside one.
-    static KEPT: RefCell<Option<Vec<IInspectable>>> = const { RefCell::new(None) };
+    static RESTING: RefCell<Resting> = const {
+        RefCell::new(Resting {
+            elements: VecDeque::new(),
+            timer: None,
+            runs: false,
+        })
+    };
 }
 
-/// `element` is being taken out: inside an event, it is kept until the event has ended.
-pub(crate) fn keep(element: impl FnOnce() -> Option<IInspectable>) {
-    if KEPT.with_borrow(Option::is_some)
-        && let Some(element) = element()
-    {
-        KEPT.with_borrow_mut(|kept| kept.as_mut().map(|kept| kept.push(element)));
+/// How long an element a drawing has taken out is kept: far longer than an event or a movement
+/// that still names it.
+const REST: Duration = Duration::from_secs(1);
+
+/// The elements taken out in the last second, in the order taken, and the timer that lets them go.
+struct Resting {
+    elements: VecDeque<(Instant, IInspectable)>,
+    timer: Option<(DispatcherQueueTimer, windows_core::EventRevoker)>,
+    /// Whether the timer has been started and has not ticked since.
+    runs: bool,
+}
+
+/// `element` is being taken out of the window: it is kept for [`REST`] and then let go.
+///
+/// Windows still speaks of an element after it has left the tree, and ends the program where its
+/// last reference went first. XAML holds the element an event is at by a bare pointer and reads it
+/// after the handler (`eventmgr.cpp`, `CEventManager::RaiseRoutedEventBubbling`, at
+/// `microsoft-ui-xaml` ce8220b). Its composition sends a visual news of its own movement, and
+/// takes news that finds none for a broken protocol: pages of check boxes turned while their ticks
+/// were drawn ended so nine times in ten. A garbage-collected program lets elements go late by
+/// itself.
+pub(crate) fn keep(element: IInspectable) {
+    let let_go = RESTING.with_borrow_mut(|resting| {
+        resting.elements.push_back((Instant::now(), element));
+        resting.rested()
+    });
+    drop(let_go);
+    start();
+}
+
+impl Resting {
+    /// The elements that have rested, taken from those that rest.
+    fn rested(&mut self) -> Vec<IInspectable> {
+        let rested = self
+            .elements
+            .iter()
+            .take_while(|(since, _)| since.elapsed() >= REST)
+            .count();
+        self.elements
+            .drain(..rested)
+            .map(|(_, element)| element)
+            .collect()
+    }
+}
+
+/// Starts the timer that lets go of what rests, where it does not already run.
+fn start() {
+    let started = RESTING.with_borrow_mut(|resting| -> windows_core::Result<()> {
+        if resting.timer.is_none() {
+            let timer = DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
+            timer.SetInterval(TimeSpan::try_from(REST).unwrap())?;
+            timer.SetIsRepeating(false)?;
+            let tick = timer.Tick(|_, _| tick())?;
+            resting.timer = Some((timer, tick));
+        }
+        if let (Some((timer, _)), false) = (&resting.timer, resting.runs) {
+            timer.Start()?;
+            resting.runs = true;
+        }
+        Ok(())
+    });
+    // The dispatcher refuses a timer only once it is shutting down.
+    _ = started;
+}
+
+fn tick() {
+    let (let_go, more) = RESTING.with_borrow_mut(|resting| {
+        resting.runs = false;
+        let rested = resting.rested();
+        (rested, !resting.elements.is_empty())
+    });
+    // Dropped outside the borrow: an element's going calls into XAML.
+    drop(let_go);
+    if more {
+        start();
     }
 }
 
@@ -51,17 +123,11 @@ impl Open {
     fn take(&self) -> bool {
         self.dispatch
             .run(|| {
-                KEPT.set(Some(Vec::new()));
                 for _ in 0..ROUNDS {
                     (self.drain)();
                     if !self.host(ComponentHost::has_work).unwrap_or(false) {
                         break;
                     }
-                }
-                let kept = KEPT.take().unwrap_or_default();
-                if !kept.is_empty() {
-                    // Run from the window's queue, and so once the event has ended.
-                    UiCallback::once(move || drop(kept)).unwrap().wake();
                 }
             })
             .is_some()
@@ -81,7 +147,9 @@ pub(super) fn closed(window: u64) {
 /// Every window has gone.
 pub(super) fn clear() {
     drop(OPEN.take());
-    drop(KEPT.take());
+    let resting = RESTING
+        .with_borrow_mut(|resting| (resting.timer.take(), std::mem::take(&mut resting.elements)));
+    drop(resting);
 }
 
 /// Takes what this thread's windows have been sent, drawings and asks for the keyboard included,
