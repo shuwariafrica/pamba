@@ -1,0 +1,122 @@
+//! What is drawn and read: each kind of view, in each state that changes what is said of it.
+
+use pamba_windows::view::{
+    Element as _, Path, TextStyle, ThemeColor, Track, View, button, card, column, grid, layers,
+    row, scroll, shape, spacer, text, text_field,
+};
+
+/// One thing drawn, by what it is.
+pub(crate) struct Case {
+    /// What it is, which the window is titled by while it stands.
+    pub(crate) name: &'static str,
+    /// Draws it.
+    pub(crate) view: fn() -> View<()>,
+}
+
+/// Every case, in the order drawn.
+pub(crate) const ALL: &[Case] = &[
+    Case {
+        name: "words, and words that head others",
+        view: || {
+            column((
+                text("Visits").style(TextStyle::Title).heading(1),
+                text("Today").heading(2),
+                text("3 waiting").secondary(),
+                text("KES").name("Kenyan shillings"),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "buttons",
+        view: || {
+            column((
+                button("Pay").on_press(()),
+                button("Not now"),
+                button(row((text("Save"), spacer(), text("Ctrl+S").secondary()))).on_press(()),
+                button("X").on_press(()).name("Take off Bread"),
+                button("Send")
+                    .on_press(())
+                    .description("To everybody waiting"),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "fields",
+        view: || {
+            column((
+                text_field("Asha").label("Name").on_change(|_| ()),
+                text_field("").name("Search").on_change(|_| ()),
+                text_field("07")
+                    .label("Phone")
+                    .error(Some("Too short"))
+                    .on_change(|_| ()),
+                text_field("Kept").label("Number").read_only(),
+                text_field("one\rtwo")
+                    .label("Notes")
+                    .multiline()
+                    .on_change(|_| ()),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "a field of a secret",
+        view: || {
+            text_field("hush")
+                .label("Password")
+                .secret()
+                .on_change(|_| ())
+                .into()
+        },
+    },
+    Case {
+        name: "what holds others, named and not",
+        view: || {
+            column((
+                row((text("Owed"), text("5,000"))).name("Totals"),
+                card(text("Bread")).name("Sold"),
+                grid(
+                    [Track::Fit, Track::Fill(1.0)],
+                    (text("Phone"), text("0722")),
+                )
+                .name("Facts"),
+                layers((text("Beneath"), text("Above"))).name("Badge"),
+                scroll(text("Long")).height(40.0).name("Letter"),
+                row((text("Loose"), button("Open").on_press(()))),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "a shape, named and not",
+        view: || {
+            let ring = || shape(Path::circle(20.0, 20.0, 16.0)).stroke(ThemeColor::Accent, 4.0);
+            row((
+                ring().width(40.0).height(40.0).name("Two thirds done"),
+                ring().width(40.0).height(40.0),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "what is not drawn",
+        view: || {
+            column((
+                text("Here"),
+                text("Hidden").shown(false),
+                button("Hidden too").on_press(()).shown(false),
+                View::empty(),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "a part of messages of its own",
+        view: || {
+            let part: View<u8> = column((button("Reset").on_press(1_u8), text("Clock"))).into();
+            part.map(|_| ())
+        },
+    },
+];
