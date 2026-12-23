@@ -275,6 +275,18 @@ pub(crate) struct SliderSpec<M> {
     pub(crate) change: Option<SendsOf<f64, M>>,
 }
 
+impl<M> SliderSpec<M> {
+    /// Where the thumb stands: at the nearer end for a value outside the range, and at its
+    /// beginning for one that is no number.
+    pub(crate) fn stands(&self) -> f64 {
+        if self.value.is_finite() {
+            self.value.max(self.least).min(self.most)
+        } else {
+            self.least
+        }
+    }
+}
+
 element! {
     /// A number along a range, as [`slider`] gives it.
     Slider<M>(SliderSpec<M>) => Slider
