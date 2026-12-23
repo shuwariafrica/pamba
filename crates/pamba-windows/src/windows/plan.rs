@@ -14,7 +14,7 @@ use std::rc::{Rc, Weak};
 use windows_core::{IInspectable, IUnknownImpl as _, Interface as _, Result, implement};
 use windows_reactor::{ElementKind, Setting};
 
-use crate::logic::plan::{Limits, Placed, Sight};
+use crate::logic::plan::{Clear, Limits, Placed, Sight};
 use crate::view::PlanView;
 use crate::windows::drawn::{Ui, bindings, span};
 // The panel is composed, measured and arranged through the set that composes a flow's.
@@ -497,7 +497,77 @@ fn hear(
             press(sight.unit_at((f64::from(at.X), f64::from(at.Y))));
         }
     })?;
-    Ok(vec![wheeled, dragged, pressed])
+    Ok(vec![wheeled, dragged, pressed, followed(panel, state)?])
+}
+
+/// Hears the keyboard come to what stands in `panel`, to bring it into sight.
+fn followed(
+    panel: &bindings::UIElement,
+    state: &Rc<RefCell<State>>,
+) -> Result<windows_core::EventRevoker> {
+    let held = Ui::new((Rc::clone(state), panel.clone()));
+    panel.GotFocus(move |_, came| {
+        let (Some((state, panel)), Some(came)) = (held.get(), came.as_ref()) else {
+            return;
+        };
+        let sight = came
+            .OriginalSource()
+            .ok()
+            .and_then(|source| shown(state, panel, &source));
+        if let Some(sight) = sight {
+            moved(state, panel, sight);
+        }
+    })
+}
+
+/// The sight that shows whole the child of `panel` in which `source` has taken the keyboard; none
+/// where a pointer gave it: a plan that moved under a press would take the press from its child.
+fn shown(
+    state: &Rc<RefCell<State>>,
+    panel: &bindings::UIElement,
+    source: &IInspectable,
+) -> Option<Sight> {
+    let focused: bindings::UIElement = source.cast().ok()?;
+    if focused.FocusState().ok()? == bindings::FocusState::Pointer {
+        return None;
+    }
+    let children = panel.cast::<Panel>().ok()?.Children().ok()?;
+    let child = crate::windows::xaml::child_holding(&focused, panel)?;
+    let mut at = None;
+    let mut rects = Vec::new();
+    let held = state.borrow();
+    let sight = held.sight();
+    for index in 0..children.Size().ok()? {
+        let one = children.GetAt(index).ok()?;
+        if one.cast::<windows_core::IUnknown>().ok()? == child {
+            at = usize::try_from(index).ok();
+        }
+        let desired = one.DesiredSize().ok()?;
+        let placed = held.given.placed.get(usize::try_from(index).ok()?)?;
+        let desired = (f64::from(desired.width), f64::from(desired.height));
+        rects.push((*placed, sight.rect(placed, desired)));
+    }
+    let at = at?;
+    let (placed, rect) = *rects.get(at)?;
+    // What is painted after it, and pinned, stands over it.
+    let over = rects.get(at.saturating_add(1)..)?;
+    let across: Vec<(f64, f64)> = over
+        .iter()
+        .filter(|(placed, _)| placed.pinned.0)
+        .map(|(_, rect)| (rect.0, rect.0 + rect.2))
+        .collect();
+    let down: Vec<(f64, f64)> = over
+        .iter()
+        .filter(|(placed, _)| placed.pinned.1)
+        .map(|(_, rect)| (rect.1, rect.1 + rect.3))
+        .collect();
+    let clear = Clear::under(held.size, &across, &down);
+    Some(sight.revealing(
+        rect,
+        clear,
+        held.given.pans.0 && !placed.pinned.0,
+        held.given.pans.1 && !placed.pinned.1,
+    ))
 }
 
 impl Planned {

@@ -27,6 +27,42 @@ pub struct Sight {
     pub origin: (f64, f64),
 }
 
+/// What of a plan's size on the screen is clear of what is painted over it at its left and top
+/// edges, such as the names of its lanes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clear {
+    /// Where the clear part begins, across and down, in effective pixels from the plan's corner.
+    pub from: (f64, f64),
+    /// Where it ends: the plan's size.
+    pub to: (f64, f64),
+}
+
+impl Clear {
+    /// What is clear in a plan of `size` under what is pinned over it `across` and `down`, each
+    /// as its start and end along the way it is pinned. What stands away from the edge covers
+    /// nothing at the edge.
+    #[must_use]
+    pub fn under(size: (f64, f64), across: &[(f64, f64)], down: &[(f64, f64)]) -> Self {
+        let edge = |over: &[(f64, f64)], length: f64| {
+            let mut over = over.to_vec();
+            over.sort_by(|one, other| one.0.total_cmp(&other.0));
+            let covered = over.iter().fold(0.0_f64, |covered, (start, end)| {
+                if *start <= covered {
+                    covered.max(*end)
+                } else {
+                    covered
+                }
+            });
+            // What covers the plan whole is no edge of it.
+            if covered < length { covered } else { 0.0 }
+        };
+        Self {
+            from: (edge(across, size.0), edge(down, size.1)),
+            to: size,
+        }
+    }
+}
+
 /// The least and most a scale may be made, where her hand may make it.
 pub type Limits = Option<(f64, f64)>;
 
@@ -131,6 +167,39 @@ impl Sight {
         }
     }
 
+    /// The sight moved the least that shows whole, in `clear`, what stands at `rect`, each way
+    /// it may be moved. Of a thing longer than the clear part its start is shown, and one that
+    /// already fills the clear part leaves the sight as it is.
+    #[must_use]
+    pub fn revealing(
+        self,
+        rect: (f64, f64, f64, f64),
+        clear: Clear,
+        across: bool,
+        down: bool,
+    ) -> Self {
+        let by = |start: f64, length: f64, from: f64, to: f64| {
+            let end = start + length;
+            if start <= from && end >= to {
+                0.0
+            } else if start < from || length > to - from {
+                from - start
+            } else if end > to {
+                to - end
+            } else {
+                0.0
+            }
+        };
+        self.panned(
+            (
+                by(rect.0, rect.2, clear.from.0, clear.to.0),
+                by(rect.1, rect.3, clear.from.1, clear.to.1),
+            ),
+            across,
+            down,
+        )
+    }
+
     /// The sight moved so that what stood at a point of the screen stands `by` effective pixels
     /// to the right of it and beneath it, each way her hand may move it.
     #[must_use]
@@ -155,7 +224,7 @@ impl Sight {
 
 #[cfg(test)]
 mod tests {
-    use super::{Placed, Sight};
+    use super::{Clear, Placed, Sight};
 
     const DAY: Sight = Sight {
         scale: (120.0, 48.0),
@@ -217,6 +286,55 @@ mod tests {
             ..Placed::default()
         };
         assert_eq!(DAY.rect(&mark, (30.0, 12.0)), (240.0, 48.0, 30.0, 12.0));
+    }
+
+    /// Where a thing an hour long stands once a plan 600 by 200, whose lanes' names take 100 at
+    /// its left, has been moved to show it, in whole pixels.
+    fn shown(hour: f64, hours: f64, lane: f64) -> (f64, f64) {
+        let thing = Placed {
+            at: (hour, lane),
+            extent: Some((hours, 1.0)),
+            ..Placed::default()
+        };
+        let clear = Clear::under((600.0, 200.0), &[(0.0, 100.0)], &[]);
+        let sight = DAY.revealing(DAY.rect(&thing, (0.0, 0.0)), clear, true, true);
+        let (left, top, _, _) = sight.rect(&thing, (0.0, 0.0));
+        (left.round(), top.round())
+    }
+
+    #[test]
+    fn a_thing_out_of_sight_is_shown_whole_by_the_least_move() {
+        assert_eq!(shown(20.0, 1.0, 0.0), (480.0, 0.0), "at the right edge");
+        assert_eq!(shown(10.0, 1.0, 9.0), (240.0, 152.0), "at the bottom edge");
+        assert_eq!(
+            shown(7.0, 1.0, 0.0),
+            (100.0, 0.0),
+            "clear of the names at the left"
+        );
+        assert_eq!(shown(10.0, 1.0, 1.0), (240.0, 48.0), "in sight already");
+    }
+
+    #[test]
+    fn a_thing_longer_than_the_clear_part_shows_its_start_unless_it_fills_it() {
+        assert_eq!(shown(12.0, 9.0, 0.0), (100.0, 0.0));
+        assert_eq!(shown(6.0, 12.0, 0.0), (-240.0, 0.0));
+    }
+
+    #[test]
+    fn a_way_that_may_not_be_moved_stays() {
+        let clear = Clear::under((600.0, 200.0), &[], &[]);
+        let far = (900.0, 900.0, 120.0, 48.0);
+        let sight = DAY.revealing(far, clear, false, true);
+        assert!(near(sight.origin.0, DAY.origin.0));
+        assert!(!near(sight.origin.1, DAY.origin.1));
+    }
+
+    #[test]
+    fn only_what_reaches_the_edge_covers_it_and_what_covers_all_is_no_edge() {
+        let from = |over: &[(f64, f64)]| Clear::under((600.0, 200.0), over, &[]).from.0;
+        assert!(near(from(&[(90.0, 130.0), (0.0, 100.0)]), 130.0));
+        assert!(near(from(&[(300.0, 340.0)]), 0.0));
+        assert!(near(from(&[(0.0, 600.0)]), 0.0));
     }
 
     #[test]
