@@ -1871,17 +1871,34 @@ fn wrong_beneath(wrong: &str) -> KeyedView {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use windows_reactor::nameless;
 
-    use super::{Lowering, view};
+    use super::{Lowering, keyed, view};
     use crate::Outline;
-    use crate::view::{Element as _, View, button, column, row, secret_field, text, text_field};
+    use crate::view::{
+        Element as _, Key, View, button, column, row, secret_field, text, text_field,
+    };
 
     fn drawn(given: View<()>) -> windows_reactor::View {
         view(
             given,
             &Lowering::new(&crate::windows::host::Messages::windowless()),
         )
+    }
+
+    /// The engine ends the program where two children of one parent hold one key.
+    #[test]
+    fn a_key_two_children_give_is_the_first_ones_and_the_second_stands_by_its_place() {
+        let mut given = HashSet::new();
+        let key = Key::from("asha");
+        let children = [Some(&key), Some(&key), None].into_iter().enumerate();
+        let keys: Vec<_> = children
+            .map(|(at, key)| keyed(key, at, &mut given))
+            .collect();
+        let apart: HashSet<_> = keys.iter().collect();
+        assert_eq!(apart.len(), keys.len(), "{keys:?}");
     }
 
     #[test]
