@@ -987,6 +987,33 @@ where
         self.settle()
     }
 
+    /// Brings `files` to the thing called `name` from outside the program, as a drop of them
+    /// on it from another program does, and a paste of them with the keyboard in it.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it takes no files, or where the program
+    /// does not settle.
+    pub fn drop_files<F: Into<std::path::PathBuf>>(
+        &mut self,
+        name: &str,
+        files: impl IntoIterator<Item = F>,
+    ) -> Result<(), Missed> {
+        let files: Vec<std::path::PathBuf> = files.into_iter().map(Into::into).collect();
+        self.act(name, move |thing| thing.give_files(files))
+    }
+
+    /// Brings `words` to the thing called `name` from outside the program, as a drop of them
+    /// on it from another program does, and a paste of them with the keyboard in it.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it takes no words, or where the program
+    /// does not settle.
+    pub fn drop_text(&mut self, name: &str, words: &str) -> Result<(), Missed> {
+        self.act(name, |thing| thing.give_text(words))
+    }
+
     /// Does `act` in the window as it now stands, as a model that was handed the window's
     /// [outline](Self::outline) would: each message the act comes to is stepped.
     ///

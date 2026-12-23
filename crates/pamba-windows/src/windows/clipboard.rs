@@ -726,6 +726,30 @@ pub(crate) fn take(window: *mut c_void, pastable: Pastable) -> Result<Taken, Una
     taken
 }
 
+/// The words the clipboard holds, where it holds any: read for the window, the clipboard opened
+/// for the copy alone.
+pub(crate) fn words() -> Option<String> {
+    if !holds(UNICODE_TEXT) {
+        return None;
+    }
+    let window = crate::windows::beside::window().unwrap_or(std::ptr::null_mut());
+    open(window).ok()?;
+    let held = bytes(UNICODE_TEXT);
+    // SAFETY: this thread opened the clipboard just above and closes it once.
+    unsafe {
+        CloseClipboard();
+    }
+    let units: Vec<u16> = held
+        .ok()?
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair))
+        .take_while(|&unit| unit != 0)
+        .collect();
+    Some(String::from_utf16_lossy(&units))
+}
+
 /// A copy of the clipboard's `format`, the clipboard being held open by this thread.
 fn bytes(format: u32) -> Result<Vec<u8>, Unattached> {
     let refused = || {
