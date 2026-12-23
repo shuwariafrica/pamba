@@ -574,6 +574,8 @@ fn observe_xaml_scale(
 
 pub struct WinUiAdapter {
     handles: HashMap<ObjectId, Handle>,
+    /// Pamba's addition: what each setting keeps with an object's native element.
+    settings: HashMap<ObjectId, Vec<(TypeId, Box<dyn Any>)>>,
     image_subscriptions: HashMap<ObjectId, ImageSubscription>,
     images: ImageCache,
     released_images: Vec<Rc<NativeImageSource>>,
@@ -653,6 +655,7 @@ impl Default for WinUiAdapter {
             menus: HashMap::new(),
             command_bar_flyouts: HashMap::new(),
             content_dialogs: HashMap::new(),
+            settings: HashMap::new(),
             content_dialog_owners: HashMap::new(),
             resource_override_keys: HashMap::new(),
             style_states: HashMap::new(),

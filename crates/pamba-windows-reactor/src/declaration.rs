@@ -1828,6 +1828,8 @@ pub(crate) struct DeclaredAttachments {
     pub menu: Option<DeclaredMenu>,
     pub command_bar_flyout: Option<DeclaredCommandBarFlyout>,
     pub content_dialog: Option<DeclaredContentDialog>,
+    /// Pamba's addition: what the view asks of its native element.
+    pub settings: Vec<DeclaredSetting>,
 }
 
 impl DeclaredAttachments {
@@ -1837,6 +1839,7 @@ impl DeclaredAttachments {
         menu: None,
         command_bar_flyout: None,
         content_dialog: None,
+        settings: Vec::new(),
     };
 }
 
@@ -2038,7 +2041,7 @@ impl PartialEq for DeclaredNode {
 }
 
 impl DeclaredNode {
-    fn attachments_mut(&mut self) -> &mut Option<Box<DeclaredAttachments>> {
+    pub(crate) fn attachments_mut(&mut self) -> &mut Option<Box<DeclaredAttachments>> {
         match self {
             Self::Object(declaration) => &mut declaration.attachments,
             Self::Component { attachments, .. } => attachments,
@@ -2283,6 +2286,7 @@ impl Declaration {
                 menu: _,
                 command_bar_flyout: _,
                 content_dialog,
+                settings: _,
             } = *attachments;
             if let Some(tooltip) = tooltip {
                 pending.push(DropFrame::One(Some(*tooltip.content)));

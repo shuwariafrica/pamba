@@ -94,7 +94,8 @@ impl Planner<'_> {
         desired: Option<&DeclaredAttachments>,
         replaced: bool,
     ) {
-        let desired = desired.unwrap_or(&DeclaredAttachments::EMPTY);
+        let none = DeclaredAttachments::EMPTY;
+        let desired = desired.unwrap_or(&none);
         let mut previous = previous;
         // Flyouts, menus, and command bar flyouts share `Button.Flyout`, so clear removed kinds
         // before setting another.
@@ -131,6 +132,44 @@ impl Planner<'_> {
             desired.content_dialog.as_ref(),
             replaced,
         );
+        self.reconcile_settings(target, &previous.settings, &desired.settings, replaced);
+    }
+
+    /// Pamba's addition: applies each setting a drawing gives anew or changed, and drops what a
+    /// setting no longer given kept. A replaced target's native element is new and holds nothing,
+    /// so every setting is applied to it.
+    fn reconcile_settings(
+        &mut self,
+        target: ObjectId,
+        previous: &[DeclaredSetting],
+        desired: &[DeclaredSetting],
+        replaced: bool,
+    ) {
+        if previous.is_empty() && desired.is_empty() {
+            return;
+        }
+        if !replaced {
+            for gone in previous
+                .iter()
+                .filter(|held| !desired.iter().any(|setting| setting.id() == held.id()))
+            {
+                self.mutations.push(Mutation::ClearSetting {
+                    target,
+                    setting: gone.id(),
+                });
+            }
+        }
+        for setting in desired {
+            if replaced || !previous.contains(setting) {
+                self.mutations.push(Mutation::SetSetting {
+                    target,
+                    setting: setting.clone(),
+                });
+            }
+        }
+        if !desired.is_empty() {
+            self.retained_attachments(target).settings = desired.to_vec();
+        }
     }
 
     fn detach_tooltip(&mut self, target: ObjectId, tooltip: &RetainedTooltip) {

@@ -100,6 +100,16 @@ pub enum Mutation {
         owner: ObjectId,
         dialog: Option<ObjectId>,
     },
+    /// Pamba's addition: a setting applied to the target's native element.
+    SetSetting {
+        target: ObjectId,
+        setting: DeclaredSetting,
+    },
+    /// Pamba's addition: what a setting of this type kept with the target is dropped.
+    ClearSetting {
+        target: ObjectId,
+        setting: TypeId,
+    },
     SetContentDialogOpen {
         dialog: ObjectId,
         open: bool,
@@ -373,6 +383,7 @@ struct RetainedAttachments {
     menu: Option<RetainedMenu>,
     command_bar_flyout: Option<RetainedCommandBarFlyout>,
     content_dialog: Option<RetainedContentDialog>,
+    settings: Vec<DeclaredSetting>,
 }
 
 impl RetainedAttachments {
@@ -382,6 +393,7 @@ impl RetainedAttachments {
         menu: None,
         command_bar_flyout: None,
         content_dialog: None,
+        settings: Vec::new(),
     };
 }
 

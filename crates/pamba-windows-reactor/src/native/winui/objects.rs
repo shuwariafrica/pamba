@@ -410,6 +410,8 @@ impl WinUiAdapter {
     ) -> Result<(), WinUiError> {
         access_keys::gone(object);
         identified::gone(object);
+        // What its settings kept goes with the element.
+        self.settings.remove(&object);
         self.release_image(object);
         self.live_regions.remove(&object);
         self.resource_override_keys.remove(&object);

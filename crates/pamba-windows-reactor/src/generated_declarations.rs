@@ -6904,3 +6904,52 @@ impl From<Landmark> for View {
         Self(DeclaredNode::Object(value.0))
     }
 }
+/// An element of a kind the engine was given: what it is and does beyond the properties every
+/// element takes comes from the [`Setting`]s its view carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element(Declaration);
+
+impl Element {
+    #[must_use]
+    pub fn new(kind: ElementKind) -> Self {
+        Self(Declaration::new(ObjectType::Custom(kind)))
+    }
+
+    visual_methods!();
+
+    /// The element's children, each known by its position. The kind is a panel's.
+    #[must_use]
+    pub fn children(mut self, children: impl IntoViews) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children
+                    .into_visuals()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, child)| child.0.positional_key(index))
+                    .collect(),
+            )),
+        );
+        self
+    }
+
+    /// The element's children, each known by its key. The kind is a panel's.
+    #[must_use]
+    pub fn keyed_children(mut self, children: impl IntoIterator<Item = KeyedView>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children.into_iter().map(|child| child.0.0).collect(),
+            )),
+        );
+        self
+    }
+}
+
+impl From<Element> for View {
+    fn from(value: Element) -> Self {
+        Self(DeclaredNode::Object(value.0))
+    }
+}
+

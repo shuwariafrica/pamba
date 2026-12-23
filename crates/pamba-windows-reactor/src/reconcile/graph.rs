@@ -138,14 +138,12 @@ impl RetainedGraph {
         {
             return false;
         }
-        let current_attachments = current
-            .attachments
-            .as_deref()
-            .unwrap_or(&RetainedAttachments::EMPTY);
-        let declared_attachments = declaration
-            .attachments
-            .as_deref()
-            .unwrap_or(&DeclaredAttachments::EMPTY);
+        let (kept_none, declared_none) = (RetainedAttachments::EMPTY, DeclaredAttachments::EMPTY);
+        let current_attachments = current.attachments.as_deref().unwrap_or(&kept_none);
+        let declared_attachments = declaration.attachments.as_deref().unwrap_or(&declared_none);
+        if current_attachments.settings != declared_attachments.settings {
+            return false;
+        }
         match (&current_attachments.tooltip, &declared_attachments.tooltip) {
             (None, None) => {}
             (Some(current), Some(declared))

@@ -41,6 +41,7 @@ mod fold;
 pub mod letters;
 mod mailbox;
 mod manual;
+pub mod path;
 mod performer;
 mod picture;
 mod places;

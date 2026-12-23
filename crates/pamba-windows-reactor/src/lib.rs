@@ -17,6 +17,8 @@ mod lists;
 // Pamba's addition: controls a person reaches that have no name a screen reader can say.
 mod nameless;
 mod native;
+// Pamba's addition: element kinds and settings a layer above gives the engine.
+mod open;
 mod reconcile;
 mod reference;
 mod unable;
@@ -58,6 +60,8 @@ pub use lists::compose_lists_with;
 pub use nameless::*;
 use native::*;
 pub use native::{App, ScreenPoint, WindowTitleBarHeight};
+pub(crate) use open::DeclaredSetting;
+pub use open::{ElementKind, Setting, SettingExt};
 use reconcile::*;
 pub use reference::*;
 pub use refused::*;
