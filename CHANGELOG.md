@@ -5,6 +5,17 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.16
+
+- `Program::update` takes the message alone, and `Program::Moment` and `Performer::moment` go. A
+  program that needs the time takes it as a message, from an effect or a subscription.
+- `Pressed` goes, with `early`, `again`, `unseen`, `answered`, `ahead` and `lost`. Every press
+  reaches the program, in the order she made them: a program that wants a second press to do nothing
+  while the first is being answered says so in `update`.
+- An Enter she strikes before the keyboard has come where a press's step asked it presses nothing,
+  and is told as `Told::Lost`. `Pressed::ahead` answered it before.
+- `Never` goes: a program with no effect or no subscription names `!`.
+
 ## 0.5.0-alpha.15
 
 Every program with a `TextBox` or an `AutoSuggestBox` should take this release for the first three
