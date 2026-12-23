@@ -132,6 +132,14 @@ impl<F: PartialEq + Clone, P> Hold<F, P> {
             .map_or(0, |(_, counts)| counts.begun)
     }
 
+    /// How many changes of `field`'s text have begun, where its tellings have not covered them all.
+    pub(crate) fn untold(&self, field: &F) -> Option<u64> {
+        self.fields
+            .iter()
+            .find(|(heard, counts)| heard == field && counts.begun > counts.covered)
+            .map(|(_, counts)| counts.begun)
+    }
+
     /// A press is taken at `at`. Gives the press back where it is sent now: no field has a change
     /// begun that its tellings have not covered, and no earlier press is held.
     #[must_use = "a press given back is sent now, and is lost where it is dropped"]
