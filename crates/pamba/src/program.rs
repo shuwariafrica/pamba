@@ -1,4 +1,4 @@
-/// A program's logic: state that answers each message by changing and by asking for effects, and
+/// A program's rules: state that answers each message by changing and by asking for effects, and
 /// that says what it stays subscribed to.
 ///
 /// Nothing here names a platform, a thread or a clock, so the same program runs under any
@@ -6,7 +6,7 @@
 /// returns:
 ///
 /// ```
-/// use pamba::{Never, Program};
+/// use pamba::Program;
 ///
 /// struct Counter {
 ///     count: u32,
@@ -25,10 +25,9 @@
 /// impl Program for Counter {
 ///     type Message = Message;
 ///     type Effect = Effect;
-///     type Subscription = Never;
-///     type Moment = ();
+///     type Subscription = !;
 ///
-///     fn update(&mut self, message: Message, _now: &()) -> Vec<Effect> {
+///     fn update(&mut self, message: Message) -> Vec<Effect> {
 ///         match message {
 ///             Message::Increment => {
 ///                 self.count += 1;
@@ -40,9 +39,12 @@
 /// }
 ///
 /// let mut counter = Counter { count: 0 };
-/// assert_eq!(counter.update(Message::Increment, &()), [Effect::Save(1)]);
+/// assert_eq!(counter.update(Message::Increment), [Effect::Save(1)]);
 /// assert_eq!(counter.count, 1);
 /// ```
+///
+/// A program that asks for no effect writes `type Effect = !;`, and one that subscribes to
+/// nothing writes `type Subscription = !;`: there is no value of either to return.
 pub trait Program {
     /// Something that happened: what a person did, what an effect came to, what a subscription
     /// told.
@@ -57,15 +59,12 @@ pub trait Program {
     /// the same subscription.
     type Subscription: PartialEq;
 
-    /// What the world reads as at the instant a step runs, in the clocks this program counts on:
-    /// read once a step by the [`Performer`](crate::Performer), so `update` never reads a clock
-    /// itself. `()` for a program that reads none.
-    type Moment;
-
     /// Answers `message`: changes the state and returns the effects to perform, in order.
     ///
-    /// The result depends on the state, `message` and `now` alone.
-    fn update(&mut self, message: Self::Message, now: &Self::Moment) -> Vec<Self::Effect>;
+    /// The result depends on the state and `message` alone. What the world reads as, a clock
+    /// among it, reaches a program as a message: from a subscription that tells the time, or with
+    /// what an effect came to.
+    fn update(&mut self, message: Self::Message) -> Vec<Self::Effect>;
 
     /// What the program is subscribed to in its present state, in the order to start them.
     ///
@@ -77,7 +76,3 @@ pub trait Program {
         Vec::new()
     }
 }
-
-/// The effect of a program that asks for none, and the subscription of one that holds none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Never {}

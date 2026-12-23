@@ -2,14 +2,15 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use pamba::{Performer, Pressed, Program, Running, Sender};
+use pamba::{Performer, Program, Running, Sender};
 
 /// A program that keeps what it was told, holds the subscriptions it was last told to hold and
 /// asks for the effects a message carries.
 #[derive(Debug, Default)]
 pub(crate) struct Probe {
-    /// Each message's name with the moment its step ran at.
+    /// Each message's name with the number of the step that took it, the first being 1.
     pub(crate) told: Vec<(&'static str, u32)>,
+    pub(crate) steps: u32,
     pub(crate) held: Vec<Watch>,
 }
 
@@ -45,9 +46,10 @@ impl Program for Probe {
     type Message = Message;
     type Effect = Effect;
     type Subscription = Watch;
-    type Moment = u32;
 
-    fn update(&mut self, message: Message, now: &u32) -> Vec<Effect> {
+    fn update(&mut self, message: Message) -> Vec<Effect> {
+        self.steps += 1;
+        let now = &self.steps;
         match message {
             Message::Note(name) => {
                 self.told.push((name, *now));
@@ -75,14 +77,6 @@ impl Program for Probe {
     }
 }
 
-impl Pressed for Probe {
-    type Place = pamba::Never;
-
-    fn answered(&self) -> bool {
-        true
-    }
-}
-
 /// How often [`Effect::Again`] may be performed before the performer itself fails the case: a
 /// settling that does not end fails here, inside its loop, and never hangs.
 pub(crate) const AGAIN: usize = 16;
@@ -105,7 +99,6 @@ pub(crate) struct Seen {
 
 #[derive(Debug, Default)]
 pub(crate) struct World {
-    moments: u32,
     again: usize,
     seen: Rc<RefCell<Seen>>,
 }
@@ -119,11 +112,6 @@ impl World {
 }
 
 impl Performer<Probe> for World {
-    fn moment(&mut self) -> u32 {
-        self.moments += 1;
-        self.moments
-    }
-
     fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
         self.seen
             .borrow_mut()

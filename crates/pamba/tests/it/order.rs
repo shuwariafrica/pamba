@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use pamba::{Loop, Manual, Never, Program, Turn, Unsent, Unsettled};
+use pamba::{Loop, Manual, Program, Turn, Unsent, Unsettled};
 
 use crate::probe::{Asked, Effect, Message, Probe, Watch, World};
 
@@ -9,7 +9,7 @@ fn most(count: usize) -> NonZeroUsize {
 }
 
 #[test]
-fn a_step_runs_at_the_moment_read_for_it_and_performs_its_effects_in_the_order_returned() {
+fn steps_are_taken_one_at_a_time_and_each_performs_its_effects_in_the_order_returned() {
     let (world, seen) = World::new();
     let mut probe = Loop::start(Probe::default(), Vec::new(), world, Manual::new());
 
@@ -207,16 +207,15 @@ fn once_the_loop_has_ended_a_send_is_refused() {
     assert_eq!(sender.send(Message::Note("late")), Err(Unsent::Ended));
 }
 
-/// A program with no effect, no subscription and no clock takes `()` as its performer.
+/// A program with no effect and no subscription takes `()` as its performer.
 struct Counter(u32);
 
 impl Program for Counter {
     type Message = u32;
-    type Effect = Never;
-    type Subscription = Never;
-    type Moment = ();
+    type Effect = !;
+    type Subscription = !;
 
-    fn update(&mut self, by: u32, _now: &()) -> Vec<Never> {
+    fn update(&mut self, by: u32) -> Vec<!> {
         self.0 += by;
         Vec::new()
     }

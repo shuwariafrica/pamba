@@ -1,6 +1,6 @@
 [package]
 name = "pamba"
-description = "The loop a native program runs on: state that answers messages with effects as data, on any platform, testable with no window"
+description = "A native program's rules apart from any platform: state that answers messages with effects as data, and the loop that runs it"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,13 +9,6 @@ repository.workspace = true
 keywords.workspace = true
 categories.workspace = true
 readme = "../../README.md"
-
-[dependencies]
-image-webp.workspace = true
-pamba-host.workspace = true
-png.workspace = true
-rusty-opus.workspace = true
-zune-jpeg.workspace = true
 
 [lints]
 workspace = true

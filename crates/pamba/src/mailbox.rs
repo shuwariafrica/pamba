@@ -272,7 +272,7 @@ impl<M: Send + 'static> Sender<M> {
     /// ```
     /// use std::num::NonZeroUsize;
     ///
-    /// use pamba::{Loop, Manual, Never, Performer, Program, Running, Sender};
+    /// use pamba::{Loop, Manual, Performer, Program, Running, Sender};
     ///
     /// // A part written once: it answers with messages of its own.
     /// struct Meter;
@@ -301,10 +301,9 @@ impl<M: Send + 'static> Sender<M> {
     /// impl Program for Window {
     ///     type Message = Message;
     ///     type Effect = Effect;
-    ///     type Subscription = Never;
-    ///     type Moment = ();
+    ///     type Subscription = !;
     ///
-    ///     fn update(&mut self, message: Message, _now: &()) -> Vec<Effect> {
+    ///     fn update(&mut self, message: Message) -> Vec<Effect> {
     ///         match message {
     ///             Message::Metered(reading) => self.read = Some(reading),
     ///         }
@@ -313,16 +312,14 @@ impl<M: Send + 'static> Sender<M> {
     /// }
     ///
     /// impl Performer<Window> for Meter {
-    ///     fn moment(&mut self) {}
-    ///
     ///     fn perform(&mut self, effect: Effect, messages: &Sender<Message>) {
     ///         match effect {
     ///             Effect::Read => self.read(&messages.wrapping(Message::Metered)),
     ///         }
     ///     }
     ///
-    ///     fn subscribe(&mut self, subscription: &Never, _messages: Sender<Message>) -> Running {
-    ///         match *subscription {}
+    ///     fn subscribe(&mut self, subscription: &!, _messages: Sender<Message>) -> Running {
+    ///         *subscription
     ///     }
     /// }
     ///
