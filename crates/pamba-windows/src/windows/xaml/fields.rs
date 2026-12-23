@@ -282,6 +282,27 @@ fn told(at: At, covers: u64) {
     }
 }
 
+/// Each field with a change its tellings have not covered tells the program its text now, and the
+/// program takes it before this returns: what follows, a press, comes after the text she entered
+/// before it and ahead of all she types after it. Inside the window's own drawing or a callback
+/// the engine queued, nothing can be taken yet, and a press waits as [`pressed`] says.
+pub(crate) fn tell_now() {
+    let untold: Vec<(At, u64, IInspectable)> = FIELDS.with_borrow(|fields| {
+        let untold = fields.heard.iter().filter_map(|field| {
+            let covers = fields.hold.untold(&field.at)?;
+            Some((field.at, covers, field.control.element()?.cast().ok()?))
+        });
+        untold.collect()
+    });
+    let mut reported = untold;
+    reported.retain(|(_, _, element)| windows_reactor::report_text(element));
+    if !reported.is_empty() && windows_reactor::take_now() {
+        for (at, covers, _) in reported {
+            told(at, covers);
+        }
+    }
+}
+
 /// Every field heard that no longer stands in the window has left: nothing waits for it, it is
 /// heard no more, and the presses it frees are sent, in the order made.
 fn leave() -> Vec<Sending> {

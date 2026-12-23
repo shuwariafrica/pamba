@@ -102,17 +102,22 @@ impl<M: 'static> Messages<M> {
         })
     }
 
-    /// What takes the message of a press: what she types after it is kept for the place its step
-    /// asks the keyboard to, and it waits for the text she entered before it.
+    /// What takes the message of a press: the program has the text she entered before it, and what
+    /// she types after it is kept for the place its step asks the keyboard to.
+    ///
+    /// Where Windows is raising a key of hers, as for Enter in a field or a key the window
+    /// answers, the press is stepped, drawn and its ask carried out before this returns. Windows
+    /// hands the window her next key only then, so nothing she types after a key's press can come
+    /// before it.
     pub(crate) fn pressed(&self) -> Rc<dyn Fn(M)> {
         let sender = self.sender.clone();
         let news = self.news;
         Rc::new(move |message| {
             if let Some(sender) = &sender {
-                pressing(
-                    sender,
-                    Event::Pressed(message, xaml::clicked(), clock::now(), news),
-                );
+                let paired = xaml::clicked();
+                xaml::fields::tell_now();
+                pressing(sender, Event::Pressed(message, paired, clock::now(), news));
+                let _ = windows_reactor::take_now();
             }
         })
     }
