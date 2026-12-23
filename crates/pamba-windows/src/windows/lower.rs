@@ -86,6 +86,11 @@ impl<M: 'static> Lowering<M> {
         }
     }
 
+    /// What takes the message of a press.
+    pub(crate) fn presses(&self) -> Rc<dyn Fn(M)> {
+        Rc::clone(&self.pressed)
+    }
+
     /// Where a part's messages go: to where the whole's do, each as `wrap` makes of it.
     pub(crate) fn part<N: 'static>(&self, wrap: impl Fn(N) -> M + 'static) -> Lowering<N> {
         let wrap = Rc::new(wrap);
@@ -446,6 +451,10 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
                 },
             )
         }
+        Kind::Picture(picture) => placed(
+            id,
+            crate::windows::pictures::picture(picture.bytes, &*picture.words).into(),
+        ),
         Kind::Divider => {
             let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
             // Down a row, across anything else.
