@@ -34,7 +34,7 @@ use crate::begins::Begins;
 use self::agile::boxed;
 use self::bindings::{
     AutomationNotificationKind, AutomationNotificationProcessing, AutomationPeer,
-    AutomationProperties, BringIntoViewOptions, Button, CharacterReceivedRoutedEventArgs,
+    AutomationProperties, Border, BringIntoViewOptions, Button, CharacterReceivedRoutedEventArgs,
     CompositionTarget, Control as XamlControl, DependencyObject, DispatcherQueue,
     DispatcherQueueHandler, DispatcherQueuePriority, FlyoutBase, FocusManager,
     FocusManagerGotFocusEventArgs, FocusState, FrameworkElement, FrameworkElementAutomationPeer,
@@ -1332,22 +1332,24 @@ fn once_in_tree<W: FnOnce(&Rc<str>, UIElement) + 'static>(tag: &Rc<str>, work: W
     });
 }
 
-/// Stands the element tagged `tag` `above` effective pixels above what is beneath it, with Windows'
-/// own shadow where it stands above at all, once it is in the window's tree. A shadow Windows
-/// refuses leaves the element as it is drawn, at its place.
+/// Stands what the border tagged `tag` holds `above` effective pixels above what is beneath it, with
+/// Windows' own shadow where it stands above at all, once the border is in the window's tree. The
+/// border itself is not raised: its shadow would take in the margin of what it holds and square its
+/// corners. A shadow Windows refuses leaves the element as it is drawn, at its place.
 pub(crate) fn raise(tag: &Rc<str>, above: f32) {
-    once_in_tree(tag, move |_, element| {
-        let _ = element.SetTranslation(bindings::Vector3 {
-            X: 0.0,
-            Y: 0.0,
-            Z: above,
-        });
+    once_in_tree(tag, move |_, border| {
+        let Ok(held) = border.cast::<Border>().and_then(|border| border.Child()) else {
+            return;
+        };
+        // The program may have moved it sideways by the same property.
+        let moved = held.Translation().unwrap_or_default();
+        let _ = held.SetTranslation(bindings::Vector3 { Z: above, ..moved });
         if above > 0.0 {
             if let Ok(shadow) = bindings::ThemeShadow::new() {
-                let _ = element.SetShadow(&shadow);
+                let _ = held.SetShadow(&shadow);
             }
         } else {
-            let _ = element.SetShadow(None::<&bindings::Shadow>);
+            let _ = held.SetShadow(None::<&bindings::Shadow>);
         }
     });
 }

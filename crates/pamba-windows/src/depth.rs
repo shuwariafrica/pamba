@@ -99,3 +99,17 @@ impl Component for Raised {
             .into()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Depth;
+
+    #[test]
+    fn a_depth_stands_between_nought_and_a_dialogs_whatever_is_asked() {
+        assert_eq!(Depth::above(8.0), Depth::CARD);
+        assert_eq!(Depth::above(-1.0), Depth(0.0));
+        assert_eq!(Depth::above(500.0), Depth(128.0));
+        assert_eq!(Depth::above(f64::NAN), Depth(0.0));
+        assert_eq!(Depth::above(f64::INFINITY), Depth(0.0));
+    }
+}

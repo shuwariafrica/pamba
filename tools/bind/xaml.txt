@@ -365,7 +365,7 @@ Microsoft.UI.Xaml.Controls.ListViewBase::{get_CanReorderItems, get_CanDragItems,
 Microsoft.UI.Xaml.Controls.DragItemsCompletedEventArgs::get_DropResult
 
 // Depth: an element stood above what is beneath it, where Windows draws its own shadow for it.
-Microsoft.UI.Xaml.UIElement::{put_Translation, put_Shadow}
+Microsoft.UI.Xaml.UIElement::{get_Translation, put_Translation, put_Shadow}
 Microsoft.UI.Xaml.Media.ThemeShadow::CreateInstance
 Microsoft.UI.Xaml.Media.IThemeShadowFactory
 Microsoft.UI.Xaml.Media.Shadow::{}

@@ -7925,7 +7925,8 @@ pub struct IUIElement_Vtbl {
     SetTabFocusNavigation: usize,
     OpacityTransition: usize,
     SetOpacityTransition: usize,
-    Translation: usize,
+    pub Translation:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut Vector3) -> windows_core::HRESULT,
     pub SetTranslation:
         unsafe extern "system" fn(*mut core::ffi::c_void, Vector3) -> windows_core::HRESULT,
     TranslationTransition: usize,
@@ -13376,6 +13377,16 @@ impl UIElement {
                 core::mem::transmute_copy(value),
             )
             .ok()
+        }
+    }
+    pub fn Translation(&self) -> windows_core::Result<Vector3> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Translation)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
         }
     }
     pub fn SetTranslation(&self, value: Vector3) -> windows_core::Result<()> {
