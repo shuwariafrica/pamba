@@ -20,6 +20,8 @@ pub enum Role {
     TextField,
     /// Things that belong together under one name.
     Group,
+    /// Something drawn that tells what its name says: a shape, a chart, a picture.
+    Picture,
 }
 
 impl Role {
@@ -30,6 +32,7 @@ impl Role {
             Self::Button => "button",
             Self::TextField => "text field",
             Self::Group => "group",
+            Self::Picture => "picture",
         }
     }
 }
@@ -334,7 +337,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
     match &view.kind {
         Kind::Text(text) => add(&text.words),
         Kind::Button(button) => words(&button.content, into),
-        Kind::TextField(_) | Kind::Empty | Kind::Spacer(_) => {}
+        Kind::TextField(_) | Kind::Empty | Kind::Spacer(_) | Kind::Shape(_) => {}
         Kind::Line(line) => line.children.iter().for_each(|child| words(child, into)),
         Kind::Layers(children) => children.iter().for_each(|child| words(child, into)),
         Kind::Grid(grid) => grid.children.iter().for_each(|child| words(child, into)),
@@ -384,6 +387,12 @@ pub(crate) fn walk<'a, M: 'a>(view: &'a View<M>, depth: usize, each: &mut dyn Fn
     };
     match &view.kind {
         Kind::Empty | Kind::Spacer(_) => {}
+        // A shape is met only where the program names what it tells.
+        Kind::Shape(_) => {
+            if let Some(name) = name {
+                each(thing(Role::Picture, name.to_owned()));
+            }
+        }
         Kind::Text(text) => {
             let role = said
                 .and_then(|said| said.heading)
