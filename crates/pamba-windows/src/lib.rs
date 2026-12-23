@@ -144,4 +144,4 @@ pub use pamba::{
 pub use request::{
     ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, scroll_to,
 };
-pub use window::{Backdrop, Placement, Window};
+pub use window::{Backdrop, Dialog, Placement, Window};

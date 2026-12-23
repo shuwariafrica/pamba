@@ -43,6 +43,7 @@ thread_local! {
 
 /// A drawing begins: what the one before said of its fields is forgotten.
 pub(crate) fn begins() {
+    TABLES.set(0);
     ENTERED.with_borrow_mut(std::collections::HashMap::clear);
 }
 
@@ -469,12 +470,18 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             if said.is_some_and(|said| said.drag.is_some()) {
                 moved_press = button.press.take();
             }
-            let used = opens || moved_press.is_some();
+            // A button with no press of its own is still used where she moves it or it
+            // answers keys, as the edge between two panes does.
+            let used = opens
+                || moved_press.is_some()
+                || said.is_some_and(|said| said.drag.is_some() || !said.keys.is_empty());
             pressed(*button, named, used, id, lowering)
         }
         Kind::Toggle(toggle) => toggle_of(*toggle, id, lowering),
         Kind::Choice(choice) => choice_of(*choice, id, lowering),
         Kind::Slider(slider) => slider_of(*slider, id, lowering),
+        Kind::Date(field) => placed(id, date_of(*field, lowering)),
+        Kind::Number(field) => number_of(*field, id, lowering),
         Kind::Progress(progress) => placed(id, progress_of(progress)),
         Kind::Icon(icon) => {
             let mut sign = FontIcon::new()
@@ -577,13 +584,22 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
                     ScrollBarVisibility::Disabled
                 }
             };
-            let scrolled = crate::windows::scroll::ScrollViewer::new()
-                .horizontal_scroll_bar_visibility(show(area.across))
-                .vertical_scroll_bar_visibility(show(area.down))
-                .content(view_of(area.content, lowering));
-            placed(id, scrolled.into())
+            if area.at_end {
+                use crate::windows::scroll::{EndAnchor as _, InsetContent as _};
+                let scrolled = windows_reactor::ScrollView::new()
+                    .inset_content(view_of(area.content, lowering))
+                    .anchored_at_end();
+                placed(id, scrolled.into())
+            } else {
+                let scrolled = crate::windows::scroll::ScrollViewer::new()
+                    .horizontal_scroll_bar_visibility(show(area.across))
+                    .vertical_scroll_bar_visibility(show(area.down))
+                    .content(view_of(area.content, lowering));
+                placed(id, scrolled.into())
+            }
         }
         Kind::List(rows) => list_of(*rows, id, lowering),
+        Kind::Table(table) => table_of(*table, id, lowering),
         Kind::Spacer(_) => placed(id, Border::new().into()),
         Kind::Surface(spec) => {
             lift = spec.surface.depth;
@@ -744,6 +760,22 @@ fn toggle_of<M: 'static>(
                 None => control.into(),
             }
         }
+        crate::view::input::ToggleLook::Button => {
+            let mut control = windows_reactor::ToggleButton::new()
+                .content(&*toggle.words)
+                .is_checked(toggle.on);
+            control =
+                match toggle.change {
+                    Some(change) => control.on_is_checked_changed(Callback::new(
+                        move |checked: Option<bool>| did(change(checked.unwrap_or(false))),
+                    )),
+                    None => control.is_enabled(false),
+                };
+            match id {
+                Some(id) => known(id, control),
+                None => control.into(),
+            }
+        }
         crate::view::input::ToggleLook::Switch => {
             let mut control = windows_reactor::ToggleSwitch::new()
                 .header(&*toggle.words)
@@ -792,6 +824,40 @@ fn choice_of<M: 'static>(
             };
             placed(id, control.into())
         }
+        crate::view::input::ChoiceLook::Tabs => {
+            let closes = choice.close.is_some();
+            // A tab is known by its place in the strip.
+            let items = choice.options.iter().enumerate().map(|(at, words)| {
+                KeyedView::new(
+                    format!("{at}"),
+                    windows_reactor::TabViewItem::new()
+                        .header(&**words)
+                        .is_closable(closes),
+                )
+            });
+            let mut control = windows_reactor::TabView::new()
+                .keyed_tab_items(items)
+                .selected_index(choice.chosen)
+                .is_add_tab_button_visible(false)
+                .can_reorder_tabs(false);
+            if let Some(label) = &choice.label {
+                control = control.automation_name(&**label);
+            }
+            if let Some(chosen) = chosen {
+                control = control.on_selection_changed(chosen);
+            }
+            if let Some(close) = choice.close {
+                let pressed = Rc::clone(&lowering.pressed);
+                control =
+                    control.on_close_requested(Callback::new(move |tab: windows_reactor::Key| {
+                        let at = tab.as_str().and_then(|at| at.parse::<usize>().ok());
+                        if let Some(message) = at.and_then(|at| close(at)) {
+                            pressed(message);
+                        }
+                    }));
+            }
+            placed(id, control.into())
+        }
         crate::view::input::ChoiceLook::Closed => {
             let mut control = windows_reactor::ComboBox::new()
                 .items_source(options)
@@ -831,6 +897,81 @@ fn slider_of<M: 'static>(
     control = match slider.change {
         Some(change) => {
             control.on_value_changed(Callback::new(move |value: f64| did(change(value))))
+        }
+        None => control.is_enabled(false),
+    };
+    match id {
+        Some(id) => known(id, control),
+        None => control.into(),
+    }
+}
+
+/// A day she picks: Windows' own picker, which holds an instant, given and asked a day.
+fn date_of<M: 'static>(field: crate::view::input::DateSpec<M>, lowering: &Lowering<M>) -> Engine {
+    use crate::windows::days::{CalendarDay, DayPicker as _, Days};
+    let day = |date: crate::view::Date| {
+        CalendarDay::new(i64::from(date.year()), date.month(), date.day()).ok()
+    };
+    let (first, last) = (field.first.and_then(day), field.last.and_then(day));
+    let held = field.value.and_then(day);
+    // A day outside those offered is shown as no day.
+    let days = match (first, last) {
+        (Some(first), Some(last)) => Days::within(held, first..=last),
+        (Some(first), None) => Days::within(held, first..),
+        (None, Some(last)) => Days::within(held, ..=last),
+        (None, None) => Ok(Days::any(held)),
+    }
+    .unwrap_or_else(crate::windows::days::NotOffered::offered);
+    let mut control = windows_reactor::CalendarDatePicker::new().days(days);
+    if let Some(label) = &field.label {
+        control = control.header(&**label).automation_name(&**label);
+    }
+    if let Some(words) = &field.placeholder {
+        control = control.placeholder_text(words);
+    }
+    control = match field.change {
+        Some(change) => {
+            let did = Rc::clone(&lowering.did);
+            control.on_day_changed(Callback::new(move |picked: Option<CalendarDay>| {
+                let picked = picked.and_then(|day| {
+                    crate::view::Date::new(i32::from(day.year()), day.month(), day.day())
+                });
+                did(change(picked));
+            }))
+        }
+        None => control.is_enabled(false),
+    };
+    control.into()
+}
+
+/// A number she types or steps: Windows' own box for one.
+fn number_of<M: 'static>(
+    field: crate::view::input::NumberSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let mut control =
+        windows_reactor::NumberBox::new().value(field.value.filter(|number| number.is_finite()));
+    if let Some(least) = field.least {
+        control = control.minimum(least);
+    }
+    if let Some(most) = field.most {
+        control = control.maximum(most);
+    }
+    if let Some(step) = field.step {
+        control = control
+            .small_change(step)
+            .spin_button_placement_mode(windows_reactor::NumberBoxSpinButtonPlacementMode::Inline);
+    }
+    if let Some(label) = &field.label {
+        control = control.header(&**label).automation_name(&**label);
+    }
+    control = match field.change {
+        Some(change) => {
+            let did = Rc::clone(&lowering.did);
+            control.on_value_changed(Callback::new(move |number: Option<f64>| {
+                did(change(number.filter(|number| number.is_finite())));
+            }))
         }
         None => control.is_enabled(false),
     };
@@ -930,6 +1071,9 @@ fn menu_of<M: 'static>(
 /// Views one after another: a grid of one row or one column, each child in a track as large as
 /// it needs, or a share of what the others leave where it grows.
 fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Lowering<M>) -> Engine {
+    if line.wraps && !line.down {
+        return wrapped(line, lowering);
+    }
     let mut tracks = Vec::with_capacity(line.children.len());
     let mut children = Vec::with_capacity(line.children.len());
     let mut given = HashSet::new();
@@ -976,6 +1120,37 @@ fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
         Grid::new().columns(tracks).column_spacing(line.spacing)
     };
     padded(grid.keyed_children(children), line.padding)
+}
+
+/// A row whose children go on to a further row where one does not hold them: the crate's own
+/// panel, which lays each by Windows' measure of it.
+fn wrapped<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Lowering<M>) -> Engine {
+    let stood = Stood {
+        down: Some(line.across.unwrap_or(Align::Center)),
+        beside: true,
+        ..Stood::default()
+    };
+    let parts: Vec<Engine> = line
+        .children
+        .into_iter()
+        // What is not drawn takes no place, whose gap would be room left for it.
+        .filter(|child| {
+            !matches!(child.kind, Kind::Empty)
+                && !child.attrs.get().is_some_and(|said| said.hidden)
+        })
+        .map(|child| stand(child, lowering, stood))
+        .collect();
+    let flow: Engine = crate::windows::flow::flow(parts)
+        .gaps(line.spacing, line.spacing)
+        .into();
+    if line.padding == Edges::NONE {
+        flow
+    } else {
+        Border::new()
+            .padding(thickness(line.padding))
+            .content(flow)
+            .into()
+    }
 }
 
 /// Views in rows and columns, each in the cell it names or the next no child before it took.
@@ -1133,8 +1308,8 @@ fn list_of<M: 'static>(
     id: Option<crate::view::Id>,
     lowering: &Lowering<M>,
 ) -> Engine {
-    use windows_reactor::{ListView, ListViewSelectionMode, VirtualSource};
-    let (row, rows) = (list.row, lowering.clone());
+    use windows_reactor::{ListView, VirtualSource};
+    let (row, rows) = (Rc::clone(&list.row), lowering.clone());
     // A row is known by its place, so the rows in sight are drawn anew at each drawing and no
     // row's key is asked for but when the list's length changes.
     let source = VirtualSource::new(
@@ -1157,7 +1332,18 @@ fn list_of<M: 'static>(
             }
         },
     );
-    let mut made = ListView::new().virtual_source(source);
+    let made = ListView::new().virtual_source(source);
+    listed(made, list, id, lowering)
+}
+
+/// A list of Windows' own, chosen from, pressed, opened and copied as `list` says.
+fn listed<M: 'static>(
+    mut made: windows_reactor::ListView,
+    list: crate::view::list::ListSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    use windows_reactor::ListViewSelectionMode;
     made = match (&list.selection, &list.press) {
         (Some(_), _) => made.selection_mode(ListViewSelectionMode::Extended),
         (None, _) => made.selection_mode(ListViewSelectionMode::None),
@@ -1189,6 +1375,165 @@ fn list_of<M: 'static>(
         select,
         open,
         copy: list.copy,
+    })
+}
+
+thread_local! {
+    /// How many tables the drawing being made has drawn: each is told from the others by its
+    /// place among them.
+    static TABLES: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The room between two columns of a table, so that a figure at one column's end never meets
+/// the words that begin the next.
+const BETWEEN: f64 = 16.0;
+
+/// Rows she reads across under heads: Windows' own list with its heads above it, which the
+/// crate's peers have Windows read as one table.
+fn table_of<M: 'static>(
+    table: crate::view::table::TableSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    use crate::windows::xaml::table as peers;
+    use windows_reactor::{ListView, VirtualSource};
+    let tag: Rc<str> = Rc::from(format!("pamba-table-{}", TABLES.replace(TABLES.get() + 1)));
+    let whole = |count: usize| i32::try_from(count).unwrap_or(i32::MAX);
+    peers::name_list_table(&tag, whole(table.list.len), whole(table.columns.len()));
+    let tracks: Vec<GridLength> = table
+        .columns
+        .iter()
+        .map(|column| match column.track {
+            Track::Fixed(width) => GridLength::Pixel(width),
+            Track::Fill(share) => GridLength::Star(share),
+            // A column as wide as its widest cell would stand differently in each row.
+            Track::Fit => GridLength::Star(1.0),
+        })
+        .collect();
+    let figures: Rc<[bool]> = table.columns.iter().map(|column| column.figures).collect();
+    let heads: Vec<Engine> = (0..)
+        .zip(table.columns)
+        .map(|(at, column)| head_of(column, &tag, at, lowering))
+        .collect();
+    let (cells, rows, row_tag, row_tracks) = (
+        table.cells,
+        lowering.clone(),
+        Rc::clone(&tag),
+        tracks.clone(),
+    );
+    let source = VirtualSource::new(
+        0,
+        table.list.len,
+        |at| at as u64,
+        move |at| {
+            let mut said = Vec::with_capacity(figures.len());
+            let drawn: Vec<Engine> = (0..)
+                .zip(cells(at))
+                .zip(figures.iter())
+                .map(|((column, cell), figures)| {
+                    let mut words = String::new();
+                    crate::outline::words_of(&cell, &mut words);
+                    let stood = Stood {
+                        column: Some(column),
+                        across: figures.then_some(Align::End),
+                        down: Some(Align::Center),
+                        ..Stood::default()
+                    };
+                    let mark = peers::cell_tag(&row_tag, column);
+                    let drawn = stand(cell, &rows, stood).common(|cell| {
+                        let cell = cell.automation_id(mark);
+                        if words.is_empty() {
+                            cell
+                        } else {
+                            cell.automation_name(&*words)
+                        }
+                    });
+                    said.push(words);
+                    drawn
+                })
+                .collect();
+            Engine::from(
+                Grid::new()
+                    .columns(row_tracks.clone())
+                    .column_spacing(BETWEEN)
+                    .automation_name(said.join(", "))
+                    .children(drawn),
+            )
+        },
+    );
+    // A list's rows stand in from its edge by Windows' own measure, and its heads with them.
+    let header = Grid::new()
+        .columns(tracks)
+        .column_spacing(BETWEEN)
+        .margin(Thickness::new(16.0, 0.0, 12.0, 4.0))
+        .children(heads);
+    let made = ListView::new()
+        .automation_id(&*tag)
+        .header(header)
+        .virtual_source(source);
+    listed(made, table.list, id, lowering)
+}
+
+/// The head of a table's column: a press where the program orders by it, and words alone where
+/// not, with the mark of its order beside them.
+fn head_of<M: 'static>(
+    column: crate::view::Column<M>,
+    tag: &str,
+    at: i32,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let secondary = || brush(&Paint::Theme(ThemeColor::TextSecondary));
+    let words = TextBlock::new()
+        .text(&*column.head)
+        .font_size(12.0)
+        .foreground(secondary());
+    let content: Engine = match column.sorted {
+        None => words.into(),
+        Some(sorted) => {
+            let mark = FontIcon::new()
+                .glyph(match sorted {
+                    crate::view::Sorted::Up => "\u{E70E}",
+                    crate::view::Sorted::Down => "\u{E70D}",
+                })
+                .font_size(10.0)
+                .foreground(secondary())
+                .grid_column(1);
+            Grid::new()
+                .columns([GridLength::Auto, GridLength::Auto])
+                .column_spacing(4.0)
+                .children([words.into(), mark.into()])
+                .into()
+        }
+    };
+    let name = column.name.unwrap_or(column.head);
+    let mark = crate::windows::xaml::table::head_tag(tag, at);
+    let side = if column.figures {
+        HorizontalAlignment::Right
+    } else {
+        HorizontalAlignment::Left
+    };
+    let made: Engine = match column.press {
+        Some(press) => {
+            let pressed = Rc::clone(&lowering.pressed);
+            windows_reactor::Button::new()
+                .content(content)
+                .style(windows_reactor::ButtonStyle::Subtle)
+                .resource_overrides(
+                    windows_reactor::ResourceOverrides::new()
+                        .set("ButtonPadding", Thickness::new(0.0, 2.0, 0.0, 2.0)),
+                )
+                .padding(Thickness::new(0.0, 2.0, 0.0, 2.0))
+                .on_click(Callback::new(move |()| pressed(press())))
+                .into()
+        }
+        None => content,
+    };
+    made.common(|head| {
+        head.automation_name(&*name)
+            .automation_id(mark)
+            .grid_column(at)
+            .horizontal_alignment(side)
+            .vertical_alignment(VerticalAlignment::Center)
     })
 }
 

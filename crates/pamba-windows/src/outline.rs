@@ -42,6 +42,18 @@ pub enum Role {
     Group,
     /// Something drawn that tells what its name says: a shape, a chart, a picture.
     Picture,
+    /// One of several as tabs in a strip.
+    Tabs,
+    /// A button that stays pressed.
+    ToggleButton,
+    /// A day she picks from a calendar.
+    DateField,
+    /// A number she types or steps.
+    NumberField,
+    /// A question the window asks over its content, which waits for her answer.
+    Dialog,
+    /// Rows she reads across, under heads.
+    Table,
 }
 
 impl Role {
@@ -63,6 +75,12 @@ impl Role {
             Self::Row => "row",
             Self::Group => "group",
             Self::Picture => "picture",
+            Self::Tabs => "tabs",
+            Self::ToggleButton => "toggle button",
+            Self::DateField => "date field",
+            Self::NumberField => "number field",
+            Self::Dialog => "dialog",
+            Self::Table => "table",
         }
     }
 }
@@ -96,6 +114,9 @@ pub struct Thing<M> {
     change: Option<Sent<String, M>>,
     submit: Option<Sent<(), M>>,
     choose: Option<crate::view::SendsAt<M>>,
+    close: Option<crate::view::SendsAt<M>>,
+    date: Option<Sent<Option<crate::view::Date>, M>>,
+    number: Option<Sent<Option<f64>, M>>,
     slide: Option<Sent<f64, M>>,
     /// The keys it answers while the keyboard stands on it.
     pub keys: Vec<crate::view::Shortcut>,
@@ -165,6 +186,34 @@ impl<M> Thing<M> {
             .as_ref()
             .filter(|_| self.enabled)
             .and_then(|choose| choose(at))
+    }
+
+    /// The message it sends where she closes the tab whose words are `option`, where its tabs
+    /// can be closed.
+    #[must_use]
+    pub fn close(&self, option: &str) -> Option<M> {
+        let at = self.options.iter().position(|words| words == option)?;
+        self.close.as_ref().and_then(|close| close(at))
+    }
+
+    /// The message it sends where she picks `day`, or clears it with none, where it is a day
+    /// she picks.
+    #[must_use]
+    pub fn set_date(&self, day: Option<crate::view::Date>) -> Option<M> {
+        self.date
+            .as_ref()
+            .filter(|_| self.enabled)
+            .map(|date| date(day))
+    }
+
+    /// The message it sends where its number becomes `number`, or none where she clears it,
+    /// where it is a number she types.
+    #[must_use]
+    pub fn set_number(&self, number: Option<f64>) -> Option<M> {
+        self.number
+            .as_ref()
+            .filter(|_| self.enabled)
+            .map(|set| set(number))
     }
 
     /// The message it sends where she moves it to `value`, where it is a number along a range.
@@ -274,6 +323,11 @@ impl<M> Thing<M> {
                 | Role::Slider
                 | Role::Expander
                 | Role::List
+                | Role::Tabs
+                | Role::ToggleButton
+                | Role::DateField
+                | Role::NumberField
+                | Role::Table
         ) && (self.enabled || self.change.is_some())
     }
 
@@ -290,6 +344,11 @@ impl<M> Thing<M> {
                 | Role::Slider
                 | Role::Expander
                 | Role::List
+                | Role::Tabs
+                | Role::ToggleButton
+                | Role::DateField
+                | Role::NumberField
+                | Role::Table
         )
     }
 
@@ -406,14 +465,19 @@ impl<M> Outline<M> {
         M: 'static,
     {
         let mut things = Vec::new();
-        // What stands in the title bar is met first.
-        if let Some((middle, end)) = &window.bar {
-            walk(middle, &At::default(), &mut |thing| things.push(thing));
-            walk(end, &At::default(), &mut |thing| things.push(thing));
+        if let Some(dialog) = &window.dialog {
+            // While a dialog stands, it is all of the window she can reach.
+            asked(dialog, &mut things);
+        } else {
+            // What stands in the title bar is met first.
+            if let Some((middle, end)) = &window.bar {
+                walk(middle, &At::default(), &mut |thing| things.push(thing));
+                walk(end, &At::default(), &mut |thing| things.push(thing));
+            }
+            walk(&window.content, &At::default(), &mut |thing| {
+                things.push(thing);
+            });
         }
-        walk(&window.content, &At::default(), &mut |thing| {
-            things.push(thing);
-        });
         Self {
             title: window.title.to_string(),
             things,
@@ -568,6 +632,15 @@ impl<M> fmt::Display for Outline<M> {
             if thing.choose.is_some() {
                 acts.push(format!("choose: {}", thing.options.join(" | ")));
             }
+            if thing.close.is_some() {
+                acts.push("close a tab".to_owned());
+            }
+            if thing.date.is_some() {
+                acts.push("pick a day".to_owned());
+            }
+            if thing.number.is_some() {
+                acts.push("set a number".to_owned());
+            }
             if thing.slide.is_some() {
                 acts.push("slide".to_owned());
             }
@@ -630,9 +703,12 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Shape(_)
         | Kind::Choice(_)
         | Kind::Slider(_)
+        | Kind::Date(_)
+        | Kind::Number(_)
         | Kind::Progress(_)
         | Kind::Icon(_)
         | Kind::List(_)
+        | Kind::Table(_)
         | Kind::Picture(_)
         | Kind::Badge(_)
         | Kind::Divider => {}
@@ -697,6 +773,9 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         change: None,
         submit: None,
         choose: None,
+        close: None,
+        date: None,
+        number: None,
         slide: None,
         keys: said.map_or_default(|said| said.keys.iter().map(|(shortcut, _)| *shortcut).collect()),
         key_sends: said.map_or_default(|said| {
@@ -788,6 +867,7 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
             let role = match toggle.look {
                 crate::view::input::ToggleLook::Checkbox => Role::Checkbox,
                 crate::view::input::ToggleLook::Switch => Role::Switch,
+                crate::view::input::ToggleLook::Button => Role::ToggleButton,
             };
             let mut met = thing(role, name.unwrap_or(&toggle.words).to_owned());
             met.value = Some(if toggle.on { "on" } else { "off" }.to_owned());
@@ -801,7 +881,12 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         }
         Kind::Choice(choice) => {
             let called = name.or(choice.label.as_deref()).unwrap_or_default();
-            let mut met = thing(Role::Choice, called.to_owned());
+            let role = match choice.look {
+                crate::view::input::ChoiceLook::Tabs => Role::Tabs,
+                _ => Role::Choice,
+            };
+            let mut met = thing(role, called.to_owned());
+            met.close.clone_from(&choice.close);
             met.options = choice.options.iter().map(ToString::to_string).collect();
             met.value = choice
                 .chosen
@@ -820,6 +905,44 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 .change
                 .clone()
                 .map(|change| -> Sent<f64, M> { Rc::new(move |value| change(value)) });
+            each(met);
+        }
+        Kind::Date(field) => {
+            let called = name.or(field.label.as_deref()).unwrap_or_default();
+            let mut met = thing(Role::DateField, called.to_owned());
+            // A day outside those she may pick is shown as no day.
+            let held = field.value.filter(|day| {
+                field.first.is_none_or(|first| *day >= first)
+                    && field.last.is_none_or(|last| *day <= last)
+            });
+            met.value = Some(held.map_or_else(String::new, |day| day.to_string()));
+            met.enabled = field.change.is_some();
+            met.date = field
+                .change
+                .clone()
+                .map(|change| -> Sent<_, M> { Rc::new(move |day| change(day)) });
+            each(met);
+        }
+        Kind::Number(field) => {
+            let called = name.or(field.label.as_deref()).unwrap_or_default();
+            let mut met = thing(Role::NumberField, called.to_owned());
+            met.value = Some(
+                field
+                    .value
+                    .filter(|number| number.is_finite())
+                    .map_or_else(String::new, |number| number.to_string()),
+            );
+            met.enabled = field.change.is_some();
+            let (least, most) = (field.least, field.most);
+            met.number = field.change.clone().map(|change| -> Sent<_, M> {
+                // A number outside the least and the most is brought to the nearer.
+                Rc::new(move |number: Option<f64>| {
+                    change(number.filter(|number| number.is_finite()).map(|number| {
+                        let number = least.map_or(number, |least| number.max(least));
+                        most.map_or(number, |most| number.min(most))
+                    }))
+                })
+            });
             each(met);
         }
         Kind::Progress(progress) => {
@@ -897,9 +1020,18 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
             let at = group(each);
             walk(&scroll.content, &at, each);
         }
-        Kind::List(list) => {
-            let mut met = thing(Role::List, name.unwrap_or_default().to_owned());
-            met.value = Some(format!("{} rows", list.len));
+        Kind::List(_) | Kind::Table(_) => {
+            let (list, role, heads) = match &view.kind {
+                Kind::Table(table) => (&table.list, Role::Table, table.columns.as_slice()),
+                Kind::List(list) => (&**list, Role::List, [].as_slice()),
+                _ => return,
+            };
+            let mut met = thing(role, name.unwrap_or_default().to_owned());
+            met.value = Some(if heads.is_empty() {
+                format!("{} rows", list.len)
+            } else {
+                format!("{} rows, {} columns", list.len, heads.len())
+            });
             met.rows = Some(list.len);
             met.chosen.clone_from(&list.selection);
             met.press_row = list
@@ -918,6 +1050,29 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 .map(|open| -> Sent<usize, M> { Rc::new(move |at| open(at)) });
             met.copy.clone_from(&list.copy);
             each(met);
+            // The heads of a table are met before its rows, each a press where it orders.
+            for head in heads {
+                let called = head.name.as_deref().unwrap_or(&head.head);
+                // A head that orders nothing is its words alone.
+                let role = if head.press.is_some() {
+                    Role::Button
+                } else {
+                    Role::Text
+                };
+                let mut met = thing(role, called.to_owned());
+                met.depth = depth + 1;
+                met.id = None;
+                met.menu = Vec::new();
+                met.acts = Vec::new();
+                met.keys = Vec::new();
+                met.key_sends = Vec::new();
+                met.drag = None;
+                met.press = head
+                    .press
+                    .clone()
+                    .map(|press| -> Sent<(), M> { Rc::new(move |()| press()) });
+                each(met);
+            }
             // A person meets the rows in sight, and an outline the first of them.
             for row in 0..list.len.min(ROWS_READ) {
                 let built = (list.row)(row);
@@ -956,6 +1111,68 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         }
         #[cfg(windows)]
         Kind::Old(_) => {}
+    }
+}
+
+/// A dialog as a person meets it: its title, what it holds, then its presses, the one that puts
+/// it down last.
+fn asked<M: 'static>(dialog: &crate::window::Dialog<M>, things: &mut Vec<Thing<M>>) {
+    things.push(blank(Role::Dialog, &dialog.title, 0));
+    let inside = At {
+        depth: 1,
+        within: None,
+    };
+    walk(&dialog.content, &inside, &mut |thing| things.push(thing));
+    let presses = [
+        dialog
+            .primary
+            .as_ref()
+            .map(|(words, press)| (words, press.clone())),
+        dialog
+            .secondary
+            .as_ref()
+            .map(|(words, press)| (words, press.clone())),
+        Some((&dialog.close.0, Some(Rc::clone(&dialog.close.1)))),
+    ];
+    for (words, press) in presses.into_iter().flatten() {
+        let mut met = blank(Role::Button, words, 1);
+        met.enabled = press.is_some();
+        met.press = press.map(|press| -> Sent<(), M> { Rc::new(move |()| press()) });
+        things.push(met);
+    }
+}
+
+/// A thing of `role` called `name`, `depth` deep, with nothing else said of it.
+fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
+    Thing {
+        role,
+        name: name.to_owned(),
+        value: None,
+        wrong: None,
+        options: Vec::new(),
+        menu: Vec::new(),
+        enabled: true,
+        id: None,
+        depth,
+        within: None,
+        press: None,
+        change: None,
+        submit: None,
+        choose: None,
+        close: None,
+        date: None,
+        number: None,
+        slide: None,
+        keys: Vec::new(),
+        key_sends: Vec::new(),
+        drag: None,
+        rows: None,
+        chosen: None,
+        press_row: None,
+        select: None,
+        open: None,
+        copy: None,
+        acts: Vec::new(),
     }
 }
 
@@ -1010,8 +1227,11 @@ fn pressed<M: 'static>(
         },
         str::to_owned,
     );
-    // A button that opens a menu is used by its menu.
-    met.enabled = button.press.is_some() || !met.menu.is_empty();
+    // A button that opens a menu is used by its menu, and one she moves by her moving it.
+    met.enabled = button.press.is_some()
+        || !met.menu.is_empty()
+        || met.drag.is_some()
+        || !met.keys.is_empty();
     met.press = button
         .press
         .clone()
@@ -1082,6 +1302,12 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             let wrap = Rc::clone(wrap);
             Rc::new(move |at| choose(at).map(|message| wrap(message)))
         }),
+        close: thing.close.map(|close| -> crate::view::SendsAt<M> {
+            let wrap = Rc::clone(wrap);
+            Rc::new(move |at| close(at).map(|message| wrap(message)))
+        }),
+        date: through(thing.date, wrap),
+        number: through(thing.number, wrap),
         slide: through(thing.slide, wrap),
         keys: thing.keys,
         key_sends: thing
