@@ -1,0 +1,194 @@
+//! A view drawn moved, scaled and turned from where layout put it, and movement between two
+//! drawings.
+
+use std::time::Duration;
+
+use super::Angle;
+
+/// A line a view is turned about, through its [`origin`](Transform::origin).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Axis {
+    /// The line out of the screen towards her: a turn in the screen's own plane.
+    #[default]
+    Out,
+    /// The line across the view: a turn tips its top away or towards her.
+    Across,
+    /// The line down the view: a turn swings its side away or towards her.
+    Down,
+}
+
+/// A view drawn moved, scaled and turned from where layout put it.
+///
+/// Layout is not told: the view keeps the room it had, and what stands beside it does not move.
+/// A press lands on the view where it is drawn. A turn about [`Axis::Across`] or [`Axis::Down`]
+/// is seen in depth where the view stands inside a
+/// [`perspective`](super::Element::perspective).
+///
+/// ```
+/// use pamba_windows::view::{Angle, Element as _, Transform, View, card};
+///
+/// // A card in her hand, a little larger and leaning.
+/// fn held(words: &str) -> View<()> {
+///     card(words)
+///         .transform(Transform::new().scale(1.04).turn(Angle::degrees(-3.0)))
+///         .into()
+/// }
+/// # let _ = held("Visit");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Transform {
+    pub(crate) shift: (f64, f64, f64),
+    pub(crate) scale: (f64, f64),
+    pub(crate) turn: Angle,
+    pub(crate) about: Axis,
+    pub(crate) origin: (f64, f64),
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Transform {
+    /// The view as layout put it.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            shift: (0.0, 0.0, 0.0),
+            scale: (1.0, 1.0),
+            turn: Angle::ZERO,
+            about: Axis::Out,
+            origin: (0.5, 0.5),
+        }
+    }
+
+    /// Moved `x` effective pixels to the right and `y` down.
+    #[must_use]
+    pub const fn shift(mut self, x: f64, y: f64) -> Self {
+        self.shift.0 = x;
+        self.shift.1 = y;
+        self
+    }
+
+    /// Moved `z` effective pixels out of the screen towards her, which is seen inside a
+    /// [`perspective`](super::Element::perspective).
+    #[must_use]
+    pub const fn nearer(mut self, z: f64) -> Self {
+        self.shift.2 = z;
+        self
+    }
+
+    /// Drawn `by` times its size, about its origin.
+    #[must_use]
+    pub const fn scale(mut self, by: f64) -> Self {
+        self.scale = (by, by);
+        self
+    }
+
+    /// Drawn `across` times its width and `down` times its height, about its origin.
+    #[must_use]
+    pub const fn stretch(mut self, across: f64, down: f64) -> Self {
+        self.scale = (across, down);
+        self
+    }
+
+    /// Turned by `angle` in the screen's plane, clockwise, about its origin.
+    #[must_use]
+    pub const fn turn(self, angle: Angle) -> Self {
+        self.turn_about(Axis::Out, angle)
+    }
+
+    /// Turned by `angle` about `axis`. A view is turned about one axis.
+    #[must_use]
+    pub const fn turn_about(mut self, axis: Axis, angle: Angle) -> Self {
+        self.about = axis;
+        self.turn = angle;
+        self
+    }
+
+    /// The point the view is scaled and turned about, as shares of its own width and height from
+    /// its top left corner. It is the centre, `(0.5, 0.5)`, unless this says otherwise.
+    #[must_use]
+    pub const fn origin(mut self, across: f64, down: f64) -> Self {
+        self.origin = (across, down);
+        self
+    }
+}
+
+/// How a view comes into a drawing or goes from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Passage {
+    /// It fades.
+    Fade,
+    /// It fades while it slides from, or to, this far right and down of its place.
+    Slide(f64, f64),
+    /// It fades while it grows from, or shrinks to, this many times its size.
+    Scale(f64),
+}
+
+/// Movement between two drawings: what a drawing changes of a view is travelled to, and the view
+/// is seen to come and to go.
+///
+/// Nothing moves for a person who has turned Windows' animation effects off: each change then
+/// stands at once, with nothing for the program to ask or do. So what a program shows by moving,
+/// it also shows standing still.
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use pamba_windows::view::{Element as _, Motion, Passage, View, card};
+///
+/// // A visit that travels to the hour it was moved to, and fades in where it is new.
+/// fn visit(who: &str) -> View<()> {
+///     card(who)
+///         .motion(Motion::travel(Duration::from_millis(180)).enter(Passage::Fade))
+///         .into()
+/// }
+/// # let _ = visit("Goma Dirisha");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Motion {
+    pub(crate) travel: Option<Duration>,
+    pub(crate) enter: Option<Passage>,
+    pub(crate) leave: Option<Passage>,
+}
+
+impl Motion {
+    /// A change to the view's place, its [`Transform`] or its opacity is travelled to over
+    /// `time`.
+    #[must_use]
+    pub const fn travel(time: Duration) -> Self {
+        Self {
+            travel: Some(time),
+            enter: None,
+            leave: None,
+        }
+    }
+
+    /// No change is travelled to: only the view's coming and going are shown, where they are
+    /// given.
+    #[must_use]
+    pub const fn still() -> Self {
+        Self {
+            travel: None,
+            enter: None,
+            leave: None,
+        }
+    }
+
+    /// How the view comes into a drawing.
+    #[must_use]
+    pub const fn enter(mut self, by: Passage) -> Self {
+        self.enter = Some(by);
+        self
+    }
+
+    /// How the view goes from a drawing. It is seen to go where it has a [key](super::Key)
+    /// among its neighbours.
+    #[must_use]
+    pub const fn leave(mut self, by: Passage) -> Self {
+        self.leave = Some(by);
+        self
+    }
+}
