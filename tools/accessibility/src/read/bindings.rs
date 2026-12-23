@@ -144,6 +144,8 @@ pub struct DECIMAL_1_0 {
 pub type DOUBLE = f64;
 pub type DWORD = u32;
 pub type EVENTID = i32;
+pub type ExpandCollapseState = i32;
+pub const ExpandCollapseState_Expanded: ExpandCollapseState = 1;
 pub type FLOAT = f32;
 pub type HEADINGLEVELID = i32;
 pub type HWND = *mut HWND__;
@@ -6582,11 +6584,103 @@ windows_core::imp::define_interface!(
     0x14314595_b4bc_4055_95f2_58f2e42c9855
 );
 windows_core::imp::interface_hierarchy!(IUIAutomationElementArray, windows_core::IUnknown);
+impl IUIAutomationElementArray {
+    pub unsafe fn Length(&self) -> windows_core::Result<i32> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Length)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn GetElement(&self, index: i32) -> windows_core::Result<IUIAutomationElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetElement)(
+                windows_core::Interface::as_raw(self),
+                index,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
 #[repr(C)]
 pub struct IUIAutomationElementArray_Vtbl {
     pub base__: windows_core::IUnknown_Vtbl,
-    Length: usize,
-    GetElement: usize,
+    pub Length:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut i32) -> windows_core::HRESULT,
+    pub GetElement: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        i32,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationElementArray_Impl: windows_core::IUnknownImpl {
+    fn Length(&self) -> windows_core::Result<i32>;
+    fn GetElement(&self, index: i32) -> windows_core::Result<IUIAutomationElement>;
+}
+impl IUIAutomationElementArray_Vtbl {
+    pub const fn new<Identity: IUIAutomationElementArray_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn Length<
+            Identity: IUIAutomationElementArray_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            length: *mut i32,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationElementArray_Impl::Length(this) {
+                    Ok(ok__) => {
+                        length.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        length.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn GetElement<
+            Identity: IUIAutomationElementArray_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            index: i32,
+            element: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationElementArray_Impl::GetElement(
+                    this,
+                    core::mem::transmute_copy(&index),
+                ) {
+                    Ok(ok__) => {
+                        element.cast::<IUIAutomationElement>().write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        element.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            Length: Length::<Identity, OFFSET>,
+            GetElement: GetElement::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationElementArray as windows_core::Interface>::IID
+    }
 }
 impl windows_core::RuntimeName for IUIAutomationElementArray {}
 windows_core::imp::define_interface!(
@@ -6601,6 +6695,148 @@ pub struct IUIAutomationEventHandler_Vtbl {
     HandleAutomationEvent: usize,
 }
 impl windows_core::RuntimeName for IUIAutomationEventHandler {}
+windows_core::imp::define_interface!(
+    IUIAutomationExpandCollapsePattern,
+    IUIAutomationExpandCollapsePattern_Vtbl,
+    0x619be086_1f4e_4ee4_bafa_210128738730
+);
+windows_core::imp::interface_hierarchy!(IUIAutomationExpandCollapsePattern, windows_core::IUnknown);
+impl IUIAutomationExpandCollapsePattern {
+    pub unsafe fn Expand(&self) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).Expand)(windows_core::Interface::as_raw(self))
+        }
+    }
+    pub unsafe fn Collapse(&self) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).Collapse)(windows_core::Interface::as_raw(self))
+        }
+    }
+    pub unsafe fn CurrentExpandCollapseState(&self) -> windows_core::Result<ExpandCollapseState> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentExpandCollapseState)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedExpandCollapseState(&self) -> windows_core::Result<ExpandCollapseState> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedExpandCollapseState)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct IUIAutomationExpandCollapsePattern_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub Expand: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub Collapse: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub CurrentExpandCollapseState: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut ExpandCollapseState,
+    ) -> windows_core::HRESULT,
+    pub CachedExpandCollapseState: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut ExpandCollapseState,
+    ) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationExpandCollapsePattern_Impl: windows_core::IUnknownImpl {
+    fn Expand(&self) -> windows_core::HRESULT;
+    fn Collapse(&self) -> windows_core::HRESULT;
+    fn CurrentExpandCollapseState(&self) -> windows_core::Result<ExpandCollapseState>;
+    fn CachedExpandCollapseState(&self) -> windows_core::Result<ExpandCollapseState>;
+}
+impl IUIAutomationExpandCollapsePattern_Vtbl {
+    pub const fn new<Identity: IUIAutomationExpandCollapsePattern_Impl, const OFFSET: isize>()
+    -> Self {
+        unsafe extern "system" fn Expand<
+            Identity: IUIAutomationExpandCollapsePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationExpandCollapsePattern_Impl::Expand(this)
+            }
+        }
+        unsafe extern "system" fn Collapse<
+            Identity: IUIAutomationExpandCollapsePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationExpandCollapsePattern_Impl::Collapse(this)
+            }
+        }
+        unsafe extern "system" fn CurrentExpandCollapseState<
+            Identity: IUIAutomationExpandCollapsePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut ExpandCollapseState,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationExpandCollapsePattern_Impl::CurrentExpandCollapseState(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedExpandCollapseState<
+            Identity: IUIAutomationExpandCollapsePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut ExpandCollapseState,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationExpandCollapsePattern_Impl::CachedExpandCollapseState(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            Expand: Expand::<Identity, OFFSET>,
+            Collapse: Collapse::<Identity, OFFSET>,
+            CurrentExpandCollapseState: CurrentExpandCollapseState::<Identity, OFFSET>,
+            CachedExpandCollapseState: CachedExpandCollapseState::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationExpandCollapsePattern as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for IUIAutomationExpandCollapsePattern {}
 windows_core::imp::define_interface!(
     IUIAutomationFocusChangedEventHandler,
     IUIAutomationFocusChangedEventHandler_Vtbl,
@@ -6689,6 +6925,987 @@ pub struct IUIAutomationProxyFactoryMapping_Vtbl {
 }
 impl windows_core::RuntimeName for IUIAutomationProxyFactoryMapping {}
 windows_core::imp::define_interface!(
+    IUIAutomationRangeValuePattern,
+    IUIAutomationRangeValuePattern_Vtbl,
+    0x59213f4f_7346_49e5_b120_80555987a148
+);
+windows_core::imp::interface_hierarchy!(IUIAutomationRangeValuePattern, windows_core::IUnknown);
+impl IUIAutomationRangeValuePattern {
+    pub unsafe fn SetValue(&self, val: f64) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetValue)(
+                windows_core::Interface::as_raw(self),
+                val,
+            )
+        }
+    }
+    pub unsafe fn CurrentValue(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentValue)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentIsReadOnly(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentIsReadOnly)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentMaximum(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentMaximum)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentMinimum(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentMinimum)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentLargeChange(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentLargeChange)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentSmallChange(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentSmallChange)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedValue(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedValue)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedIsReadOnly(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedIsReadOnly)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedMaximum(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedMaximum)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedMinimum(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedMinimum)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedLargeChange(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedLargeChange)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedSmallChange(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedSmallChange)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct IUIAutomationRangeValuePattern_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub SetValue: unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+    pub CurrentValue:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CurrentIsReadOnly: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CurrentMaximum:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CurrentMinimum:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CurrentLargeChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CurrentSmallChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CachedValue:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CachedIsReadOnly: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CachedMaximum:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CachedMinimum:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CachedLargeChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub CachedSmallChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationRangeValuePattern_Impl: windows_core::IUnknownImpl {
+    fn SetValue(&self, val: f64) -> windows_core::HRESULT;
+    fn CurrentValue(&self) -> windows_core::Result<f64>;
+    fn CurrentIsReadOnly(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn CurrentMaximum(&self) -> windows_core::Result<f64>;
+    fn CurrentMinimum(&self) -> windows_core::Result<f64>;
+    fn CurrentLargeChange(&self) -> windows_core::Result<f64>;
+    fn CurrentSmallChange(&self) -> windows_core::Result<f64>;
+    fn CachedValue(&self) -> windows_core::Result<f64>;
+    fn CachedIsReadOnly(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn CachedMaximum(&self) -> windows_core::Result<f64>;
+    fn CachedMinimum(&self) -> windows_core::Result<f64>;
+    fn CachedLargeChange(&self) -> windows_core::Result<f64>;
+    fn CachedSmallChange(&self) -> windows_core::Result<f64>;
+}
+impl IUIAutomationRangeValuePattern_Vtbl {
+    pub const fn new<Identity: IUIAutomationRangeValuePattern_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn SetValue<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            val: f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationRangeValuePattern_Impl::SetValue(this, core::mem::transmute_copy(&val))
+            }
+        }
+        unsafe extern "system" fn CurrentValue<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CurrentValue(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentIsReadOnly<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CurrentIsReadOnly(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentMaximum<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CurrentMaximum(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentMinimum<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CurrentMinimum(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentLargeChange<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CurrentLargeChange(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentSmallChange<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CurrentSmallChange(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedValue<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CachedValue(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedIsReadOnly<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CachedIsReadOnly(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedMaximum<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CachedMaximum(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedMinimum<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CachedMinimum(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedLargeChange<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CachedLargeChange(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedSmallChange<
+            Identity: IUIAutomationRangeValuePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationRangeValuePattern_Impl::CachedSmallChange(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            SetValue: SetValue::<Identity, OFFSET>,
+            CurrentValue: CurrentValue::<Identity, OFFSET>,
+            CurrentIsReadOnly: CurrentIsReadOnly::<Identity, OFFSET>,
+            CurrentMaximum: CurrentMaximum::<Identity, OFFSET>,
+            CurrentMinimum: CurrentMinimum::<Identity, OFFSET>,
+            CurrentLargeChange: CurrentLargeChange::<Identity, OFFSET>,
+            CurrentSmallChange: CurrentSmallChange::<Identity, OFFSET>,
+            CachedValue: CachedValue::<Identity, OFFSET>,
+            CachedIsReadOnly: CachedIsReadOnly::<Identity, OFFSET>,
+            CachedMaximum: CachedMaximum::<Identity, OFFSET>,
+            CachedMinimum: CachedMinimum::<Identity, OFFSET>,
+            CachedLargeChange: CachedLargeChange::<Identity, OFFSET>,
+            CachedSmallChange: CachedSmallChange::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationRangeValuePattern as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for IUIAutomationRangeValuePattern {}
+windows_core::imp::define_interface!(
+    IUIAutomationSelectionItemPattern,
+    IUIAutomationSelectionItemPattern_Vtbl,
+    0xa8efa66a_0fda_421a_9194_38021f3578ea
+);
+windows_core::imp::interface_hierarchy!(IUIAutomationSelectionItemPattern, windows_core::IUnknown);
+impl IUIAutomationSelectionItemPattern {
+    pub unsafe fn Select(&self) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).Select)(windows_core::Interface::as_raw(self))
+        }
+    }
+    pub unsafe fn AddToSelection(&self) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).AddToSelection)(windows_core::Interface::as_raw(
+                self,
+            ))
+        }
+    }
+    pub unsafe fn RemoveFromSelection(&self) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).RemoveFromSelection)(
+                windows_core::Interface::as_raw(self),
+            )
+        }
+    }
+    pub unsafe fn CurrentIsSelected(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentIsSelected)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentSelectionContainer(&self) -> windows_core::Result<IUIAutomationElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentSelectionContainer)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn CachedIsSelected(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedIsSelected)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedSelectionContainer(&self) -> windows_core::Result<IUIAutomationElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedSelectionContainer)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct IUIAutomationSelectionItemPattern_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub Select: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub AddToSelection: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub RemoveFromSelection:
+        unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub CurrentIsSelected: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CurrentSelectionContainer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CachedIsSelected: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CachedSelectionContainer: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationSelectionItemPattern_Impl: windows_core::IUnknownImpl {
+    fn Select(&self) -> windows_core::HRESULT;
+    fn AddToSelection(&self) -> windows_core::HRESULT;
+    fn RemoveFromSelection(&self) -> windows_core::HRESULT;
+    fn CurrentIsSelected(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn CurrentSelectionContainer(&self) -> windows_core::Result<IUIAutomationElement>;
+    fn CachedIsSelected(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn CachedSelectionContainer(&self) -> windows_core::Result<IUIAutomationElement>;
+}
+impl IUIAutomationSelectionItemPattern_Vtbl {
+    pub const fn new<Identity: IUIAutomationSelectionItemPattern_Impl, const OFFSET: isize>() -> Self
+    {
+        unsafe extern "system" fn Select<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationSelectionItemPattern_Impl::Select(this)
+            }
+        }
+        unsafe extern "system" fn AddToSelection<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationSelectionItemPattern_Impl::AddToSelection(this)
+            }
+        }
+        unsafe extern "system" fn RemoveFromSelection<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationSelectionItemPattern_Impl::RemoveFromSelection(this)
+            }
+        }
+        unsafe extern "system" fn CurrentIsSelected<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionItemPattern_Impl::CurrentIsSelected(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentSelectionContainer<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionItemPattern_Impl::CurrentSelectionContainer(this) {
+                    Ok(ok__) => {
+                        retval.cast::<IUIAutomationElement>().write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedIsSelected<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionItemPattern_Impl::CachedIsSelected(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedSelectionContainer<
+            Identity: IUIAutomationSelectionItemPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionItemPattern_Impl::CachedSelectionContainer(this) {
+                    Ok(ok__) => {
+                        retval.cast::<IUIAutomationElement>().write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            Select: Select::<Identity, OFFSET>,
+            AddToSelection: AddToSelection::<Identity, OFFSET>,
+            RemoveFromSelection: RemoveFromSelection::<Identity, OFFSET>,
+            CurrentIsSelected: CurrentIsSelected::<Identity, OFFSET>,
+            CurrentSelectionContainer: CurrentSelectionContainer::<Identity, OFFSET>,
+            CachedIsSelected: CachedIsSelected::<Identity, OFFSET>,
+            CachedSelectionContainer: CachedSelectionContainer::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationSelectionItemPattern as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for IUIAutomationSelectionItemPattern {}
+windows_core::imp::define_interface!(
+    IUIAutomationSelectionPattern,
+    IUIAutomationSelectionPattern_Vtbl,
+    0x5ed5202e_b2ac_47a6_b638_4b0bf140d78e
+);
+windows_core::imp::interface_hierarchy!(IUIAutomationSelectionPattern, windows_core::IUnknown);
+impl IUIAutomationSelectionPattern {
+    pub unsafe fn GetCurrentSelection(&self) -> windows_core::Result<IUIAutomationElementArray> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetCurrentSelection)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn CurrentCanSelectMultiple(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentCanSelectMultiple)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CurrentIsSelectionRequired(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentIsSelectionRequired)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn GetCachedSelection(&self) -> windows_core::Result<IUIAutomationElementArray> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).GetCachedSelection)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn CachedCanSelectMultiple(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedCanSelectMultiple)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedIsSelectionRequired(&self) -> windows_core::Result<windows_core::BOOL> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedIsSelectionRequired)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct IUIAutomationSelectionPattern_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub GetCurrentSelection: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CurrentCanSelectMultiple: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CurrentIsSelectionRequired: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub GetCachedSelection: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CachedCanSelectMultiple: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+    pub CachedIsSelectionRequired: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut windows_core::BOOL,
+    ) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationSelectionPattern_Impl: windows_core::IUnknownImpl {
+    fn GetCurrentSelection(&self) -> windows_core::Result<IUIAutomationElementArray>;
+    fn CurrentCanSelectMultiple(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn CurrentIsSelectionRequired(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn GetCachedSelection(&self) -> windows_core::Result<IUIAutomationElementArray>;
+    fn CachedCanSelectMultiple(&self) -> windows_core::Result<windows_core::BOOL>;
+    fn CachedIsSelectionRequired(&self) -> windows_core::Result<windows_core::BOOL>;
+}
+impl IUIAutomationSelectionPattern_Vtbl {
+    pub const fn new<Identity: IUIAutomationSelectionPattern_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn GetCurrentSelection<
+            Identity: IUIAutomationSelectionPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionPattern_Impl::GetCurrentSelection(this) {
+                    Ok(ok__) => {
+                        retval.cast::<IUIAutomationElementArray>().write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentCanSelectMultiple<
+            Identity: IUIAutomationSelectionPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionPattern_Impl::CurrentCanSelectMultiple(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CurrentIsSelectionRequired<
+            Identity: IUIAutomationSelectionPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionPattern_Impl::CurrentIsSelectionRequired(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn GetCachedSelection<
+            Identity: IUIAutomationSelectionPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionPattern_Impl::GetCachedSelection(this) {
+                    Ok(ok__) => {
+                        retval.cast::<IUIAutomationElementArray>().write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedCanSelectMultiple<
+            Identity: IUIAutomationSelectionPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionPattern_Impl::CachedCanSelectMultiple(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedIsSelectionRequired<
+            Identity: IUIAutomationSelectionPattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut windows_core::BOOL,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationSelectionPattern_Impl::CachedIsSelectionRequired(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            GetCurrentSelection: GetCurrentSelection::<Identity, OFFSET>,
+            CurrentCanSelectMultiple: CurrentCanSelectMultiple::<Identity, OFFSET>,
+            CurrentIsSelectionRequired: CurrentIsSelectionRequired::<Identity, OFFSET>,
+            GetCachedSelection: GetCachedSelection::<Identity, OFFSET>,
+            CachedCanSelectMultiple: CachedCanSelectMultiple::<Identity, OFFSET>,
+            CachedIsSelectionRequired: CachedIsSelectionRequired::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationSelectionPattern as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for IUIAutomationSelectionPattern {}
+windows_core::imp::define_interface!(
     IUIAutomationStructureChangedEventHandler,
     IUIAutomationStructureChangedEventHandler_Vtbl,
     0xe81d1b4e_11c5_42f8_9754_e7036c79f054
@@ -6703,6 +7920,127 @@ pub struct IUIAutomationStructureChangedEventHandler_Vtbl {
     HandleStructureChangedEvent: usize,
 }
 impl windows_core::RuntimeName for IUIAutomationStructureChangedEventHandler {}
+windows_core::imp::define_interface!(
+    IUIAutomationTogglePattern,
+    IUIAutomationTogglePattern_Vtbl,
+    0x94cf8058_9b8d_4ab9_8bfd_4cd0a33c8c70
+);
+windows_core::imp::interface_hierarchy!(IUIAutomationTogglePattern, windows_core::IUnknown);
+impl IUIAutomationTogglePattern {
+    pub unsafe fn Toggle(&self) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).Toggle)(windows_core::Interface::as_raw(self))
+        }
+    }
+    pub unsafe fn CurrentToggleState(&self) -> windows_core::Result<ToggleState> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CurrentToggleState)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub unsafe fn CachedToggleState(&self) -> windows_core::Result<ToggleState> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CachedToggleState)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+}
+#[repr(C)]
+pub struct IUIAutomationTogglePattern_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub Toggle: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+    pub CurrentToggleState: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut ToggleState,
+    ) -> windows_core::HRESULT,
+    pub CachedToggleState: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut ToggleState,
+    ) -> windows_core::HRESULT,
+}
+pub trait IUIAutomationTogglePattern_Impl: windows_core::IUnknownImpl {
+    fn Toggle(&self) -> windows_core::HRESULT;
+    fn CurrentToggleState(&self) -> windows_core::Result<ToggleState>;
+    fn CachedToggleState(&self) -> windows_core::Result<ToggleState>;
+}
+impl IUIAutomationTogglePattern_Vtbl {
+    pub const fn new<Identity: IUIAutomationTogglePattern_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn Toggle<
+            Identity: IUIAutomationTogglePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IUIAutomationTogglePattern_Impl::Toggle(this)
+            }
+        }
+        unsafe extern "system" fn CurrentToggleState<
+            Identity: IUIAutomationTogglePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut ToggleState,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationTogglePattern_Impl::CurrentToggleState(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn CachedToggleState<
+            Identity: IUIAutomationTogglePattern_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            retval: *mut ToggleState,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IUIAutomationTogglePattern_Impl::CachedToggleState(this) {
+                    Ok(ok__) => {
+                        retval.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        retval.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        Self {
+            base__: windows_core::IUnknown_Vtbl::new::<Identity, OFFSET>(),
+            Toggle: Toggle::<Identity, OFFSET>,
+            CurrentToggleState: CurrentToggleState::<Identity, OFFSET>,
+            CachedToggleState: CachedToggleState::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IUIAutomationTogglePattern as windows_core::Interface>::IID
+    }
+}
+impl windows_core::RuntimeName for IUIAutomationTogglePattern {}
 windows_core::imp::define_interface!(
     IUIAutomationTreeWalker,
     IUIAutomationTreeWalker_Vtbl,
@@ -7698,15 +9036,29 @@ pub struct SAFEARRAYBOUND {
 }
 pub type SCODE = i32;
 pub type SHORT = i16;
+pub type ToggleState = i32;
+pub const ToggleState_On: ToggleState = 1;
 pub type TreeScope = i32;
 pub const UIA_ButtonControlTypeId: i32 = 50000;
+pub const UIA_CheckBoxControlTypeId: i32 = 50002;
+pub const UIA_ComboBoxControlTypeId: i32 = 50003;
 pub const UIA_EditControlTypeId: i32 = 50004;
+pub const UIA_ExpandCollapsePatternId: i32 = 10005;
 pub const UIA_GroupControlTypeId: i32 = 50026;
 pub type UIA_HWND = *mut core::ffi::c_void;
+pub const UIA_HyperlinkControlTypeId: i32 = 50005;
 pub const UIA_ImageControlTypeId: i32 = 50006;
 pub const UIA_PaneControlTypeId: i32 = 50033;
+pub const UIA_ProgressBarControlTypeId: i32 = 50012;
+pub const UIA_RadioButtonControlTypeId: i32 = 50013;
+pub const UIA_RangeValuePatternId: i32 = 10003;
+pub const UIA_SelectionItemPatternId: i32 = 10010;
+pub const UIA_SelectionPatternId: i32 = 10001;
+pub const UIA_SliderControlTypeId: i32 = 50015;
+pub const UIA_StatusBarControlTypeId: i32 = 50017;
 pub const UIA_TextControlTypeId: i32 = 50020;
 pub const UIA_TitleBarControlTypeId: i32 = 50037;
+pub const UIA_TogglePatternId: i32 = 10015;
 pub const UIA_ValuePatternId: i32 = 10002;
 pub type UINT = u32;
 pub type ULONG = u32;

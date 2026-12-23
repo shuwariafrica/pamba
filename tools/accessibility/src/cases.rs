@@ -1,8 +1,9 @@
 //! What is drawn and read: each kind of view, in each state that changes what is said of it.
 
 use pamba_windows::view::{
-    Element as _, Path, TextStyle, ThemeColor, Track, View, button, card, column, grid, layers,
-    plan, row, scroll, secret_field, shape, spacer, text, text_field,
+    ButtonStyle, Element as _, Menu, Path, Severity, Sign, TextStyle, ThemeColor, Track, View,
+    button, card, checkbox, choice, column, divider, expander, grid, icon, layers, notice, picker,
+    plan, progress, row, scroll, secret_field, shape, slider, spacer, switch, text, text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -115,6 +116,70 @@ pub(crate) const ALL: &[Case] = &[
             .scale(80.0, 48.0)
             .height(120.0)
             .name("Tuesday")
+            .into()
+        },
+    },
+    Case {
+        name: "what is turned on and off",
+        view: || {
+            column((
+                checkbox("Print a receipt", true).on_change(|_| ()),
+                checkbox("Gift", false),
+                checkbox("Short", false)
+                    .on_change(|_| ())
+                    .name("Send a copy"),
+                switch("Sound", true).on_change(|_| ()),
+                switch("Night", false),
+                switch("Wi-Fi", false).on_change(|_| ()).name("Wireless"),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "one of several, and a number along a range",
+        view: || {
+            let means = || [(1, "Cash"), (2, "Card")];
+            column((
+                choice(means(), Some(&2)).label("Paid by").on_choose(|_| ()),
+                choice(means(), None).name("Owed by").on_choose(|_| ()),
+                choice(means(), Some(&1)).label("Fixed"),
+                picker(means(), Some(&1)).label("Till").on_choose(|_| ()),
+                picker(means(), None).label("Drawer").on_choose(|_| ()),
+                slider(30.0, 0.0..=100.0)
+                    .label("Loudness")
+                    .on_change(|_| ()),
+                slider(2.5, 0.0..=10.0).name("Distance"),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "what is read at a glance",
+        view: || {
+            column((
+                progress(Some(0.4)).name("Sending 2 of 5"),
+                progress(None).name("Waiting"),
+                progress(Some(0.5)).ring().name("Half"),
+                progress(None).ring().name("Finding"),
+                notice(Severity::Warning, "No answer", "2 things wait.").on_close(()),
+                notice(Severity::Info, "Kept", "All of it."),
+                icon(Sign::BELL).name("Something waits"),
+                icon(Sign::ADD),
+                divider(),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "what opens, what leads on, and a menu",
+        view: || {
+            column((
+                expander("More", button("Inside").on_press(()), true).on_toggle(|_| ()),
+                expander("Shut", text("Not seen"), false).on_toggle(|_| ()),
+                button("Help").style(ButtonStyle::Link).on_press(()),
+                button("Acts").menu(Menu::new().item("Print", ())),
+                text("Goma").menu(Menu::new().item("Move", ())),
+            ))
             .into()
         },
     },
