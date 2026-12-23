@@ -395,6 +395,13 @@ impl ComponentHost {
         }
     }
 
+    /// Whether a message or a native event waits to be taken.
+    pub(crate) fn has_work(&self) -> bool {
+        !self.local_queue.borrow().is_empty()
+            || !self.queue.lock().unwrap().messages.is_empty()
+            || self.runtime.adapter().peek_native_event().is_some()
+    }
+
     pub(crate) fn begin_drain(&mut self, limit: usize) -> DrainState {
         self.queue.lock().unwrap().wake_pending = false;
         DrainState {

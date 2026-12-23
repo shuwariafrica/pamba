@@ -113,6 +113,42 @@ impl SharedWinUiAdapter {
         }
     }
 
+    /// Pamba: has the field that is `element` report the text it holds now. Gives whether it is a
+    /// field of this window's.
+    pub(crate) fn report_text(&self, element: &IInspectable) -> bool {
+        let Ok(state) = self.state.try_borrow() else {
+            return false;
+        };
+        let Ok(identity) = com_identity(element) else {
+            return false;
+        };
+        fn is(control: &impl Interface, identity: usize) -> bool {
+            com_identity(control).is_ok_and(|own| own == identity)
+        }
+        let report = state.handles.values().find_map(|handle| match handle {
+            Handle::Generated(GeneratedHandle::TextBox(field)) if is(&field.value, identity) => {
+                Some(Rc::clone(&field.report))
+            }
+            Handle::Generated(GeneratedHandle::PasswordBox(field))
+                if is(&field.value, identity) =>
+            {
+                Some(Rc::clone(&field.report))
+            }
+            Handle::Generated(GeneratedHandle::AutoSuggestBox(field))
+                if is(&field.value, identity) =>
+            {
+                // The box takes what is typed in it from a later event of its own.
+                if let Some(typed) = field.value.edit_box().and_then(|edit| edit.Text().ok()) {
+                    _ = field.value.SetText(&typed);
+                }
+                Some(Rc::clone(&field.report))
+            }
+            _ => None,
+        });
+        drop(state);
+        report.map(|report| report()).is_some()
+    }
+
     pub(crate) fn imperative(&mut self, request: ImperativeRequest) {
         self.state.borrow_mut().apply_imperative(request).unwrap();
     }
@@ -336,6 +372,8 @@ impl WinUiAdapter {
                     {
                         return Err(WinUiError::StillOwned(*object));
                     }
+                    // Pamba: XAML may still be raising an event at it.
+                    keep(|| self.ui_element(*object).ok()?.cast().ok());
                     let handle = self
                         .handles
                         .remove(object)

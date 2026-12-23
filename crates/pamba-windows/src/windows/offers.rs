@@ -2,10 +2,9 @@
 //! what she submits.
 //!
 //! Windows tells the box's text from a timer of its own, some time after her last key, and tells
-//! her Enter at once. So what she submits is told with the text as it stands at her Enter, before
-//! the submitting itself: the program never takes an Enter ahead of the letters before it. An
-//! offer the arrows stand on is not written into the box, so what the program is told she typed
-//! is only what she typed.
+//! her Enter at once; a press has the box tell its text first
+//! ([`tell_now`](crate::windows::xaml::fields::tell_now)). An offer the arrows stand on is not
+//! written into the box, so what the program is told she typed is only what she typed.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -23,8 +22,8 @@ pub(crate) struct Offering {
     pub(crate) offers: Rc<[Box<str>]>,
     /// Told the place of the offer she took.
     pub(crate) took: Option<Rc<dyn Fn(usize)>>,
-    /// Told the text she submitted by Enter with the arrows on no offer.
-    pub(crate) submitted: Option<Rc<dyn Fn(String)>>,
+    /// Told of her Enter with the arrows on no offer.
+    pub(crate) submitted: Option<Rc<dyn Fn()>>,
 }
 
 impl PartialEq for Offering {
@@ -74,8 +73,8 @@ impl Setting for Offering {
                     }
                 }
                 Err(_) => {
-                    if let (Ok(text), Some(submitted)) = (args.QueryText(), &asked.submitted) {
-                        submitted(text.to_string_lossy());
+                    if let Some(submitted) = &asked.submitted {
+                        submitted();
                     }
                 }
             }
