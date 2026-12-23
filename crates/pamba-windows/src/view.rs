@@ -69,8 +69,8 @@ pub use plan::{Plan, PlanView, plan};
 pub use scene::{Camera, Scene, Stance, scene};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
-    Divider, Expander, Icon, Notice, Picture, Progress, Severity, Sign, divider, expander, icon,
-    notice, picture, progress,
+    Badge, Divider, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge, divider,
+    expander, icon, notice, picture, progress,
 };
 pub use surface::{Surface, SurfaceView, card, surface};
 pub use text::{Text, TextStyle, Weight, text};
@@ -94,6 +94,7 @@ pub(crate) enum Kind<M> {
     Progress(show::ProgressSpec),
     Icon(Box<show::IconSpec>),
     Divider,
+    Badge(u32),
     Picture(Box<show::PictureSpec>),
     Notice(Box<show::NoticeSpec<M>>),
     Expander(Box<show::ExpanderSpec<M>>),
@@ -187,6 +188,7 @@ impl<M> Debug for View<M> {
             Kind::Progress(_) => "Progress",
             Kind::Icon(_) => "Icon",
             Kind::Divider => "Divider",
+            Kind::Badge(_) => "Badge",
             Kind::Picture(_) => "Picture",
             Kind::Notice(_) => "Notice",
             Kind::Expander(_) => "Expander",
@@ -379,6 +381,31 @@ impl Debug for Id {
     }
 }
 
+/// How far a drag has come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DragPhase {
+    /// She has taken hold.
+    Began,
+    /// She has moved.
+    Moved,
+    /// She has let go: what she moved stands where she left it.
+    Ended,
+    /// Windows took the pointer away before she let go, as when another program came in front:
+    /// what she moved goes back where it stood.
+    Cancelled,
+}
+
+/// A view moved by her hand, as [`on_drag`](Element::on_drag) tells it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drag {
+    /// How far the drag has come.
+    pub phase: DragPhase,
+    /// Where in the view she took hold, in effective pixels from its top left corner.
+    pub from: (f64, f64),
+    /// How far she has moved since she took hold, to the right and down, in effective pixels.
+    pub by: (f64, f64),
+}
+
 /// Where a view stands along one direction of the room it is given.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -526,6 +553,8 @@ pub(crate) struct AttrSet<M> {
     pub(crate) live: Option<Live>,
     pub(crate) tooltip: Option<Box<str>>,
     pub(crate) menu: Option<Menu<M>>,
+    pub(crate) drag: Option<SendsOf<Drag, M>>,
+    pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
@@ -561,6 +590,8 @@ impl<M> Default for AttrSet<M> {
             live: None,
             tooltip: None,
             menu: None,
+            drag: None,
+            keys: Vec::new(),
             transform: None,
             motion: None,
             perspective: None,
@@ -802,6 +833,55 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn menu(mut self, menu: Menu<M>) -> Self {
         self.attrs().set().menu = (!menu.is_empty()).then_some(menu);
+        self
+    }
+
+    /// She takes hold of the view and moves it, by a pointer, a pen or a finger: the program is
+    /// sent what `message` makes of each [`Drag`], as it begins, as it moves and as it ends.
+    /// The view itself does not move: the program keeps where the thing stands and draws it
+    /// there. Whoever uses keys alone is given the same by [`on_key`](Self::on_key).
+    ///
+    /// The view takes the pointer where something of it is drawn: a [`surface`] with a ground
+    /// does over its whole room.
+    #[must_use]
+    fn on_drag(mut self, message: impl Fn(Drag) -> M + 'static) -> Self {
+        self.attrs().set().drag = Some(Rc::new(message));
+        self
+    }
+
+    /// A key the view answers while the keyboard stands on it or on something inside it: what
+    /// the program is sent when she strikes `shortcut` there.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, KeyboardKey, Shortcut, View, button};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Open,
+    ///     Earlier,
+    ///     Later,
+    /// }
+    ///
+    /// // A visit she moves by Alt with an arrow, as a pointer moves it by a drag.
+    /// fn visit(who: &str) -> View<Message> {
+    ///     button(who)
+    ///         .on_press(Message::Open)
+    ///         .on_key(Shortcut::alt(KeyboardKey::Left), Message::Earlier)
+    ///         .on_key(Shortcut::alt(KeyboardKey::Right), Message::Later)
+    ///         .into()
+    /// }
+    /// # let _ = visit("Asha");
+    /// ```
+    #[must_use]
+    fn on_key(mut self, shortcut: Shortcut, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.attrs()
+            .set()
+            .keys
+            .push((shortcut, Rc::new(move || message.clone())));
         self
     }
 

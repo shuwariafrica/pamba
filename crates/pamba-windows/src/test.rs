@@ -616,6 +616,42 @@ where
         self.outline().find(name).and_then(Thing::copied)
     }
 
+    /// Takes hold of the thing called `name`, moves it `by` so far to the right and down, in
+    /// effective pixels, and lets go.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it is not moved by hand, or where the
+    /// program does not settle.
+    pub fn drag(&mut self, name: &str, by: (f64, f64)) -> Result<(), Missed> {
+        let outline = self.outline();
+        let Some(thing) = outline.find(name) else {
+            return Err(Missed::NotThere {
+                name: name.to_owned(),
+                stands: outline.to_string(),
+            });
+        };
+        let sent = thing.drag(by).ok_or_else(|| Missed::Unable {
+            name: name.to_owned(),
+            stands: outline.to_string(),
+        })?;
+        for message in sent {
+            let ((), asked) = ask::hearing(|| self.running.step(message));
+            self.heard(asked);
+        }
+        self.settle()
+    }
+
+    /// Strikes `shortcut` with the keyboard on the thing called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it does not answer that key, or where the
+    /// program does not settle.
+    pub fn strike_on(&mut self, name: &str, shortcut: crate::view::Shortcut) -> Result<(), Missed> {
+        self.act(name, |thing| thing.strike(shortcut))
+    }
+
     /// Strikes a key the window answers wherever the keyboard stands in it.
     ///
     /// # Errors

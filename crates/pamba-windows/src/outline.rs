@@ -97,6 +97,10 @@ pub struct Thing<M> {
     submit: Option<Sent<(), M>>,
     choose: Option<Sent<usize, M>>,
     slide: Option<Sent<f64, M>>,
+    /// The keys it answers while the keyboard stands on it.
+    pub keys: Vec<crate::view::Shortcut>,
+    key_sends: Vec<crate::view::Sends<M>>,
+    drag: Option<Sent<crate::view::Drag, M>>,
     /// How many rows it has, where it is a list.
     pub rows: Option<usize>,
     /// Which of its rows stand chosen, where it is a list she chooses from.
@@ -170,6 +174,31 @@ impl<M> Thing<M> {
             .as_ref()
             .filter(|_| self.enabled)
             .map(|slide| slide(value))
+    }
+
+    /// The message it sends where she strikes `shortcut` with the keyboard on it.
+    #[must_use]
+    pub fn strike(&self, shortcut: crate::view::Shortcut) -> Option<M> {
+        let at = self.keys.iter().position(|held| *held == shortcut)?;
+        self.key_sends.get(at).map(|sends| sends())
+    }
+
+    /// The messages it sends where she takes hold of it, moves it `by` so far to the right and
+    /// down, and lets go: one as the drag begins, one as it moves, one as it ends.
+    #[must_use]
+    pub fn drag(&self, by: (f64, f64)) -> Option<[M; 3]> {
+        use crate::view::{Drag, DragPhase};
+        let drag = self.drag.as_ref()?;
+        let at = |phase, by| Drag {
+            phase,
+            from: (0.0, 0.0),
+            by,
+        };
+        Some([
+            drag(at(DragPhase::Began, (0.0, 0.0))),
+            drag(at(DragPhase::Moved, by)),
+            drag(at(DragPhase::Ended, by)),
+        ])
     }
 
     /// The message a press of its row at `at` sends, where it is a list whose rows are pressed
@@ -551,6 +580,10 @@ impl<M> fmt::Display for Outline<M> {
             if thing.open.is_some() {
                 acts.push("open".to_owned());
             }
+            if thing.drag.is_some() {
+                acts.push("drag".to_owned());
+            }
+            acts.extend(thing.keys.iter().map(ToString::to_string));
             if !thing.enabled {
                 write!(formatter, " (not available)")?;
             } else if !acts.is_empty() {
@@ -601,6 +634,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Icon(_)
         | Kind::List(_)
         | Kind::Picture(_)
+        | Kind::Badge(_)
         | Kind::Divider => {}
         Kind::Toggle(toggle) => add(&toggle.words),
         Kind::Notice(notice) => {
@@ -664,6 +698,20 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         submit: None,
         choose: None,
         slide: None,
+        keys: said
+            .map(|said| said.keys.iter().map(|(shortcut, _)| *shortcut).collect())
+            .unwrap_or_default(),
+        key_sends: said
+            .map(|said| {
+                said.keys
+                    .iter()
+                    .map(|(_, sends)| Rc::clone(sends))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        drag: said
+            .and_then(|said| said.drag.clone())
+            .map(|drag| -> Sent<crate::view::Drag, M> { Rc::new(move |moved| drag(moved)) }),
         rows: None,
         chosen: None,
         press_row: None,
@@ -719,6 +767,14 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         }
         Kind::TextField(field) => {
             each(typed_in(field, name, thing(Role::TextField, String::new())));
+        }
+        Kind::Badge(count) => {
+            // A count alone says nothing of what is counted: it is met where it is named.
+            if let Some(name) = name {
+                let mut met = thing(Role::Text, name.to_owned());
+                met.value = Some(count.to_string());
+                each(met);
+            }
         }
         Kind::Picture(picture) => {
             each(thing(
@@ -986,6 +1042,16 @@ fn typed_in<M: 'static>(
         .change
         .clone()
         .map(|change| -> Sent<String, M> { Rc::new(move |text| change(text)) });
+    met.options = field
+        .offers
+        .iter()
+        .flat_map(|offers| offers.iter())
+        .map(ToString::to_string)
+        .collect();
+    met.choose = field
+        .pick
+        .clone()
+        .map(|pick| -> Sent<usize, M> { Rc::new(move |at| pick(at)) });
     met.submit = field
         .submit
         .clone()
@@ -1024,6 +1090,16 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         submit: through(thing.submit, wrap),
         choose: through(thing.choose, wrap),
         slide: through(thing.slide, wrap),
+        keys: thing.keys,
+        key_sends: thing
+            .key_sends
+            .into_iter()
+            .map(|sends| -> crate::view::Sends<M> {
+                let wrap = Rc::clone(wrap);
+                Rc::new(move || wrap(sends()))
+            })
+            .collect(),
+        drag: through(thing.drag, wrap),
         rows: thing.rows,
         chosen: thing.chosen,
         press_row: through(thing.press_row, wrap),
