@@ -317,14 +317,18 @@ pub(crate) fn applying() -> bool {
 pub(crate) fn drawing() {
     SEEN.with_borrow_mut(|seen| seen.applying = true);
     for kind in Kind::ALL {
-        let left = SEEN.with_borrow(|seen| {
-            let rest = seen.rests.of(kind);
-            rest_as_left(rest.rested, rest.read, rest.unread)
-        });
-        if left {
+        if left_unread(kind) {
             read_rest(kind, false, Read::AsLeft);
         }
     }
+}
+
+/// Whether `kind`'s resting place is to be read as her move left it ([`rest_as_left`]).
+fn left_unread(kind: Kind) -> bool {
+    SEEN.with_borrow(|seen| {
+        let rest = seen.rests.of(kind);
+        rest_as_left(rest.rested, rest.read, rest.unread)
+    })
 }
 
 /// The window's host is about to step what `put` names: the drawings that follow are its.
@@ -378,7 +382,13 @@ fn walk_drawn() {
         // What a drawing changed is read once laid out: a string a control shows is made its
         // text only then.
         for kind in Kind::ALL {
-            read_rest(kind, true, Read::Drawn);
+            // She may have come to rest since the drawing stood and before this frame.
+            let read = if left_unread(kind) {
+                Read::AsLeft
+            } else {
+                Read::Drawn
+            };
+            read_rest(kind, true, read);
         }
         place_presses();
         let asked = SEEN.with_borrow_mut(|seen| seen.asked.take());
@@ -659,14 +669,8 @@ fn resting_unseen(kind: Kind, control: Control, made: At) -> bool {
 /// nothing drawn since, is read as her move left it; one a drawing stood on that no frame has read
 /// since is read as that drawing's, since what it put there came too late for her to have seen it.
 fn read_unread(kind: Kind) {
-    let (left, unread) = SEEN.with_borrow(|seen| {
-        let rest = seen.rests.of(kind);
-        (
-            rest_as_left(rest.rested, rest.read, rest.unread),
-            rest.unread.is_some(),
-        )
-    });
-    if left {
+    let unread = SEEN.with_borrow(|seen| seen.rests.of(kind).unread.is_some());
+    if left_unread(kind) {
         read_rest(kind, unread, Read::AsLeft);
     } else if unread {
         read_rest(kind, true, Read::Drawn);
