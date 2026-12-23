@@ -310,6 +310,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "receive"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "rows"
 version = "0.5.0-alpha.16"
 dependencies = [
