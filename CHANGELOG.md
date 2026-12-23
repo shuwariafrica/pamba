@@ -5,6 +5,23 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.14
+
+A program that draws an `act_row` with any act or menu mark `named` should take this release. It
+needs no change to take it.
+
+- A press on an `act_row` reaches the act she pressed, and each row shows its own acts. Since
+  0.5.0-alpha.2, when a name moved from one row to another between two drawings, or a row's names
+  were all new to it, a row could show another row's acts or its own earlier ones, and a press there
+  sent the message of an act the program had not drawn there.
+- A row of acts, a menu of `ShownPicture::menu` or a `flow` is let go with the page it was drawn on.
+  A program kept each one it had drawn until it ended, so its memory grew as a person turned from
+  page to page: with `act_row` since 0.5.0-alpha.2, with a picture's menu since 0.5.0-alpha.6, and
+  with a compact row or a `flow` since 0.5.0-alpha.9.
+
+API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.14, https://docs.rs/pamba/0.5.0-alpha.14,
+https://docs.rs/pamba-host/0.5.0-alpha.14 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.14.
+
 ## 0.5.0-alpha.13
 
 - Text drawn with `TextBlock` or `RichTextBlock` can be selected and copied unless
