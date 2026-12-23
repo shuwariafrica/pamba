@@ -363,3 +363,10 @@ Microsoft.UI.Xaml.Controls.Border::put_BorderThickness
 // that drag, begun as the row's and ended as the list tells it.
 Microsoft.UI.Xaml.Controls.ListViewBase::{get_CanReorderItems, get_CanDragItems, put_CanDragItems, add_DragItemsCompleted, remove_DragItemsCompleted}
 Microsoft.UI.Xaml.Controls.DragItemsCompletedEventArgs::get_DropResult
+
+// Depth: an element stood above what is beneath it, where Windows draws its own shadow for it.
+Microsoft.UI.Xaml.UIElement::{put_Translation, put_Shadow}
+Microsoft.UI.Xaml.Media.ThemeShadow::CreateInstance
+Microsoft.UI.Xaml.Media.IThemeShadowFactory
+Microsoft.UI.Xaml.Media.Shadow::{}
+Windows.Foundation.Numerics.Vector3
