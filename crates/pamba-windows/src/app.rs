@@ -53,7 +53,7 @@ pub struct App<P: Program, W = ByWindow> {
 type Draws<P> = Box<dyn Fn(&P) -> Window<<P as Program>::Message>>;
 
 /// What is told each thing the window found.
-pub(crate) type Log = std::rc::Rc<dyn Fn(&str)>;
+pub(crate) type Log = std::rc::Rc<dyn Fn(&crate::Trouble)>;
 
 /// `program`, to be drawn by `view`, which is called after every step with the program as that
 /// step left it.
@@ -198,17 +198,31 @@ impl<P: Program, W> App<P, W> {
         self
     }
 
-    /// Has `line` called with one line of words for each thing the window finds wrong as it
-    /// runs and deals with: something of a drawing Windows refused as it was written, which is
-    /// left as it stood; a name the drawing gave to two things; the keyboard asked to
-    /// something the drawing did not show; keys of hers that reached no field. Each line says
-    /// what it was in the words of the drawing, with the place in the program's source where
-    /// it has one.
+    /// Has `told` called with each thing the window meets as it runs and deals with: an id
+    /// asked for that the drawing gave to no view, an id given twice, a value Windows takes no
+    /// such value for, keys of hers that reached no field. Each is a [`Trouble`](crate::Trouble)
+    /// that says what happened in the words of what the program wrote, with the place in its
+    /// source where that is known, and writes itself as one line.
     ///
-    /// A program writes the lines where it keeps its own log, so that what went wrong at a
+    /// A program writes them where it keeps its own log, so that what went wrong at a
     /// customer's is read there and not only seen. With none, they are written nowhere.
-    pub fn log(mut self, line: impl Fn(&str) + 'static) -> Self {
-        self.log = Some(std::rc::Rc::new(line));
+    ///
+    /// ```no_run
+    /// # use pamba_windows::{Fault, Program, Window, app};
+    /// # struct Notes;
+    /// # impl Program for Notes {
+    /// #     type Message = ();
+    /// #     type Effect = !;
+    /// #     type Subscription = !;
+    /// #     fn update(&mut self, (): ()) -> Vec<!> { Vec::new() }
+    /// # }
+    /// # fn view(_: &Notes) -> Window<()> { Window::new("Notes", "") }
+    /// fn main() -> Result<(), Fault> {
+    ///     app(Notes, view).log(|trouble| eprintln!("{trouble}")).run()
+    /// }
+    /// ```
+    pub fn log(mut self, told: impl Fn(&crate::Trouble) + 'static) -> Self {
+        self.log = Some(std::rc::Rc::new(told));
         self
     }
 }

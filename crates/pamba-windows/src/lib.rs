@@ -82,8 +82,9 @@
 //!   [`name`](view::Element::name); [`Outline::problems`] finds what she reaches that has no
 //!   name. Colours of Windows' theme follow light, dark and a contrast theme. Nothing moves for
 //!   somebody who has turned Windows' animations off.
-//! - **A value Windows refuses leaves the window standing.** It is left as it stood and told
-//!   through [`App::log`].
+//! - **A value Windows refuses leaves the window standing.** It is left as it stood, and the
+//!   program is told what happened as a [`Trouble`], in the words of what it wrote, through
+//!   [`App::log`].
 //!
 //! The crate builds on every system, so a program's rules, its drawing and its tests are
 //! checked where they are written. It draws on Windows alone: elsewhere [`run`] answers
@@ -105,6 +106,7 @@ pub mod logic;
 mod outline;
 mod request;
 pub mod test;
+mod trouble;
 pub mod view;
 mod window;
 #[cfg(windows)]
@@ -150,4 +152,5 @@ pub use request::{
     ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, hide, notify, print,
     quit, scroll_to, show,
 };
+pub use trouble::Trouble;
 pub use window::{Backdrop, Dialog, Placement, Tray, Window};
