@@ -1,0 +1,12 @@
+# Every press counts, however close the next one is, and what appears as wrong takes no letter from her.
+program counter
+twice Press
+sees 2
+keys {ENTER}{ENTER}{SPACE}
+sees 5
+on Reset
+sees 0
+on Your name
+keys {ENTER}{ENTER}{ENTER}Asha
+sees Hello, Asha
+sees 3

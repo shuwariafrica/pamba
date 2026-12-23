@@ -1,0 +1,19 @@
+# Rows she chooses from: Enter and a double press open the one she chose, Ctrl adds one, Ctrl+C takes them as she sees
+# them, and the box above them goes to somebody by the arrows and Enter.
+program rows 200
+on Asha Achieng 96
+sees 1 chosen · 200 of 200
+keys {ENTER}
+sees Opened Asha Achieng 96
+with ctrl Asha Dirisha 36
+sees 2 chosen · 200 of 200
+clear
+keys ^c
+copied Asha Achieng 96\t0700760224\t1356\nAsha Dirisha 36\t0700285084\t1020
+twice Asha Kamau 60
+sees Opened Asha Kamau 60
+on Go to
+type 60 goma dir
+wait 500
+keys {DOWN}{ENTER}
+sees Opened Goma Dirisha 42
