@@ -25,6 +25,7 @@ use pamba_host::registry::{self, Value};
 use windows_core::{HSTRING, PCWSTR};
 
 use self::bindings::{ToastNotification, ToastNotificationManager, XmlDocument};
+use crate::Placement;
 use crate::app::Identity;
 use crate::logic::known::{Start, link, started, toast};
 use crate::windows::taskbar::bindings::{
@@ -71,7 +72,19 @@ struct Known {
     id: String,
     /// Where the door's name is kept, where her account gave a folder for it.
     door: Option<PathBuf>,
+    /// Where the window's standing is kept, in the same folder.
+    window: Option<PathBuf>,
+    /// Where the window stood at the end of the run before this one.
+    stood: Option<Placement>,
 }
+
+/// Where the window last stood in this run, and when that was last written to its file: kept
+/// as the window goes, and no more than once a second while she moves it, so that a program
+/// that is ended from outside still opens near where she left it.
+static PLACED: Mutex<(Option<Placement>, Option<std::time::Instant>)> = Mutex::new((None, None));
+
+/// The least time between two writings of where the window stands.
+const BETWEEN: Duration = Duration::from_secs(1);
 
 static KNOWN: OnceLock<Known> = OnceLock::new();
 
@@ -119,9 +132,16 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
         // Answered for as long as the program runs: the thread ends with the process.
         drop(held.serve(knocked));
     }
+    let window = folder.as_ref().map(|folder| folder.join("window"));
+    let stood = window
+        .as_ref()
+        .and_then(|window| std::fs::read_to_string(window).ok())
+        .and_then(|kept| crate::logic::known::placement(&kept));
     let _ = KNOWN.set(Known {
         id: identity.id.to_string(),
         door,
+        window,
+        stood,
     });
     // A start by a notification's press or by a task carries its words in a link.
     if !given.is_empty() {
@@ -191,12 +211,41 @@ pub(crate) fn stands(window: isize) {
     }
 }
 
-/// The window has gone, and with it the program: its door's name is taken away, so that the
-/// next start does not wait at it.
+/// The window has gone, and with it the program: where it stood is kept for the next start,
+/// and its door's name is taken away, so that the next start does not wait at it.
 pub(crate) fn gone() {
     WINDOW.store(0, Ordering::Release);
-    if let Some(door) = KNOWN.get().and_then(|known| known.door.as_ref()) {
+    let Some(known) = KNOWN.get() else {
+        return;
+    };
+    let placed = PLACED.lock().ok().and_then(|mut placed| placed.0.take());
+    if let (Some(window), Some(placed)) = (&known.window, placed) {
+        let _ = std::fs::write(window, crate::logic::known::placed(placed));
+    }
+    if let Some(door) = &known.door {
         let _ = std::fs::remove_file(door);
+    }
+}
+
+/// Where the window stood when the program last ended, where it is known.
+pub(crate) fn placement() -> Option<Placement> {
+    KNOWN.get().and_then(|known| known.stood)
+}
+
+/// The window stands at `at` now.
+pub(crate) fn placed(at: Placement) {
+    let Ok(mut placed) = PLACED.lock() else {
+        return;
+    };
+    let changed = placed.0 != Some(at);
+    placed.0 = Some(at);
+    let due = placed.1.is_none_or(|written| written.elapsed() >= BETWEEN);
+    if changed
+        && due
+        && let Some(window) = KNOWN.get().and_then(|known| known.window.as_ref())
+    {
+        placed.1 = Some(std::time::Instant::now());
+        let _ = std::fs::write(window, crate::logic::known::placed(at));
     }
 }
 

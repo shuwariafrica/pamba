@@ -35,7 +35,9 @@ fn lowered<M: 'static>(
             max_height: None,
         });
     }
-    if let Some(placement) = window.placement {
+    // Where the program says nothing of it, a program Windows knows stands where she left it.
+    let kept = || crate::windows::known::placement();
+    if let Some(placement) = window.placement.or_else(kept) {
         visuals = visuals.initial_placement(windows_reactor::WindowPlacement {
             x: placement.x,
             y: placement.y,
@@ -75,18 +77,8 @@ fn lowered<M: 'static>(
         .visuals(visuals)
         // The theme's colours are resolved for how Windows draws now, so a change is a drawing.
         .on_appearance(messages.appeared());
-    if let Some(placed) = window.placed {
-        made = made.on_placement(
-            messages.callback(move |at: windows_reactor::WindowPlacement| {
-                placed(crate::window::Placement {
-                    x: at.x,
-                    y: at.y,
-                    width: at.width,
-                    height: at.height,
-                    maximized: at.maximized,
-                })
-            }),
-        );
+    if let Some(placed) = told_placement(window.placed, messages) {
+        made = made.on_placement(placed);
     }
     if let Some(sized) = window.sized {
         made =
@@ -116,6 +108,36 @@ fn lowered<M: 'static>(
         &lowering,
     );
     made
+}
+
+/// What is told where the window stands, as it opens and whenever she moves or sizes it: the
+/// program, where it asked, and what keeps the standing of a program Windows knows for its
+/// next start.
+fn told_placement<M: 'static>(
+    placed: Option<crate::view::SendsOf<crate::window::Placement, M>>,
+    messages: &Messages<M>,
+) -> Option<windows_reactor::Callback<windows_reactor::WindowPlacement>> {
+    let of = |at: windows_reactor::WindowPlacement| crate::window::Placement {
+        x: at.x,
+        y: at.y,
+        width: at.width,
+        height: at.height,
+        maximized: at.maximized,
+    };
+    let placed = placed.map(|placed| {
+        messages.callback(move |at: windows_reactor::WindowPlacement| placed(of(at)))
+    });
+    if !crate::windows::known::known() {
+        return placed;
+    }
+    Some(windows_reactor::Callback::new(
+        move |at: windows_reactor::WindowPlacement| {
+            crate::windows::known::placed(of(at));
+            if let Some(placed) = &placed {
+                placed.call(at);
+            }
+        },
+    ))
 }
 
 /// What a window's drawing says of what stands around it.
