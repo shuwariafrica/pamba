@@ -165,6 +165,14 @@ fn within(inner: &TextBox, field: &AutoSuggestBox) -> bool {
     false
 }
 
+/// The text box inside `field`, which a control such as an `AutoSuggestBox` hands the keyboard to;
+/// none before Windows has given the control its parts.
+pub(crate) fn inside(field: &IInspectable) -> Option<IInspectable> {
+    super::walk_from(field.cast().ok()?, |part| {
+        part.cast::<TextBox>().ok()?.cast().ok()
+    })
+}
+
 /// The keyboard is getting `element`, or has reached it: where it is a field not heard yet, it is
 /// heard from now, with nothing of it untold, since the program drew it. Where it is a text box
 /// inside an `AutoSuggestBox` heard with another, the box's changes are heard from this one.

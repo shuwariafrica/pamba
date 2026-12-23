@@ -41,6 +41,47 @@ impl PartialEq for Offering {
     }
 }
 
+/// What a screen reader is told of the text box inside a field that offers, which holds the
+/// keyboard: Windows gives it the field's name once, as it makes it, and nothing more.
+#[derive(PartialEq)]
+pub(crate) struct Told {
+    pub(crate) name: Option<Box<str>>,
+    pub(crate) more: Option<Box<str>>,
+}
+
+impl Told {
+    fn tell(name: Option<&str>, more: Option<&str>, field: &IInspectable) {
+        let inside = crate::windows::xaml::fields::inside(field)
+            .and_then(|inside| inside.cast::<bindings::DependencyObject>().ok());
+        let Some(inside) = inside else {
+            return;
+        };
+        if let Some(name) = name {
+            let _ = bindings::AutomationProperties::SetName(&inside, &HSTRING::from(name));
+        }
+        let more = HSTRING::from(more.unwrap_or_default());
+        let _ = bindings::AutomationProperties::SetHelpText(&inside, &more);
+    }
+}
+
+impl Setting for Told {
+    type Held = Option<windows_core::EventRevoker>;
+
+    fn apply(&self, native: &IInspectable) -> Self::Held {
+        Self::tell(self.name.as_deref(), self.more.as_deref(), native);
+        // Windows makes the text box as the field is first shown.
+        let (name, more) = (self.name.clone(), self.more.clone());
+        let field: bindings::FrameworkElement = native.cast().ok()?;
+        field
+            .Loaded(move |field, _| {
+                if let Some(field) = field.as_ref() {
+                    Self::tell(name.as_deref(), more.as_deref(), field);
+                }
+            })
+            .ok()
+    }
+}
+
 /// What a box keeps while it offers.
 pub(crate) struct Hearing {
     asked: Rc<RefCell<Offering>>,

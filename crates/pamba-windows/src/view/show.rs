@@ -11,6 +11,19 @@ pub(crate) struct ProgressSpec {
     pub(crate) ring: bool,
 }
 
+impl ProgressSpec {
+    /// How much is done as it is drawn and said: nothing where what was given is no number.
+    pub(crate) fn share(self) -> Option<f64> {
+        self.done.map(|done| {
+            if done.is_finite() {
+                done.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        })
+    }
+}
+
 /// How far something has come, as [`progress`] gives it.
 #[must_use = "a view is drawn only where it is given to a window or to another view"]
 pub struct Progress<M> {
