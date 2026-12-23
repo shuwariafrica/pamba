@@ -473,15 +473,15 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
                 changed.call(widened(&tag, &measures, &kept, &key, by));
                 true
             });
-            let pressable: View = match menu {
-                Some(menu) => button.menu(menu),
-                None => button.into(),
-            };
-            Border::new()
-                .content(pressable)
+            let framed = Border::new()
+                .content(button)
                 .on_key_down(keyed)
-                .grid_column(at)
-                .into()
+                .grid_column(at);
+            // A button's own menu opens at each press: the border's opens only as it is asked for.
+            match menu {
+                Some(menu) => framed.menu(menu),
+                None => framed.into(),
+            }
         })
         .collect();
     let row = peers::heads_tag(tag);
