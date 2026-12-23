@@ -11,6 +11,7 @@ mod fold;
 pub mod letters;
 mod picture;
 mod places;
+pub mod plan;
 mod received;
 pub mod table;
 mod voice;
