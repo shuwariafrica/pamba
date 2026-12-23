@@ -7,14 +7,63 @@ so. -->
 
 ## 0.5.0-alpha.16
 
-- `Program::update` takes the message alone, and `Program::Moment` and `Performer::moment` go. A
-  program that needs the time takes it as a message, from an effect or a subscription.
+This release remakes the library. A program written on 0.5.0-alpha.15 changes as "Moving" says.
+
+**What a program is written with**
+
+- `pamba_windows::view` is the crate's own drawing vocabulary: `text`, `button`, `link`,
+  `text_field`, `secret_field`, `checkbox`, `switch`, `choice`, `picker`, `slider`, `progress`,
+  `icon`, `notice`, `divider`, `expander`, `row`, `column`, `grid`, `layers`, `spacer`, `scroll`,
+  `surface`, `card`, `list`, `shape`, `plan` and `scene`. A view is plain data that carries the
+  messages it sends, so `fn view(&Program) -> Window<Message>` is a pure function and no
+  `Messages` is threaded through a drawing. `View::map` draws a part with messages of its own.
+- What every view takes is said once, in `view::Element`: size, margin, alignment, `grow`, a
+  screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
+  `perspective`.
+- `shape` draws a `Path` (lines, curves, arcs, rings, sectors), filled or stroked with a
+  `Color`, a `ThemeColor` or a `Gradient`.
+- `plan` places things by measure, in units of the program's own under a scale and an origin.
+  She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
+  the program is told once, when her hand rests.
+- `scene` places things in depth under a `Camera` she turns by a drag and by the arrow keys.
+  Each thing is a view, so it is pressed, reached by Tab and read aloud.
+- `list` builds only the rows in sight. She chooses rows as Windows' own lists let her, opens
+  one by Enter or a double press, and copies the chosen rows with Ctrl+C.
+- `pamba_windows::test::Tester` runs a program and its performer with no window, on every
+  system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
+  keyboard stands, `type_into`, `choose`, `select`, `take`. `Outline` is the same reading as a
+  value, and `Outline::problems` finds what she reaches that has no name.
+- `focus`, `scroll_to` and `announce` are what a performer asks of the window for an effect.
+- `Window::placement` and `on_placement` keep where she left the window; `waiting` marks the
+  taskbar; `App::log` receives each thing the window found wrong, in words.
+- `pamba-windows` builds on every system. It draws on Windows alone.
+
+**What changed beneath**
+
+- `pamba` is the loop alone again: no dependency. `Program::update` takes the message alone, and
+  `Program::Moment` and `Performer::moment` go. A program that needs the time takes it as a
+  message, from an effect or a subscription.
 - `Pressed` goes, with `early`, `again`, `unseen`, `answered`, `ahead` and `lost`. Every press
-  reaches the program, in the order she made them: a program that wants a second press to do nothing
-  while the first is being answered says so in `update`.
-- An Enter she strikes before the keyboard has come where a press's step asked it presses nothing,
-  and is told as `Told::Lost`. `Pressed::ahead` answered it before.
+  reaches the program, in the order she made them: a program that wants a second press to do
+  nothing while the first is being answered says so in `update`.
+- No key and no press is taken away for coming soon after a drawing.
+- An Enter she strikes after typing, before the keyboard has come where a press's step asked
+  it, is the press of the field's own `on_submit`. Enter alone, struck before what she opened
+  stood, presses nothing and is told through `App::log`.
 - `Never` goes: a program with no effect or no subscription names `!`.
+- The drawing engine takes a kind of element made by a factory and a setting handed the native
+  element, so a capability of Windows is added in one place.
+
+**Moving**
+
+- Delete `type Moment`, the `now` argument of `update`, `Performer::moment`, and the whole
+  `impl Pressed`. Write `!` for `Never`.
+- `run(program, effects, performer, view)` is `app(program, view).performer(performer)
+  .effects(effects).run()`.
+- The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old`. `old::in_view` stands an old
+  drawing in a new view and `old::from_view` the reverse, so a window moves a part at a time.
+- What was `pamba::table`, `pamba::Picture`, `pamba::SentName` and the rest that was no part of
+  the loop is no longer in `pamba`.
 
 ## 0.5.0-alpha.15
 
