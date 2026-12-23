@@ -1,0 +1,213 @@
+//! What a person presses and types in.
+
+use std::rc::Rc;
+
+use super::{Attrs, Sends, SendsOf, View, element};
+
+/// How a button is drawn, which says how much it asks to be pressed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ButtonStyle {
+    /// Windows' own button.
+    #[default]
+    Standard,
+    /// Filled with the person's accent: the one press a page most asks for.
+    Accent,
+    /// No ground until a pointer is over it: a press among many, or a mark in a bar.
+    Subtle,
+}
+
+/// What a [`Button`] holds.
+pub(crate) struct ButtonSpec<M> {
+    pub(crate) content: View<M>,
+    pub(crate) press: Option<Sends<M>>,
+    pub(crate) style: ButtonStyle,
+}
+
+element! {
+    /// Something a person presses, as [`button`] gives it.
+    Button<M>(ButtonSpec<M>) => Button
+}
+
+/// Something a person presses: by a pointer, a finger, Space or Enter where the keyboard stands
+/// on it, or a screen reader's command. It shows `content`, which is words or any view.
+///
+/// A button with no [`on_press`](Button::on_press) cannot be pressed and is drawn so. A screen
+/// reader calls it by its words; a button that shows none, such as one that shows a sign alone,
+/// is given a [name](super::Element::name).
+///
+/// ```
+/// use pamba_windows::view::{ButtonStyle, View, button};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Pay,
+/// }
+///
+/// fn pay(owed: bool) -> View<Message> {
+///     let pay = button("Pay").style(ButtonStyle::Accent);
+///     if owed { pay.on_press(Message::Pay) } else { pay }.into()
+/// }
+/// # let _ = pay(true);
+/// ```
+pub fn button<M>(content: impl Into<View<M>>) -> Button<M> {
+    Button {
+        attrs: Attrs::default(),
+        spec: ButtonSpec {
+            content: content.into(),
+            press: None,
+            style: ButtonStyle::Standard,
+        },
+    }
+}
+
+impl<M> Button<M> {
+    /// What the program is sent each time the button is pressed.
+    ///
+    /// Every press is sent, in the order she made them. A program in which a second press must do
+    /// nothing while the first is on its way holds that in its state: `update` answers the press
+    /// by what the state says.
+    pub fn on_press(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// How the button is drawn.
+    pub fn style(mut self, style: ButtonStyle) -> Self {
+        self.spec.style = style;
+        self
+    }
+
+    /// Filled with the person's accent: [`ButtonStyle::Accent`].
+    pub fn accent(self) -> Self {
+        self.style(ButtonStyle::Accent)
+    }
+
+    /// No ground until a pointer is over it: [`ButtonStyle::Subtle`].
+    pub fn subtle(self) -> Self {
+        self.style(ButtonStyle::Subtle)
+    }
+}
+
+/// What a [`TextField`] holds.
+pub(crate) struct TextFieldSpec<M> {
+    pub(crate) value: Box<str>,
+    pub(crate) change: Option<SendsOf<String, M>>,
+    pub(crate) submit: Option<Sends<M>>,
+    pub(crate) label: Option<Box<str>>,
+    pub(crate) placeholder: Option<Box<str>>,
+    pub(crate) error: Option<Box<str>>,
+    pub(crate) lines: bool,
+    pub(crate) secret: bool,
+    pub(crate) read_only: bool,
+}
+
+element! {
+    /// A field a person types in, as [`text_field`] gives it.
+    TextField<M>(TextFieldSpec<M>) => TextField
+}
+
+/// A field a person types in, showing `value`, the text the program holds for it.
+///
+/// The program is told each change through [`on_change`](TextField::on_change) and keeps the
+/// text in its state, and the next drawing gives it back as `value`. What she types is never
+/// written over by an older text of the program's: while a change she made has not yet reached
+/// `update`, the field stands as she left it.
+///
+/// ```
+/// use pamba_windows::view::{View, text_field};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Name(String),
+///     Add,
+/// }
+///
+/// fn name(held: &str, taken: bool) -> View<Message> {
+///     text_field(held)
+///         .label("Name")
+///         .on_change(Message::Name)
+///         .on_submit(Message::Add)
+///         .error(taken.then_some("Somebody of this name is already here"))
+///         .into()
+/// }
+/// # let _ = name("Asha", false);
+/// ```
+pub fn text_field<M>(value: impl Into<Box<str>>) -> TextField<M> {
+    TextField {
+        attrs: Attrs::default(),
+        spec: TextFieldSpec {
+            value: value.into(),
+            change: None,
+            submit: None,
+            label: None,
+            placeholder: None,
+            error: None,
+            lines: false,
+            secret: false,
+            read_only: false,
+        },
+    }
+}
+
+impl<M> TextField<M> {
+    /// What the program is sent whenever the text changes: what `message` makes of the text as
+    /// it then stands.
+    pub fn on_change(mut self, message: impl Fn(String) -> M + 'static) -> Self {
+        self.spec.change = Some(Rc::new(message));
+        self
+    }
+
+    /// What the program is sent when she presses Enter in the field. Every change she made
+    /// before it has reached the program first.
+    pub fn on_submit(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.spec.submit = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// What the field is for, shown above it and said by a screen reader as its name.
+    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
+        self.spec.label = Some(label.into());
+        self
+    }
+
+    /// Words shown in the field while it is empty.
+    pub fn placeholder(mut self, words: impl Into<Box<str>>) -> Self {
+        self.spec.placeholder = Some(words.into());
+        self
+    }
+
+    /// What is wrong with what the field holds, shown beneath it in Windows' colour for what is
+    /// wrong, with a sign that says so without colour, and said by a screen reader when it
+    /// appears and with the field. `None` where nothing is wrong.
+    pub fn error<W: Into<Box<str>>>(mut self, wrong: Option<W>) -> Self {
+        self.spec.error = wrong.map(Into::into);
+        self
+    }
+
+    /// The field holds several lines: Enter begins a new one, and it grows to what it holds.
+    pub fn multiline(mut self) -> Self {
+        self.spec.lines = true;
+        self
+    }
+
+    /// The field hides what is typed in it, as for a password. Its text is never offered for
+    /// copying and is not written in any log of this crate's.
+    pub fn secret(mut self) -> Self {
+        self.spec.secret = true;
+        self
+    }
+
+    /// The text can be selected and copied and not changed.
+    pub fn read_only(mut self) -> Self {
+        self.spec.read_only = true;
+        self
+    }
+}
