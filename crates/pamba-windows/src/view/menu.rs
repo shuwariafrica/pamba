@@ -1,0 +1,123 @@
+//! What can be done with a thing, listed where she asks for it.
+
+use std::rc::Rc;
+
+use super::Sends;
+
+/// One line of a [`Menu`].
+pub(crate) enum MenuLine<M> {
+    Item {
+        words: Box<str>,
+        press: Option<Sends<M>>,
+    },
+    Separator,
+    Submenu {
+        words: Box<str>,
+        lines: Vec<MenuLine<M>>,
+    },
+}
+
+/// What can be done with a thing: a list that opens beside it. Given to any view with
+/// [`menu`](super::Element::menu), it opens by the right button, a long press of a finger,
+/// Shift+F10 and the menu key, where the pointer is or beside what holds the keyboard. Given to
+/// a button, the button's press opens it.
+///
+/// ```
+/// use pamba_windows::view::{Element as _, Menu, View, text};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Move,
+///     Cancel,
+///     Print,
+/// }
+///
+/// fn visit(who: &str, over: bool) -> View<Message> {
+///     text(who)
+///         .menu(
+///             Menu::new()
+///                 .item("Move to another day", Message::Move)
+///                 .item_if(!over, "Cancel the visit", Message::Cancel)
+///                 .separator()
+///                 .item("Print", Message::Print),
+///         )
+///         .into()
+/// }
+/// # let _ = visit("Goma Dirisha", false);
+/// ```
+pub struct Menu<M> {
+    pub(crate) lines: Vec<MenuLine<M>>,
+}
+
+impl<M> Default for Menu<M> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<M> Menu<M> {
+    /// A menu with nothing in it yet.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { lines: Vec::new() }
+    }
+
+    /// An act, by the `words` she reads, and what the program is sent when she takes it.
+    #[must_use]
+    pub fn item(mut self, words: impl Into<Box<str>>, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.lines.push(MenuLine::Item {
+            words: words.into(),
+            press: Some(Rc::new(move || message.clone())),
+        });
+        self
+    }
+
+    /// An act that is offered only while `offered`: while it is not, it stands in its place and
+    /// cannot be taken, so the menu keeps its shape and she sees that the act exists.
+    #[must_use]
+    pub fn item_if(
+        mut self,
+        offered: bool,
+        words: impl Into<Box<str>>,
+        message: impl Into<M>,
+    ) -> Self
+    where
+        M: Clone + 'static,
+    {
+        if offered {
+            return self.item(words, message);
+        }
+        self.lines.push(MenuLine::Item {
+            words: words.into(),
+            press: None,
+        });
+        self
+    }
+
+    /// A line between two groups of acts.
+    #[must_use]
+    pub fn separator(mut self) -> Self {
+        self.lines.push(MenuLine::Separator);
+        self
+    }
+
+    /// Acts that open beside a line of this menu, by the `words` of that line.
+    #[must_use]
+    pub fn submenu(mut self, words: impl Into<Box<str>>, menu: Self) -> Self {
+        self.lines.push(MenuLine::Submenu {
+            words: words.into(),
+            lines: menu.lines,
+        });
+        self
+    }
+
+    /// Whether the menu holds nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+}
