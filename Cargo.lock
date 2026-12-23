@@ -134,6 +134,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "form"
+version = "0.5.0-alpha.15"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

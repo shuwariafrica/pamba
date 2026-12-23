@@ -10,9 +10,9 @@ use std::rc::Rc;
 
 use windows_reactor::{
     Border, Brush, Callback, Color as EngineColor, CornerRadius, Element, ElementKind, FontIcon,
-    FontWeight, Grid, GridLength, HorizontalAlignment, KeyEventInfo, KeyedView, PasswordBox,
-    RoutedCallback, ScrollBarVisibility, SettingExt as _, TextAlignment, TextBlock, TextBox,
-    TextTrimming, TextWrapping, ThemeBrush, Thickness, TooltipExt as _, VerticalAlignment,
+    FontWeight, Grid, GridLength, HorizontalAlignment, KeyEventInfo, KeyedView, MenuExt as _,
+    PasswordBox, RoutedCallback, ScrollBarVisibility, SettingExt as _, TextAlignment, TextBlock,
+    TextBox, TextTrimming, TextWrapping, ThemeBrush, Thickness, TooltipExt as _, VerticalAlignment,
     View as Engine, VirtualKey,
 };
 
@@ -184,6 +184,8 @@ struct Stood {
     /// Where the child stands across and down unless it says for itself.
     across: Option<Align>,
     down: Option<Align>,
+    /// Whether what holds the child lays its children beside one another.
+    beside: bool,
 }
 
 /// What every view takes, written to the element `engine` declares.
@@ -383,6 +385,10 @@ pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine 
 }
 
 /// `view` as the engine draws it, stood by its parent as `stood` says.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind drawn"
+)]
 fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Engine {
     let View { attrs, kind } = view;
     let mut attrs = attrs.0;
@@ -392,6 +398,8 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         (Kind::TextField(_), Some(said)) => (said.name.take(), said.description.take()),
         _ => (None, None),
     };
+    let menu = attrs.as_deref_mut().and_then(|said| said.menu.take());
+    let opens = menu.is_some();
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
     let mut lift = 0.0;
@@ -406,7 +414,62 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(button) => {
             let named = said.is_some_and(|said| said.name.is_some());
-            pressed(*button, named, id, lowering)
+            pressed(*button, named, opens, id, lowering)
+        }
+        Kind::Toggle(toggle) => toggle_of(*toggle, id, lowering),
+        Kind::Choice(choice) => choice_of(*choice, id, lowering),
+        Kind::Slider(slider) => slider_of(*slider, id, lowering),
+        Kind::Progress(progress) => placed(id, progress_of(progress)),
+        Kind::Icon(icon) => {
+            let mut sign = FontIcon::new()
+                .glyph(icon.sign.0.to_string())
+                .font_size(icon.size);
+            if let Some(paint) = &icon.paint {
+                sign = sign.foreground(brush(paint));
+            }
+            placed(id, sign.into())
+        }
+        Kind::Divider => {
+            let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
+            // Down a row, across anything else.
+            let line = if stood.beside {
+                line.width(1.0)
+                    .vertical_alignment(VerticalAlignment::Stretch)
+            } else {
+                line.height(1.0)
+            };
+            placed(id, line.into())
+        }
+        Kind::Notice(notice) => {
+            let mut bar = windows_reactor::InfoBar::new()
+                .title(&*notice.title)
+                .message(&*notice.words)
+                .severity(match notice.severity {
+                    crate::view::Severity::Info => windows_reactor::InfoBarSeverity::Informational,
+                    crate::view::Severity::Success => windows_reactor::InfoBarSeverity::Success,
+                    crate::view::Severity::Warning => windows_reactor::InfoBarSeverity::Warning,
+                    crate::view::Severity::Error => windows_reactor::InfoBarSeverity::Error,
+                })
+                .is_open(true)
+                .is_closable(notice.close.is_some());
+            if let Some(close) = notice.close {
+                let did = Rc::clone(&lowering.did);
+                bar = bar.on_closed(Callback::new(move |()| did(close())));
+            }
+            placed(id, bar.into())
+        }
+        Kind::Expander(expander) => {
+            let mut part = windows_reactor::Expander::new()
+                .header(view_of(expander.header, lowering))
+                .content(view_of(expander.content, lowering))
+                .is_expanded(expander.open)
+                .horizontal_content_alignment(HorizontalAlignment::Stretch);
+            if let Some(toggle) = expander.toggle {
+                let did = Rc::clone(&lowering.did);
+                part =
+                    part.on_is_expanded_changed(Callback::new(move |open: bool| did(toggle(open))));
+            }
+            placed(id, part.into())
         }
         Kind::TextField(field) => {
             let called = Called {
@@ -450,6 +513,11 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         }
         Kind::Mapped(mapped) => placed(id, mapped.lower(lowering)),
         Kind::Old(old) => placed(id, *old),
+    };
+    // A menu is the element's own: it opens beside what she pressed.
+    let made = match menu {
+        Some(menu) => made.menu(menu_of(menu, lowering)),
+        None => made,
     };
     common(made, said, stood, lift)
 }
@@ -496,19 +564,25 @@ fn words(text: &crate::view::text::TextSpec) -> Engine {
     block.into()
 }
 
-/// Something she presses. `named` says whether the program gave it a name of its own.
+/// Something she presses. `named` says whether the program gave it a name of its own, and
+/// `opens` whether its press opens a menu.
 fn pressed<M: 'static>(
     button: crate::view::control::ButtonSpec<M>,
     named: bool,
+    opens: bool,
     id: Option<crate::view::Id>,
     lowering: &Lowering<M>,
 ) -> Engine {
+    if button.style == crate::view::ButtonStyle::Link {
+        return link_of(button, named, id, lowering);
+    }
     let mut words = String::new();
     crate::outline::words_of(&button.content, &mut words);
     let content = view_of(button.content, lowering);
     let mut control = windows_reactor::Button::new().content(content);
     control = match button.style {
-        crate::view::ButtonStyle::Standard => control,
+        // A link is drawn by `link_of`, which returned above.
+        crate::view::ButtonStyle::Standard | crate::view::ButtonStyle::Link => control,
         crate::view::ButtonStyle::Accent => control.style(windows_reactor::ButtonStyle::Accent),
         crate::view::ButtonStyle::Subtle => control.style(windows_reactor::ButtonStyle::Subtle),
         // Windows' own padding is taken off by the resource its style reads, which a button's
@@ -532,12 +606,247 @@ fn pressed<M: 'static>(
             let pressed = Rc::clone(&lowering.pressed);
             control.on_click(Callback::new(move |()| pressed(press())))
         }
+        None if opens => control,
         None => control.is_enabled(false),
     };
     match id {
         Some(id) => control.named(id),
         None => control.into(),
     }
+}
+
+/// Words she presses that take her somewhere.
+fn link_of<M: 'static>(
+    button: crate::view::control::ButtonSpec<M>,
+    named: bool,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let mut words = String::new();
+    crate::outline::words_of(&button.content, &mut words);
+    let mut control =
+        windows_reactor::HyperlinkButton::new().content(view_of(button.content, lowering));
+    if !named && !words.is_empty() {
+        control = control.automation_name(words);
+    }
+    control = match button.press {
+        Some(press) => {
+            let pressed = Rc::clone(&lowering.pressed);
+            control.on_click(Callback::new(move |()| pressed(press())))
+        }
+        None => control.is_enabled(false),
+    };
+    match id {
+        Some(id) => control.named(id),
+        None => control.into(),
+    }
+}
+
+/// Something on or off.
+fn toggle_of<M: 'static>(
+    toggle: crate::view::input::ToggleSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let did = Rc::clone(&lowering.did);
+    match toggle.look {
+        crate::view::input::ToggleLook::Checkbox => {
+            let mut control = windows_reactor::CheckBox::new()
+                .content(&*toggle.words)
+                .is_checked(toggle.on);
+            control =
+                match toggle.change {
+                    Some(change) => control.on_is_checked_changed(Callback::new(
+                        move |checked: Option<bool>| did(change(checked.unwrap_or(false))),
+                    )),
+                    None => control.is_enabled(false),
+                };
+            match id {
+                Some(id) => control.named(id),
+                None => control.into(),
+            }
+        }
+        crate::view::input::ToggleLook::Switch => {
+            let mut control = windows_reactor::ToggleSwitch::new()
+                .header(&*toggle.words)
+                .automation_name(&*toggle.words)
+                .is_on(toggle.on);
+            control = match toggle.change {
+                Some(change) => control.on_toggled(Callback::new(move |on: bool| did(change(on)))),
+                None => control.is_enabled(false),
+            };
+            match id {
+                Some(id) => control.named(id),
+                None => control.into(),
+            }
+        }
+    }
+}
+
+/// One of several.
+fn choice_of<M: 'static>(
+    choice: crate::view::input::ChoiceSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let did = Rc::clone(&lowering.did);
+    let options = choice.options.iter().map(|words| Rc::<str>::from(&**words));
+    let chosen = choice.choose.map(|choose| {
+        Callback::new(move |at: Option<usize>| {
+            // Windows tells of no option chosen as its list is given anew: that is no choice of
+            // hers.
+            if let Some(at) = at {
+                did(choose(at));
+            }
+        })
+    });
+    match choice.look {
+        crate::view::input::ChoiceLook::Open => {
+            let mut control = windows_reactor::RadioButtons::new()
+                .items_source(options)
+                .selected_index(choice.chosen);
+            if let Some(label) = &choice.label {
+                control = control.header(&**label).automation_name(&**label);
+            }
+            control = match chosen {
+                Some(chosen) => control.on_selection_changed(chosen),
+                None => control.is_enabled(false),
+            };
+            placed(id, control.into())
+        }
+        crate::view::input::ChoiceLook::Closed => {
+            let mut control = windows_reactor::ComboBox::new()
+                .items_source(options)
+                .selected_index(choice.chosen);
+            if let Some(label) = &choice.label {
+                control = control.header(&**label).automation_name(&**label);
+            }
+            control = match chosen {
+                Some(chosen) => control.on_selection_changed(chosen),
+                None => control.is_enabled(false),
+            };
+            match id {
+                Some(id) => control.named(id),
+                None => control.into(),
+            }
+        }
+    }
+}
+
+/// A number along a range.
+fn slider_of<M: 'static>(
+    slider: crate::view::input::SliderSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let did = Rc::clone(&lowering.did);
+    let mut control = windows_reactor::Slider::new()
+        .minimum(slider.least)
+        .maximum(slider.most)
+        .value(slider.value);
+    if let Some(step) = slider.step {
+        control = control.step_frequency(step);
+    }
+    if let Some(label) = &slider.label {
+        control = control.header(&**label).automation_name(&**label);
+    }
+    control = match slider.change {
+        Some(change) => {
+            control.on_value_changed(Callback::new(move |value: f64| did(change(value))))
+        }
+        None => control.is_enabled(false),
+    };
+    match id {
+        Some(id) => control.named(id),
+        None => control.into(),
+    }
+}
+
+/// How far something has come.
+fn progress_of(progress: crate::view::show::ProgressSpec) -> Engine {
+    let done = progress.done.map(|done| {
+        if done.is_finite() {
+            done.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    });
+    if progress.ring {
+        let ring = windows_reactor::ProgressRing::new().is_active(true);
+        match done {
+            Some(done) => ring
+                .is_indeterminate(false)
+                .minimum(0.0)
+                .maximum(1.0)
+                .value(done),
+            None => ring.is_indeterminate(true),
+        }
+        .into()
+    } else {
+        let bar = windows_reactor::ProgressBar::new();
+        match done {
+            Some(done) => bar
+                .is_indeterminate(false)
+                .minimum(0.0)
+                .maximum(1.0)
+                .value(done),
+            None => bar.is_indeterminate(true),
+        }
+        .into()
+    }
+}
+
+/// `menu` as the engine holds one: each act known by its place in the menu, which finds what it
+/// sends when she takes it.
+fn menu_of<M: 'static>(
+    menu: crate::view::Menu<M>,
+    lowering: &Lowering<M>,
+) -> windows_reactor::Menu {
+    use crate::view::menu::MenuLine;
+    fn items<M>(
+        lines: Vec<MenuLine<M>>,
+        under: &str,
+        sends: &mut Vec<(String, crate::view::Sends<M>)>,
+    ) -> Vec<windows_reactor::MenuItem> {
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(at, line)| {
+                let key = format!("{under}{at}");
+                match line {
+                    MenuLine::Item {
+                        words,
+                        press: Some(press),
+                    } => {
+                        sends.push((key.clone(), press));
+                        windows_reactor::MenuItem::item(key, &*words)
+                    }
+                    MenuLine::Item { words, press: None } => {
+                        windows_reactor::MenuItem::disabled(key, &*words)
+                    }
+                    MenuLine::Separator => windows_reactor::MenuItem::separator(key),
+                    MenuLine::Submenu { words, lines } => {
+                        let inner = items(lines, &format!("{key}/"), sends);
+                        windows_reactor::MenuItem::submenu(key, &*words, inner)
+                    }
+                }
+            })
+            .collect()
+    }
+    let mut sends = Vec::new();
+    let items = items(menu.lines, "", &mut sends);
+    let pressed = Rc::clone(&lowering.pressed);
+    windows_reactor::Menu::new(
+        items,
+        Callback::new(move |taken: windows_reactor::Key| {
+            let sent = taken
+                .as_str()
+                .and_then(|taken| sends.iter().find(|(key, _)| key == taken));
+            if let Some((_, press)) = sent {
+                pressed(press());
+            }
+        }),
+    )
 }
 
 /// Views one after another: a grid of one row or one column, each child in a track as large as
@@ -577,6 +886,7 @@ fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
                 column: Some(index),
                 // What stands beside other things stands in the middle of their height.
                 down: Some(line.across.unwrap_or(Align::Center)),
+                beside: true,
                 ..Stood::default()
             }
         };

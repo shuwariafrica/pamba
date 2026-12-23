@@ -38,7 +38,8 @@
       wheel X Y N [ctrl]  the pointer to a place and the wheel turned N notches there, away from her where N is above
                           nought, with Ctrl held where the step says so
       read                writes the front window as UI Automation reads it: each control's kind and name, one to a
-                          line, a child two spaces in from what holds it, with where it stands on the screen
+                          line, a child two spaces in from what holds it, with what it holds where it holds a value
+                          and where it stands on the screen
 
 .PARAMETER Steps
     The file of steps, one to a line.
@@ -370,6 +371,8 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
                 $current = $element.Current
                 $kind = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
                 $said = ('  ' * $depth) + "$kind `"$($current.Name)`""
+                $held = $null
+                if ($element.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref] $held)) { $said += " = `"$($held.Current.Value)`"" }
                 $bounds = $current.BoundingRectangle
                 if (-not $bounds.IsEmpty) { $said += " at $([int] $bounds.Left) $([int] $bounds.Top) $([int] $bounds.Width) $([int] $bounds.Height)" }
                 $answers.Add($said)

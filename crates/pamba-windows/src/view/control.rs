@@ -14,6 +14,9 @@ pub enum ButtonStyle {
     Accent,
     /// No ground until a pointer is over it: a press among many, or a mark in a bar.
     Subtle,
+    /// Words in the accent, underlined under a pointer: what takes her somewhere, as a link in
+    /// a page does. A screen reader calls it a link.
+    Link,
     /// Nothing of the button's own but the mark of the keyboard and a faint ground under a
     /// pointer: what it holds is the whole of what is seen, and fills it. For a thing the
     /// program draws itself that is pressed: a visit in a day, a tile, a row.
@@ -62,6 +65,12 @@ pub fn button<M>(content: impl Into<View<M>>) -> Button<M> {
             style: ButtonStyle::Standard,
         },
     }
+}
+
+/// Words she presses that take her somewhere: to another part of the program, or out of it. It
+/// is a [`button`] drawn as a link and called one by a screen reader.
+pub fn link<M>(words: impl Into<Box<str>>) -> Button<M> {
+    button(super::text(words)).style(ButtonStyle::Link)
 }
 
 impl<M> Button<M> {

@@ -1,0 +1,347 @@
+//! What a person reads at a glance and does not set: how far something has come, a sign, a line
+//! between two parts, something that needs saying.
+
+use super::{Attrs, Kind, Paint, Sends, SendsOf, View, element};
+
+/// What a [`Progress`] holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProgressSpec {
+    /// How much is done, from 0 to 1; none where that is not known.
+    pub(crate) done: Option<f64>,
+    pub(crate) ring: bool,
+}
+
+/// How far something has come, as [`progress`] gives it.
+#[must_use = "a view is drawn only where it is given to a window or to another view"]
+pub struct Progress<M> {
+    attrs: Attrs<M>,
+    spec: ProgressSpec,
+}
+
+impl<M> super::Element<M> for Progress<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.attrs
+    }
+}
+
+impl<M> From<Progress<M>> for View<M> {
+    fn from(progress: Progress<M>) -> Self {
+        Self {
+            attrs: progress.attrs,
+            kind: Kind::Progress(progress.spec),
+        }
+    }
+}
+
+/// How far something has come: a bar filled by the share `done`, from 0 to 1, or one that moves
+/// without end where how far is not known. Give it a [name](super::Element::name) that says
+/// what is under way; a screen reader says the share with it.
+///
+/// ```
+/// use pamba_windows::view::{Element as _, View, progress};
+///
+/// fn sending(sent: usize, of: usize) -> View<()> {
+///     #[allow(clippy::cast_precision_loss, reason = "a count of files")]
+///     let done = (of > 0).then(|| sent as f64 / of as f64);
+///     progress(done).name(format!("Sending {sent} of {of}")).into()
+/// }
+/// # let _ = sending(2, 5);
+/// ```
+pub fn progress<M>(done: Option<f64>) -> Progress<M> {
+    Progress {
+        attrs: Attrs::default(),
+        spec: ProgressSpec { done, ring: false },
+    }
+}
+
+impl<M> Progress<M> {
+    /// Drawn as a ring, where a bar has no room.
+    pub fn ring(mut self) -> Self {
+        self.spec.ring = true;
+        self
+    }
+}
+
+/// A sign of Windows' own set, by what it shows. Each is a glyph of the font Windows draws its
+/// own signs with, so it is drawn in her text's colour, at any size, sharp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Sign(pub(crate) char);
+
+impl Sign {
+    /// A plus: add.
+    pub const ADD: Self = Self('\u{E710}');
+    /// A cross: close, remove, put down.
+    pub const CLOSE: Self = Self('\u{E711}');
+    /// A tick: done, well.
+    pub const DONE: Self = Self('\u{E73E}');
+    /// A magnifying glass: find.
+    pub const FIND: Self = Self('\u{E721}');
+    /// Three dots: more.
+    pub const MORE: Self = Self('\u{E712}');
+    /// A pencil: change.
+    pub const EDIT: Self = Self('\u{E70F}');
+    /// A bin: delete.
+    pub const DELETE: Self = Self('\u{E74D}');
+    /// Two sheets: copy.
+    pub const COPY: Self = Self('\u{E8C8}');
+    /// A printer.
+    pub const PRINT: Self = Self('\u{E749}');
+    /// A disk: keep.
+    pub const SAVE: Self = Self('\u{E74E}');
+    /// An arrow turned back: undo.
+    pub const UNDO: Self = Self('\u{E7A7}');
+    /// A circling arrow: again, anew.
+    pub const REFRESH: Self = Self('\u{E72C}');
+    /// A cog: settings.
+    pub const SETTINGS: Self = Self('\u{E713}');
+    /// A person.
+    pub const PERSON: Self = Self('\u{E77B}');
+    /// A calendar.
+    pub const CALENDAR: Self = Self('\u{E787}');
+    /// A clock.
+    pub const CLOCK: Self = Self('\u{E823}');
+    /// A triangle with a mark: care.
+    pub const WARNING: Self = Self('\u{E7BA}');
+    /// A disc with a mark: wrong.
+    pub const ERROR: Self = Self('\u{E783}');
+    /// A disc with an i: for her to know.
+    pub const INFO: Self = Self('\u{E946}');
+    /// A bell: something waits.
+    pub const BELL: Self = Self('\u{EA8F}');
+    /// An arrow to the left: back.
+    pub const BACK: Self = Self('\u{E72B}');
+    /// An arrow to the right: on.
+    pub const FORWARD: Self = Self('\u{E72A}');
+    /// A point upwards.
+    pub const UP: Self = Self('\u{E70E}');
+    /// A point downwards.
+    pub const DOWN: Self = Self('\u{E70D}');
+    /// Three lines: the whole menu.
+    pub const MENU: Self = Self('\u{E700}');
+    /// A house: the start.
+    pub const HOME: Self = Self('\u{E80F}');
+    /// A folder.
+    pub const FOLDER: Self = Self('\u{E8B7}');
+    /// A sheet: a document.
+    pub const DOCUMENT: Self = Self('\u{E8A5}');
+    /// A paper clip: something attached.
+    pub const ATTACH: Self = Self('\u{E723}');
+    /// A paper dart: send.
+    pub const SEND: Self = Self('\u{E724}');
+
+    /// The sign at `glyph` of Windows' own font of signs, Segoe Fluent Icons, for one this type
+    /// does not name.
+    #[must_use]
+    pub const fn glyph(glyph: char) -> Self {
+        Self(glyph)
+    }
+}
+
+/// What an [`Icon`] holds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct IconSpec {
+    pub(crate) sign: Sign,
+    pub(crate) size: f64,
+    pub(crate) paint: Option<Paint>,
+}
+
+/// A sign, as [`icon`] gives it.
+#[must_use = "a view is drawn only where it is given to a window or to another view"]
+pub struct Icon<M> {
+    attrs: Attrs<M>,
+    spec: IconSpec,
+}
+
+impl<M> super::Element<M> for Icon<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.attrs
+    }
+}
+
+impl<M> From<Icon<M>> for View<M> {
+    fn from(icon: Icon<M>) -> Self {
+        Self {
+            attrs: icon.attrs,
+            kind: Kind::Icon(Box::new(icon.spec)),
+        }
+    }
+}
+
+/// A sign, 16 effective pixels high unless [`Icon::size`] says otherwise. A sign beside the
+/// words it stands for says nothing more to a screen reader and is passed over; a sign that
+/// stands alone is given a [name](super::Element::name), or the button that holds it is.
+pub fn icon<M>(sign: Sign) -> Icon<M> {
+    Icon {
+        attrs: Attrs::default(),
+        spec: IconSpec {
+            sign,
+            size: 16.0,
+            paint: None,
+        },
+    }
+}
+
+impl<M> Icon<M> {
+    /// How high the sign is, in effective pixels.
+    pub fn size(mut self, size: f64) -> Self {
+        self.spec.size = size;
+        self
+    }
+
+    /// What the sign is drawn in, in place of her text's colour.
+    pub fn paint(mut self, paint: impl Into<Paint>) -> Self {
+        self.spec.paint = Some(paint.into());
+        self
+    }
+}
+
+/// A line between two parts of one thing, as [`divider`] gives it.
+#[must_use = "a view is drawn only where it is given to a window or to another view"]
+pub struct Divider<M> {
+    attrs: Attrs<M>,
+}
+
+impl<M> super::Element<M> for Divider<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.attrs
+    }
+}
+
+impl<M> From<Divider<M>> for View<M> {
+    fn from(divider: Divider<M>) -> Self {
+        Self {
+            attrs: divider.attrs,
+            kind: Kind::Divider,
+        }
+    }
+}
+
+/// A line between two parts of one thing, in Windows' own colour for it: across a
+/// [`column`](super::column), down a [`row`](super::row).
+pub fn divider<M>() -> Divider<M> {
+    Divider {
+        attrs: Attrs::default(),
+    }
+}
+
+/// How much something that needs saying matters, which decides its colour and its sign.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Severity {
+    /// For her to know.
+    #[default]
+    Info,
+    /// It went well.
+    Success,
+    /// It asks for care.
+    Warning,
+    /// It went wrong.
+    Error,
+}
+
+/// What a [`Notice`] holds.
+pub(crate) struct NoticeSpec<M> {
+    pub(crate) severity: Severity,
+    pub(crate) title: Box<str>,
+    pub(crate) words: Box<str>,
+    pub(crate) close: Option<Sends<M>>,
+}
+
+element! {
+    /// Something that needs saying, as [`notice`] gives it.
+    Notice<M>(NoticeSpec<M>) => Notice
+}
+
+/// Something that needs saying, across the place it concerns: a bar in the colour and with the
+/// sign of how much it matters, which says so without colour too, with a `title` and the
+/// `words` that say what happened and what she can do. A screen reader says it as it appears.
+///
+/// ```
+/// use pamba_windows::view::{Severity, View, notice};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Seen,
+/// }
+///
+/// fn away(unsent: usize) -> Option<View<Message>> {
+///     (unsent > 0).then(|| {
+///         notice(
+///             Severity::Warning,
+///             "The office cannot be reached",
+///             format!("{unsent} things wait to be sent, and will be when it answers."),
+///         )
+///         .on_close(Message::Seen)
+///         .into()
+///     })
+/// }
+/// # let _ = away(2);
+/// ```
+pub fn notice<M>(
+    severity: Severity,
+    title: impl Into<Box<str>>,
+    words: impl Into<Box<str>>,
+) -> Notice<M> {
+    Notice {
+        attrs: Attrs::default(),
+        spec: NoticeSpec {
+            severity,
+            title: title.into(),
+            words: words.into(),
+            close: None,
+        },
+    }
+}
+
+impl<M> Notice<M> {
+    /// The notice has a mark that puts it down, and the program is sent this when she presses
+    /// it. With none, the notice stands until the program stops drawing it.
+    pub fn on_close(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.spec.close = Some(std::rc::Rc::new(move || message.clone()));
+        self
+    }
+}
+
+/// What an [`Expander`] holds.
+pub(crate) struct ExpanderSpec<M> {
+    pub(crate) header: View<M>,
+    pub(crate) content: View<M>,
+    pub(crate) open: bool,
+    pub(crate) toggle: Option<SendsOf<bool, M>>,
+}
+
+element! {
+    /// A part that opens beneath its heading, as [`expander`] gives it.
+    Expander<M>(ExpanderSpec<M>) => Expander
+}
+
+/// A part that opens beneath its heading: `header` always stands, and `content` beneath it
+/// while `open`. She opens and shuts it by pressing the heading, and the program is told
+/// through [`on_toggle`](Expander::on_toggle) and keeps which it is.
+pub fn expander<M>(
+    header: impl Into<View<M>>,
+    content: impl Into<View<M>>,
+    open: bool,
+) -> Expander<M> {
+    Expander {
+        attrs: Attrs::default(),
+        spec: ExpanderSpec {
+            header: header.into(),
+            content: content.into(),
+            open,
+            toggle: None,
+        },
+    }
+}
+
+impl<M> Expander<M> {
+    /// What the program is sent when she opens or shuts it: what `message` makes of whether it
+    /// is then open.
+    pub fn on_toggle(mut self, message: impl Fn(bool) -> M + 'static) -> Self {
+        self.spec.toggle = Some(std::rc::Rc::new(message));
+        self
+    }
+}
