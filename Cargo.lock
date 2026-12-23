@@ -41,6 +41,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "board"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "byteorder-lite"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

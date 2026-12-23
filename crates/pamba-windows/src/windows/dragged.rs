@@ -30,16 +30,23 @@ pub(crate) struct Dragged {
     pub(crate) told: Drags,
     /// What her press of the view does, where the view is a button that is pressed.
     pub(crate) press: Option<Rc<dyn Fn()>>,
+    /// What she carries by the view, where she carries it onto another: the view follows her
+    /// hand while she holds it, and where she lets go, what stands there is asked to take it.
+    pub(crate) carried: Option<Rc<dyn std::any::Any>>,
 }
 
 impl PartialEq for Dragged {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.told, &other.told)
-            && match (&self.press, &other.press) {
+        fn same<T: ?Sized>(one: Option<&Rc<T>>, other: Option<&Rc<T>>) -> bool {
+            match (one, other) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                 (None, None) => true,
                 _ => false,
             }
+        }
+        Rc::ptr_eq(&self.told, &other.told)
+            && same(self.press.as_ref(), other.press.as_ref())
+            && same(self.carried.as_ref(), other.carried.as_ref())
     }
 }
 
@@ -52,6 +59,8 @@ struct Shared {
     ended: Cell<bool>,
     /// Where in the view the pointer last went down, from the view's top left corner.
     within: Cell<(f64, f64)>,
+    /// Where in the window the pointer last went down.
+    down: Cell<(f64, f64)>,
     /// Her hold on the view, from the first move after the pointer went down until she lets go.
     hold: Cell<Option<Hold>>,
     /// What a drawing made while she holds the view asks to be told of the next drag.
@@ -103,6 +112,23 @@ fn moved(shared: &Shared, total: (f64, f64)) {
     }
     tell(shared, first);
     tell(shared, then);
+    // What she carries follows her hand, drawn over what it passes.
+    if hold.began() && shared.asked.borrow().carried.is_some() {
+        follow(shared, total);
+    }
+}
+
+/// Draws the view `by` from where layout put it, without telling layout.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Windows holds a place on the screen as floats"
+)]
+fn follow(shared: &Shared, by: (f64, f64)) {
+    let _ = shared.element.SetTranslation(bindings::Vector3 {
+        X: by.0 as f32,
+        Y: by.1 as f32,
+        Z: 0.0,
+    });
 }
 
 fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
@@ -135,6 +161,14 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
                 });
             }
             let total = args.Cumulative().ok().map(|total| come(&total));
+            let carried = shared.asked.borrow().carried.clone();
+            if let (true, Some(carried)) = (hold.began(), carried) {
+                // It goes back where layout has it, and what stands where she let go is asked
+                // to take what it carries.
+                follow(shared, (0.0, 0.0));
+                let (down, by) = (shared.down.get(), total.unwrap_or((0.0, 0.0)));
+                crate::windows::accepting::dropped(&*carried, (down.0 + by.0, down.1 + by.1));
+            }
             tell(shared, hold.ended(total, true));
             // From here the newest drawing is what is told.
             if let Some(next) = shared.next.take() {
@@ -175,6 +209,12 @@ fn hear_presses(shared: &Rc<Shared>) -> Result<(bindings::RoutedEvent, IInspecta
                     .and_then(|point| point.Position())
             {
                 shared.within.set((f64::from(at.X), f64::from(at.Y)));
+                if let Ok(at) = args
+                    .GetCurrentPoint(None)
+                    .and_then(|point| point.Position())
+                {
+                    shared.down.set((f64::from(at.X), f64::from(at.Y)));
+                }
                 // A hold that never ended, as where Windows took the pointer away untold.
                 shared.hold.set(None);
             }
@@ -202,6 +242,7 @@ impl Setting for Dragged {
             asked: RefCell::new(self.clone()),
             ended: Cell::new(false),
             within: Cell::new((0.0, 0.0)),
+            down: Cell::new((0.0, 0.0)),
             hold: Cell::new(None),
             next: RefCell::new(None),
         });
@@ -229,6 +270,7 @@ impl Setting for Dragged {
         };
         let shared = &hearing.shared;
         shared.asked.borrow_mut().press.clone_from(&self.press);
+        shared.asked.borrow_mut().carried.clone_from(&self.carried);
         if shared.hold.get().is_some() {
             shared.next.replace(Some(Rc::clone(&self.told)));
         } else {

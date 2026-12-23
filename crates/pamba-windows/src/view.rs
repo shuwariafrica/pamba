@@ -585,6 +585,8 @@ pub(crate) struct AttrSet<M> {
     pub(crate) tooltip: Option<Box<str>>,
     pub(crate) menu: Option<Menu<M>>,
     pub(crate) drag: Option<SendsOf<Drag, M>>,
+    pub(crate) carried: Option<Rc<dyn Any>>,
+    pub(crate) accepts: Option<Accepts<M>>,
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
@@ -622,6 +624,8 @@ impl<M> Default for AttrSet<M> {
             tooltip: None,
             menu: None,
             drag: None,
+            carried: None,
+            accepts: None,
             keys: Vec::new(),
             transform: None,
             motion: None,
@@ -881,6 +885,63 @@ pub trait Element<M>: Sized {
         self
     }
 
+    /// She takes hold of the view and carries it onto another, by a pointer, a pen or a finger:
+    /// `what` is what she carries, a value of the program's own, such as the number of a bill's
+    /// line. While she holds it the view is drawn following her hand, and where she lets go,
+    /// the view there that [accepts](Self::accepts) such a value is given it. Let go anywhere
+    /// else, nothing happens.
+    ///
+    /// Whoever uses keys alone cannot carry: give the same act another way, as a
+    /// [menu](Self::menu) or a [key](Self::on_key). [`Outline::problems`](crate::Outline::problems)
+    /// tells of a view that is carried and offers neither.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Menu, View, card, column, each, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Move { visit: u32, lane: usize },
+    /// }
+    ///
+    /// // A board: each lane takes a visit dropped on it.
+    /// fn board(lanes: &[(&str, Vec<u32>)]) -> View<Message> {
+    ///     column(each(lanes.iter().enumerate().map(|(lane, (name, visits))| {
+    ///         card(column((
+    ///             text(*name).strong(),
+    ///             each(visits.iter().map(|visit| {
+    ///                 text(format!("Visit {visit}")).carries(*visit).menu(
+    ///                     Menu::new().item("Move to the next lane", Message::Move {
+    ///                         visit: *visit,
+    ///                         lane: lane + 1,
+    ///                     }),
+    ///                 )
+    ///             })),
+    ///         )))
+    ///         .accepts(move |visit: &u32| Some(Message::Move { visit: *visit, lane }))
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = board(&[("Waiting", vec![1])]);
+    /// ```
+    #[must_use]
+    fn carries<T: 'static>(mut self, what: T) -> Self {
+        self.attrs().set().carried = Some(Rc::new(what));
+        self
+    }
+
+    /// The view takes what she carries onto it: where she lets go of a view that
+    /// [carries](Self::carries) a `T` over this one, the program is sent what `message` makes
+    /// of it, or nothing where `message` gives none, as for a thing dropped on itself. What is
+    /// carried as another type is not taken. Of two accepting views one inside the other, the
+    /// inner is asked.
+    #[must_use]
+    fn accepts<T: 'static>(mut self, message: impl Fn(&T) -> Option<M> + 'static) -> Self {
+        self.attrs().set().accepts = Some(Rc::new(move |carried: &dyn Any| {
+            carried.downcast_ref::<T>().and_then(&message)
+        }));
+        self
+    }
+
     /// A key the view answers while the keyboard stands on it or on something inside it: what
     /// the program is sent when she strikes `shortcut` there.
     ///
@@ -1104,6 +1165,9 @@ pub(crate) type Sends<M> = Rc<dyn Fn() -> M>;
 
 /// What a control sends of a value it reports.
 pub(crate) type SendsOf<T, M> = Rc<dyn Fn(T) -> M>;
+
+/// What a view sends of a thing dropped on it, where it takes it.
+pub(crate) type Accepts<M> = Rc<dyn Fn(&dyn Any) -> Option<M>>;
 
 /// What a control sends when she takes one of several by its place among them: nothing for a
 /// place it does not have.

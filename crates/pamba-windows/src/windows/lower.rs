@@ -258,34 +258,7 @@ fn common<M: 'static>(
         Some(eye) => engine.setting(Perspective { eye }),
         None => engine,
     };
-    let engine = match &said.drag {
-        Some(drag) => {
-            let (drag, did) = (Rc::clone(drag), Rc::clone(&lowering.did));
-            let press = press.map(|press| -> Rc<dyn Fn()> {
-                let pressed = Rc::clone(&lowering.pressed);
-                Rc::new(move || pressed(press()))
-            });
-            engine.setting(crate::windows::dragged::Dragged {
-                told: Rc::new(move |moved| did(drag(moved))),
-                press,
-            })
-        }
-        None => engine,
-    };
-    let engine = if said.keys.is_empty() {
-        engine
-    } else {
-        let answers: Vec<(crate::view::Shortcut, Rc<dyn Fn()>)> = said
-            .keys
-            .iter()
-            .map(|(shortcut, sends)| {
-                let (sends, pressed) = (Rc::clone(sends), Rc::clone(&lowering.pressed));
-                let answer: Rc<dyn Fn()> = Rc::new(move || pressed(sends()));
-                (*shortcut, answer)
-            })
-            .collect();
-        engine.setting(crate::windows::struck::Struck(answers.into()))
-    };
+    let engine = by_hand(engine, said, lowering, press);
     let engine = match capped {
         Some((most, false)) => Grid::new()
             .columns([GridLength::Star(1.0).max(most)])
@@ -303,6 +276,63 @@ fn common<M: 'static>(
         engine.setting(Hidden)
     } else {
         engine
+    }
+}
+
+/// What her hand does with a view, asked of its element: moving it, carrying it onto another,
+/// taking what is carried onto it, and the keys it answers.
+fn by_hand<M: 'static>(
+    engine: Engine,
+    said: &AttrSet<M>,
+    lowering: &Lowering<M>,
+    press: Option<crate::view::Sends<M>>,
+) -> Engine {
+    let engine = if said.drag.is_some() || said.carried.is_some() {
+        let told: crate::windows::dragged::Drags = match &said.drag {
+            Some(drag) => {
+                let (drag, did) = (Rc::clone(drag), Rc::clone(&lowering.did));
+                Rc::new(move |moved| did(drag(moved)))
+            }
+            None => Rc::new(|_| {}),
+        };
+        let press = press.map(|press| -> Rc<dyn Fn()> {
+            let pressed = Rc::clone(&lowering.pressed);
+            Rc::new(move || pressed(press()))
+        });
+        engine.setting(crate::windows::dragged::Dragged {
+            told,
+            press,
+            carried: said.carried.clone(),
+        })
+    } else {
+        engine
+    };
+    let engine = match &said.accepts {
+        Some(accepts) => {
+            let (accepts, did) = (Rc::clone(accepts), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::accepting::Accepting(Rc::new(
+                move |carried: &dyn std::any::Any| {
+                    let did = Rc::clone(&did);
+                    accepts(carried)
+                        .map(|message| -> Box<dyn FnOnce()> { Box::new(move || did(message)) })
+                },
+            )))
+        }
+        None => engine,
+    };
+    if said.keys.is_empty() {
+        engine
+    } else {
+        let answers: Vec<(crate::view::Shortcut, Rc<dyn Fn()>)> = said
+            .keys
+            .iter()
+            .map(|(shortcut, sends)| {
+                let (sends, pressed) = (Rc::clone(sends), Rc::clone(&lowering.pressed));
+                let answer: Rc<dyn Fn()> = Rc::new(move || pressed(sends()));
+                (*shortcut, answer)
+            })
+            .collect();
+        engine.setting(crate::windows::struck::Struck(answers.into()))
     }
 }
 
@@ -467,14 +497,16 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(mut button) => {
             let named = said.is_some_and(|said| said.name.is_some());
-            if said.is_some_and(|said| said.drag.is_some()) {
+            let by_hand = |said: &AttrSet<M>| said.drag.is_some() || said.carried.is_some();
+            if said.is_some_and(by_hand) {
                 moved_press = button.press.take();
             }
             // A button with no press of its own is still used where she moves it or it
             // answers keys, as the edge between two panes does.
             let used = opens
                 || moved_press.is_some()
-                || said.is_some_and(|said| said.drag.is_some() || !said.keys.is_empty());
+                || button.flyout.is_some()
+                || said.is_some_and(|said| by_hand(said) || !said.keys.is_empty());
             // What a bare button holds is the whole of what is seen, so it takes its whole
             // room, as what it holds would: a card that is a press is as wide as a card.
             if button.style == crate::view::ButtonStyle::Bare {
@@ -730,9 +762,23 @@ fn pressed<M: 'static>(
         None if opens => control,
         None => control.is_enabled(false),
     };
-    match id {
+    let made = match id {
         Some(id) => known(id, control),
         None => control.into(),
+    };
+    // What the press opens beside the button, which Windows opens and shuts by itself.
+    match button.flyout {
+        Some((content, closed)) => {
+            use windows_reactor::FlyoutExt as _;
+            let mut flyout = windows_reactor::Flyout::rich(view_of(content, lowering))
+                .placement(windows_reactor::FlyoutPlacement::BottomEdgeAlignedLeft);
+            if let Some(closed) = closed {
+                let did = Rc::clone(&lowering.did);
+                flyout = flyout.on_closed(Callback::new(move |()| did(closed())));
+            }
+            made.flyout_with(flyout)
+        }
+        None => made,
     }
 }
 

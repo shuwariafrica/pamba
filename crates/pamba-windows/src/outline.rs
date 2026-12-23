@@ -125,6 +125,8 @@ pub struct Thing<M> {
     pub keys: Vec<crate::view::Shortcut>,
     key_sends: Vec<crate::view::Sends<M>>,
     drag: Option<Sent<crate::view::Drag, M>>,
+    carried: Option<Rc<dyn std::any::Any>>,
+    accepts: Option<crate::view::Accepts<M>>,
     /// How many rows it has, where it is a list.
     pub rows: Option<usize>,
     /// Which of its rows stand chosen, where it is a list she chooses from.
@@ -251,6 +253,20 @@ impl<M> Thing<M> {
             drag(at(DragPhase::Moved, by)),
             drag(at(DragPhase::Ended, by)),
         ])
+    }
+
+    /// Whether she can take hold of it and carry it onto another thing.
+    #[must_use]
+    pub const fn carried(&self) -> bool {
+        self.carried.is_some()
+    }
+
+    /// The message `onto` sends where she carries this thing onto it and lets go: none where
+    /// this is not carried, or `onto` does not take what it carries.
+    #[must_use]
+    pub fn carry_onto(&self, onto: &Self) -> Option<M> {
+        let carried = self.carried.as_deref()?;
+        onto.accepts.as_ref().and_then(|accepts| accepts(carried))
     }
 
     /// The message a press of its row at `at` sends, where it is a list whose rows are pressed
@@ -399,6 +415,15 @@ pub enum Problem {
         /// The id, as it prints.
         id: String,
     },
+    /// A thing she moves or carries by a pointer that answers no key and offers no menu, so
+    /// that whoever uses keys alone cannot do what a hand does with it. It is given the same
+    /// act with `on_key` or `menu`.
+    PointerOnly {
+        /// What the thing is called.
+        name: String,
+        /// How many things stand before it in the outline.
+        at: usize,
+    },
 }
 
 impl fmt::Display for Problem {
@@ -410,6 +435,10 @@ impl fmt::Display for Problem {
                 role.words()
             ),
             Self::IdTwice { id } => write!(formatter, "two things are called {id}"),
+            Self::PointerOnly { name, at } => write!(
+                formatter,
+                "{name:?}, thing {at} of the window, is moved by a pointer and answers no key and offers no menu"
+            ),
         }
     }
 }
@@ -594,6 +623,13 @@ impl<M> Outline<M> {
                     at,
                 });
             }
+            let by_pointer = thing.drag.is_some() || thing.carried.is_some();
+            if by_pointer && thing.keys.is_empty() && thing.menu.is_empty() {
+                problems.push(Problem::PointerOnly {
+                    name: thing.name.clone(),
+                    at,
+                });
+            }
             if let Some(id) = &thing.id {
                 if ids.contains(&id) {
                     problems.push(Problem::IdTwice {
@@ -659,6 +695,12 @@ impl<M> fmt::Display for Outline<M> {
             }
             if thing.drag.is_some() {
                 acts.push("drag".to_owned());
+            }
+            if thing.carried.is_some() {
+                acts.push("carry".to_owned());
+            }
+            if thing.accepts.is_some() {
+                acts.push("take what is carried".to_owned());
             }
             acts.extend(thing.keys.iter().map(ToString::to_string));
             if !thing.enabled {
@@ -792,6 +834,8 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         drag: said
             .and_then(|said| said.drag.clone())
             .map(|drag| -> Sent<crate::view::Drag, M> { Rc::new(move |moved| drag(moved)) }),
+        carried: said.and_then(|said| said.carried.clone()),
+        accepts: said.and_then(|said| said.accepts.clone()),
         rows: None,
         chosen: None,
         press_row: None,
@@ -844,6 +888,14 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 _ => Role::Button,
             };
             each(pressed(button, name, thing(role, String::new())));
+            // What its press opens beside it is met after it, inside it.
+            if let Some((content, _)) = &button.flyout {
+                let inside = At {
+                    depth: depth + 1,
+                    within: at.within.clone(),
+                };
+                walk(content, &inside, each);
+            }
         }
         Kind::TextField(field) => {
             each(typed_in(field, name, thing(Role::TextField, String::new())));
@@ -1174,6 +1226,8 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         keys: Vec::new(),
         key_sends: Vec::new(),
         drag: None,
+        carried: None,
+        accepts: None,
         rows: None,
         chosen: None,
         press_row: None,
@@ -1237,8 +1291,10 @@ fn pressed<M: 'static>(
     );
     // A button that opens a menu is used by its menu, and one she moves by her moving it.
     met.enabled = button.press.is_some()
+        || button.flyout.is_some()
         || !met.menu.is_empty()
         || met.drag.is_some()
+        || met.carried.is_some()
         || !met.keys.is_empty();
     met.press = button
         .press
@@ -1327,6 +1383,11 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             })
             .collect(),
         drag: through(thing.drag, wrap),
+        carried: thing.carried,
+        accepts: thing.accepts.map(|accepts| -> crate::view::Accepts<M> {
+            let wrap = Rc::clone(wrap);
+            Rc::new(move |carried| accepts(carried).map(|message| wrap(message)))
+        }),
         rows: thing.rows,
         chosen: thing.chosen,
         press_row: through(thing.press_row, wrap),
