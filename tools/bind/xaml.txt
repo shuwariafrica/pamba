@@ -370,3 +370,8 @@ Microsoft.UI.Xaml.Media.ThemeShadow::CreateInstance
 Microsoft.UI.Xaml.Media.IThemeShadowFactory
 Microsoft.UI.Xaml.Media.Shadow::{}
 Windows.Foundation.Numerics.Vector3
+
+// The language the window's words are in, which a screen reader says them by, and the side its language is read
+// from, which the whole window is then laid out from.
+Microsoft.UI.Xaml.FrameworkElement::{put_Language, put_FlowDirection}
+Microsoft.UI.Xaml.FlowDirection
