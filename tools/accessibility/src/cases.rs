@@ -3,8 +3,8 @@
 use pamba_windows::view::{
     ButtonStyle, Element as _, Menu, Path, Selection, Severity, Sign, Surface, TextStyle,
     ThemeColor, Track, View, button, card, checkbox, choice, column, divider, expander, grid, icon,
-    layers, list, notice, picker, plan, progress, row, scene, scroll, secret_field, shape, slider,
-    spacer, surface, switch, text, text_field,
+    layers, list, notice, picker, picture, plan, progress, row, scene, scroll, secret_field, shape,
+    slider, spacer, surface, switch, text, text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -182,6 +182,7 @@ pub(crate) const ALL: &[Case] = &[
                 notice(Severity::Info, "Kept", "All of it."),
                 icon(Sign::BELL).name("Something waits"),
                 icon(Sign::ADD),
+                picture(std::sync::Arc::from(&b"torn"[..]), "The shop's sign"),
                 divider(),
             ))
             .into()
