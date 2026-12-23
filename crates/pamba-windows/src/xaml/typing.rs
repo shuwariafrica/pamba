@@ -69,6 +69,8 @@ const TAB: i32 = 9;
 /// hears the release, which a busy window hears after keys she made later.
 struct Pressing {
     pointer: u32,
+    /// When the pointer went down, which tells this press from the pointer's next.
+    made: At,
     field: Control,
     /// The field, where what she typed can be given in it: a secret's box is given nothing, since
     /// her later typing would land before what was given.
@@ -516,7 +518,7 @@ fn untold(keys: usize) {
 /// A pointer went down on `on` at `made`, as the root hears it once the control there has had it.
 /// A click in a field before it is settled first, by what she typed before this press.
 pub(super) fn pointer_down(pointer: u32, on: Option<IInspectable>, made: At) {
-    let pressing = pressing(pointer, on);
+    let pressing = pressing(pointer, on, made);
     let again = pressing.as_ref().map(|pressing| pressing.field);
     settle(Some(made), again);
     let untaken = TYPING.with_borrow_mut(|typing| typing.pointer_down(pressing));
@@ -524,7 +526,7 @@ pub(super) fn pointer_down(pointer: u32, on: Option<IInspectable>, made: At) {
 }
 
 /// The press of `pointer` on `on`, where it stands in the field that holds the keyboard.
-fn pressing(pointer: u32, on: Option<IInspectable>) -> Option<Pressing> {
+fn pressing(pointer: u32, on: Option<IInspectable>, made: At) -> Option<Pressing> {
     let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())?;
     let into = match fields::field_of(&element)? {
         Field::Text(field) | Field::Suggest { inner: field, .. } => field.downgrade().ok(),
@@ -534,6 +536,7 @@ fn pressing(pointer: u32, on: Option<IInspectable>) -> Option<Pressing> {
     super::deck::within(&on, &element.cast().ok()?).then_some(())?;
     Some(Pressing {
         pointer,
+        made,
         field: control_of(Some(element))?,
         into,
         untaken: Vec::new(),
@@ -576,16 +579,19 @@ fn settle(until: Option<At>, again: Option<Control>) {
     untold(lost);
 }
 
-/// A pointer has ended with no release of it heard: what the field it went down in did not take is
-/// told.
-pub(super) fn pointer_gone(pointer: u32) {
-    let untaken = TYPING.with_borrow_mut(|typing| {
-        typing
-            .pressing
-            .take_if(|pressing| pressing.pointer == pointer && pressing.released.is_none())
-            .map_or(0, |pressing| pressing.untaken.len())
+/// `pointer` has ended, by a release or without one, which is known only once what is raised with
+/// this has been heard: where none was, what the field it went down in did not take is told.
+pub(super) fn pointer_ended(pointer: u32) {
+    let made = TYPING.with_borrow(|typing| {
+        let pressing = typing.pressing.as_ref()?;
+        (pressing.pointer == pointer).then_some(pressing.made)
     });
-    untold(untaken);
+    if let Some(made) = made {
+        super::put(move || {
+            let untaken = TYPING.with_borrow_mut(|typing| typing.unreleased(made));
+            untold(untaken);
+        });
+    }
 }
 
 impl Typing {
@@ -608,6 +614,14 @@ impl Typing {
             .filter(|pressing| pressing.pointer == pointer)
             .map(|pressing| pressing.released = Some(released))
             .is_some()
+    }
+
+    /// The press made at `made` has ended: how many keys its field had not taken, where no release
+    /// of it was heard.
+    fn unreleased(&mut self, made: At) -> usize {
+        self.pressing
+            .take_if(|pressing| pressing.made == made && pressing.released.is_none())
+            .map_or(0, |pressing| pressing.untaken.len())
     }
 
     /// What `pressing` comes to, a click in a field that can be given her typing or not: it is a
@@ -840,7 +854,9 @@ mod tests {
     const MOUSE: u32 = 1;
     const FIELD: Control = Control(1);
     const BUTTON: Control = Control(2);
-    /// When a pointer's button came up in `FIELD`, a second after it all began.
+    /// When a pointer went down in `FIELD`.
+    const DOWN: At = At(930_000);
+    /// When its button came up there, a second after it all began.
     const UP: At = At(1_000_000);
 
     /// So many milliseconds after the button came up.
@@ -863,8 +879,13 @@ mod tests {
 
     /// A pointer goes down in `FIELD`, as the root hears it.
     fn down(typing: &mut Typing) {
+        down_at(typing, DOWN);
+    }
+
+    fn down_at(typing: &mut Typing, made: At) {
         let untaken = typing.pointer_down(Some(Pressing {
             pointer: MOUSE,
+            made,
             field: FIELD,
             into: None,
             untaken: Vec::new(),
@@ -897,6 +918,24 @@ mod tests {
             [],
             "what was given is kept for a later press"
         );
+    }
+
+    #[test]
+    fn a_double_clicks_first_press_ending_late_leaves_the_second_what_she_types() {
+        let mut typing = Typing::default();
+        down_at(&mut typing, At(DOWN.0 - 173_000));
+        down(&mut typing);
+        types(&mut typing, "wa", after(100), FIELD);
+        assert_eq!(typing.unreleased(At(DOWN.0 - 173_000)), 0);
+        assert_eq!(settled(&mut typing, None, true), (Some("wa".to_owned()), 0));
+    }
+
+    #[test]
+    fn a_press_that_ends_with_no_release_tells_what_its_field_did_not_take() {
+        let mut typing = Typing::default();
+        down(&mut typing);
+        types(&mut typing, "ab", after(20), FIELD);
+        assert_eq!(typing.unreleased(DOWN), 2);
     }
 
     #[test]

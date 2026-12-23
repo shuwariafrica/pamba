@@ -1954,8 +1954,7 @@ impl Hearing {
                 {
                     seen::ended(pointer);
                     carry::ended(pointer, let_go);
-                    // Behind the release, where one is raised with this.
-                    put(move || typing::pointer_gone(pointer));
+                    typing::pointer_ended(pointer);
                 }
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
