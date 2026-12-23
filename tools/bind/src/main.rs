@@ -21,6 +21,7 @@
 //! cargo run -p bind -- received <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- sizes <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- words <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- accessibility <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- table <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- drawn <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! ```
@@ -65,6 +66,8 @@
 //!   set's, and it moves with it.
 //! - `sizes`: Windows' words for a size in bytes, as File Explorer shows them. Its metadata is
 //!   the `files` set's, and it moves with it.
+//! - `accessibility`: UI Automation's client, for `tools/accessibility` to read a window as a screen reader does. Its
+//!   metadata is the `files` set's, and it moves with it.
 //! - `words`: Windows' comparison of two words as her language orders them, for a table's rows
 //!   ordered by a column of words. Its metadata is the `files` set's, and it moves with it.
 //! - `drawn`: shapes and their brushes, an element turned, scaled and stood in depth, movement between two
@@ -285,6 +288,18 @@ const SETS: &[Set] = &[
         )],
         filter: "sizes.txt",
         output: "crates/pamba-windows/src/windows/sizes/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "accessibility",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "accessibility.txt",
+        output: "tools/accessibility/src/read/bindings.rs",
         implement: &[],
         compose: &[],
     },

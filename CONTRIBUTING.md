@@ -49,6 +49,19 @@ defaults, with none: `cargo +<rust-version> build --lib -p <crate>`, then with `
 `--no-default-features`, in a copy of the workspace without `Cargo.lock`, so the release resolves
 its dependencies afresh.
 
+## What a screen reader reads
+
+A program's own test reads its window by its outline, so what the outline says of a view must be
+what a screen reader reads of it. On Windows, at a signed-in desktop:
+
+```
+cargo run -p accessibility
+```
+
+It draws each kind of view, reads it by UI Automation and says where the two differ; it ends with 1
+where they do. A new kind of view, or a new thing said of one, takes a case in
+`tools/accessibility/src/cases.rs`. The checks do not run it, since it needs a desktop.
+
 ## Changing what the checks check
 
 A pull request fails, by the name of each file, when it changes any of:
