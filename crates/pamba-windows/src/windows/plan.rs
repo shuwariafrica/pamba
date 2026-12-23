@@ -78,6 +78,8 @@ struct State {
     size: (f64, f64),
     /// The size the program was last told.
     told: Option<(f64, f64)>,
+    /// The panel, while her hand has placed its children without measuring them.
+    unmeasured: Option<bindings::UIElement>,
 }
 
 impl State {
@@ -127,6 +129,7 @@ fn composed() -> Result<IInspectable> {
         live: None,
         size: (0.0, 0.0),
         told: None,
+        unmeasured: None,
     }));
     let panel: IInspectable = Panel::compose(Laying {
         state: Ui::new(Rc::clone(&state)),
@@ -294,6 +297,10 @@ struct Pause {
 fn tell(state: &Rc<RefCell<State>>) {
     let (viewed, view) = {
         let mut held = state.borrow_mut();
+        // Her hand has rested: each child is measured in the room it now has.
+        if let Some(panel) = held.unmeasured.take() {
+            lay(&panel);
+        }
         let sight = held.sight();
         held.told = Some(held.size);
         (
@@ -345,9 +352,16 @@ fn settle_soon(state: &Rc<RefCell<State>>) {
     }
 }
 
-/// Lays the panel anew by its state.
+/// Lays the panel anew by its state: each child measured in its new room, then placed.
 fn lay(panel: &bindings::UIElement) {
     let _ = panel.InvalidateMeasure();
+    let _ = panel.InvalidateArrange();
+}
+
+/// Places the panel's children anew by its state, each as it was last measured: what a child
+/// holds is cut at its new length or stands in it, and is measured again once her hand rests.
+/// Measuring is by far the dearer half of laying a plan, and her hand moves many times a second.
+fn place(panel: &bindings::UIElement) {
     let _ = panel.InvalidateArrange();
 }
 
@@ -376,7 +390,8 @@ fn moved(state: &Rc<RefCell<State>>, panel: &bindings::UIElement, sight: Sight) 
         changed
     };
     if changed {
-        lay(panel);
+        place(panel);
+        state.borrow_mut().unmeasured = Some(panel.clone());
         settle_soon(state);
     }
 }
