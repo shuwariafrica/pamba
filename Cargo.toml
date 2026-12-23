@@ -64,6 +64,7 @@ expect_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 exit = "deny"
+mem_forget = "deny"
 todo = "deny"
 unimplemented = "deny"
 
