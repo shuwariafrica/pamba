@@ -550,6 +550,38 @@ where
         self.act(name, |thing| thing.type_text(text))
     }
 
+    /// Chooses the option whose words are `option` in the choice called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no choice is called so, where it offers no such option or cannot be
+    /// changed now, or where the program does not settle after it.
+    pub fn choose(&mut self, name: &str, option: &str) -> Result<(), Missed> {
+        self.act(name, |thing| thing.choose(option))
+    }
+
+    /// Moves the slider called `name` to `value`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no slider is called so, where it cannot be moved now, or where the
+    /// program does not settle after it.
+    pub fn slide(&mut self, name: &str, value: f64) -> Result<(), Missed> {
+        self.act(name, |thing| thing.slide(value))
+    }
+
+    /// Takes the act called `act` from the menu of the thing called `name`, as a right press on
+    /// it and a press on the act does. An act inside another's list is called by both with
+    /// ` > ` between.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called `name`, where its menu does not offer `act` now, or
+    /// where the program does not settle after it.
+    pub fn take(&mut self, name: &str, act: &str) -> Result<(), Missed> {
+        self.act(name, |thing| thing.take(act))
+    }
+
     /// Presses Enter in the field called `name`.
     ///
     /// # Errors
