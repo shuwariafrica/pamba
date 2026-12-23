@@ -1,0 +1,18 @@
+[package]
+name = "rows"
+description = "A hundred thousand rows she finds in, orders, chooses from and copies"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

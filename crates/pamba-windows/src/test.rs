@@ -576,6 +576,46 @@ where
         self.act(name, |thing| thing.take(act))
     }
 
+    /// Presses the row at `at` of the list called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no list is called so, where its rows are not pressed or it has no such
+    /// row, or where the program does not settle after it.
+    pub fn press_row(&mut self, name: &str, at: usize) -> Result<(), Missed> {
+        self.act(name, |thing| thing.press_row(at))
+    }
+
+    /// Chooses the rows of `chosen`, and no others, in the list called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no list is called so, where she chooses no rows in it, or where the
+    /// program does not settle after it.
+    pub fn select(
+        &mut self,
+        name: &str,
+        chosen: impl IntoIterator<Item = usize>,
+    ) -> Result<(), Missed> {
+        let chosen: crate::view::Selection = chosen.into_iter().collect();
+        self.act(name, |thing| thing.select(&chosen))
+    }
+
+    /// Opens the first chosen row of the list called `name`, as Enter or a double press does.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no list is called so, where no row is chosen or rows are not opened, or
+    /// where the program does not settle after it.
+    pub fn open(&mut self, name: &str) -> Result<(), Missed> {
+        self.act(name, Thing::open)
+    }
+
+    /// What Ctrl+C copies from the list called `name`: the lines of its chosen rows.
+    pub fn copied(&self, name: &str) -> Option<String> {
+        self.outline().find(name).and_then(Thing::copied)
+    }
+
     /// Presses Enter in the field called `name`.
     ///
     /// # Errors

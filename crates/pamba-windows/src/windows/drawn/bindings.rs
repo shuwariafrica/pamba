@@ -502,6 +502,57 @@ impl windows_core::RuntimeName for Control {
 unsafe impl Send for Control {}
 unsafe impl Sync for Control {}
 #[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CoreVirtualKeyStates(pub u32);
+impl CoreVirtualKeyStates {
+    pub const None: Self = Self(0);
+    pub const Down: Self = Self(1);
+    pub const Locked: Self = Self(2);
+}
+impl windows_core::imp::TypeKind for CoreVirtualKeyStates {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for CoreVirtualKeyStates {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Windows.UI.Core.CoreVirtualKeyStates;u4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Windows.UI.Core.CoreVirtualKeyStates");
+}
+impl CoreVirtualKeyStates {
+    pub const fn contains(&self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+impl core::ops::BitOr for CoreVirtualKeyStates {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+impl core::ops::BitAnd for CoreVirtualKeyStates {
+    type Output = Self;
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+impl core::ops::BitOrAssign for CoreVirtualKeyStates {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0.bitor_assign(other.0);
+    }
+}
+impl core::ops::BitAndAssign for CoreVirtualKeyStates {
+    fn bitand_assign(&mut self, other: Self) {
+        self.0.bitand_assign(other.0);
+    }
+}
+impl core::ops::Not for CoreVirtualKeyStates {
+    type Output = Self;
+    fn not(self) -> Self {
+        Self(self.0.not())
+    }
+}
+#[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CubicBezierEasingFunction(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
@@ -1996,6 +2047,41 @@ windows_core::imp::define_winrt_interface!(
 );
 #[repr(C)]
 pub struct IImplicitAnimationCollection_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IInputKeyboardSource,
+    IInputKeyboardSource_Vtbl,
+    0xed61b906_16ad_5df7_a550_5e6f7d2229f7,
+    b"Microsoft.UI.Input.IInputKeyboardSource"
+);
+#[repr(C)]
+pub struct IInputKeyboardSource_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IInputKeyboardSourceStatics,
+    IInputKeyboardSourceStatics_Vtbl,
+    0xf4e1563d_8c2e_5bcd_b784_47adeaa3cd7e,
+    b"Microsoft.UI.Input.IInputKeyboardSourceStatics"
+);
+#[repr(C)]
+pub struct IInputKeyboardSourceStatics_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub GetKeyStateForCurrentThread: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        VirtualKey,
+        *mut CoreVirtualKeyStates,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IInputObject,
+    IInputObject_Vtbl,
+    0x42edbc88_d386_544d_b1b8_68617fe68282,
+    b"Microsoft.UI.Input.IInputObject"
+);
+#[repr(C)]
+pub struct IInputObject_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
@@ -3804,6 +3890,78 @@ impl windows_core::RuntimeName for ImplicitAnimationCollection {
 }
 unsafe impl Send for ImplicitAnimationCollection {}
 unsafe impl Sync for ImplicitAnimationCollection {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InputKeyboardSource(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    InputKeyboardSource,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(InputKeyboardSource, InputObject);
+impl InputKeyboardSource {
+    pub fn GetKeyStateForCurrentThread(
+        virtualkey: VirtualKey,
+    ) -> windows_core::Result<CoreVirtualKeyStates> {
+        Self::IInputKeyboardSourceStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).GetKeyStateForCurrentThread)(
+                windows_core::Interface::as_raw(this),
+                virtualkey,
+                &mut result__,
+            )
+            .map(|| result__)
+        })
+    }
+    fn IInputKeyboardSourceStatics<
+        R,
+        F: FnOnce(&IInputKeyboardSourceStatics) -> windows_core::Result<R>,
+    >(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<
+            InputKeyboardSource,
+            IInputKeyboardSourceStatics,
+        > = windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for InputKeyboardSource {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IInputKeyboardSource>();
+}
+unsafe impl windows_core::Interface for InputKeyboardSource {
+    type Vtable = <IInputKeyboardSource as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IInputKeyboardSource as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for InputKeyboardSource {
+    const NAME: &'static str = "Microsoft.UI.Input.InputKeyboardSource";
+}
+unsafe impl Send for InputKeyboardSource {}
+unsafe impl Sync for InputKeyboardSource {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InputObject(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    InputObject,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl windows_core::RuntimeType for InputObject {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IInputObject>();
+}
+unsafe impl windows_core::Interface for InputObject {
+    type Vtable = <IInputObject as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IInputObject as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for InputObject {
+    const NAME: &'static str = "Microsoft.UI.Input.InputObject";
+}
+unsafe impl Send for InputObject {}
+unsafe impl Sync for InputObject {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ItemIndexRange(windows_core::IUnknown);

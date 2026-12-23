@@ -270,6 +270,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rows"
+version = "0.5.0-alpha.15"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "rusty-opus"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
