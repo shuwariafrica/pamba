@@ -1,2 +1,0 @@
-focus: "Ask the day" ControlType.Button Button
-focus: "The first given the name" ControlType.Edit TextBox

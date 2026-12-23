@@ -1,5 +1,0 @@
-wheel 120 upright none
-wheel -240 upright none
-wheel 120 horizontal none
-wheel -120 horizontal none
-wheel 120 upright shift
