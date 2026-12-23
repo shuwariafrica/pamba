@@ -136,6 +136,26 @@ impl Seen {
         self.centre(spot).2
     }
 
+    /// How near the farthest corner of a flat thing stands, `size` effective pixels wide and
+    /// high, of `stance` at `spot`: what things are painted in the order of, the farthest
+    /// first, so that a floor is painted beneath whatever stands anywhere on it and not only
+    /// beneath what stands nearer than its middle.
+    #[must_use]
+    pub fn farthest(&self, spot: (f64, f64, f64), stance: Stance, size: (f64, f64)) -> f64 {
+        let placed = and(
+            &and(&self.stood(stance), &moved(self.at(spot))),
+            &self.turned(),
+        );
+        let (half_wide, half_high) = (finite(size.0, 0.0) / 2.0, finite(size.1, 0.0) / 2.0);
+        [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+            .into_iter()
+            .map(|(across, down)| {
+                let corner = and(&moved((across * half_wide, down * half_high, 0.0)), &placed);
+                cell(&corner, 3, 2)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
     /// How many times its own size a thing facing her at `spot` is drawn; none where it stands
     /// at her eye or behind it, where nothing of it is seen.
     #[must_use]
@@ -402,6 +422,20 @@ mod solids {
         // The sides meet edge to edge: each as wide as the wall's foot is between two corners.
         let wide = faces.get(1).map_or(0.0, |side| side.size.0);
         assert!((wide - 2.0 * (std::f64::consts::PI / 16.0).sin()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_floor_is_painted_before_what_stands_behind_its_middle() {
+        let seen = seen(30.0, 30.0);
+        // A floor ten units square, and a low thing standing three units behind its middle.
+        let floor = seen.farthest((0.0, 0.0, 0.0), Stance::Flat, (480.0, 480.0));
+        let behind = block((0.0, 0.25, -3.0), (1.0, 0.5, 1.0));
+        for face in behind {
+            let size = (face.size.0 * 48.0, face.size.1 * 48.0);
+            assert!(seen.farthest(face.spot, face.stance, size) > floor);
+        }
+        // By their middles alone the floor would be painted over it.
+        assert!(seen.nearness((0.0, 0.25, -3.0)) < seen.nearness((0.0, 0.0, 0.0)));
     }
 
     #[test]
