@@ -212,12 +212,32 @@ pub(crate) fn drive_host<S>(
             };
             (batch, host.runtime.adapter().clone())
         };
-        adapter.apply(batch.mutations());
+        // Pamba: what a drawing cost Windows is told to whoever asks.
+        match APPLIED.get() {
+            Some(told) => {
+                let began = Instant::now();
+                adapter.apply(batch.mutations());
+                told(batch.mutations().len(), began.elapsed());
+            }
+            None => adapter.apply(batch.mutations()),
+        }
         let mut state = state.borrow_mut();
         let host = host(&mut state).unwrap();
         host.runtime.publish_batch(batch);
         host.complete_batch();
     }
+}
+
+thread_local! {
+    /// Pamba's addition: what is told how many changes each drawing wrote to Windows and how long
+    /// writing them took.
+    static APPLIED: Cell<Option<fn(usize, Duration)>> = const { Cell::new(None) };
+}
+
+/// Pamba's addition: has `told` called on this thread with how many changes each drawing wrote
+/// to Windows and how long writing them took.
+pub fn on_applied(told: fn(usize, Duration)) {
+    APPLIED.set(Some(told));
 }
 
 /// Progress of a drain across the batches it plans.

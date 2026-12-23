@@ -30,7 +30,7 @@ use windows_core::{IInspectable, IUnknownImpl as _, Interface as _, Result, impl
     reason = "written by Microsoft's generator from XAML's own metadata: see `tools/bind`"
 )]
 #[rustfmt::skip]
-mod bindings;
+pub(crate) mod bindings;
 
 use bindings::{
     AutomationProperties, Border, Control, FrameworkElement, IFrameworkElementOverrides,

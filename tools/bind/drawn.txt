@@ -102,3 +102,21 @@ Microsoft.UI.Xaml.Controls.Grid::{put_Padding}
 Microsoft.UI.Xaml.Thickness
 Microsoft.UI.Xaml.Media.Shadow::{}
 Microsoft.UI.Xaml.Media.ThemeShadow::{CreateInstance}
+
+// A plan, whose panel the `flow` set composes: laid anew where her hand moves it, and cut at its own edge.
+Microsoft.UI.Xaml.UIElement::{InvalidateMeasure, InvalidateArrange, put_Clip}
+Microsoft.UI.Xaml.Media.RectangleGeometry::{CreateInstance, put_Rect}
+Windows.Foundation.Rect
+
+// A press on a plan's own ground, and a finger's moving and pinching of it, with the pause after which a gesture that
+// has no end of its own, as a wheel's, is taken to have ended.
+Microsoft.UI.Xaml.UIElement::{add_Tapped, remove_Tapped, add_ManipulationDelta, remove_ManipulationDelta, add_ManipulationCompleted, remove_ManipulationCompleted}
+Microsoft.UI.Xaml.Input.TappedEventHandler
+Microsoft.UI.Xaml.Input.TappedRoutedEventArgs::{GetPosition, put_Handled}
+Microsoft.UI.Xaml.Input.ManipulationDeltaEventHandler
+Microsoft.UI.Xaml.Input.ManipulationDeltaRoutedEventArgs::{get_Delta, get_Position, put_Handled}
+Microsoft.UI.Xaml.Input.ManipulationCompletedEventHandler
+Microsoft.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs::{}
+Microsoft.UI.Input.ManipulationDelta
+Microsoft.UI.Dispatching.DispatcherQueue::{GetForCurrentThread, CreateTimer}
+Microsoft.UI.Dispatching.DispatcherQueueTimer::{put_Interval, put_IsRepeating, Start, Stop, add_Tick, remove_Tick}

@@ -365,6 +365,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
     let made = match kind {
         Kind::Empty => Border::new().width(0.0).height(0.0).into(),
         Kind::Shape(shape) => placed(id, crate::windows::drawn::shape::lowered(*shape)),
+        Kind::Plan(plan) => placed(id, plan_of(*plan, lowering)),
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(button) => {
             let named = said.is_some_and(|said| said.name.is_some());
@@ -464,6 +465,17 @@ fn pressed<M: 'static>(
         crate::view::ButtonStyle::Standard => control,
         crate::view::ButtonStyle::Accent => control.style(windows_reactor::ButtonStyle::Accent),
         crate::view::ButtonStyle::Subtle => control.style(windows_reactor::ButtonStyle::Subtle),
+        // Windows' own padding is taken off by the resource its style reads, which a button's
+        // own setting of it does not do.
+        crate::view::ButtonStyle::Bare => control
+            .style(windows_reactor::ButtonStyle::Subtle)
+            .resource_overrides(
+                windows_reactor::ResourceOverrides::new()
+                    .set("ButtonPadding", Thickness::uniform(0.0)),
+            )
+            .padding(Thickness::uniform(0.0))
+            .horizontal_content_alignment(HorizontalAlignment::Stretch)
+            .vertical_content_alignment(VerticalAlignment::Stretch),
     };
     // A press whose words are drawn as views of their own is still called by them.
     if !named && !words.is_empty() {
@@ -602,6 +614,73 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
         .row_spacing(grid.spacing.1)
         .keyed_children(children);
     padded(made, grid.padding)
+}
+
+/// Things placed by measure: a panel of the crate's own, given where each child stands in the
+/// plan's units, which it lays by itself.
+fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering<M>) -> Engine {
+    use crate::logic::plan::{Placed, Sight};
+    let mut places = Vec::with_capacity(plan.children.len());
+    let mut children = Vec::with_capacity(plan.children.len());
+    let mut given = HashSet::new();
+    for (at, mut child) in plan.children.into_iter().enumerate() {
+        // Its least size and the room around it are the plan's to lay by, in effective pixels,
+        // and no part of what the child says of itself.
+        let place = child
+            .attrs
+            .0
+            .as_deref_mut()
+            .map_or_else(Placed::default, |said| {
+                let inset = said.margin.take().unwrap_or(Edges::NONE);
+                Placed {
+                    at: said.at.unwrap_or((0.0, 0.0)),
+                    extent: said.extent,
+                    least: (
+                        said.min_width.take().unwrap_or(0.0),
+                        said.min_height.take().unwrap_or(0.0),
+                    ),
+                    inset: (inset.left, inset.top, inset.right, inset.bottom),
+                    pinned: said.pinned,
+                }
+            });
+        // A child that reaches a stated length fills it, unless it says where it stands in it.
+        let stood = if place.extent.is_some() {
+            Stood {
+                across: Some(Align::Fill),
+                down: Some(Align::Fill),
+                ..Stood::default()
+            }
+        } else {
+            Stood::default()
+        };
+        places.push(place);
+        let key = keyed(key_of(&child), at, &mut given);
+        children.push(KeyedView::new(key, stand(child, lowering, stood)));
+    }
+    let did = Rc::clone(&lowering.did);
+    let press = plan.press.map(|press| -> crate::windows::plan::Pressed {
+        let did = Rc::clone(&did);
+        Rc::new(move |at| did(press(at)))
+    });
+    let viewed = plan
+        .viewed
+        .map(|viewed| -> Rc<dyn Fn(crate::view::PlanView)> {
+            Rc::new(move |view| did(viewed(view)))
+        });
+    windows_reactor::Element::new(crate::windows::plan::KIND)
+        .keyed_children(children)
+        .setting(crate::windows::plan::Planned {
+            placed: places.into(),
+            sight: Sight {
+                scale: plan.scale,
+                origin: plan.origin,
+            },
+            zoom_across: plan.zoom_across,
+            zoom_down: plan.zoom_down,
+            pans: plan.pans,
+            press,
+            viewed,
+        })
 }
 
 /// A ground with an edge, beneath what it holds.
