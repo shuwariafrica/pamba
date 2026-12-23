@@ -68,6 +68,8 @@ pub trait Setting: PartialEq + 'static {
     type Held: 'static;
 
     /// Applies the setting to `element`, with what the setting before it kept, where there was one.
+    /// Where the drop of `held` undoes what it stands for, drop it or keep it before writing: a drop
+    /// at the end of this call would undo the new writing.
     fn apply(&self, element: &IInspectable, held: Option<Self::Held>) -> Self::Held;
 }
 
