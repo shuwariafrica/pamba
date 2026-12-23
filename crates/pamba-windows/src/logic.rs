@@ -23,7 +23,8 @@ pub use files::{FileType, Open, Opened, Save, Unchosen, Unopened};
 pub use flow::{Gaps, Laid, Measured, lay};
 pub use fold::{Folding, Mark, fold};
 pub use pamba::{
-    Dispatcher, Loop, Manual, Performer, Program, ROOM, Running, Sender, Turn, Unsent, Unsettled,
+    Dispatcher, Loop, Manual, PerformWith, Performer, Program, ROOM, Running, Sender, Turn, Unsent,
+    Unsettled,
 };
 pub use pamba_host::files::Identity;
 pub use picture::{ConfinedFrames, Fit, Format, Frame, Frames, Header, Picture, Undecoded};

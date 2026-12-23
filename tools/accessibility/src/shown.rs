@@ -156,6 +156,6 @@ pub(crate) fn run() -> Result<(), Fault> {
             to: env::args_os().nth(1).map(PathBuf::from),
             ask: None,
         })
-        .effects(vec![Read(0)])
+        .begin_with(vec![Read(0)])
         .run()
 }

@@ -40,6 +40,65 @@ where
     }
 }
 
+/// A performer made of a function, for a program that subscribes to nothing: the function is
+/// called with each effect and the sender its outcome goes back through.
+///
+/// ```
+/// use std::num::NonZeroUsize;
+///
+/// use pamba::{Loop, Manual, PerformWith, Program, Sender};
+///
+/// #[derive(Default)]
+/// struct Notes {
+///     held: Vec<String>,
+/// }
+///
+/// enum Message {
+///     Loaded(Vec<String>),
+/// }
+///
+/// enum Effect {
+///     Load,
+/// }
+///
+/// impl Program for Notes {
+///     type Message = Message;
+///     type Effect = Effect;
+///     type Subscription = !;
+///
+///     fn update(&mut self, message: Message) -> Vec<Effect> {
+///         match message {
+///             Message::Loaded(held) => self.held = held,
+///         }
+///         Vec::new()
+///     }
+/// }
+///
+/// let disk = PerformWith(|effect: Effect, messages: &Sender<Message>| match effect {
+///     // The loop outlives this call, so nothing refuses the notes.
+///     Effect::Load => drop(messages.send(Message::Loaded(vec!["Milk".to_owned()]))),
+/// });
+/// let mut notes = Loop::start(Notes::default(), vec![Effect::Load], disk, Manual::new());
+/// notes.turn(NonZeroUsize::MIN);
+/// assert_eq!(notes.program().held, ["Milk"]);
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct PerformWith<F>(pub F);
+
+impl<P, F> Performer<P> for PerformWith<F>
+where
+    P: Program<Subscription = !>,
+    F: FnMut(P::Effect, &Sender<P::Message>),
+{
+    fn perform(&mut self, effect: P::Effect, messages: &Sender<P::Message>) {
+        (self.0)(effect, messages);
+    }
+
+    fn subscribe(&mut self, subscription: &!, _messages: Sender<P::Message>) -> Running {
+        *subscription
+    }
+}
+
 /// A subscription while it runs. The loop drops it to stop the subscription.
 pub struct Running {
     stop: Option<Box<dyn FnOnce()>>,

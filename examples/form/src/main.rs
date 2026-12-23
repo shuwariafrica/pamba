@@ -7,7 +7,7 @@ use pamba_windows::view::{
     Element as _, Menu, Severity, TextStyle, View, button, card, checkbox, choice, column, notice,
     picker, row, scroll, slider, spacer, switch, text, text_field,
 };
-use pamba_windows::{Fault, Performer, Program, Running, Sender, Window, announce, app, focus};
+use pamba_windows::{App, Fault, Program, Request, Window, announce, app, focus};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -61,12 +61,6 @@ enum Message {
     Seen,
 }
 
-#[derive(Debug, PartialEq)]
-enum Effect {
-    Focus(Field),
-    Say(String),
-}
-
 impl Booking {
     /// What is wrong with what `field` holds, as the form now stands.
     fn wrong(&self, field: Field) -> Option<&'static str> {
@@ -114,10 +108,10 @@ fn phone(number: &str) -> bool {
 
 impl Program for Booking {
     type Message = Message;
-    type Effect = Effect;
+    type Effect = Request;
     type Subscription = !;
 
-    fn update(&mut self, message: Message) -> Vec<Effect> {
+    fn update(&mut self, message: Message) -> Vec<Request> {
         match message {
             Message::Name(name) => self.name = name,
             Message::Kind(kind) => {
@@ -134,14 +128,14 @@ impl Program for Booking {
             Message::Remind(remind) => {
                 self.remind = remind;
                 if remind {
-                    return vec![Effect::Focus(Field::Phone)];
+                    return vec![focus(Field::Phone)];
                 }
             }
             Message::Phone(number) => self.phone = number,
             Message::Book => {
                 self.asked = true;
                 if let Some((field, wrong)) = self.first_wrong() {
-                    return vec![Effect::Focus(field), Effect::Say(wrong.to_owned())];
+                    return vec![focus(field), announce(wrong)];
                 }
                 let said = format!("Booked {} for {:.0} minutes", self.name, self.minutes);
                 let booked = std::mem::take(&mut self.booked);
@@ -150,7 +144,7 @@ impl Program for Booking {
                     ..Self::default()
                 };
                 self.booked.push(said.clone());
-                return vec![Effect::Focus(Field::Name), Effect::Say(said)];
+                return vec![focus(Field::Name), announce(said)];
             }
             Message::Clear => {
                 let booked = std::mem::take(&mut self.booked);
@@ -158,28 +152,13 @@ impl Program for Booking {
                     booked,
                     ..Self::default()
                 };
-                return vec![Effect::Focus(Field::Name)];
+                return vec![focus(Field::Name)];
             }
             Message::Seen => {
                 self.booked.clear();
             }
         }
         Vec::new()
-    }
-}
-
-struct Windows;
-
-impl Performer<Booking> for Windows {
-    fn perform(&mut self, effect: Effect, _messages: &Sender<Message>) {
-        match effect {
-            Effect::Focus(field) => focus(field),
-            Effect::Say(words) => announce(words),
-        }
-    }
-
-    fn subscribe(&mut self, never: &!, _messages: Sender<Message>) -> Running {
-        *never
     }
 }
 
@@ -275,27 +254,24 @@ fn view(booking: &Booking) -> Window<Message> {
     Window::new("New visit", scroll(form)).size(520.0, 640.0)
 }
 
+/// The form as it is run and as it is tested: the keyboard begins in its first field.
+fn form() -> App<Booking> {
+    app(Booking::default(), view).begin_with(vec![focus(Field::Name)])
+}
+
 fn main() -> Result<(), Fault> {
-    app(Booking::default(), view)
-        .performer(Windows)
-        .effects(vec![Effect::Focus(Field::Name)])
-        .run()
+    form().run()
 }
 
 #[cfg(test)]
 mod tests {
-    use pamba_windows::Program as _;
     use pamba_windows::test::{Missed, Tester};
+    use pamba_windows::{Program as _, announce, focus};
 
-    use super::{Booking, Effect, Field, Message, Windows, view};
+    use super::{Booking, Field, Message};
 
-    fn form() -> Tester<Booking, Windows> {
-        Tester::with(
-            Booking::default(),
-            vec![Effect::Focus(Field::Name)],
-            Windows,
-            view,
-        )
+    fn form() -> Tester<Booking> {
+        super::form().test()
     }
 
     #[test]
@@ -354,8 +330,8 @@ mod tests {
         assert_eq!(
             booking.update(Message::Book),
             [
-                Effect::Focus(Field::Phone),
-                Effect::Say("A reminder needs a number of at least nine digits".into())
+                focus(Field::Phone),
+                announce("A reminder needs a number of at least nine digits")
             ]
         );
     }
