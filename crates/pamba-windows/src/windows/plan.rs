@@ -11,12 +11,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use windows_core::{IInspectable, IUnknownImpl as _, Interface as _, Result, implement};
+use windows_core::{IInspectable, IUnknownImpl as _, Interface as _, Ref, Result, implement};
 use windows_reactor::{ElementKind, Setting};
 
-use crate::logic::plan::{Clear, Limits, Placed, Sight};
+use crate::logic::plan::{Clear, Fingers, Limits, Placed, Sight};
 use crate::view::PlanView;
 use crate::windows::drawn::{Ui, bindings, span};
+use crate::windows::xaml::agile::boxed;
 // The panel is composed, measured and arranged through the set that composes a flow's.
 use crate::windows::xaml::flow::bindings::{
     IFrameworkElementOverrides, IFrameworkElementOverrides_Impl, Panel, Rect, Size,
@@ -80,6 +81,8 @@ struct State {
     told: Option<(f64, f64)>,
     /// The panel, while her hand has placed its children without measuring them.
     unmeasured: Option<bindings::UIElement>,
+    /// The fingers down on the plan and on what stands in it.
+    fingers: Fingers,
 }
 
 impl State {
@@ -130,6 +133,7 @@ fn composed() -> Result<IInspectable> {
         size: (0.0, 0.0),
         told: None,
         unmeasured: None,
+        fingers: Fingers::default(),
     }));
     let panel: IInspectable = Panel::compose(Laying {
         state: Ui::new(Rc::clone(&state)),
@@ -362,10 +366,16 @@ pub(crate) struct Kept {
     state: Rc<RefCell<State>>,
     at: usize,
     _heard: Vec<windows_core::EventRevoker>,
+    panel: bindings::UIElement,
+    /// What hears the fingers, also where what stands in the plan takes them.
+    fingers: Vec<(bindings::RoutedEvent, IInspectable)>,
 }
 
 impl Drop for Kept {
     fn drop(&mut self) {
+        for (event, handler) in &self.fingers {
+            let _ = self.panel.RemoveHandler(event, handler);
+        }
         PLANS.with_borrow_mut(|plans| plans.remove(&self.at));
     }
 }
@@ -386,6 +396,95 @@ fn moved(state: &Rc<RefCell<State>>, panel: &bindings::UIElement, sight: Sight) 
         state.borrow_mut().unmeasured = Some(panel.clone());
         settle_soon(state);
     }
+}
+
+/// What a pointer has done on the plan or on what stands in it.
+#[derive(Clone, Copy)]
+enum Touch {
+    Down,
+    Moved,
+    Lifted,
+}
+
+/// Hears each finger on the plan, also where what stands in the plan takes it: Windows gives a
+/// finger to what lies beneath it, and two that lie on two things are one gesture only here.
+fn hear_fingers(
+    panel: &bindings::UIElement,
+    state: &Rc<RefCell<State>>,
+) -> Result<Vec<(bindings::RoutedEvent, IInspectable)>> {
+    let mut heard = Vec::new();
+    for (event, touch) in [
+        (bindings::UIElement::PointerPressedEvent()?, Touch::Down),
+        (bindings::UIElement::PointerMovedEvent()?, Touch::Moved),
+        (bindings::UIElement::PointerReleasedEvent()?, Touch::Lifted),
+        (bindings::UIElement::PointerCanceledEvent()?, Touch::Lifted),
+        (bindings::UIElement::PointerExitedEvent()?, Touch::Lifted),
+    ] {
+        let held = Ui::new((Rc::clone(state), panel.clone()));
+        let handler = boxed(bindings::PointerEventHandler::new(
+            move |_, args: Ref<'_, bindings::PointerRoutedEventArgs>| {
+                if let (Some((state, panel)), Some(args)) = (held.get(), args.as_ref()) {
+                    let _ = touched(state, panel, args, touch);
+                }
+                Ok(())
+            },
+        ))?;
+        panel.AddHandler(&event, &handler, true)?;
+        heard.push((event, handler));
+    }
+    Ok(heard)
+}
+
+fn touched(
+    state: &Rc<RefCell<State>>,
+    panel: &bindings::UIElement,
+    args: &bindings::PointerRoutedEventArgs,
+    touch: Touch,
+) -> Result<()> {
+    let pointer = args.Pointer()?;
+    if pointer.PointerDeviceType()? != bindings::PointerDeviceType::Touch {
+        return Ok(());
+    }
+    let finger = pointer.PointerId()?;
+    let at = args.GetCurrentPoint(panel)?.Position()?;
+    let at = (f64::from(at.X), f64::from(at.Y));
+    let pinch = match touch {
+        Touch::Down => {
+            state.borrow_mut().fingers.went_down(finger, at);
+            None
+        }
+        Touch::Lifted => {
+            state.borrow_mut().fingers.lifted(finger);
+            None
+        }
+        Touch::Moved => state.borrow_mut().fingers.moved(finger, at),
+    };
+    if let Some(pinch) = pinch {
+        let made = {
+            let held = state.borrow();
+            let given = &held.given;
+            held.sight()
+                .zoomed(pinch.by, pinch.about, given.zoom_across, given.zoom_down)
+                .panned(pinch.then, given.pans.0, given.pans.1)
+        };
+        moved(state, panel, made);
+    }
+    Ok(())
+}
+
+/// Whether two fingers are down on the plan `element` stands in, so that neither of them is
+/// taking hold of `element`.
+pub(crate) fn pinched(element: &IInspectable) -> bool {
+    let mut above = element.cast::<bindings::DependencyObject>().ok();
+    while let Some(now) = above {
+        let at = now.cast().map_or(0, |now| identity(&now));
+        let plan = PLANS.with_borrow(|plans| plans.get(&at).and_then(Weak::upgrade));
+        if let Some(plan) = plan {
+            return plan.borrow().fingers.pinching();
+        }
+        above = bindings::VisualTreeHelper::GetParent(&now).ok();
+    }
+    false
 }
 
 fn hear(
@@ -444,29 +543,23 @@ fn hear(
         let (Some((state, panel)), Some(moving)) = (finger.get(), moving.as_ref()) else {
             return;
         };
-        let (Ok(delta), Ok(at)) = (moving.Delta(), moving.Position()) else {
+        let Ok(delta) = moving.Delta() else {
             return;
         };
-        let (sight, given) = {
-            let held = state.borrow();
-            (held.sight(), held.given.clone())
-        };
-        let made = sight
-            .zoomed(
-                f64::from(delta.Scale),
-                (f64::from(at.X), f64::from(at.Y)),
-                given.zoom_across,
-                given.zoom_down,
-            )
-            .panned(
-                (
-                    f64::from(delta.Translation.X),
-                    f64::from(delta.Translation.Y),
-                ),
-                given.pans.0,
-                given.pans.1,
-            );
         let _ = moving.SetHandled(true);
+        let (sight, pans, pinching) = {
+            let held = state.borrow();
+            (held.sight(), held.given.pans, held.fingers.pinching())
+        };
+        // Two fingers are followed as fingers, whatever each of them lies on.
+        if pinching {
+            return;
+        }
+        let by = (
+            f64::from(delta.Translation.X),
+            f64::from(delta.Translation.Y),
+        );
+        let made = sight.panned(by, pans.0, pans.1);
         moved(state, panel, made);
     })?;
     let tapped = held(state, panel);
@@ -580,16 +673,12 @@ impl Planned {
             held.given = self.clone();
             laid || before != held.sight()
         };
-        // A finger moves and pinches the plan only the ways it may, and a plan she moves glides on
-        // as she lets go, as whatever Windows scrolls does.
+        // A finger moves the plan only the ways it may, and a plan she moves glides on as she lets
+        // go, as whatever Windows scrolls does.
         let modes = [
             (self.pans.0, Modes::TranslateX.0),
             (self.pans.1, Modes::TranslateY.0),
             (self.pans.0 || self.pans.1, Modes::TranslateInertia.0),
-            (
-                self.zoom_across.is_some() || self.zoom_down.is_some(),
-                Modes::Scale.0,
-            ),
         ];
         let modes = modes.into_iter().filter(|(may, _)| *may);
         let modes = modes.fold(Modes::None.0, |modes, (_, mode)| modes | mode);
@@ -621,10 +710,16 @@ impl Setting for Planned {
                 Vec::new()
             }
         };
+        let fingers = hear_fingers(&panel, &state).unwrap_or_else(|refused| {
+            crate::windows::told::refused("a plan's hearing of her fingers", &refused);
+            Vec::new()
+        });
         Some(Kept {
             state,
             at,
             _heard: heard,
+            panel,
+            fingers,
         })
     }
 

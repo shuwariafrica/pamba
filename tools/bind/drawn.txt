@@ -158,7 +158,7 @@ Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_KeyStatus}
 Windows.UI.Core.CorePhysicalKeyStatus
 
 // A view she takes hold of and moves, heard even where what stands in it takes her press, as a button does.
-Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerMovedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, ReleasePointerCaptures}
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerMovedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PointerExitedEvent, ReleasePointerCaptures}
 Microsoft.UI.Xaml.RoutedEvent::{}
 
 // How far a hand has moved a view since it took hold, as it moves and as it lets go.

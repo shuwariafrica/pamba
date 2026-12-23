@@ -141,6 +141,19 @@ fn follow(shared: &Shared, by: (f64, f64)) {
     });
 }
 
+/// Her hand has let go: a press Windows delivers with that is none, until everything it delivers
+/// with it has been heard.
+fn ends(shared: &Rc<Shared>) {
+    shared.ended.set(true);
+    let later = Ui::new(Rc::clone(shared));
+    crate::windows::xaml::put(move || {
+        if let Some(shared) = later.get() {
+            shared.ended.set(false);
+            shared.ours.set(Some(true));
+        }
+    });
+}
+
 fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
     let moving = Ui::new(Rc::clone(shared));
     let delta = shared.element.ManipulationDelta(move |_, args| {
@@ -153,8 +166,8 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
         let by = come(&total);
         if shared.ours.get().is_none() {
             // Two fingers drawn apart are making what she sees nearer, and are not the view's.
-            let pinched = (total.Scale - 1.0).abs() > 0.01;
-            if pinched {
+            let view = shared.element.cast();
+            if view.is_ok_and(|view| crate::windows::plan::pinched(&view)) {
                 shared.ours.set(Some(false));
             } else if by.0.hypot(by.1) > SLACK {
                 let (pointer, since) = shared.pressed.get();
@@ -181,19 +194,13 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
             return;
         };
         if shared.ours.get() == Some(false) {
+            ends(shared);
             return;
         }
         let _ = args.SetHandled(true);
         if let Some(hold) = shared.hold.take() {
             if hold.began() {
-                // Until everything Windows delivers with her letting go has been heard.
-                shared.ended.set(true);
-                let later = Ui::new(Rc::clone(shared));
-                crate::windows::xaml::put(move || {
-                    if let Some(shared) = later.get() {
-                        shared.ended.set(false);
-                    }
-                });
+                ends(shared);
             }
             let total = args.Cumulative().ok().map(|total| come(&total));
             let carried = shared.asked.borrow().carried.clone();
@@ -219,8 +226,11 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
             let Some(shared) = pressing.get() else {
                 return;
             };
+            // What she sees moves with a finger that is not the view's, so it comes up on the view
+            // it went down on, and has pressed nothing.
+            let passing = shared.ours.get() == Some(false);
             let dragging = shared.hold.get().is_some_and(|hold| hold.began());
-            if dragging || shared.ended.get() {
+            if passing || dragging || shared.ended.get() {
                 return;
             }
             let press = shared.asked.borrow().press.clone();
@@ -279,12 +289,8 @@ impl Setting for Dragged {
 
     fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
-        // Across and down, and two fingers drawn apart, which is passed on whole to what the
-        // view stands in.
         let across_and_down = bindings::ManipulationModes(
-            bindings::ManipulationModes::TranslateX.0
-                | bindings::ManipulationModes::TranslateY.0
-                | bindings::ManipulationModes::Scale.0,
+            bindings::ManipulationModes::TranslateX.0 | bindings::ManipulationModes::TranslateY.0,
         );
         if let Err(refused) = element.SetManipulationMode(across_and_down) {
             crate::windows::told::refused("a view's following of her hand", &refused);
