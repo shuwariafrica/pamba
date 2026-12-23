@@ -181,12 +181,12 @@ impl Transform {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Posed(Transform);
 
-impl Setting for Posed {
-    type Held = Option<Stood>;
-
-    fn apply(&self, native: &IInspectable, held: Option<Self::Held>) -> Self::Held {
+impl Posed {
+    /// Writes the transform to `native`, keeping `stood` where the element already hears its own
+    /// size for the origin.
+    fn stand(&self, native: &IInspectable, stood: Option<Stood>) -> Option<Stood> {
         let element = element(native)?;
-        let stood = if let Some(stood) = held.flatten() {
+        let stood = if let Some(stood) = stood {
             stood.origin.set(self.0.origin);
             stood
         } else {
@@ -217,6 +217,19 @@ impl Setting for Posed {
     }
 }
 
+impl Setting for Posed {
+    type Held = Option<Stood>;
+
+    fn apply(&self, native: &IInspectable) -> Self::Held {
+        self.stand(native, None)
+    }
+
+    // What hears the element's size is kept: the origin it reads is the new one.
+    fn change(&self, native: &IInspectable, held: Self::Held) -> Self::Held {
+        self.stand(native, held)
+    }
+}
+
 /// One perspective over everything inside an element: what is nearer is drawn larger, and what is
 /// turned away from her narrows as it recedes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,9 +250,7 @@ impl Drop for Seen {
 impl Setting for Perspective {
     type Held = Option<Seen>;
 
-    fn apply(&self, native: &IInspectable, held: Option<Self::Held>) -> Self::Held {
-        // Taken off first: dropped after the write, it would take off what was written.
-        drop(held);
+    fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
         let written = bindings::PerspectiveTransform3D::new().and_then(|perspective| {
             perspective.SetDepth(if self.eye.is_finite() {
@@ -479,9 +490,7 @@ struct Travelling(Motion);
 impl Setting for Travelling {
     type Held = Option<Moving>;
 
-    fn apply(&self, native: &IInspectable, held: Option<Self::Held>) -> Self::Held {
-        // Taken off first: dropped after the write, it would take off what was written.
-        drop(held);
+    fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
         if let Err(refused) = self.0.write(&element, crate::windows::motion::shown()) {
             crate::windows::told::refused("an element's movement", &refused);

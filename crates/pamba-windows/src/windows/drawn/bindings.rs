@@ -1041,6 +1041,36 @@ impl windows_core::RuntimeName for GradientStopCollection {
 }
 unsafe impl Send for GradientStopCollection {}
 unsafe impl Sync for GradientStopCollection {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Grid(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(Grid, windows_core::IUnknown, windows_core::IInspectable);
+windows_core::imp::required_hierarchy!(Grid, Panel, FrameworkElement, UIElement, DependencyObject);
+impl Grid {
+    pub fn SetPadding(&self, value: Thickness) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPadding)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for Grid {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IGrid>();
+}
+unsafe impl windows_core::Interface for Grid {
+    type Vtable = <IGrid as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IGrid as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for Grid {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.Grid";
+}
+unsafe impl Send for Grid {}
+unsafe impl Sync for Grid {}
 windows_core::imp::define_winrt_interface!(
     IAutomationProperties,
     IAutomationProperties_Vtbl,
@@ -1570,6 +1600,29 @@ pub struct IGradientStop_Vtbl {
     pub SetColor: unsafe extern "system" fn(*mut core::ffi::c_void, Color) -> windows_core::HRESULT,
     Offset: usize,
     pub SetOffset: unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IGrid,
+    IGrid_Vtbl,
+    0xc4496219_9014_58a1_b4ad_c5044913a5bb,
+    b"Microsoft.UI.Xaml.Controls.IGrid"
+);
+#[repr(C)]
+pub struct IGrid_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    RowDefinitions: usize,
+    ColumnDefinitions: usize,
+    BackgroundSizing: usize,
+    SetBackgroundSizing: usize,
+    BorderBrush: usize,
+    SetBorderBrush: usize,
+    BorderThickness: usize,
+    SetBorderThickness: usize,
+    CornerRadius: usize,
+    SetCornerRadius: usize,
+    Padding: usize,
+    pub SetPadding:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Thickness) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IImplicitAnimationCollection,
@@ -2237,6 +2290,16 @@ pub struct IScalarTransitionFactory_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    IShadow,
+    IShadow_Vtbl,
+    0xcc12fd6a_50aa_5eb3_9a0e_b938b454c439,
+    b"Microsoft.UI.Xaml.Media.IShadow"
+);
+#[repr(C)]
+pub struct IShadow_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
     IShape,
     IShape_Vtbl,
     0x9941aad3_6af2_5ba2_9085_8506d5f2485e,
@@ -2336,6 +2399,32 @@ pub struct IStyle_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
+    IThemeShadow,
+    IThemeShadow_Vtbl,
+    0xc264208a_d1f4_58ae_8a88_fc59148bee69,
+    b"Microsoft.UI.Xaml.Media.IThemeShadow"
+);
+#[repr(C)]
+pub struct IThemeShadow_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IThemeShadowFactory,
+    IThemeShadowFactory_Vtbl,
+    0x704a9c96_76a0_569e_8ceb_34e92a23fe11,
+    b"Microsoft.UI.Xaml.Media.IThemeShadowFactory"
+);
+#[repr(C)]
+pub struct IThemeShadowFactory_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub CreateInstance: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     ITransform3D,
     ITransform3D_Vtbl,
     0xafea4941_2e49_533c_9f8f_2c126ef9893a,
@@ -2376,7 +2465,8 @@ pub struct IUIElement_Vtbl {
     pub SetIsHitTestVisible:
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
     Visibility: usize,
-    SetVisibility: usize,
+    pub SetVisibility:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Visibility) -> windows_core::HRESULT,
     RenderSize: usize,
     UseLayoutRounding: usize,
     SetUseLayoutRounding: usize,
@@ -2486,7 +2576,10 @@ pub struct IUIElement_Vtbl {
     XamlRoot: usize,
     SetXamlRoot: usize,
     Shadow: usize,
-    SetShadow: usize,
+    pub SetShadow: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     RasterizationScale: usize,
     SetRasterizationScale: usize,
     FocusState: usize,
@@ -4070,6 +4163,25 @@ unsafe impl Send for ScalarTransition {}
 unsafe impl Sync for ScalarTransition {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Shadow(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(Shadow, windows_core::IUnknown, windows_core::IInspectable);
+windows_core::imp::required_hierarchy!(Shadow, DependencyObject);
+impl windows_core::RuntimeType for Shadow {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IShadow>();
+}
+unsafe impl windows_core::Interface for Shadow {
+    type Vtable = <IShadow as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IShadow as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for Shadow {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.Shadow";
+}
+unsafe impl Send for Shadow {}
+unsafe impl Sync for Shadow {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Shape(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(Shape, windows_core::IUnknown, windows_core::IInspectable);
 windows_core::imp::required_hierarchy!(Shape, FrameworkElement, UIElement, DependencyObject);
@@ -4430,6 +4542,86 @@ impl windows_core::RuntimeName for Style {
 }
 unsafe impl Send for Style {}
 unsafe impl Sync for Style {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ThemeShadow(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ThemeShadow,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(ThemeShadow, Shadow, DependencyObject);
+impl ThemeShadow {
+    pub fn new() -> windows_core::Result<Self> {
+        Self::IThemeShadowFactory(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::ptr::null_mut(),
+                &mut None::<windows_core::IInspectable> as *mut _ as _,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub fn compose<T>(compose: T) -> windows_core::Result<Self>
+    where
+        T: windows_core::Compose,
+    {
+        Self::IThemeShadowFactory(|this| unsafe {
+            let (derived__, base__) = windows_core::Compose::compose(compose);
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateInstance)(
+                windows_core::Interface::as_raw(this),
+                core::mem::transmute_copy(&derived__),
+                base__ as *mut _ as _,
+                &mut result__,
+            )
+            .ok()?;
+            let _ = &derived__;
+            windows_core::imp::from_abi(result__)
+        })
+    }
+    fn IThemeShadowFactory<R, F: FnOnce(&IThemeShadowFactory) -> windows_core::Result<R>>(
+        callback: F,
+    ) -> windows_core::Result<R> {
+        static SHARED: windows_core::imp::FactoryCache<ThemeShadow, IThemeShadowFactory> =
+            windows_core::imp::FactoryCache::new();
+        SHARED.call(callback)
+    }
+}
+impl windows_core::RuntimeType for ThemeShadow {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IThemeShadow>();
+}
+unsafe impl windows_core::Interface for ThemeShadow {
+    type Vtable = <IThemeShadow as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IThemeShadow as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for ThemeShadow {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Media.ThemeShadow";
+}
+unsafe impl Send for ThemeShadow {}
+unsafe impl Sync for ThemeShadow {}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Thickness {
+    pub Left: f64,
+    pub Top: f64,
+    pub Right: f64,
+    pub Bottom: f64,
+}
+impl windows_core::imp::TypeKind for Thickness {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for Thickness {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"struct(Microsoft.UI.Xaml.Thickness;f8;f8;f8;f8)",
+    );
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Xaml.Thickness");
+}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct TimeSpan {
@@ -4532,6 +4724,15 @@ impl UIElement {
     pub fn SetIsHitTestVisible(&self, value: bool) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetIsHitTestVisible)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetVisibility(&self, value: Visibility) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetVisibility)(
                 windows_core::Interface::as_raw(self),
                 value,
             )
@@ -4657,6 +4858,18 @@ impl UIElement {
                 &mut result__,
             )
             .map(|| result__)
+        }
+    }
+    pub fn SetShadow<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<Shadow>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetShadow)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
         }
     }
     pub fn SetUseSystemFocusVisuals(&self, value: bool) -> windows_core::Result<()> {
@@ -5446,6 +5659,22 @@ impl core::ops::Not for VirtualKeyModifiers {
     fn not(self) -> Self {
         Self(self.0.not())
     }
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Visibility(pub i32);
+impl Visibility {
+    pub const Visible: Self = Self(0);
+    pub const Collapsed: Self = Self(1);
+}
+impl windows_core::imp::TypeKind for Visibility {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for Visibility {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"enum(Microsoft.UI.Xaml.Visibility;i4)");
+    const NAME: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Xaml.Visibility");
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]

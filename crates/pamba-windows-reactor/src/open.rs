@@ -60,17 +60,27 @@ impl fmt::Debug for ElementKind {
 ///
 /// A view carries at most one setting of each type. The engine applies a setting when its element
 /// is made, and again whenever a drawing gives a setting of that type that is not equal to the one
-/// before. What `apply` returns is kept with the element and handed to the next `apply`; it is
-/// dropped when a drawing no longer gives the setting or the element goes, so whatever must be
-/// undone or released is undone by its `Drop`.
+/// before. What `apply` returns is kept with the element; it is dropped when a drawing no longer
+/// gives the setting or the element goes, so whatever must be undone or released is undone by its
+/// `Drop`.
+///
+/// Where a setting changes, what the one before it kept is dropped first and the new one is
+/// applied to an element that holds nothing of it. So a `Drop` that undoes a writing can never
+/// undo the writing that follows it. A setting that would sooner carry something over, such as a
+/// handler it would otherwise register again, says so in [`change`](Self::change).
 pub trait Setting: PartialEq + 'static {
     /// What the setting keeps with the element while it holds.
     type Held: 'static;
 
-    /// Applies the setting to `element`, with what the setting before it kept, where there was one.
-    /// Where the drop of `held` undoes what it stands for, drop it or keep it before writing: a drop
-    /// at the end of this call would undo the new writing.
-    fn apply(&self, element: &IInspectable, held: Option<Self::Held>) -> Self::Held;
+    /// Applies the setting to `element`, which holds nothing of a setting of this type.
+    fn apply(&self, element: &IInspectable) -> Self::Held;
+
+    /// Applies the setting to `element` in place of one of its type, which kept `held`. Unless a
+    /// setting says otherwise, `held` is dropped and the setting applied anew.
+    fn change(&self, element: &IInspectable, held: Self::Held) -> Self::Held {
+        drop(held);
+        self.apply(element)
+    }
 }
 
 /// A setting whose type the engine does not name.
@@ -95,10 +105,11 @@ impl<S: Setting> Erased for S {
     }
 
     fn apply(&self, element: &IInspectable, held: Option<Box<dyn Any>>) -> Box<dyn Any> {
-        let held = held
-            .and_then(|held| held.downcast::<S::Held>().ok())
-            .map(|held| *held);
-        Box::new(Setting::apply(self, element, held))
+        // What a setting of another type kept, which cannot be, is dropped as any other is.
+        match held.map(|held| held.downcast::<S::Held>()) {
+            Some(Ok(held)) => Box::new(Setting::change(self, element, *held)),
+            Some(Err(_)) | None => Box::new(Setting::apply(self, element)),
+        }
     }
 }
 

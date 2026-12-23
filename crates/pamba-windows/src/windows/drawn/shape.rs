@@ -245,7 +245,7 @@ fn geometry(path: &Path) -> Result<bindings::Geometry> {
 impl Setting for Drawn {
     type Held = ();
 
-    fn apply(&self, native: &IInspectable, _held: Option<()>) {
+    fn apply(&self, native: &IInspectable) {
         // A write Windows refuses leaves the shape as it stood.
         if let Err(refused) = self.write(native) {
             crate::windows::told::refused("a shape", &refused);
