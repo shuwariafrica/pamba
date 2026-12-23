@@ -28,6 +28,13 @@ enum Tab {
     Visits,
 }
 
+/// The two panes of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pane {
+    List,
+    Detail,
+}
+
 /// What the program calls the views it sends the keyboard to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Place {
@@ -43,6 +50,8 @@ struct Desk {
     find: String,
     /// Whether she has been asked if the client shown is to be deleted.
     deleting: bool,
+    /// The pane the keyboard is in, where it is in either.
+    works: Option<Pane>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +61,8 @@ enum Message {
     Tab(Tab),
     Find,
     Sought(String),
+    /// The keyboard came into a pane.
+    Works(Pane),
     Born(Option<Date>),
     Visits(Option<f64>),
     Regular(bool),
@@ -96,6 +107,7 @@ impl Desk {
             tab: Tab::Details,
             find: String::new(),
             deleting: false,
+            works: None,
         }
     }
 
@@ -124,6 +136,7 @@ impl Program for Desk {
             Message::Tab(tab) => self.tab = tab,
             Message::Find => return vec![focus(Place::Find)],
             Message::Sought(find) => self.find = find,
+            Message::Works(pane) => self.works = Some(pane),
             Message::Born(born) => self.change(|client| client.born = born),
             Message::Visits(visits) => {
                 self.change(|client| client.visits = visits.unwrap_or(0.0));
@@ -190,6 +203,8 @@ fn shown(desk: &Desk) -> View<Message> {
     ))
     .spacing(12.0)
     .padding(20.0)
+    .on_focus_in(Message::Works(Pane::Detail))
+    .name("Details")
     .into()
 }
 
@@ -206,6 +221,7 @@ fn view(desk: &Desk) -> Window<Message> {
         text(clients.get(at).map_or("", |client| client.name.as_str())).into()
     })
     .on_press(Message::Show)
+    .on_focus_in(Message::Works(Pane::List))
     .name("Clients");
     let asked = desk.clients.get(desk.shown).filter(|_| desk.deleting);
     Window::new(
@@ -304,6 +320,17 @@ mod tests {
         assert!(baraka.regular);
         desk.choose("Parts", "Visits")?;
         assert!(desk.says("365 visits this year"));
+        Ok(())
+    }
+
+    #[test]
+    fn the_program_is_told_which_pane_the_keyboard_came_into() -> Result<(), Missed> {
+        let mut desk = desk().test();
+        assert_eq!(desk.program().works, None);
+        desk.focus_in("Details")?;
+        assert_eq!(desk.program().works, Some(super::Pane::Detail));
+        desk.focus_in("Clients")?;
+        assert_eq!(desk.program().works, Some(super::Pane::List));
         Ok(())
     }
 
