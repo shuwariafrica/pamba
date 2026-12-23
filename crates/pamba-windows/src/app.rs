@@ -3,8 +3,9 @@
 use std::error::Error;
 use std::fmt;
 
-use pamba::{Performer, Program};
+use pamba::{PerformWith, Performer, Program, Sender};
 
+use crate::request::ByWindow;
 use crate::window::Window;
 
 /// Why a program's window did not open, or why it ended.
@@ -36,16 +37,20 @@ impl fmt::Display for Fault {
 
 impl Error for Fault {}
 
-/// A program about to be run: its rules, what performs its effects, and how it is drawn. Made by
-/// [`app`].
-#[must_use = "a program runs only once `run` is called"]
-pub struct App<P: Program, W, V> {
+/// A program as it is run and as it is tested: its rules, what performs its effects, and how its
+/// window is drawn. Made by [`app`], and then either [run](Self::run) in its window or
+/// [tested](Self::test) with none.
+#[must_use = "a program runs only once `run` is called, and is tested only by `test`"]
+pub struct App<P: Program, W = ByWindow> {
     program: P,
     performer: W,
-    effects: Vec<P::Effect>,
-    view: V,
+    begin: Vec<P::Effect>,
+    view: Draws<P>,
     log: Option<Log>,
 }
+
+/// What draws a program's window.
+type Draws<P> = Box<dyn Fn(&P) -> Window<<P as Program>::Message>>;
 
 /// What is told each thing the window found.
 pub(crate) type Log = std::rc::Rc<dyn Fn(&str)>;
@@ -53,52 +58,144 @@ pub(crate) type Log = std::rc::Rc<dyn Fn(&str)>;
 /// `program`, to be drawn by `view`, which is called after every step with the program as that
 /// step left it.
 ///
-/// A program that asks for effects is given what performs them before it is run:
+/// A program whose effects are what it asks of its window, or that has none, needs nothing more:
+/// the window performs a [`Request`](crate::Request) by itself. A program with effects of its
+/// own is given what performs them, as a function with [`perform`](App::perform) or as a
+/// [`Performer`] with [`performer`](App::performer):
 ///
 /// ```no_run
-/// # use pamba_windows::{Fault, Performer, Program, Running, Sender, Window, app};
-/// # struct Notes;
-/// # enum Effect { Load }
-/// # impl Program for Notes {
-/// #     type Message = ();
-/// #     type Effect = Effect;
-/// #     type Subscription = !;
-/// #     fn update(&mut self, _: ()) -> Vec<Effect> { Vec::new() }
-/// # }
-/// # struct Disk;
-/// # impl Performer<Notes> for Disk {
-/// #     fn perform(&mut self, _: Effect, _: &Sender<()>) {}
-/// #     fn subscribe(&mut self, never: &!, _: Sender<()>) -> Running { *never }
-/// # }
-/// # fn view(_: &Notes) -> Window<()> { Window::new("Notes", "") }
+/// use pamba_windows::{Fault, Program, Request, Window, app};
+///
+/// #[derive(Default)]
+/// struct Notes {
+///     held: Vec<String>,
+/// }
+///
+/// enum Message {
+///     Loaded(Vec<String>),
+/// }
+///
+/// enum Effect {
+///     Load,
+///     Window(Request),
+/// }
+///
+/// impl Program for Notes {
+///     type Message = Message;
+///     type Effect = Effect;
+///     type Subscription = !;
+///
+///     fn update(&mut self, message: Message) -> Vec<Effect> {
+///         match message {
+///             Message::Loaded(held) => self.held = held,
+///         }
+///         Vec::new()
+///     }
+/// }
+///
+/// fn view(notes: &Notes) -> Window<Message> {
+///     Window::new("Notes", notes.held.join(", "))
+/// }
+///
 /// fn main() -> Result<(), Fault> {
-///     app(Notes, view).performer(Disk).effects(vec![Effect::Load]).run()
+///     app(Notes::default(), view)
+///         .perform(|effect, messages| match effect {
+///             // Read off the window's thread, and sent back as a message.
+///             Effect::Load => messages.spawn(|| Message::Loaded(Vec::new())),
+///             Effect::Window(request) => request.perform(),
+///         })
+///         .begin_with(vec![Effect::Load])
+///         .run()
 /// }
 /// ```
-pub fn app<P, V>(program: P, view: V) -> App<P, (), V>
-where
-    P: Program,
-    V: Fn(&P) -> Window<P::Message>,
-{
+///
+/// The same description is what a case tests: a program writes one function that returns its
+/// `App`, which `main` runs and each case [tests](App::test), so what is tested is what ships.
+///
+/// ```
+/// use pamba_windows::view::{button, column, text};
+/// use pamba_windows::{App, Program, Window, app};
+///
+/// #[derive(Default)]
+/// struct Counter {
+///     count: u32,
+/// }
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Add,
+/// }
+///
+/// impl Program for Counter {
+///     type Message = Message;
+///     type Effect = !;
+///     type Subscription = !;
+///
+///     fn update(&mut self, message: Message) -> Vec<!> {
+///         match message {
+///             Message::Add => self.count += 1,
+///         }
+///         Vec::new()
+///     }
+/// }
+///
+/// fn counter() -> App<Counter> {
+///     app(Counter::default(), |counter| {
+///         Window::new(
+///             "Counter",
+///             column((
+///                 text(format!("Pressed {} times", counter.count)),
+///                 button("Press").on_press(Message::Add),
+///             )),
+///         )
+///     })
+/// }
+///
+/// // In `main`: `counter().run()`. In a case:
+/// let mut tested = counter().test();
+/// tested.press("Press")?;
+/// assert!(tested.says("Pressed 1 times"));
+/// # Ok::<(), pamba_windows::test::Missed>(())
+/// ```
+pub fn app<P: Program>(program: P, view: impl Fn(&P) -> Window<P::Message> + 'static) -> App<P> {
     App {
         program,
-        performer: (),
-        effects: Vec::new(),
-        view,
+        performer: ByWindow,
+        begin: Vec::new(),
+        view: Box::new(view),
         log: None,
     }
 }
 
-impl<P: Program, W, V> App<P, W, V> {
-    /// What carries out the program's effects and runs its subscriptions.
-    pub fn performer<N>(self, performer: N) -> App<P, N, V> {
+impl<P: Program, W> App<P, W> {
+    /// What carries out the program's effects, as a function: it is called on the window's
+    /// thread with each effect and the sender that whatever comes of it goes back through, so it
+    /// may not wait. Work that waits is moved off the thread with
+    /// [`Sender::spawn`](crate::Sender::spawn). For a program that subscribes to nothing.
+    pub fn perform<F>(self, perform: F) -> App<P, PerformWith<F>>
+    where
+        P: Program<Subscription = !>,
+        F: FnMut(P::Effect, &Sender<P::Message>),
+    {
+        self.performer(PerformWith(perform))
+    }
+
+    /// What carries out the program's effects and runs its subscriptions: a [`Performer`] of the
+    /// program's own, which holds whatever its work needs, such as a connection or a store.
+    pub fn performer<N>(self, performer: N) -> App<P, N> {
         App {
             program: self.program,
             performer,
-            effects: self.effects,
+            begin: self.begin,
             view: self.view,
             log: self.log,
         }
+    }
+
+    /// The effects the program's making asked for, performed as it starts.
+    pub fn begin_with(mut self, effects: Vec<P::Effect>) -> Self {
+        self.begin = effects;
+        self
     }
 
     /// Has `line` called with one line of words for each thing the window finds wrong as it
@@ -114,20 +211,13 @@ impl<P: Program, W, V> App<P, W, V> {
         self.log = Some(std::rc::Rc::new(line));
         self
     }
-
-    /// The effects the program's making asked for, performed as it starts.
-    pub fn effects(mut self, effects: Vec<P::Effect>) -> Self {
-        self.effects = effects;
-        self
-    }
 }
 
-impl<P, W, V> App<P, W, V>
+impl<P, W> App<P, W>
 where
     P: Program + 'static,
     P::Message: Send + 'static,
     W: Performer<P> + 'static,
-    V: Fn(&P) -> Window<P::Message> + 'static,
 {
     /// Opens the program's window and runs it until the window is closed.
     ///
@@ -140,7 +230,7 @@ where
         {
             crate::windows::run::run(
                 self.program,
-                self.effects,
+                self.begin,
                 self.performer,
                 self.view,
                 self.log,
@@ -151,7 +241,7 @@ where
             let Self {
                 program: _,
                 performer: _,
-                effects: _,
+                begin: _,
                 view: _,
                 log: _,
             } = self;
@@ -160,8 +250,23 @@ where
     }
 }
 
-/// Opens the window of a program that asks for no effect and subscribes to nothing, and runs it
-/// until the window is closed.
+impl<P, W> App<P, W>
+where
+    P: Program + 'static,
+    P::Message: 'static,
+    W: Performer<P>,
+{
+    /// The program begun with no window, to be used as a hand uses it: see
+    /// [`Tester`](crate::test::Tester). It runs on every system the program builds on, with the
+    /// performer the program is run with. Work that performer spawns runs on the calling thread.
+    pub fn test(self) -> crate::test::Tester<P, W> {
+        crate::test::Tester::begun(self.program, self.begin, self.performer, self.view)
+    }
+}
+
+/// Opens the window of a program whose effects the window performs by itself, and runs it until
+/// the window is closed: a program that asks for no effect, or only for what it asks of its
+/// window as a [`Request`](crate::Request). It is [`app`] run as it stands.
 ///
 /// ```no_run
 /// use pamba_windows::view::{button, column, text};
@@ -208,12 +313,11 @@ where
 /// # Errors
 ///
 /// As [`App::run`].
-pub fn run<P, V>(program: P, view: V) -> Result<(), Fault>
+pub fn run<P>(program: P, view: impl Fn(&P) -> Window<P::Message> + 'static) -> Result<(), Fault>
 where
     P: Program + 'static,
     P::Message: Send + 'static,
-    (): Performer<P>,
-    V: Fn(&P) -> Window<P::Message> + 'static,
+    ByWindow: Performer<P>,
 {
     app(program, view).run()
 }

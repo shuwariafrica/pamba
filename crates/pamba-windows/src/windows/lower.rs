@@ -195,7 +195,13 @@ struct Stood {
 
 /// What every view takes, written to the element `engine` declares.
 /// `lift` is how far its kind stands it above what is beneath it.
-fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood, lift: f64) -> Engine {
+fn common<M: 'static>(
+    engine: Engine,
+    attrs: Option<&AttrSet<M>>,
+    stood: Stood,
+    lift: f64,
+    lowering: &Lowering<M>,
+) -> Engine {
     let none = AttrSet::default();
     let said = attrs.unwrap_or(&none);
     let wants = said.align_x.or(stood.across);
@@ -249,6 +255,29 @@ fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood, lift: f64
     let engine = match said.perspective {
         Some(eye) => engine.setting(Perspective { eye }),
         None => engine,
+    };
+    let engine = match &said.drag {
+        Some(drag) => {
+            let (drag, did) = (Rc::clone(drag), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::dragged::Dragged(Rc::new(move |moved| {
+                did(drag(moved));
+            })))
+        }
+        None => engine,
+    };
+    let engine = if said.keys.is_empty() {
+        engine
+    } else {
+        let answers: Vec<(crate::view::Shortcut, Rc<dyn Fn()>)> = said
+            .keys
+            .iter()
+            .map(|(shortcut, sends)| {
+                let (sends, pressed) = (Rc::clone(sends), Rc::clone(&lowering.pressed));
+                let answer: Rc<dyn Fn()> = Rc::new(move || pressed(sends()));
+                (*shortcut, answer)
+            })
+            .collect();
+        engine.setting(crate::windows::struck::Struck(answers.into()))
     };
     let engine = match capped {
         Some((most, false)) => Grid::new()
@@ -456,6 +485,12 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             let drawn = picture(crate::windows::pictures::still(shown.bytes, &*words));
             placed(id, drawn.common(|element| element.automation_name(words)))
         }
+        Kind::Badge(count) => placed(
+            id,
+            windows_reactor::InfoBadge::new()
+                .value(i32::try_from(count).unwrap_or(i32::MAX))
+                .into(),
+        ),
         Kind::Divider => {
             let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
             // Down a row, across anything else.
@@ -549,7 +584,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         Some(menu) => made.menu(menu_of(menu, lowering)),
         None => made,
     };
-    common(made, said, stood, lift)
+    common(made, said, stood, lift, lowering)
 }
 
 /// `drawn` as something a screen reader calls by the name it is given.
@@ -725,8 +760,8 @@ fn choice_of<M: 'static>(
         Callback::new(move |at: Option<usize>| {
             // Windows tells of no option chosen as its list is given anew: that is no choice of
             // hers.
-            if let Some(at) = at {
-                did(choose(at));
+            if let Some(message) = at.and_then(|at| choose(at)) {
+                did(message);
             }
         })
     });
@@ -1289,61 +1324,16 @@ fn text_field<M: 'static>(
             );
         });
     }
-    let changed = field.change.map(|change| {
-        let did = Rc::clone(&lowering.did);
-        Callback::new(move |text: Rc<str>| did(change(text.to_string())))
-    });
-    let label = field.label.as_deref();
-    let wrong = field.error.as_deref();
-    let made: Engine = if field.secret {
-        let mut control = PasswordBox::new().password(&*field.value);
-        if let Some(label) = label {
-            control = control.header(label);
-        }
-        if let Some(words) = &field.placeholder {
-            control = control.placeholder_text(words);
-        }
-        if let Some(name) = &called.name {
-            control = control.automation_name(name);
-        }
-        if let Some(more) = &called.more {
-            control = control.automation_help_text(more);
-        }
-        if let Some(changed) = changed {
-            control = control.on_password_changed(changed);
-        }
-        match id {
-            Some(id) => known(id, control),
-            None => control.into(),
-        }
+    let wrong = field.error.clone();
+    // A field that offers hears her Enter from Windows' own box, with the text as it then stands.
+    let offering = field.offers.is_some() && !field.secret;
+    let by_key = submit.clone().filter(|_| !offering);
+    let made = if offering {
+        offering_box(field, called, id, submit, lowering)
+    } else if field.secret {
+        secret_box(field, called, id, lowering)
     } else {
-        let mut control = TextBox::new()
-            .text(&*field.value)
-            .is_read_only(field.read_only);
-        if field.lines {
-            control = control
-                .accepts_return(true)
-                .text_wrapping(TextWrapping::Wrap);
-        }
-        if let Some(label) = label {
-            control = control.header(label);
-        }
-        if let Some(words) = &field.placeholder {
-            control = control.placeholder_text(words);
-        }
-        if let Some(name) = &called.name {
-            control = control.automation_name(name);
-        }
-        if let Some(more) = &called.more {
-            control = control.automation_help_text(more);
-        }
-        if let Some(changed) = changed {
-            control = control.on_text_changed(changed);
-        }
-        match id {
-            Some(id) => known(id, control),
-            None => control.into(),
-        }
+        text_box(field, called, id, lowering)
     };
     // Enter in a field of one line is the field's own press. The field stands in the same two
     // elements whether or not it has a press or anything wrong, so that neither appearing takes
@@ -1352,7 +1342,7 @@ fn text_field<M: 'static>(
     let made = Border::new()
         .on_key_down(RoutedCallback::new(move |key: KeyEventInfo| {
             let taken = key.key == VirtualKey::ENTER && !key.status.was_down;
-            match (&submit, taken) {
+            match (&by_key, taken) {
                 (Some(submit), true) => {
                     pressed(submit());
                     true
@@ -1362,12 +1352,149 @@ fn text_field<M: 'static>(
         }))
         .content(made);
     let mut parts = vec![KeyedView::new("field", made)];
-    parts.extend(wrong.map(wrong_beneath));
+    parts.extend(wrong.as_deref().map(wrong_beneath));
     Grid::new()
         .rows([GridLength::Auto, GridLength::Auto])
         .row_spacing(4.0)
         .keyed_children(parts)
         .into()
+}
+
+/// What tells the program each change of a field's text.
+fn told_changes<M: 'static>(
+    change: Option<crate::view::SendsOf<String, M>>,
+    lowering: &Lowering<M>,
+) -> Option<Callback<Rc<str>>> {
+    change.map(|change| {
+        let did = Rc::clone(&lowering.did);
+        Callback::new(move |text: Rc<str>| did(change(text.to_string())))
+    })
+}
+
+/// A field whose text is hidden: Windows' own box for a password.
+fn secret_box<M: 'static>(
+    field: crate::view::control::TextFieldSpec<M>,
+    called: &Called,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let mut control = PasswordBox::new().password(&*field.value);
+    if let Some(label) = field.label.as_deref() {
+        control = control.header(label);
+    }
+    if let Some(words) = &field.placeholder {
+        control = control.placeholder_text(words);
+    }
+    if let Some(name) = &called.name {
+        control = control.automation_name(name);
+    }
+    if let Some(more) = &called.more {
+        control = control.automation_help_text(more);
+    }
+    if let Some(changed) = told_changes(field.change, lowering) {
+        control = control.on_password_changed(changed);
+    }
+    match id {
+        Some(id) => known(id, control),
+        None => control.into(),
+    }
+}
+
+/// A field of one line or of several: Windows' own text box.
+fn text_box<M: 'static>(
+    field: crate::view::control::TextFieldSpec<M>,
+    called: &Called,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let mut control = TextBox::new()
+        .text(&*field.value)
+        .is_read_only(field.read_only);
+    if field.lines {
+        control = control
+            .accepts_return(true)
+            .text_wrapping(TextWrapping::Wrap);
+    }
+    if let Some(label) = field.label.as_deref() {
+        control = control.header(label);
+    }
+    if let Some(words) = &field.placeholder {
+        control = control.placeholder_text(words);
+    }
+    if let Some(name) = &called.name {
+        control = control.automation_name(name);
+    }
+    if let Some(more) = &called.more {
+        control = control.automation_help_text(more);
+    }
+    if let Some(changed) = told_changes(field.change, lowering) {
+        control = control.on_text_changed(changed);
+    }
+    match id {
+        Some(id) => known(id, control),
+        None => control.into(),
+    }
+}
+
+/// A field that offers what she may mean: Windows' own box that suggests, told which offer she
+/// takes and what she submits by [`offers`](crate::windows::offers).
+fn offering_box<M: 'static>(
+    field: crate::view::control::TextFieldSpec<M>,
+    called: &Called,
+    id: Option<crate::view::Id>,
+    submit: Option<crate::view::Sends<M>>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let offers = field.offers.unwrap_or_else(|| Rc::from(Vec::new()));
+    let mut control = windows_reactor::AutoSuggestBox::new()
+        .text(&*field.value)
+        .items_source(offers.iter().map(|words| Rc::<str>::from(&**words)));
+    if let Some(label) = field.label.as_deref() {
+        control = control.header(label);
+    }
+    if let Some(words) = &field.placeholder {
+        control = control.placeholder_text(words);
+    }
+    if let Some(name) = &called.name {
+        control = control.automation_name(name);
+    }
+    if let Some(more) = &called.more {
+        control = control.automation_help_text(more);
+    }
+    if let Some(changed) = told_changes(field.change.clone(), lowering) {
+        control = control.on_text_changed(changed);
+    }
+    let took = field.pick.map(|pick| -> Rc<dyn Fn(usize)> {
+        let pressed = Rc::clone(&lowering.pressed);
+        Rc::new(move |at| {
+            if let Some(message) = pick(at) {
+                pressed(message);
+            }
+        })
+    });
+    // What she typed before her Enter reaches the program before the Enter does.
+    let (did, pressed, change) = (
+        Rc::clone(&lowering.did),
+        Rc::clone(&lowering.pressed),
+        field.change,
+    );
+    let submitted: Rc<dyn Fn(String)> = Rc::new(move |text| {
+        if let Some(change) = &change {
+            did(change(text));
+        }
+        if let Some(submit) = &submit {
+            pressed(submit());
+        }
+    });
+    let made = match id {
+        Some(id) => known(id, control),
+        None => control.into(),
+    };
+    made.setting(crate::windows::offers::Offering {
+        offers,
+        took,
+        submitted: Some(submitted),
+    })
 }
 
 /// What is wrong in a field, as it stands beneath the field: in Windows' colour for what is

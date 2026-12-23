@@ -37,6 +37,8 @@ struct Clients {
     /// with them when the rows are ordered or narrowed.
     chosen: HashSet<u32>,
     said: String,
+    /// What she has typed in the box that goes to somebody.
+    go: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +47,10 @@ enum Message {
     Order(By),
     Chose(Selection),
     Open(usize),
+    /// What she typed in the box that goes to somebody.
+    Sought(String),
+    /// She took an offer of that box: the client's place in `all`.
+    Go(u32),
 }
 
 impl Clients {
@@ -82,6 +88,7 @@ impl Clients {
             descending: false,
             chosen: HashSet::new(),
             said: String::new(),
+            go: String::new(),
         };
         clients.show();
         clients
@@ -161,8 +168,35 @@ impl Program for Clients {
                     self.said = format!("Opened {}", client.name);
                 }
             }
+            Message::Sought(go) => self.go = go,
+            Message::Go(at) => {
+                if let Some(client) = self.all.get(at as usize) {
+                    self.said = format!("Opened {}", client.name);
+                    self.go.clear();
+                }
+            }
         }
         Vec::new()
+    }
+}
+
+/// How many people the box that goes to somebody offers at once.
+const OFFERED: usize = 6;
+
+impl Clients {
+    /// The first few people whose names hold what she typed, each by its place in `all`.
+    fn offered(&self) -> Vec<(u32, String)> {
+        let sought = self.go.trim().to_lowercase();
+        if sought.is_empty() {
+            return Vec::new();
+        }
+        self.all
+            .iter()
+            .zip(0_u32..)
+            .filter(|(client, _)| client.found_by.contains(&sought))
+            .take(OFFERED)
+            .map(|(client, at)| (at, client.name.clone()))
+            .collect()
     }
 }
 
@@ -268,6 +302,17 @@ fn view(clients: &Clients) -> Window<Message> {
         .padding((16.0, 16.0, 16.0, 0.0)),
     )
     .size(640.0, 620.0)
+    // A box in the title bar that goes straight to somebody: it offers as she types, and she
+    // takes an offer by a press, or by the arrows and Enter.
+    .title_bar(
+        text_field(clients.go.as_str())
+            .placeholder("Go to somebody")
+            .name("Go to")
+            .on_change(Message::Sought)
+            .offers(clients.offered(), Message::Go)
+            .width(280.0),
+        View::empty(),
+    )
 }
 
 fn main() -> Result<(), Fault> {
@@ -323,6 +368,31 @@ mod tests {
         clients.press("Owed, ordered upwards")?;
         clients.select("Clients", [49])?;
         assert_eq!(clients.copied("Clients"), least);
+        Ok(())
+    }
+
+    #[test]
+    fn the_box_in_the_title_bar_offers_as_she_types_and_goes_to_whom_she_takes()
+    -> Result<(), Missed> {
+        let mut clients = Tester::new(Clients::new(5_000), view);
+        clients.type_into("Go to", "goma dir")?;
+        assert!(
+            clients.stands().contains("Goma Dirisha"),
+            "{}",
+            clients.stands()
+        );
+        let first = clients
+            .outline()
+            .find("Go to")
+            .and_then(|go| go.options.first().cloned())
+            .unwrap_or_default();
+        clients.choose("Go to", &first)?;
+        assert!(clients.says(&format!("Opened {first}")));
+        // The box is empty again, and offers nothing.
+        assert_eq!(
+            clients.outline().find("Go to").map(|go| go.options.len()),
+            Some(0)
+        );
         Ok(())
     }
 

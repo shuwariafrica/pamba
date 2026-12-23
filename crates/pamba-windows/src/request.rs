@@ -1,0 +1,206 @@
+//! What a program asks of its window, as values.
+
+use std::cell::RefCell;
+use std::fmt::Debug;
+use std::hash::Hash;
+
+use pamba::{Performer, Program, Running, Sender};
+
+use crate::view::Id;
+
+/// Something a program asks of its window, as a value `update` returns.
+///
+/// A program's rules name no window. What they ask of it is plain data: where the keyboard
+/// goes, what is brought into sight, what a screen reader is told, what is put on the
+/// clipboard. So a rule that asks one is tested by comparing what `update` returns.
+///
+/// A program whose only effects are requests writes `type Effect = Request;` and needs nothing
+/// to perform them. One with effects of its own holds a request in one of them, and what
+/// performs its effects carries that one out with [`perform`](Self::perform).
+///
+/// ```
+/// use pamba_windows::{Program, Request, focus};
+///
+/// #[derive(Debug, PartialEq, Eq, Hash)]
+/// enum Field {
+///     Amount,
+/// }
+///
+/// struct Till;
+///
+/// impl Program for Till {
+///     type Message = ();
+///     type Effect = Request;
+///     type Subscription = !;
+///
+///     // "Pay" opens the payment and sends the keyboard to its amount.
+///     fn update(&mut self, (): ()) -> Vec<Request> {
+///         vec![focus(Field::Amount)]
+///     }
+/// }
+///
+/// assert_eq!(Till.update(()), [focus(Field::Amount)]);
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+#[must_use = "a request does nothing until `update` returns it or a performer performs it"]
+pub enum Request {
+    /// The keyboard goes to the view the drawing calls this: see [`focus`].
+    Focus(Id),
+    /// The view the drawing calls this is brought into sight: see [`scroll_to`].
+    ScrollTo(Id),
+    /// A screen reader says these words: see [`announce`].
+    Announce(String),
+    /// These words are put on the clipboard: see [`copy`] and [`copy_private`].
+    Copy {
+        /// The words.
+        text: String,
+        /// Whether they are kept out of Windows' clipboard history and off her other devices.
+        private: bool,
+    },
+}
+
+thread_local! {
+    /// What is asked while a tester steps a program on this thread, in place of a window.
+    static HEARD: RefCell<Option<Vec<Request>>> = const { RefCell::new(None) };
+}
+
+/// Runs `step` with what it asks of the window kept and returned, and no window asked.
+pub(crate) fn hearing<T>(step: impl FnOnce() -> T) -> (T, Vec<Request>) {
+    let before = HEARD.replace(Some(Vec::new()));
+    let made = step();
+    let heard = HEARD.replace(before).unwrap_or_default();
+    (made, heard)
+}
+
+impl Request {
+    /// Carries the request out: what a performer of the program's own calls for the effect that
+    /// holds a request. Called while an effect is performed, on the window's thread.
+    ///
+    /// ```
+    /// use pamba_windows::{Request, Sender};
+    ///
+    /// enum Effect {
+    ///     Save(String),
+    ///     Window(Request),
+    /// }
+    ///
+    /// fn perform(effect: Effect, _messages: &Sender<()>) {
+    ///     match effect {
+    ///         Effect::Save(_text) => { /* written to disk */ }
+    ///         Effect::Window(request) => request.perform(),
+    ///     }
+    /// }
+    /// # let _ = perform;
+    /// ```
+    pub fn perform(self) {
+        let asked = HEARD.with_borrow_mut(|heard| match heard {
+            Some(heard) => {
+                heard.push(self);
+                None
+            }
+            None => Some(self),
+        });
+        #[cfg(windows)]
+        match asked {
+            Some(Self::Focus(id)) => {
+                let at = id.at();
+                crate::windows::named::ask_at(id, at);
+            }
+            Some(Self::ScrollTo(id)) => crate::windows::arrive::bring_into_view(id),
+            Some(Self::Announce(words)) => crate::windows::arrive::announce(&words),
+            Some(Self::Copy { text, private }) => crate::windows::run::copy(text, private),
+            None => {}
+        }
+        #[cfg(not(windows))]
+        drop(asked);
+    }
+}
+
+/// Asks the keyboard to the view the drawing calls `id`, with [`id`](crate::view::Element::id).
+///
+/// It is carried out once the drawing that follows the step stands, so the view may be one that
+/// only that drawing shows: the field of a form her press has just opened. The keyboard goes to
+/// the view itself where it takes the keyboard, and else to the first thing inside it that does.
+/// A field of one line then holds its text selected, so that what she types replaces it. What
+/// she types between her press and the keyboard's coming is kept and given to the field.
+///
+/// Where the drawing gives the id to nothing, the keyboard stays where it is, and the window's
+/// log says so.
+#[track_caller]
+pub fn focus(id: impl Hash + Eq + Debug + 'static) -> Request {
+    Request::Focus(Id::new(id))
+}
+
+/// Asks that the view the drawing calls `id` be brought into sight, by scrolling what holds it:
+/// what the program answered with, such as a refusal, where she may not be looking.
+#[track_caller]
+pub fn scroll_to(id: impl Hash + Eq + Debug + 'static) -> Request {
+    Request::ScrollTo(Id::new(id))
+}
+
+/// Has a screen reader say `words` now: what happened that she cannot see happen. A person who
+/// uses no screen reader is told nothing by this, so what it says also stands in the window.
+pub fn announce(words: impl Into<String>) -> Request {
+    Request::Announce(words.into())
+}
+
+/// Puts `text` on the clipboard as its whole content: what a menu's Copy does.
+pub fn copy(text: impl Into<String>) -> Request {
+    Request::Copy {
+        text: text.into(),
+        private: false,
+    }
+}
+
+/// Puts `text` on the clipboard and keeps it out of Windows' clipboard history and off her
+/// other devices: for what names a person or opens a door, such as a number or a code.
+pub fn copy_private(text: impl Into<String>) -> Request {
+    Request::Copy {
+        text: text.into(),
+        private: true,
+    }
+}
+
+/// An effect the window carries out by itself, with nothing of the program's to perform it: a
+/// [`Request`], or `!` for a program that asks for no effect.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is an effect of the program's own, which the window cannot perform by itself",
+    label = "nothing performs this program's effects",
+    note = "give `app(..)` what performs them, with `.perform(|effect, messages| ..)` or `.performer(..)`"
+)]
+pub trait WindowEffect {
+    /// Carries the effect out.
+    fn perform(self);
+}
+
+impl WindowEffect for ! {
+    fn perform(self) {
+        self
+    }
+}
+
+impl WindowEffect for Request {
+    fn perform(self) {
+        Self::perform(self);
+    }
+}
+
+/// What performs for a program whose only effects are those the window carries out by itself:
+/// what [`app`](crate::app) gives a program until it is given a performer of its own.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ByWindow;
+
+impl<P> Performer<P> for ByWindow
+where
+    P: Program<Subscription = !>,
+    P::Effect: WindowEffect,
+{
+    fn perform(&mut self, effect: P::Effect, _messages: &Sender<P::Message>) {
+        effect.perform();
+    }
+
+    fn subscribe(&mut self, subscription: &!, _messages: Sender<P::Message>) -> Running {
+        *subscription
+    }
+}

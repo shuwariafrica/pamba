@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use super::{Attrs, Sends, SendsOf, View, element};
+use super::{Attrs, Sends, SendsAt, SendsOf, View, element};
 
 /// How a button is drawn, which says how much it asks to be pressed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -121,6 +121,9 @@ pub(crate) struct TextFieldSpec<M> {
     pub(crate) lines: bool,
     pub(crate) secret: bool,
     pub(crate) read_only: bool,
+    /// What the field offers beneath itself as she types, where it offers anything.
+    pub(crate) offers: Option<Rc<[Box<str>]>>,
+    pub(crate) pick: Option<SendsAt<M>>,
 }
 
 element! {
@@ -167,6 +170,8 @@ pub fn text_field<M>(value: impl Into<Box<str>>) -> TextField<M> {
             lines: false,
             secret: false,
             read_only: false,
+            offers: None,
+            pick: None,
         },
     }
 }
@@ -207,6 +212,62 @@ impl<M> TextField<M> {
     /// appears and with the field. `None` where nothing is wrong.
     pub fn error<W: Into<Box<str>>>(mut self, wrong: Option<W>) -> Self {
         self.spec.error = wrong.map(Into::into);
+        self
+    }
+
+    /// What the field offers beneath itself as she types, as a box that finds does: each offer
+    /// is the program's own value with the words she reads for it, and she takes one by a
+    /// press, or by the arrows and Enter. The program is then sent what `message` makes of that
+    /// offer's value.
+    ///
+    /// The program reckons the offers from the text it was last sent and gives them at each
+    /// drawing; with none, nothing opens. A field that offers holds one line. Enter with the
+    /// arrows on no offer is the field's own, as [`on_submit`](Self::on_submit) says.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, text_field};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Sought(String),
+    ///     Open(u32),
+    /// }
+    ///
+    /// struct Client {
+    ///     number: u32,
+    ///     name: String,
+    /// }
+    ///
+    /// fn find(sought: &str, found: &[Client]) -> View<Message> {
+    ///     text_field(sought)
+    ///         .placeholder("Find somebody")
+    ///         .name("Find")
+    ///         .on_change(Message::Sought)
+    ///         .offers(
+    ///             found.iter().map(|client| (client.number, client.name.as_str())),
+    ///             Message::Open,
+    ///         )
+    ///         .into()
+    /// }
+    /// # let _ = find("", &[]);
+    /// ```
+    pub fn offers<T, W>(
+        mut self,
+        offers: impl IntoIterator<Item = (T, W)>,
+        message: impl Fn(T) -> M + 'static,
+    ) -> Self
+    where
+        T: Clone + 'static,
+        W: Into<Box<str>>,
+    {
+        let (values, words): (Vec<T>, Vec<Box<str>>) = offers
+            .into_iter()
+            .map(|(value, words)| (value, words.into()))
+            .unzip();
+        self.spec.offers = Some(words.into());
+        self.spec.pick = Some(Rc::new(move |at: usize| {
+            values.get(at).map(|value| message(value.clone()))
+        }));
         self
     }
 

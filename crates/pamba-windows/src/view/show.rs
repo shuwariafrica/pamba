@@ -391,3 +391,35 @@ pub fn picture<M>(bytes: std::sync::Arc<[u8]>, words: impl Into<Box<str>>) -> Pi
         },
     }
 }
+
+/// A count on a mark, as [`badge`] gives it.
+#[must_use = "a view is drawn only where it is given to a window or to another view"]
+pub struct Badge<M> {
+    attrs: Attrs<M>,
+    count: u32,
+}
+
+impl<M> super::Element<M> for Badge<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.attrs
+    }
+}
+
+impl<M> From<Badge<M>> for View<M> {
+    fn from(badge: Badge<M>) -> Self {
+        Self {
+            attrs: badge.attrs,
+            kind: Kind::Badge(badge.count),
+        }
+    }
+}
+
+/// How many things wait, as Windows' own small filled mark: stood at the corner of a sign with
+/// [`layers`](super::layers). It says a number and nothing of what is counted, so the thing it
+/// stands on is given a [name](super::Element::name) that says both.
+pub fn badge<M>(count: u32) -> Badge<M> {
+    Badge {
+        attrs: Attrs::default(),
+        count,
+    }
+}
