@@ -375,8 +375,12 @@ impl WinUiAdapter {
                     {
                         return Err(WinUiError::StillOwned(*object));
                     }
-                    // Pamba: XAML may still be raising an event at it.
-                    keep(|| self.ui_element(*object).ok()?.cast().ok());
+                    // Pamba: Windows still speaks of it for a while.
+                    if let Ok(element) = self.ui_element(*object)
+                        && let Ok(element) = element.cast()
+                    {
+                        keep(element);
+                    }
                     let handle = self
                         .handles
                         .remove(object)
