@@ -583,6 +583,7 @@ impl fmt::Display for Problem {
 /// ```
 pub struct Outline<M> {
     title: String,
+    language: Option<String>,
     /// The lengths said in the drawing that are none.
     wrong: Vec<crate::view::Wrong>,
     things: Vec<Thing<M>>,
@@ -614,15 +615,24 @@ impl<M> Outline<M> {
             behind_a_flyout(&mut things);
             things
         });
-        Self {
-            title: window.title.to_string(),
-            wrong,
-            things,
-            shortcuts: window
+        // While a flyout or a dialog stands it holds the keyboard, outside what the window's
+        // own keys are heard in: they answer again once it is put down.
+        let in_front = things.iter().any(|thing| thing.dismiss.is_some());
+        let shortcuts = if in_front {
+            Vec::new()
+        } else {
+            window
                 .shortcuts
                 .iter()
                 .map(|(shortcut, sends)| (*shortcut, Rc::clone(sends)))
-                .collect(),
+                .collect()
+        };
+        Self {
+            title: window.title.to_string(),
+            language: window.language.as_deref().map(str::to_owned),
+            wrong,
+            things,
+            shortcuts,
         }
     }
 
@@ -640,6 +650,7 @@ impl<M> Outline<M> {
         });
         Self {
             title: String::new(),
+            language: None,
             wrong,
             things,
             shortcuts: Vec::new(),
@@ -650,6 +661,12 @@ impl<M> Outline<M> {
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    /// The language the window says its words are in, by its tag, where it says one.
+    #[must_use]
+    pub fn language(&self) -> Option<&str> {
+        self.language.as_deref()
     }
 
     /// The keys the window answers wherever the keyboard stands in it.

@@ -2,8 +2,9 @@
 //! Orders arrive while she works elsewhere: Windows tells her of each under the program's name,
 //! with a press that opens that order, the taskbar counts them, and the program's icon stands
 //! beside the clock. Shutting the window hides it. Started again while it runs, the one that
-//! runs comes to the front. What she left, the order she was reading and where the window
-//! stood, is kept in a file and stands again at the next start.
+//! runs comes to the front. Its window opens where she left it, which a program Windows knows
+//! is given, and what she left in it, the order she was reading and the width of the list, the
+//! program keeps in a file and stands again at the next start.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -12,8 +13,8 @@ use std::time::Duration;
 
 use pamba_windows::view::{Element as _, Menu, TextStyle, View, button, column, each, split, text};
 use pamba_windows::{
-    App, Fault, Notification, Performer, Placement, Program, Request, Running, Sender, Tray,
-    Window, app, hide, quit, show, withdraw,
+    App, Fault, Notification, Performer, Program, Request, Running, Sender, Tray, Window, app,
+    folder, hide, quit, show, withdraw,
 };
 
 /// What is kept from one run to the next.
@@ -22,7 +23,6 @@ struct Left {
     /// The order she was reading, by its number.
     reading: Option<u32>,
     list_width: Option<f64>,
-    placement: Option<Placement>,
 }
 
 impl Left {
@@ -34,12 +34,6 @@ impl Left {
         }
         if let Some(width) = self.list_width {
             lines.push(format!("list {width}"));
-        }
-        if let Some(at) = self.placement {
-            lines.push(format!(
-                "window {} {} {} {} {}",
-                at.x, at.y, at.width, at.height, at.maximized
-            ));
         }
         lines.join("\n")
     }
@@ -53,20 +47,6 @@ impl Left {
             match words.next() {
                 Some("reading") => left.reading = words.next().and_then(|n| n.parse().ok()),
                 Some("list") => left.list_width = words.next().and_then(|n| n.parse().ok()),
-                Some("window") => {
-                    let mut number = || words.next().and_then(|n| n.parse::<i32>().ok());
-                    if let (Some(x), Some(y), Some(width), Some(height)) =
-                        (number(), number(), number(), number())
-                    {
-                        left.placement = Some(Placement {
-                            x,
-                            y,
-                            width,
-                            height,
-                            maximized: words.next() == Some("true"),
-                        });
-                    }
-                }
                 _ => {}
             }
         }
@@ -90,7 +70,6 @@ enum Message {
     Arrived(u32, String),
     Read(u32),
     ListWidth(f64),
-    Placed(Placement),
     Active(bool),
     /// She shut the window.
     Shut,
@@ -166,10 +145,6 @@ impl Program for Inbox {
                 self.left.list_width = Some(width);
                 vec![self.keep()]
             }
-            Message::Placed(at) => {
-                self.left.placement = Some(at);
-                vec![self.keep()]
-            }
             Message::Active(active) => {
                 self.active = active;
                 if active {
@@ -236,7 +211,7 @@ fn view(inbox: &Inbox) -> Window<Message> {
                 .into()
             },
         );
-    let mut window = Window::new(
+    Window::new(
         "Orders",
         split(orders, reading)
             .size(inbox.left.list_width.unwrap_or(260.0))
@@ -245,7 +220,6 @@ fn view(inbox: &Inbox) -> Window<Message> {
             .name("Width of the orders"),
     )
     .size(760.0, 480.0)
-    .on_placement(Message::Placed)
     .on_active(Message::Active)
     .on_close(Message::Shut)
     .on_notification(|carried| Message::Asked(carried.to_owned()))
@@ -263,11 +237,7 @@ fn view(inbox: &Inbox) -> Window<Message> {
                     .separator()
                     .item("Quit", Message::Quit),
             ),
-    );
-    if let Some(at) = inbox.left.placement {
-        window = window.placement(at);
-    }
-    window
+    )
 }
 
 /// Where what she left is kept, and what stands in for a kitchen's orders.
@@ -313,20 +283,19 @@ impl Performer<Inbox> for Shop {
     }
 }
 
-/// Where what she left is kept: a file among the program's own in her account.
+/// What Windows knows the program by.
+const ID: &str = "example.pamba.inbox";
+
+/// Where what she left is kept: a file in the program's own folder under her account.
 fn kept() -> Option<PathBuf> {
-    let folder = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)?
-        .join("PambaInbox");
-    std::fs::create_dir_all(&folder).ok()?;
-    Some(folder.join("left.txt"))
+    Some(folder(ID)?.join("left.txt"))
 }
 
 /// The program as it is run and as it is tested, taking up what was `left`.
 fn inbox(left: Left, shop: Shop) -> App<Inbox, Shop> {
     app(Inbox::new(left), view)
         .performer(shop)
-        .identity("example.pamba.inbox", "Orders")
+        .identity(ID, "Orders")
 }
 
 fn main() -> Result<(), Fault> {
@@ -346,7 +315,6 @@ fn main() -> Result<(), Fault> {
 mod tests {
     use std::time::Duration;
 
-    use pamba_windows::Placement;
     use pamba_windows::test::Missed;
 
     use super::{Left, Message, Shop, inbox};
@@ -407,18 +375,11 @@ mod tests {
         let left = Left {
             reading: Some(7),
             list_width: Some(312.0),
-            placement: Some(Placement {
-                x: -1200,
-                y: 40,
-                width: 900,
-                height: 600,
-                maximized: true,
-            }),
         };
         assert_eq!(Left::read(&left.written()), left);
         // A file half written, or of a later version, still opens.
         assert_eq!(
-            Left::read("reading 4\nwindow 1 2\ncolour blue\n"),
+            Left::read("reading 4\nlist\ncolour blue\n"),
             Left {
                 reading: Some(4),
                 ..Left::default()
@@ -431,7 +392,6 @@ mod tests {
         let left = Left {
             reading: Some(1),
             list_width: Some(300.0),
-            placement: None,
         };
         let mut inbox = inbox(left, shop()).test();
         // The order she was reading stands open, and the edge where she left it.

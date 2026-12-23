@@ -1936,9 +1936,11 @@ fn text_field<M: 'static>(
         .content(made);
     let mut parts = vec![KeyedView::new("field", made)];
     parts.extend(wrong.as_deref().map(wrong_beneath));
+    // The box takes whatever height the field is given beyond what it needs, so that a field
+    // of several lines is as high as the program says; what is wrong keeps its own.
     Grid::new()
-        .rows([GridLength::Auto, GridLength::Auto])
-        .row_spacing(4.0)
+        .rows([GridLength::STAR, GridLength::Auto])
+        .row_spacing(if wrong.is_some() { 4.0 } else { 0.0 })
         .keyed_children(parts)
         .into()
 }

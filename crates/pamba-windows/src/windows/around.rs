@@ -266,6 +266,18 @@ fn refused(what: &'static str, done: windows_core::Result<()>) {
     }
 }
 
+/// Plays one of Windows' own sounds, as she has set it.
+pub(crate) fn sound(sound: crate::Sound) {
+    // Windows' numbers for the three: its sound for a stop, for an exclamation, for an asterisk.
+    let which: u32 = match sound {
+        crate::Sound::Error => 0x10,
+        crate::Sound::Warning => 0x30,
+        crate::Sound::Information => 0x40,
+    };
+    // SAFETY: the call takes a number and plays a sound of Windows' own, or none.
+    let _ = unsafe { crate::windows::taskbar::bindings::MessageBeep(which) };
+}
+
 /// Takes back the notifications shown under `tag`, where the program has an identity.
 pub(crate) fn withdraw(tag: &str) {
     refused(

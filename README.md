@@ -127,7 +127,7 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | | |
 | --- | --- |
 | Words | `text`, with Windows' own steps of type |
-| What she presses | `button` (standard, accent, subtle, bare), `toggle_button`, `link`, `Menu`, a flyout |
+| What she presses | `button` (standard, accent, subtle, bare), `toggle_button`, `link`, `Menu` |
 | What she types | `text_field` (label, placeholder, what is wrong beneath it, what it offers), `secret_field`, `number_field`, `date_field` |
 | What she sets | `checkbox`, `switch`, `choice`, `picker`, `slider` |
 | What she reads at a glance | `progress`, `icon`, `badge`, `picture`, `notice`, `divider` |
@@ -139,7 +139,9 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | A document | `document`: shown as its author wrote it, able to do nothing, and printed |
 
 Any view can be taken hold of and moved (`on_drag`), or carried onto another (`carries`,
-`accepts`). Around the content, `Window` has a title bar of its own, keys, a dialog, a mark on
+`accepts`). Any view takes files and words from outside the program, dropped on it or pasted
+with the keyboard in it (`accepts_files`, `accepts_text`), and has a small panel stood beside it
+while the program's state says so (`flyout`). Around the content, `Window` has a title bar of its own, keys, a dialog, a mark on
 the taskbar, an icon beside the clock, and a place to stand again where she left it.
 
 What you draw yourself is pressed, reached by Tab and read aloud like anything else, because
@@ -179,6 +181,32 @@ the clock when its window is shut and tells her of something while she works els
 has an outcome is a call from what performs the program's effects, and the outcome comes back
 as a message: `print`, `open_file`, `save_file`.
 
+**Windows knows a program that says who it is**, and nothing has to be installed for that:
+
+```rust
+fn main() -> Result<(), Fault> {
+    app(Orders::default(), view)
+        .identity("africa.example.orders", "Orders")
+        .run()
+}
+```
+
+It then runs once: started again, the one that runs comes to the front and is told the words of
+the later start (`Window::on_launch`). A `Notification` is headed by its name and has buttons,
+and a press on one starts the program again if it has ended; what was pressed comes back as the
+words the program gave it (`Window::on_notification`). Its button on the taskbar lists the
+tasks the window gives (`Window::tasks`).
+
+**A program that speaks several languages** keeps its words as a trait with a type for each
+language, so the compiler holds every language to every word. `languages()` gives the languages
+she has set Windows to, `Window::language("sw")` says which one the window is drawn in, for a
+screen reader and for a language written from the right, and `collate` orders two words as her
+language does. `examples/till` speaks English and Kiswahili.
+
+**What each drawing cost** is told to `app(..).cost(..)`: how long the program's own drawing,
+the comparing and the writing to Windows took, and how many changes were written. A program
+logs the slow ones, so a window that is slow at a customer's says where.
+
 What a window meets as it runs and deals with (an id asked for that the drawing gave to no
 view, a value Windows refuses, keys that reached no field) is handed to the program as a
 `Trouble` through `app(..).log(..)`, in the words of what the program wrote and with the line
@@ -195,7 +223,8 @@ of its source where that is known. The window stands.
 
 The examples under `examples/` are whole programs: `counter` (a first window), `form`
 (questions that depend on her answers), `till` (the keyboard sent where the next thing goes),
-`receive` (a delivery counted in by a scanner, code after code),
+`receive` (a delivery counted in by a scanner, code after code), `draft` (files and words
+dropped or pasted from outside),
 `rows` (a hundred thousand rows found in, ordered, chosen and copied), `desk` (a working window
 whole: a list beside what it shows, tabs, a dialog), `board` (jobs carried from lane to lane),
 `day` (a day drawn as time), `drawn` (shapes, depth and movement), `floor` (a scene in depth with
