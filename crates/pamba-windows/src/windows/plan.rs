@@ -204,11 +204,7 @@ impl IFrameworkElementOverrides_Impl for Laying_Impl {
         }
         // A plan is a view onto what it holds: it takes the room it is given and asks for none.
         let given = |length: f32| if length.is_finite() { length } else { 0.0 };
-        crate::windows::times::note(
-            "plan measured",
-            began.elapsed(),
-            children.Size().map_or(0, |count| count as usize),
-        );
+        crate::windows::times::laid_out(began.elapsed());
         Ok(Size {
             width: given(available.width),
             height: given(available.height),
@@ -262,11 +258,7 @@ impl IFrameworkElementOverrides_Impl for Laying_Impl {
                 settle_soon(state);
             }
         }
-        crate::windows::times::note(
-            "plan arranged",
-            began.elapsed(),
-            children.Size().map_or(0, |count| count as usize),
-        );
+        crate::windows::times::laid_out(began.elapsed());
         Ok(*room)
     }
 

@@ -140,7 +140,7 @@ pub mod old {
 }
 
 pub use acts::Act;
-pub use app::{App, Fault, app, run};
+pub use app::{App, Cost, Fault, app, run};
 
 pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};
 pub use logic::{FileType, Open, Opened, Save, Unchosen, Unopened};
