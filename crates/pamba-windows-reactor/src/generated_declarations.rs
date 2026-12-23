@@ -6953,3 +6953,23 @@ impl From<Element> for View {
     }
 }
 
+/// What every element takes, said of a view that is already made: see [`View::common`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Common(Declaration);
+
+impl Common {
+    visual_methods!();
+}
+
+impl View {
+    /// The view with what `say` says of its element. A view that is no one element, as a
+    /// component's is, is given a border of its own to take it.
+    #[must_use]
+    pub fn common(self, say: impl FnOnce(Common) -> Common) -> Self {
+        let declaration = match self.0 {
+            DeclaredNode::Object(declaration) => declaration,
+            other => Border::new().content(Self(other)).0,
+        };
+        Self(DeclaredNode::Object(say(Common(declaration)).0))
+    }
+}

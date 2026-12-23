@@ -92,6 +92,43 @@ impl<M> Messages<M> {
 }
 
 impl<M: 'static> Messages<M> {
+    /// What takes the message of a control whose every activation counts.
+    pub(crate) fn did(&self) -> Rc<dyn Fn(M)> {
+        let sender = self.sender.clone();
+        Rc::new(move |message| {
+            if let Some(sender) = &sender {
+                let _ = sender.send(Event::Did(message));
+            }
+        })
+    }
+
+    /// What takes the message of a press: what she types after it is kept for the place its step
+    /// asks the keyboard to, and it waits for the text she entered before it.
+    pub(crate) fn pressed(&self) -> Rc<dyn Fn(M)> {
+        let sender = self.sender.clone();
+        let news = self.news;
+        Rc::new(move |message| {
+            if let Some(sender) = &sender {
+                pressing(
+                    sender,
+                    Event::Pressed(message, xaml::clicked(), clock::now(), news),
+                );
+            }
+        })
+    }
+
+    /// What is told how Windows draws: the theme's colours are resolved for it from then, and
+    /// the window is drawn again.
+    pub(crate) fn appeared(&self) -> Callback<crate::windows::appearance::Appearance> {
+        let sender = self.sender.clone();
+        Callback::new(move |appearance| {
+            crate::windows::lower::appears(appearance);
+            if let Some(sender) = &sender {
+                let _ = sender.send(Event::Drawn);
+            }
+        })
+    }
+
     /// A callback that sends what `event` makes of the value it is called with, or nothing in a
     /// drawing made with no window.
     fn sending<T, F>(&self, event: F) -> Callback<T>
@@ -366,6 +403,9 @@ pub(crate) enum Event<M> {
     Long,
     /// What the person typed ahead of the keyboard came to waits to be taken.
     Typed,
+    /// Something a drawing reads has changed that is no part of the program: the window is drawn
+    /// again.
+    Drawn,
 }
 
 struct Parts<P: Program, W, V> {
@@ -696,6 +736,7 @@ where
                     }
                 }
             }
+            Event::Drawn => {}
             Event::Long => {
                 for held in xaml::fields::waited(on_the_clock(clock::now())) {
                     if let Some(told) = self.told.borrow().as_ref() {
