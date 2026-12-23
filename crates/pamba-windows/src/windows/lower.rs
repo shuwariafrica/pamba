@@ -1819,7 +1819,7 @@ fn offering_box<M: 'static>(
     if let Some(more) = &called.more {
         control = control.automation_help_text(more);
     }
-    if let Some(changed) = told_changes(field.change.clone(), lowering) {
+    if let Some(changed) = told_changes(field.change, lowering) {
         control = control.on_text_changed(changed);
     }
     let took = field.pick.map(|pick| -> Rc<dyn Fn(usize)> {
@@ -1830,19 +1830,9 @@ fn offering_box<M: 'static>(
             }
         })
     });
-    // What she typed before her Enter reaches the program before the Enter does.
-    let (did, pressed, change) = (
-        Rc::clone(&lowering.did),
-        Rc::clone(&lowering.pressed),
-        field.change,
-    );
-    let submitted: Rc<dyn Fn(String)> = Rc::new(move |text| {
-        if let Some(change) = &change {
-            did(change(text));
-        }
-        if let Some(submit) = &submit {
-            pressed(submit());
-        }
+    let submitted = submit.map(|submit| -> Rc<dyn Fn()> {
+        let pressed = Rc::clone(&lowering.pressed);
+        Rc::new(move || pressed(submit()))
     });
     let made = match id {
         Some(id) => known(id, control),
@@ -1851,7 +1841,7 @@ fn offering_box<M: 'static>(
     made.setting(crate::windows::offers::Offering {
         offers,
         took,
-        submitted: Some(submitted),
+        submitted,
     })
 }
 
