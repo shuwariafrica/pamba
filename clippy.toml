@@ -5,3 +5,8 @@ allow-expect-in-tests = true
 allow-panic-in-tests = true
 allow-indexing-slicing-in-tests = true
 doc-valid-idents = ["NuGet", "WinUI", ".."]
+# A handler forgotten is never removed, and keeps its element with all it holds. Windows' crates alone hold the type, so
+# on other platforms the path names nothing.
+disallowed-methods = [
+    { path = "windows_core::EventRevoker::forget", reason = "it keeps the element for good; `into_token` keeps the handler for the element's life", allow-invalid = true },
+]
