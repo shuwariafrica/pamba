@@ -134,7 +134,8 @@ pub(crate) fn brush(paint: &Paint) -> Brush {
             ThemeColor::TextSecondary => fill(FillColor::TextSecondary),
             ThemeColor::TextTertiary => fill(FillColor::TextTertiary),
             ThemeColor::TextDisabled => fill(FillColor::TextDisabled),
-            ThemeColor::Accent => ThemeBrush::Accent.into(),
+            // Windows' own brush for it is the window's ground under a contrast theme.
+            ThemeColor::Accent => APPEARANCE.get().accent().fill,
             ThemeColor::AccentText => ThemeBrush::AccentText.into(),
             ThemeColor::Ground => ThemeBrush::SolidBackground.into(),
             ThemeColor::GroundSecondary => fill(FillColor::SolidBackgroundSecondary),
@@ -586,8 +587,11 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         }
         Kind::Badge(count) => placed(
             id,
+            // At the corner of what it stands over, unless the drawing says otherwise.
             windows_reactor::InfoBadge::new()
                 .value(i32::try_from(count).unwrap_or(i32::MAX))
+                .horizontal_alignment(HorizontalAlignment::Right)
+                .vertical_alignment(VerticalAlignment::Top)
                 .into(),
         ),
         Kind::Document(shown) => {
@@ -2077,19 +2081,45 @@ fn wrong_beneath(wrong: &str) -> KeyedView {
 mod tests {
     use std::collections::HashSet;
 
-    use windows_reactor::nameless;
+    use windows_reactor::{Brush, Color, nameless};
 
-    use super::{Lowering, keyed, view};
+    use super::{Appearance, Lowering, appears, brush, keyed, view};
     use crate::Outline;
     use crate::view::{
-        Element as _, Key, View, button, column, row, secret_field, text, text_field,
+        Element as _, Key, Paint, ThemeColor, View, button, column, row, secret_field, text,
+        text_field,
     };
+    use crate::windows::contrast::{Contrast, Page, Pair};
 
     fn drawn(given: View<()>) -> windows_reactor::View {
         view(
             given,
             &Lowering::new(&crate::windows::host::Messages::windowless()),
         )
+    }
+
+    /// A chart's bar and a ring are drawn with it, and stand on the window's ground.
+    #[test]
+    fn what_is_drawn_in_the_accent_stands_out_from_the_ground_under_a_contrast_theme() {
+        let of = |lightness| Color::rgb(lightness, lightness, lightness);
+        let pair = |ground, words| Pair {
+            ground: of(ground),
+            words: of(words),
+        };
+        let theme = Contrast {
+            page: Page {
+                ground: of(0),
+                words: of(255),
+                link: of(200),
+                inactive: of(100),
+            },
+            control: pair(10, 250),
+            highlight: pair(180, 20),
+        };
+        appears(Appearance::Contrast(theme));
+        let drawn = brush(&Paint::Theme(ThemeColor::Accent));
+        appears(Appearance::Light);
+        assert_eq!(drawn, Brush::Solid(theme.highlight.ground));
     }
 
     /// The engine ends the program where two children of one parent hold one key.

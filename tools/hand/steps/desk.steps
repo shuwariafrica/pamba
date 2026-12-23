@@ -1,0 +1,17 @@
+# A working window by the keys: Ctrl+K and an offer go to somebody, Escape puts a question down and gives the keyboard back
+# to what asked it, and Enter on the question's own press answers it.
+program desk
+keys ^k
+keyboard Find
+type 60 zul
+wait 500
+keys {DOWN}{ENTER}
+sees Allergy: latex
+on Delete
+sees Delete Chausiku Zulia?
+keys {ESC}
+keyboard Delete
+unseen Delete Chausiku Zulia?
+sees Allergy: latex
+on Visits
+sees 12 visits this year
