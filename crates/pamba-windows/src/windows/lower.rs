@@ -206,6 +206,7 @@ fn common<M: 'static>(
 ) -> Engine {
     let none = AttrSet::default();
     let said = attrs.unwrap_or(&none);
+    tell_wrong(&said.wrong);
     let wants = said.align_x.or(stood.across);
     // A view with a most it may be wide fills its room up to that, from the side it stands at.
     // Windows has no such place: it stands what stretches in the middle, and what stands at a
@@ -276,6 +277,36 @@ fn common<M: 'static>(
         engine.setting(Hidden)
     } else {
         engine
+    }
+}
+
+/// What a length that is none is told as given to: the vocabulary's own refusal, apart from
+/// what Windows refuses of an element.
+pub(crate) const A_VIEW: &str = "view";
+
+thread_local! {
+    /// The places in the program's source whose wrong length the window's log was told of:
+    /// each is told once while the window stands, and not at every drawing.
+    static TOLD_WRONG: std::cell::RefCell<HashSet<(&'static str, u32, u32)>> =
+        std::cell::RefCell::new(HashSet::new());
+}
+
+/// Tells the window's log of each length said of a view that is none, once for each place it
+/// was said at.
+fn tell_wrong(wrong: &[crate::view::Wrong]) {
+    for wrong in wrong {
+        let place = (wrong.at.file(), wrong.at.line(), wrong.at.column());
+        if TOLD_WRONG.with_borrow_mut(|told| told.insert(place)) {
+            crate::windows::told::now(crate::windows::Told::Slip(crate::logic::Slip::Refused(
+                crate::logic::Refused {
+                    element: A_VIEW.to_owned(),
+                    property: wrong.what.to_owned(),
+                    value: wrong.value.to_string(),
+                    why: "it is below nought or no number".to_owned(),
+                    at: wrong.at.to_string(),
+                },
+            )));
+        }
     }
 }
 

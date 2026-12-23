@@ -451,6 +451,16 @@ pub enum Problem {
         /// The id, as it prints.
         id: String,
     },
+    /// A length said of a view that is none: below nought, or no number. The view is drawn
+    /// without it.
+    NoLength {
+        /// What it was said of: `width`, `min_height`.
+        what: &'static str,
+        /// The value, as it prints.
+        value: String,
+        /// Where the program said it: its file, line and column.
+        said_at: String,
+    },
     /// A thing she moves or carries by a pointer that answers no key and offers no menu, so
     /// that whoever uses keys alone cannot do what a hand does with it. It is given the same
     /// act with `on_key` or `menu`.
@@ -471,6 +481,14 @@ impl fmt::Display for Problem {
                 role.words()
             ),
             Self::IdTwice { id } => write!(formatter, "two things are called {id}"),
+            Self::NoLength {
+                what,
+                value,
+                said_at,
+            } => write!(
+                formatter,
+                "{what}({value}) at {said_at} is no length: the view is drawn without it"
+            ),
             Self::PointerOnly { name, at } => write!(
                 formatter,
                 "{name:?}, thing {at} of the window, is moved by a pointer and answers no key and offers no menu"
@@ -521,6 +539,8 @@ impl fmt::Display for Problem {
 /// ```
 pub struct Outline<M> {
     title: String,
+    /// The lengths said in the drawing that are none.
+    wrong: Vec<crate::view::Wrong>,
     things: Vec<Thing<M>>,
     shortcuts: Vec<(crate::view::Shortcut, crate::view::Sends<M>)>,
 }
@@ -532,22 +552,26 @@ impl<M> Outline<M> {
     where
         M: 'static,
     {
-        let mut things = Vec::new();
-        if let Some(dialog) = &window.dialog {
-            // While a dialog stands, it is all of the window she can reach.
-            asked(dialog, &mut things);
-        } else {
-            // What stands in the title bar is met first.
-            if let Some((middle, end)) = &window.bar {
-                walk(middle, &At::default(), &mut |thing| things.push(thing));
-                walk(end, &At::default(), &mut |thing| things.push(thing));
+        let (things, wrong) = noting(|| {
+            let mut things = Vec::new();
+            if let Some(dialog) = &window.dialog {
+                // While a dialog stands, it is all of the window she can reach.
+                asked(dialog, &mut things);
+            } else {
+                // What stands in the title bar is met first.
+                if let Some((middle, end)) = &window.bar {
+                    walk(middle, &At::default(), &mut |thing| things.push(thing));
+                    walk(end, &At::default(), &mut |thing| things.push(thing));
+                }
+                walk(&window.content, &At::default(), &mut |thing| {
+                    things.push(thing);
+                });
             }
-            walk(&window.content, &At::default(), &mut |thing| {
-                things.push(thing);
-            });
-        }
+            things
+        });
         Self {
             title: window.title.to_string(),
+            wrong,
             things,
             shortcuts: window
                 .shortcuts
@@ -563,10 +587,14 @@ impl<M> Outline<M> {
     where
         M: 'static,
     {
-        let mut things = Vec::new();
-        walk(view, &At::default(), &mut |thing| things.push(thing));
+        let (things, wrong) = noting(|| {
+            let mut things = Vec::new();
+            walk(view, &At::default(), &mut |thing| things.push(thing));
+            things
+        });
         Self {
             title: String::new(),
+            wrong,
             things,
             shortcuts: Vec::new(),
         }
@@ -647,7 +675,15 @@ impl<M> Outline<M> {
     /// a program can be in and finds this empty holds that every control it draws has a name.
     #[must_use]
     pub fn problems(&self) -> Vec<Problem> {
-        let mut problems = Vec::new();
+        let mut problems: Vec<Problem> = self
+            .wrong
+            .iter()
+            .map(|wrong| Problem::NoLength {
+                what: wrong.what,
+                value: wrong.value.to_string(),
+                said_at: wrong.at.to_string(),
+            })
+            .collect();
         let mut ids: Vec<&Id> = Vec::new();
         for (at, thing) in self.things.iter().enumerate() {
             // A bar of progress and a document are met only by their names, too.
@@ -845,6 +881,10 @@ pub(crate) fn cells_said<M>(cells: &[View<M>]) -> String {
 )]
 pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M>)) {
     let said: Option<&AttrSet<M>> = view.attrs.get();
+    // Every view is passed here, drawn or not: what it says wrongly is noted for the outline.
+    if let Some(said) = said.filter(|said| !said.wrong.is_empty()) {
+        WRONG.with_borrow_mut(|wrong| wrong.extend_from_slice(&said.wrong));
+    }
     if said.is_some_and(|said| said.hidden) {
         return;
     }
@@ -1290,6 +1330,19 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         copy: None,
         acts: Vec::new(),
     }
+}
+
+thread_local! {
+    /// The lengths that are none, met by the walk under way on this thread.
+    static WRONG: std::cell::RefCell<Vec<crate::view::Wrong>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Runs `walked`, and gives with what it made the lengths that are none that it met.
+fn noting<T>(walked: impl FnOnce() -> T) -> (T, Vec<crate::view::Wrong>) {
+    let before = WRONG.take();
+    let made = walked();
+    (made, WRONG.replace(before))
 }
 
 /// How many rows of a list an outline reads: a person meets the rows in sight.
