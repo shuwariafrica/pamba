@@ -44,7 +44,29 @@ fn lowered<M: 'static>(
             maximized: placement.maximized,
         });
     }
-    let mut made = crate::windows::window::Window::new(lower::view(window.content, &lowering))
+    let mut content = lower::view(window.content, &lowering);
+    // What stands in the title bar stands above the content, in Windows' own bar.
+    if let Some((middle, end)) = window.bar {
+        let bar = windows_reactor::TitleBar::new()
+            .title(&*window.title)
+            .content(lower::view(middle, &lowering))
+            .right_header(lower::view(end, &lowering));
+        content = windows_reactor::Grid::new()
+            .rows([
+                windows_reactor::GridLength::Auto,
+                windows_reactor::GridLength::STAR,
+            ])
+            .keyed_children([
+                windows_reactor::KeyedView::new("bar", bar.grid_row(0)),
+                windows_reactor::KeyedView::new(
+                    "content",
+                    windows_reactor::Border::new().grid_row(1).content(content),
+                ),
+            ])
+            .into();
+    }
+    let content = keyed(content, window.shortcuts, lowering.presses());
+    let mut made = crate::windows::window::Window::new(content)
         .title(String::from(window.title))
         .visuals(visuals)
         // The theme's colours are resolved for how Windows draws now, so a change is a drawing.
@@ -78,6 +100,42 @@ fn lowered<M: 'static>(
         made = made.needs(crate::windows::Needs::count(count, String::from(words)));
     }
     made
+}
+
+/// `content` with the window's own keys heard before whatever holds the keyboard hears them.
+fn keyed<M: 'static>(
+    content: windows_reactor::View,
+    shortcuts: Vec<(crate::view::Shortcut, crate::view::Sends<M>)>,
+    pressed: Rc<dyn Fn(M)>,
+) -> windows_reactor::View {
+    if shortcuts.is_empty() {
+        return content;
+    }
+    windows_reactor::Border::new()
+        .on_preview_key_down(windows_reactor::RoutedCallback::new(
+            move |key: windows_reactor::KeyEventInfo| {
+                use windows_reactor::InputModifiers as Held;
+                if key.status.was_down {
+                    return false;
+                }
+                let held = |which| key.modifiers.contains(which);
+                let struck = shortcuts.iter().find(|(shortcut, _)| {
+                    shortcut.key.code() == Some(key.key.0)
+                        && shortcut.ctrl == held(Held::CONTROL)
+                        && shortcut.shift == held(Held::SHIFT)
+                        && shortcut.alt == held(Held::ALT)
+                });
+                match struck {
+                    Some((_, sends)) => {
+                        pressed(sends());
+                        true
+                    }
+                    None => false,
+                }
+            },
+        ))
+        .content(content)
+        .into()
 }
 
 pub(crate) fn run<P, W, V>(
