@@ -34,6 +34,7 @@
 use std::any::Any;
 use std::fmt::{self, Debug};
 use std::hash::{Hash, Hasher};
+use std::panic::Location;
 use std::rc::Rc;
 
 pub(crate) mod control;
@@ -322,7 +323,12 @@ impl From<String> for Key {
 /// hashed. A step asks the keyboard to it, or asks that it be scrolled into sight, and a test
 /// finds the view by it.
 #[derive(Clone)]
-pub struct Id(Rc<dyn Named>);
+pub struct Id {
+    name: Rc<dyn Named>,
+    /// Where the program's code gives the name: what the window's log says of a name given twice.
+    #[cfg_attr(not(windows), allow(dead_code, reason = "read by the window alone"))]
+    at: &'static Location<'static>,
+}
 
 trait Named: Debug {
     fn same(&self, other: &dyn Any) -> bool;
@@ -347,23 +353,33 @@ impl<T: Hash + Eq + Debug + 'static> Named for T {
 
 impl Id {
     /// The id that is `name`. The id of an id is that id.
+    #[track_caller]
     pub fn new<T: Hash + Eq + Debug + 'static>(name: T) -> Self {
         let any: &dyn Any = &name;
         match any.downcast_ref::<Self>() {
             Some(id) => id.clone(),
-            None => Self(Rc::new(name)),
+            None => Self {
+                name: Rc::new(name),
+                at: Location::caller(),
+            },
         }
     }
 
     /// Whether this is the id made of `name`.
     pub fn is<T: Hash + Eq + Debug + 'static>(&self, name: &T) -> bool {
-        self.0.same(name)
+        self.name.same(name)
+    }
+
+    /// Where the program's code gives the name.
+    #[cfg(windows)]
+    pub(crate) const fn at(&self) -> &'static Location<'static> {
+        self.at
     }
 }
 
 impl PartialEq for Id {
     fn eq(&self, other: &Self) -> bool {
-        self.0.same(other.0.any())
+        self.name.same(other.name.any())
     }
 }
 
@@ -371,13 +387,13 @@ impl Eq for Id {}
 
 impl Hash for Id {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.hashed(state);
+        self.name.hashed(state);
     }
 }
 
 impl Debug for Id {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.0.fmt(formatter)
+        self.name.fmt(formatter)
     }
 }
 
@@ -628,6 +644,7 @@ pub trait Element<M>: Sized {
 
     /// The program's own name for this view: see [`Id`].
     #[must_use]
+    #[track_caller]
     fn id(mut self, id: impl Hash + Eq + Debug + 'static) -> Self {
         self.attrs().set().id = Some(Id::new(id));
         self

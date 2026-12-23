@@ -21,7 +21,7 @@ use crate::view::{
 };
 use crate::windows::appearance::{Appearance, FillColor};
 use crate::windows::drawn::moved::{Perspective, Posed, Travelling};
-use crate::windows::named::Nameable as _;
+use crate::windows::named::{Nameable, named_at};
 use crate::windows::native::{Hidden, Padded};
 
 thread_local! {
@@ -451,10 +451,11 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
                 },
             )
         }
-        Kind::Picture(picture) => placed(
-            id,
-            crate::windows::pictures::picture(picture.bytes, &*picture.words).into(),
-        ),
+        Kind::Picture(shown) => {
+            let words = shown.words;
+            let drawn = picture(crate::windows::pictures::still(shown.bytes, &*words));
+            placed(id, drawn.common(|element| element.automation_name(words)))
+        }
         Kind::Divider => {
             let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
             // Down a row, across anything else.
@@ -639,7 +640,7 @@ fn pressed<M: 'static>(
         None => control.is_enabled(false),
     };
     match id {
-        Some(id) => control.named(id),
+        Some(id) => known(id, control),
         None => control.into(),
     }
 }
@@ -666,7 +667,7 @@ fn link_of<M: 'static>(
         None => control.is_enabled(false),
     };
     match id {
-        Some(id) => control.named(id),
+        Some(id) => known(id, control),
         None => control.into(),
     }
 }
@@ -691,7 +692,7 @@ fn toggle_of<M: 'static>(
                     None => control.is_enabled(false),
                 };
             match id {
-                Some(id) => control.named(id),
+                Some(id) => known(id, control),
                 None => control.into(),
             }
         }
@@ -705,7 +706,7 @@ fn toggle_of<M: 'static>(
                 None => control.is_enabled(false),
             };
             match id {
-                Some(id) => control.named(id),
+                Some(id) => known(id, control),
                 None => control.into(),
             }
         }
@@ -755,7 +756,7 @@ fn choice_of<M: 'static>(
                 None => control.is_enabled(false),
             };
             match id {
-                Some(id) => control.named(id),
+                Some(id) => known(id, control),
                 None => control.into(),
             }
         }
@@ -786,7 +787,7 @@ fn slider_of<M: 'static>(
         None => control.is_enabled(false),
     };
     match id {
-        Some(id) => control.named(id),
+        Some(id) => known(id, control),
         None => control.into(),
     }
 }
@@ -1120,7 +1121,7 @@ fn list_of<M: 'static>(
         ));
     }
     let made = match id {
-        Some(id) => crate::windows::arrive::place(id, made).into(),
+        Some(id) => crate::windows::arrive::place_at(id.clone(), made, id.at()).into(),
         None => made.into(),
     };
     let Some(chosen) = list.selection else {
@@ -1230,7 +1231,7 @@ fn surface_of<M: 'static>(
             .border_thickness(Thickness::uniform(thick));
     }
     match id {
-        Some(id) => border.named(id),
+        Some(id) => known(id, border),
         None => border.into(),
     }
 }
@@ -1240,11 +1241,17 @@ fn view_of<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine {
     stand(view, lowering, Stood::default())
 }
 
+/// `control` as the control the program calls `id`.
+fn known(id: crate::view::Id, control: impl Nameable) -> Engine {
+    let at = id.at();
+    named_at(id, control, at)
+}
+
 /// `made`, as the place the program calls `id` where it calls it anything: what it asks to be
 /// brought into sight, and where the keyboard goes to the first thing inside that takes it.
 fn placed(id: Option<crate::view::Id>, made: Engine) -> Engine {
     match id {
-        Some(id) => crate::windows::arrive::place(id, made).into(),
+        Some(id) => crate::windows::arrive::place_at(id.clone(), made, id.at()).into(),
         None => made,
     }
 }
@@ -1306,7 +1313,7 @@ fn text_field<M: 'static>(
             control = control.on_password_changed(changed);
         }
         match id {
-            Some(id) => control.named(id),
+            Some(id) => known(id, control),
             None => control.into(),
         }
     } else {
@@ -1334,7 +1341,7 @@ fn text_field<M: 'static>(
             control = control.on_text_changed(changed);
         }
         match id {
-            Some(id) => control.named(id),
+            Some(id) => known(id, control),
             None => control.into(),
         }
     };

@@ -127,6 +127,7 @@ fn keyed<M: 'static>(
                 });
                 match struck {
                     Some((_, sends)) => {
+                        crate::windows::xaml::typing::taken();
                         pressed(sends());
                         true
                     }
