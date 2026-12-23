@@ -53,8 +53,19 @@ where
     V: Fn(&P) -> Window<P::Message> + 'static,
 {
     let view = Rc::new(view);
+    let timed = crate::windows::times::asked();
     host::run(program, effects, performer, move |program, messages| {
-        lowered(view(program), messages)
+        if timed {
+            let began = std::time::Instant::now();
+            let drawn = view(program);
+            crate::windows::times::note("drawn", began.elapsed(), 0);
+            let began = std::time::Instant::now();
+            let lowered = lowered(drawn, messages);
+            crate::windows::times::note("lowered", began.elapsed(), 0);
+            lowered
+        } else {
+            lowered(view(program), messages)
+        }
     })
     .map_err(|fault| Fault::Windows {
         code: fault.code,

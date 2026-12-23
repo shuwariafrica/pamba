@@ -35,6 +35,10 @@
       cursor              writes which of Windows' pointer shapes is shown: arrow, text, west-east and so on
       touch X1 Y1 X2 Y2   a finger down at the first place, across in twenty moves, up at the second
       focus               writes the name, kind and class of the control that holds the keyboard
+      wheel X Y N [ctrl]  the pointer to a place and the wheel turned N notches there, away from her where N is above
+                          nought, with Ctrl held where the step says so
+      read                writes the front window as UI Automation reads it: each control's kind and name, one to a
+                          line, a child two spaces in from what holds it, with where it stands on the screen
 
 .PARAMETER Steps
     The file of steps, one to a line.
@@ -63,6 +67,7 @@ Add-Type -Namespace Pamba -Name Hand -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr context);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr window);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern System.IntPtr LoadCursor(System.IntPtr module, System.IntPtr name);
 
 [StructLayout(LayoutKind.Sequential)] public struct Point { public int X; public int Y; }
@@ -338,6 +343,43 @@ foreach ($line in Get-Content -LiteralPath $Steps) {
             Start-Sleep -Milliseconds 120
         }
         'focus' { $answers.Add((Get-Focus)) }
+        'wheel' {
+            $parts = $rest -split '\s+'
+            Move-Pointer -X ([int] $parts[0]) -Y ([int] $parts[1])
+            $turn = [int] $parts[2]
+            $held = $parts.Count -gt 3 -and $parts[3] -eq 'ctrl'
+            # MOUSEEVENTF_WHEEL takes a notch as 120, signed, in an unsigned word.
+            $notch = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int](120 * [Math]::Sign($turn))), 0)
+            if ($held) { [Pamba.Hand]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero) }
+            try {
+                foreach ($each in 1..[Math]::Abs($turn)) {
+                    [Pamba.Hand]::mouse_event(0x0800, 0, 0, $notch, [UIntPtr]::Zero)
+                    Start-Sleep -Milliseconds 30
+                }
+            } finally {
+                if ($held) { [Pamba.Hand]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) }
+            }
+            Start-Sleep -Milliseconds 120
+        }
+        'read' {
+            $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+            $pending = [System.Collections.Generic.Stack[object]]::new()
+            $pending.Push(@($script:front, 0))
+            while ($pending.Count -gt 0) {
+                $element, $depth = $pending.Pop()
+                $current = $element.Current
+                $kind = $current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+                $said = ('  ' * $depth) + "$kind `"$($current.Name)`""
+                $bounds = $current.BoundingRectangle
+                if (-not $bounds.IsEmpty) { $said += " at $([int] $bounds.Left) $([int] $bounds.Top) $([int] $bounds.Width) $([int] $bounds.Height)" }
+                $answers.Add($said)
+                # Pushed last to first, so that the first child is read next.
+                $children = [System.Collections.Generic.List[object]]::new()
+                $child = $walker.GetFirstChild($element)
+                while ($null -ne $child) { $children.Add($child); $child = $walker.GetNextSibling($child) }
+                for ($at = $children.Count - 1; $at -ge 0; $at--) { $pending.Push(@($children[$at], ($depth + 1))) }
+            }
+        }
         default { throw "a step this script does not know: $step" }
     }
 }
