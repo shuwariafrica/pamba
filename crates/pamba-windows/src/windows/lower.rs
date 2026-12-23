@@ -258,34 +258,7 @@ fn common<M: 'static>(
         Some(eye) => engine.setting(Perspective { eye }),
         None => engine,
     };
-    let engine = match &said.drag {
-        Some(drag) => {
-            let (drag, did) = (Rc::clone(drag), Rc::clone(&lowering.did));
-            let press = press.map(|press| -> Rc<dyn Fn()> {
-                let pressed = Rc::clone(&lowering.pressed);
-                Rc::new(move || pressed(press()))
-            });
-            engine.setting(crate::windows::dragged::Dragged {
-                told: Rc::new(move |moved| did(drag(moved))),
-                press,
-            })
-        }
-        None => engine,
-    };
-    let engine = if said.keys.is_empty() {
-        engine
-    } else {
-        let answers: Vec<(crate::view::Shortcut, Rc<dyn Fn()>)> = said
-            .keys
-            .iter()
-            .map(|(shortcut, sends)| {
-                let (sends, pressed) = (Rc::clone(sends), Rc::clone(&lowering.pressed));
-                let answer: Rc<dyn Fn()> = Rc::new(move || pressed(sends()));
-                (*shortcut, answer)
-            })
-            .collect();
-        engine.setting(crate::windows::struck::Struck(answers.into()))
-    };
+    let engine = by_hand(engine, said, lowering, press);
     let engine = match capped {
         Some((most, false)) => Grid::new()
             .columns([GridLength::Star(1.0).max(most)])
@@ -303,6 +276,63 @@ fn common<M: 'static>(
         engine.setting(Hidden)
     } else {
         engine
+    }
+}
+
+/// What her hand does with a view, asked of its element: moving it, carrying it onto another,
+/// taking what is carried onto it, and the keys it answers.
+fn by_hand<M: 'static>(
+    engine: Engine,
+    said: &AttrSet<M>,
+    lowering: &Lowering<M>,
+    press: Option<crate::view::Sends<M>>,
+) -> Engine {
+    let engine = if said.drag.is_some() || said.carried.is_some() {
+        let told: crate::windows::dragged::Drags = match &said.drag {
+            Some(drag) => {
+                let (drag, did) = (Rc::clone(drag), Rc::clone(&lowering.did));
+                Rc::new(move |moved| did(drag(moved)))
+            }
+            None => Rc::new(|_| {}),
+        };
+        let press = press.map(|press| -> Rc<dyn Fn()> {
+            let pressed = Rc::clone(&lowering.pressed);
+            Rc::new(move || pressed(press()))
+        });
+        engine.setting(crate::windows::dragged::Dragged {
+            told,
+            press,
+            carried: said.carried.clone(),
+        })
+    } else {
+        engine
+    };
+    let engine = match &said.accepts {
+        Some(accepts) => {
+            let (accepts, did) = (Rc::clone(accepts), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::accepting::Accepting(Rc::new(
+                move |carried: &dyn std::any::Any| {
+                    let did = Rc::clone(&did);
+                    accepts(carried)
+                        .map(|message| -> Box<dyn FnOnce()> { Box::new(move || did(message)) })
+                },
+            )))
+        }
+        None => engine,
+    };
+    if said.keys.is_empty() {
+        engine
+    } else {
+        let answers: Vec<(crate::view::Shortcut, Rc<dyn Fn()>)> = said
+            .keys
+            .iter()
+            .map(|(shortcut, sends)| {
+                let (sends, pressed) = (Rc::clone(sends), Rc::clone(&lowering.pressed));
+                let answer: Rc<dyn Fn()> = Rc::new(move || pressed(sends()));
+                (*shortcut, answer)
+            })
+            .collect();
+        engine.setting(crate::windows::struck::Struck(answers.into()))
     }
 }
 
@@ -430,7 +460,7 @@ pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine 
     clippy::too_many_lines,
     reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind drawn"
 )]
-fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Engine {
+fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) -> Engine {
     let View { attrs, kind } = view;
     let mut attrs = attrs.0;
     // A field stands inside other elements, and only the field itself is what a screen reader
@@ -456,7 +486,8 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
     // the other.
     let mut moved_press = None;
     let made = match kind {
-        Kind::Empty => Border::new().width(0.0).height(0.0).into(),
+        // A solid is drawn by the scene it stands in, face by face: alone it is nothing.
+        Kind::Empty | Kind::Solid(_) => Border::new().width(0.0).height(0.0).into(),
         Kind::Shape(shape) => {
             let drawn = crate::windows::drawn::shape::lowered(*shape);
             let named = said.is_some_and(|said| said.name.is_some());
@@ -467,14 +498,22 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(mut button) => {
             let named = said.is_some_and(|said| said.name.is_some());
-            if said.is_some_and(|said| said.drag.is_some()) {
+            let by_hand = |said: &AttrSet<M>| said.drag.is_some() || said.carried.is_some();
+            if said.is_some_and(by_hand) {
                 moved_press = button.press.take();
             }
             // A button with no press of its own is still used where she moves it or it
             // answers keys, as the edge between two panes does.
             let used = opens
                 || moved_press.is_some()
-                || said.is_some_and(|said| said.drag.is_some() || !said.keys.is_empty());
+                || button.flyout.is_some()
+                || said.is_some_and(|said| by_hand(said) || !said.keys.is_empty());
+            // What a bare button holds is the whole of what is seen, so it takes its whole
+            // room, as what it holds would: a card that is a press is as wide as a card.
+            if button.style == crate::view::ButtonStyle::Bare {
+                stood.across = stood.across.or(Some(Align::Fill));
+                stood.down = stood.down.or(Some(Align::Fill));
+            }
             pressed(*button, named, used, id, lowering)
         }
         Kind::Toggle(toggle) => toggle_of(*toggle, id, lowering),
@@ -511,6 +550,27 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
                 .value(i32::try_from(count).unwrap_or(i32::MAX))
                 .into(),
         ),
+        Kind::Document(shown) => {
+            // A document is known by the program's id for it, by which it is printed, and
+            // else by its place among the drawing's documents.
+            let known_by = id.clone().unwrap_or_else(|| {
+                crate::view::Id::new(format!(
+                    "pamba-document-{}",
+                    TABLES.replace(TABLES.get() + 1)
+                ))
+            });
+            let mut made = crate::windows::document::document(known_by, shown.html);
+            if let Some(name) = said.and_then(|said| said.name.as_deref()) {
+                made = made.automation_name(name);
+            }
+            if let Some(told) = shown.shown {
+                let did = Rc::clone(&lowering.did);
+                made = made.on_shown(Callback::new(move |stands: Result<(), crate::Unshown>| {
+                    did(told(stands));
+                }));
+            }
+            made.into()
+        }
         Kind::Divider => {
             let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
             // Down a row, across anything else.
@@ -703,9 +763,23 @@ fn pressed<M: 'static>(
         None if opens => control,
         None => control.is_enabled(false),
     };
-    match id {
+    let made = match id {
         Some(id) => known(id, control),
         None => control.into(),
+    };
+    // What the press opens beside the button, which Windows opens and shuts by itself.
+    match button.flyout {
+        Some((content, closed)) => {
+            use windows_reactor::FlyoutExt as _;
+            let mut flyout = windows_reactor::Flyout::rich(view_of(content, lowering))
+                .placement(windows_reactor::FlyoutPlacement::BottomEdgeAlignedLeft);
+            if let Some(closed) = closed {
+                let did = Rc::clone(&lowering.did);
+                flyout = flyout.on_closed(Callback::new(move |()| did(closed())));
+            }
+            made.flyout_with(flyout)
+        }
+        None => made,
     }
 }
 
@@ -1219,6 +1293,61 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
     padded(made, grid.padding)
 }
 
+/// What stands in a scene: a view, or one face of a solid with what it is made of and, on its
+/// first face, what the solid is called.
+enum Standing<M> {
+    View(View<M>),
+    Face(crate::logic::scene::Face, Paint, Option<Box<str>>),
+}
+
+/// One face of a solid, drawn flat at its own size: its paint, and over it as much shade as it
+/// does not take of the scene's light. Under a contrast theme it is its paint alone with an
+/// edge, since a shade would take from the contrast she asked for.
+fn face_of(
+    face: &crate::logic::scene::Face,
+    paint: &Paint,
+    light: f64,
+    unit: f64,
+    called: Option<Box<str>>,
+) -> Engine {
+    let unit = if unit.is_finite() && unit > 0.0 {
+        unit
+    } else {
+        48.0
+    };
+    let (wide, high) = (face.size.0 * unit, face.size.1 * unit);
+    let corners = CornerRadius::uniform(if face.round { wide / 2.0 } else { 0.0 });
+    let contrast = matches!(APPEARANCE.get(), Appearance::Contrast(_));
+    let mut body = Border::new()
+        .width(wide)
+        .height(high)
+        .horizontal_alignment(HorizontalAlignment::Center)
+        .vertical_alignment(VerticalAlignment::Center)
+        .corner_radius(corners)
+        .background(brush(paint));
+    if contrast {
+        body = body
+            .border_brush(brush(&Paint::Theme(ThemeColor::Text)))
+            .border_thickness(Thickness::uniform(1.0));
+    } else {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of light is held between nought and one"
+        )]
+        let shade = ((1.0 - light.clamp(0.0, 1.0)) * 0.7 * 255.0) as u8;
+        body = body.content(
+            Border::new()
+                .corner_radius(corners)
+                .background(Brush::Solid(EngineColor::argb(shade, 0, 0, 0))),
+        );
+    }
+    match called {
+        Some(called) => picture(body.into()).common(|solid| solid.automation_name(&*called)),
+        None => body.into(),
+    }
+}
+
 /// The side of the square a thing of a scene stands in the middle of, which lets it be turned
 /// and placed about its own centre before Windows has measured it.
 const AROUND: f64 = 4096.0;
@@ -1230,15 +1359,37 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     use crate::logic::scene::Seen;
     use crate::windows::scene::{Spotted, Turning};
     let seen = Seen::new(scene.camera, scene.unit);
+    // What stands in the scene, each with the place it is ranked by: a view as it is, and a
+    // solid as each of its faces.
+    let mut stand_in: Vec<((f64, f64, f64), Standing<M>)> = Vec::new();
+    for child in scene.children {
+        let said = child.attrs.get();
+        let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
+        match &child.kind {
+            Kind::Solid(solid) => {
+                let name = said.and_then(|said| said.name.clone());
+                let faces = match solid.form {
+                    crate::view::scene::Form::Block(wide, high, deep) => {
+                        crate::logic::scene::block(spot, (wide, high, deep)).to_vec()
+                    }
+                    crate::view::scene::Form::Cylinder(radius, high) => {
+                        crate::logic::scene::cylinder(spot, radius, high)
+                    }
+                };
+                for (at, face) in faces.into_iter().enumerate() {
+                    // The solid is called by its first face, which is its top.
+                    let called = name.clone().filter(|_| at == 0);
+                    stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
+                }
+            }
+            _ => stand_in.push((spot, Standing::View(child))),
+        }
+    }
     // Each thing's rank by how near it stands: what is nearer is painted later.
-    let mut nearness: Vec<(usize, f64)> = scene
-        .children
+    let mut nearness: Vec<(usize, f64)> = stand_in
         .iter()
         .enumerate()
-        .map(|(at, child)| {
-            let spot = child.attrs.get().and_then(|said| said.spot);
-            (at, seen.nearness(spot.unwrap_or((0.0, 0.0, 0.0))))
-        })
+        .map(|(at, (spot, _))| (at, seen.nearness(*spot)))
         .collect();
     nearness.sort_by(|one, other| one.1.total_cmp(&other.1));
     let mut ranks = vec![0_i32; nearness.len()];
@@ -1250,32 +1401,41 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     let half = AROUND / 2.0;
     // A canvas alone lets a thing be larger than its room uncut, and knows its children by
     // their places among each other.
-    let things: Vec<Engine> = scene
-        .children
+    let things: Vec<Engine> = stand_in
         .into_iter()
         .enumerate()
-        .map(|(at, child)| {
-            let said = child.attrs.get();
-            let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
-            let stance = said.map_or_default(|said| said.stance);
+        .map(|(at, (spot, standing))| {
+            let (stance, shown, takes, drawn) = match standing {
+                Standing::View(child) => {
+                    let stance = child.attrs.get().map_or_default(|said| said.stance);
+                    let stood = Stood {
+                        across: Some(Align::Center),
+                        down: Some(Align::Center),
+                        ..Stood::default()
+                    };
+                    (stance, true, true, stand(child, lowering, stood))
+                }
+                Standing::Face(face, paint, called) => {
+                    let shown = seen.faces_her(face.spot, face.stance);
+                    let light = seen.light(face.stance);
+                    let drawn = face_of(&face, &paint, light, scene.unit, called);
+                    (face.stance, shown, false, drawn)
+                }
+            };
             // About the square's middle, where the thing's own centre stands.
             let matrix = crate::logic::scene::about_middle(&seen.matrix(spot, stance), half);
-            let seen_at_all = seen.scale(spot).is_some();
-            let stood = Stood {
-                across: Some(Align::Center),
-                down: Some(Align::Center),
-                ..Stood::default()
-            };
+            // What stands at her eye or behind it, and a face turned from her, is not drawn
+            // and takes no press.
+            let seen_at_all = shown && seen.scale(spot).is_some();
             Grid::new()
                 .width(AROUND)
                 .height(AROUND)
                 .canvas_left(-half)
                 .canvas_top(-half)
                 .canvas_z_index(ranks.get(at).copied().unwrap_or(0))
-                // What stands at her eye or behind it is not drawn and takes no press.
                 .opacity(if seen_at_all { 1.0 } else { 0.0 })
-                .is_hit_test_visible(seen_at_all)
-                .children([stand(child, lowering, stood)])
+                .is_hit_test_visible(seen_at_all && takes)
+                .children([drawn])
                 .setting(Spotted(matrix))
         })
         .collect();

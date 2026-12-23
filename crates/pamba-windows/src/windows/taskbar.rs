@@ -41,7 +41,7 @@ use crate::windows::beside;
     reason = "written by Microsoft's generator from Windows' own metadata: see `tools/bind`"
 )]
 #[rustfmt::skip]
-mod bindings;
+pub(crate) mod bindings;
 
 /// What needs her: how many things, and what Windows says of the mark on the window's taskbar
 /// button, in the program's words. [`Window::needs`](crate::windows::Window::needs) declares it.

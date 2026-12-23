@@ -10,6 +10,7 @@ mod files;
 mod flow;
 mod fold;
 pub mod letters;
+pub mod paper;
 mod picture;
 mod places;
 pub mod plan;

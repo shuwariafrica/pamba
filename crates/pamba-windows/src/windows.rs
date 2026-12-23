@@ -8,10 +8,12 @@
     reason = "the judgement of presses is being removed; what it alone used goes with it"
 )]
 
+mod accepting;
 mod acts;
 mod again;
 mod ahead;
 mod appearance;
+pub(crate) mod around;
 pub(crate) mod arrive;
 mod audio;
 mod begins;
@@ -26,7 +28,7 @@ mod copies;
 mod days;
 mod deck;
 mod depth;
-mod document;
+pub(crate) mod document;
 mod dragged;
 mod drawn;
 mod dropping;
@@ -63,7 +65,7 @@ mod spooler;
 mod struck;
 mod table;
 mod tables;
-mod taskbar;
+pub(crate) mod taskbar;
 mod tell;
 mod text;
 mod threads;

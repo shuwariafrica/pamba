@@ -58,11 +58,27 @@ pub enum Request {
         /// Whether they are kept out of Windows' clipboard history and off her other devices.
         private: bool,
     },
+    /// The window is taken from the screen and the taskbar: see [`hide`].
+    Hide,
+    /// The window is shown again: see [`show`].
+    Show,
+    /// The program ends: see [`quit`].
+    Quit,
+    /// Windows shows a notice: see [`notify`].
+    Notify {
+        /// What the notice is about, in a few words.
+        title: String,
+        /// What it says.
+        words: String,
+    },
 }
 
 thread_local! {
     /// What is asked while a tester steps a program on this thread, in place of a window.
     static HEARD: RefCell<Option<Vec<Request>>> = const { RefCell::new(None) };
+    /// The documents asked to be printed while a tester steps a program on this thread, each as
+    /// its id prints.
+    static PRINTED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Runs `step` with what it asks of the window kept and returned, and no window asked.
@@ -71,6 +87,72 @@ pub(crate) fn hearing<T>(step: impl FnOnce() -> T) -> (T, Vec<Request>) {
     let made = step();
     let heard = HEARD.replace(before).unwrap_or_default();
     (made, heard)
+}
+
+/// The documents asked to be printed since this was last read, where a tester heard them.
+pub(crate) fn printed() -> Vec<String> {
+    PRINTED.take()
+}
+
+/// Asks for the document the drawing calls `id` to be printed, and sends what `message` makes of
+/// what came of it: what a program's performer calls for the effect that says a document goes to
+/// paper.
+///
+/// `print` is a [`Printer`](crate::Printer) alone, for one copy of every page, or a
+/// [`Print`](crate::Print) that says more. It is carried out once the drawing that follows the
+/// step stands and the document does, so a document may be printed by the step that first shows
+/// it. No window of Windows' is opened. `Ok` is Windows taking the document for the printer.
+///
+/// ```
+/// use pamba_windows::{Printer, Sender, Unprinted, print};
+///
+/// #[derive(Debug, PartialEq, Eq, Hash)]
+/// struct Receipt;
+///
+/// enum Message {
+///     Printed(Result<(), Unprinted>),
+/// }
+///
+/// enum Effect {
+///     PrintReceipt,
+/// }
+///
+/// fn perform(effect: Effect, messages: &Sender<Message>) {
+///     match effect {
+///         Effect::PrintReceipt => print(Receipt, Printer::Default, messages, Message::Printed),
+///     }
+/// }
+/// # let _ = perform;
+/// ```
+///
+/// In a [`Tester`](crate::test::Tester) nothing is printed: the ask is kept for the case to
+/// read, and answered as printed.
+#[track_caller]
+pub fn print<M: Send + 'static>(
+    id: impl Hash + Eq + Debug + 'static,
+    print: impl Into<crate::Print>,
+    messages: &Sender<M>,
+    message: impl FnOnce(Result<(), crate::Unprinted>) -> M + 'static,
+) {
+    let id = Id::new(id);
+    if HEARD.with_borrow(Option::is_some) {
+        PRINTED.with_borrow_mut(|printed| printed.push(format!("{id:?}")));
+        // The loop outlives the step that asked.
+        let _ = messages.send(message(Ok(())));
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let messages = messages.clone();
+        crate::windows::document::print(id, print, move |printed| {
+            let _ = messages.send(message(printed));
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        drop(print.into());
+        let _ = messages.send(message(Err(crate::Unprinted::NoDocument)));
+    }
 }
 
 impl Request {
@@ -110,6 +192,10 @@ impl Request {
             Some(Self::ScrollTo(id)) => crate::windows::arrive::bring_into_view(id),
             Some(Self::Announce(words)) => crate::windows::arrive::announce(&words),
             Some(Self::Copy { text, private }) => crate::windows::run::copy(text, private),
+            Some(Self::Hide) => crate::windows::around::hide(),
+            Some(Self::Show) => crate::windows::around::show(),
+            Some(Self::Quit) => crate::windows::around::quit(),
+            Some(Self::Notify { title, words }) => crate::windows::around::notify(&title, &words),
             None => {}
         }
         #[cfg(not(windows))]
@@ -159,6 +245,40 @@ pub fn copy_private(text: impl Into<String>) -> Request {
     Request::Copy {
         text: text.into(),
         private: true,
+    }
+}
+
+/// Takes the window from the screen and from the taskbar, and the program goes on: what a
+/// program answers her closing its window with, where it stays beside the clock. Give the
+/// window a [`Tray`](crate::Tray), or she has no way back to it.
+pub const fn hide() -> Request {
+    Request::Hide
+}
+
+/// Shows the window again as it stood, in front of the others where Windows allows: what a
+/// press of the program's icon beside the clock, or of a notice, most often comes to.
+pub const fn show() -> Request {
+    Request::Show
+}
+
+/// Ends the program: its window closes, whatever the program takes of her closing it.
+pub const fn quit() -> Request {
+    Request::Quit
+}
+
+/// Has Windows show a notice by the program's icon beside the clock, with a `title` and the
+/// `words` under it: what tells her something while she works in another program. Windows shows
+/// it as it shows every program's, keeps it in its notification centre, and holds it back
+/// while she has asked not to be disturbed. Her press on it is sent as the window's
+/// [`on_notice`](crate::Window::on_notice) says.
+///
+/// A notice is for what she would want to be interrupted by. What only needs showing when she
+/// next looks stands in the window, with a count on the taskbar by
+/// [`waiting`](crate::Window::waiting).
+pub fn notify(title: impl Into<String>, words: impl Into<String>) -> Request {
+    Request::Notify {
+        title: title.into(),
+        words: words.into(),
     }
 }
 

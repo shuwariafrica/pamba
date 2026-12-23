@@ -1,4 +1,17 @@
 #[inline]
+pub unsafe fn AppendMenuW<P3>(
+    hmenu: HMENU,
+    uflags: UINT,
+    uidnewitem: UINT_PTR,
+    lpnewitem: P3,
+) -> windows_core::BOOL
+where
+    P3: windows_core::Param<windows_core::PCWSTR>,
+{
+    windows_core::link!("user32.dll" "system" fn AppendMenuW(hmenu : HMENU, uflags : UINT, uidnewitem : UINT_PTR, lpnewitem : windows_core::PCWSTR) -> windows_core::BOOL);
+    unsafe { AppendMenuW(hmenu, uflags, uidnewitem, lpnewitem.param().abi()) }
+}
+#[inline]
 pub unsafe fn CoCreateInstance<P1, T>(
     rclsid: *const IID,
     punkouter: P1,
@@ -112,6 +125,11 @@ pub unsafe fn CreateIconIndirect(piconinfo: PICONINFO) -> HICON {
     unsafe { CreateIconIndirect(piconinfo) }
 }
 #[inline]
+pub unsafe fn CreatePopupMenu() -> HMENU {
+    windows_core::link!("user32.dll" "system" fn CreatePopupMenu() -> HMENU);
+    unsafe { CreatePopupMenu() }
+}
+#[inline]
 pub unsafe fn DefSubclassProc(hwnd: HWND, umsg: UINT, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     windows_core::link!("comctl32.dll" "system" fn DefSubclassProc(hwnd : HWND, umsg : UINT, wparam : WPARAM, lparam : LPARAM) -> LRESULT);
     unsafe { DefSubclassProc(hwnd as _, umsg, wparam, lparam) }
@@ -130,6 +148,11 @@ pub unsafe fn DeleteObject(ho: HGDIOBJ) -> windows_core::BOOL {
 pub unsafe fn DestroyIcon(hicon: HICON) -> windows_core::BOOL {
     windows_core::link!("user32.dll" "system" fn DestroyIcon(hicon : HICON) -> windows_core::BOOL);
     unsafe { DestroyIcon(hicon) }
+}
+#[inline]
+pub unsafe fn DestroyMenu(hmenu: HMENU) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn DestroyMenu(hmenu : HMENU) -> windows_core::BOOL);
+    unsafe { DestroyMenu(hmenu) }
 }
 #[inline]
 pub unsafe fn DrawTextW(
@@ -152,6 +175,27 @@ pub unsafe fn GdiFlush() -> windows_core::BOOL {
     windows_core::link!("gdi32.dll" "system" fn GdiFlush() -> windows_core::BOOL);
     unsafe { GdiFlush() }
 }
+#[cfg(target_arch = "x86")]
+#[inline]
+pub unsafe fn GetClassLongPtrW(hwnd: HWND, nindex: i32) -> DWORD {
+    windows_core::link!("user32.dll" "system" "GetClassLongW" fn GetClassLongPtrW(hwnd : HWND, nindex : i32) -> DWORD);
+    unsafe { GetClassLongPtrW(hwnd, nindex) }
+}
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "arm64ec",
+    target_arch = "x86_64"
+))]
+#[inline]
+pub unsafe fn GetClassLongPtrW(hwnd: HWND, nindex: i32) -> ULONG_PTR {
+    windows_core::link!("user32.dll" "system" fn GetClassLongPtrW(hwnd : HWND, nindex : i32) -> ULONG_PTR);
+    unsafe { GetClassLongPtrW(hwnd, nindex) }
+}
+#[inline]
+pub unsafe fn GetCursorPos(lppoint: LPPOINT) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn GetCursorPos(lppoint : LPPOINT) -> windows_core::BOOL);
+    unsafe { GetCursorPos(lppoint as _) }
+}
 #[inline]
 pub unsafe fn GetDpiForWindow(hwnd: HWND) -> UINT {
     windows_core::link!("user32.dll" "system" fn GetDpiForWindow(hwnd : HWND) -> UINT);
@@ -171,6 +215,41 @@ pub unsafe fn GetSysColor(nindex: i32) -> DWORD {
 pub unsafe fn GetSystemMetricsForDpi(nindex: i32, dpi: UINT) -> i32 {
     windows_core::link!("user32.dll" "system" fn GetSystemMetricsForDpi(nindex : i32, dpi : UINT) -> i32);
     unsafe { GetSystemMetricsForDpi(nindex, dpi) }
+}
+#[inline]
+pub unsafe fn IsIconic(hwnd: HWND) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn IsIconic(hwnd : HWND) -> windows_core::BOOL);
+    unsafe { IsIconic(hwnd) }
+}
+#[inline]
+pub unsafe fn LoadIconW<P1>(hinstance: Option<HINSTANCE>, lpiconname: P1) -> HICON
+where
+    P1: windows_core::Param<windows_core::PCWSTR>,
+{
+    windows_core::link!("user32.dll" "system" fn LoadIconW(hinstance : HINSTANCE, lpiconname : windows_core::PCWSTR) -> HICON);
+    unsafe {
+        LoadIconW(
+            hinstance.unwrap_or(core::mem::zeroed()) as _,
+            lpiconname.param().abi(),
+        )
+    }
+}
+#[inline]
+pub unsafe fn PostMessageW(
+    hwnd: Option<HWND>,
+    msg: UINT,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn PostMessageW(hwnd : HWND, msg : UINT, wparam : WPARAM, lparam : LPARAM) -> windows_core::BOOL);
+    unsafe {
+        PostMessageW(
+            hwnd.unwrap_or(core::mem::zeroed()) as _,
+            msg,
+            wparam,
+            lparam,
+        )
+    }
 }
 #[inline]
 pub unsafe fn RegisterWindowMessageW<P0>(lpstring: P0) -> UINT
@@ -200,6 +279,11 @@ pub unsafe fn SetBkMode(hdc: HDC, mode: i32) -> i32 {
     unsafe { SetBkMode(hdc, mode) }
 }
 #[inline]
+pub unsafe fn SetForegroundWindow(hwnd: HWND) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn SetForegroundWindow(hwnd : HWND) -> windows_core::BOOL);
+    unsafe { SetForegroundWindow(hwnd) }
+}
+#[inline]
 pub unsafe fn SetTextColor(hdc: HDC, color: COLORREF) -> COLORREF {
     windows_core::link!("gdi32.dll" "system" fn SetTextColor(hdc : HDC, color : COLORREF) -> COLORREF);
     unsafe { SetTextColor(hdc, color) }
@@ -213,6 +297,39 @@ pub unsafe fn SetWindowSubclass(
 ) -> windows_core::BOOL {
     windows_core::link!("comctl32.dll" "system" fn SetWindowSubclass(hwnd : HWND, pfnsubclass : SUBCLASSPROC, uidsubclass : UINT_PTR, dwrefdata : DWORD_PTR) -> windows_core::BOOL);
     unsafe { SetWindowSubclass(hwnd, pfnsubclass, uidsubclass, dwrefdata) }
+}
+#[inline]
+pub unsafe fn Shell_NotifyIconW(dwmessage: DWORD, lpdata: PNOTIFYICONDATAW) -> windows_core::BOOL {
+    windows_core::link!("shell32.dll" "system" fn Shell_NotifyIconW(dwmessage : DWORD, lpdata : PNOTIFYICONDATAW) -> windows_core::BOOL);
+    unsafe { Shell_NotifyIconW(dwmessage, lpdata) }
+}
+#[inline]
+pub unsafe fn ShowWindow(hwnd: HWND, ncmdshow: i32) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn ShowWindow(hwnd : HWND, ncmdshow : i32) -> windows_core::BOOL);
+    unsafe { ShowWindow(hwnd, ncmdshow) }
+}
+#[inline]
+pub unsafe fn TrackPopupMenu(
+    hmenu: HMENU,
+    uflags: UINT,
+    x: i32,
+    y: i32,
+    nreserved: Option<i32>,
+    hwnd: HWND,
+    prcrect: Option<*const RECT>,
+) -> windows_core::BOOL {
+    windows_core::link!("user32.dll" "system" fn TrackPopupMenu(hmenu : HMENU, uflags : UINT, x : i32, y : i32, nreserved : i32, hwnd : HWND, prcrect : *const RECT) -> windows_core::BOOL);
+    unsafe {
+        TrackPopupMenu(
+            hmenu,
+            uflags,
+            x,
+            y,
+            nreserved.unwrap_or(core::mem::zeroed()) as _,
+            hwnd,
+            prcrect.unwrap_or(core::mem::zeroed()) as _,
+        )
+    }
 }
 pub const ANTIALIASED_QUALITY: i32 = 4;
 #[repr(C)]
@@ -304,6 +421,7 @@ impl Default for FLASHWINFO {
 pub const FLASHW_STOP: i32 = 0;
 pub const FLASHW_TRAY: i32 = 2;
 pub const FW_SEMIBOLD: i32 = 600;
+pub const GCLP_HICONSM: i32 = -34;
 pub type HANDLE = *mut core::ffi::c_void;
 pub type HBITMAP = *mut HBITMAP__;
 #[repr(C)]
@@ -331,6 +449,18 @@ pub struct HICON__ {
     pub unused: i32,
 }
 pub type HIMAGELIST = *mut _IMAGELIST;
+pub type HINSTANCE = *mut HINSTANCE__;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct HINSTANCE__ {
+    pub unused: i32,
+}
+pub type HMENU = *mut HMENU__;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct HMENU__ {
+    pub unused: i32,
+}
 pub type HWND = *mut HWND__;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -351,6 +481,7 @@ impl Default for ICONINFO {
         unsafe { core::mem::zeroed() }
     }
 }
+pub const IDI_APPLICATION: windows_core::PCSTR = windows_core::PCSTR(32512 as _);
 pub type IID = windows_core::GUID;
 windows_core::imp::define_interface!(
     ITaskbarList,
@@ -725,14 +856,131 @@ pub struct ITaskbarList3_Vtbl {
 impl windows_core::RuntimeName for ITaskbarList3 {}
 pub type LONG = i32;
 pub type LPARAM = isize;
+pub type LPPOINT = *mut POINT;
 pub type LPRECT = *mut RECT;
 pub type LPTHUMBBUTTON = *mut THUMBBUTTON;
 pub type LPUNKNOWN = windows_core::IUnknown;
 pub type LPVOID = *mut core::ffi::c_void;
 pub type LRESULT = isize;
+pub const MF_GRAYED: i32 = 1;
+pub const MF_SEPARATOR: i32 = 2048;
+pub const MF_STRING: i32 = 0;
+pub const NIF_ICON: i32 = 2;
+pub const NIF_INFO: i32 = 16;
+pub const NIF_MESSAGE: i32 = 1;
+pub const NIF_SHOWTIP: i32 = 128;
+pub const NIF_TIP: i32 = 4;
+pub const NIIF_INFO: i32 = 1;
+pub const NIIF_RESPECT_QUIET_TIME: i32 = 128;
+pub const NIM_ADD: i32 = 0;
+pub const NIM_DELETE: i32 = 2;
+pub const NIM_MODIFY: i32 = 1;
+pub const NIM_SETVERSION: i32 = 4;
+#[repr(C, packed(1))]
+#[cfg(target_arch = "x86")]
+#[derive(Clone, Copy)]
+pub struct NOTIFYICONDATAW {
+    pub cbSize: DWORD,
+    pub hWnd: HWND,
+    pub uID: UINT,
+    pub uFlags: UINT,
+    pub uCallbackMessage: UINT,
+    pub hIcon: HICON,
+    pub szTip: [WCHAR; 128],
+    pub dwState: DWORD,
+    pub dwStateMask: DWORD,
+    pub szInfo: [WCHAR; 256],
+    pub Anonymous: NOTIFYICONDATAW_0,
+    pub szInfoTitle: [WCHAR; 64],
+    pub dwInfoFlags: DWORD,
+    pub guidItem: windows_core::GUID,
+    pub hBalloonIcon: HICON,
+}
+#[cfg(target_arch = "x86")]
+impl Default for NOTIFYICONDATAW {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+#[repr(C, packed(1))]
+#[cfg(target_arch = "x86")]
+#[derive(Clone, Copy)]
+pub union NOTIFYICONDATAW_0 {
+    pub uTimeout: UINT,
+    pub uVersion: UINT,
+}
+#[cfg(target_arch = "x86")]
+impl Default for NOTIFYICONDATAW_0 {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+#[repr(C)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "arm64ec",
+    target_arch = "x86_64"
+))]
+#[derive(Clone, Copy)]
+pub struct NOTIFYICONDATAW {
+    pub cbSize: DWORD,
+    pub hWnd: HWND,
+    pub uID: UINT,
+    pub uFlags: UINT,
+    pub uCallbackMessage: UINT,
+    pub hIcon: HICON,
+    pub szTip: [WCHAR; 128],
+    pub dwState: DWORD,
+    pub dwStateMask: DWORD,
+    pub szInfo: [WCHAR; 256],
+    pub Anonymous: NOTIFYICONDATAW_0,
+    pub szInfoTitle: [WCHAR; 64],
+    pub dwInfoFlags: DWORD,
+    pub guidItem: windows_core::GUID,
+    pub hBalloonIcon: HICON,
+}
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "arm64ec",
+    target_arch = "x86_64"
+))]
+impl Default for NOTIFYICONDATAW {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+#[repr(C)]
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "arm64ec",
+    target_arch = "x86_64"
+))]
+#[derive(Clone, Copy)]
+pub union NOTIFYICONDATAW_0 {
+    pub uTimeout: UINT,
+    pub uVersion: UINT,
+}
+#[cfg(any(
+    target_arch = "aarch64",
+    target_arch = "arm64ec",
+    target_arch = "x86_64"
+))]
+impl Default for NOTIFYICONDATAW_0 {
+    fn default() -> Self {
+        unsafe { core::mem::zeroed() }
+    }
+}
+pub const NOTIFYICON_VERSION_4: i32 = 4;
 pub const OUT_TT_PRECIS: i32 = 4;
 pub type PFLASHWINFO = *mut FLASHWINFO;
 pub type PICONINFO = *mut ICONINFO;
+pub type PNOTIFYICONDATAW = *mut NOTIFYICONDATAW;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct POINT {
+    pub x: LONG,
+    pub y: LONG,
+}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RECT {
@@ -760,6 +1008,9 @@ pub type SUBCLASSPROC = Option<
         dwrefdata: DWORD_PTR,
     ) -> LRESULT,
 >;
+pub const SW_HIDE: i32 = 0;
+pub const SW_RESTORE: i32 = 9;
+pub const SW_SHOW: i32 = 5;
 pub type TBPFLAG = i32;
 #[repr(C, packed(8))]
 #[derive(Clone, Copy)]
@@ -778,13 +1029,19 @@ impl Default for THUMBBUTTON {
 }
 pub type THUMBBUTTONFLAGS = i32;
 pub type THUMBBUTTONMASK = i32;
+pub const TPM_NONOTIFY: i32 = 128;
+pub const TPM_RETURNCMD: i32 = 256;
+pub const TPM_RIGHTBUTTON: i32 = 2;
 pub const TRANSPARENT: i32 = 1;
 pub const TaskbarList: windows_core::GUID =
     windows_core::GUID::from_u128(0x56fdf344_fd6d_11d0_958a_006097c9a090);
 pub type UINT = u32;
 pub type UINT_PTR = usize;
 pub type ULONGLONG = u64;
+pub type ULONG_PTR = usize;
 pub type WCHAR = u16;
+pub const WM_APP: i32 = 32768;
+pub const WM_CLOSE: i32 = 16;
 pub const WM_DPICHANGED: i32 = 736;
 pub const WM_SETTINGCHANGE: i32 = 26;
 pub const WM_THEMECHANGED: i32 = 794;

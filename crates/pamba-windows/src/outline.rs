@@ -54,6 +54,8 @@ pub enum Role {
     Dialog,
     /// Rows she reads across, under heads.
     Table,
+    /// A document shown as its author wrote it.
+    Document,
 }
 
 impl Role {
@@ -81,7 +83,15 @@ impl Role {
             Self::NumberField => "number field",
             Self::Dialog => "dialog",
             Self::Table => "table",
+            Self::Document => "document",
         }
+    }
+}
+
+/// A kind of thing by its plain words, as an outline prints it: `text field`, `toggle button`.
+impl fmt::Display for Role {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.words())
     }
 }
 
@@ -122,6 +132,8 @@ pub struct Thing<M> {
     pub keys: Vec<crate::view::Shortcut>,
     key_sends: Vec<crate::view::Sends<M>>,
     drag: Option<Sent<crate::view::Drag, M>>,
+    carried: Option<Rc<dyn std::any::Any>>,
+    accepts: Option<crate::view::Accepts<M>>,
     /// How many rows it has, where it is a list.
     pub rows: Option<usize>,
     /// Which of its rows stand chosen, where it is a list she chooses from.
@@ -250,6 +262,20 @@ impl<M> Thing<M> {
         ])
     }
 
+    /// Whether she can take hold of it and carry it onto another thing.
+    #[must_use]
+    pub const fn carried(&self) -> bool {
+        self.carried.is_some()
+    }
+
+    /// The message `onto` sends where she carries this thing onto it and lets go: none where
+    /// this is not carried, or `onto` does not take what it carries.
+    #[must_use]
+    pub fn carry_onto(&self, onto: &Self) -> Option<M> {
+        let carried = self.carried.as_deref()?;
+        onto.accepts.as_ref().and_then(|accepts| accepts(carried))
+    }
+
     /// The message a press of its row at `at` sends, where it is a list whose rows are pressed
     /// and it has such a row.
     #[must_use]
@@ -295,6 +321,35 @@ impl<M> Thing<M> {
     pub fn take(&self, act: &str) -> Option<M> {
         let at = self.menu.iter().position(|words| words == act)?;
         self.acts.get(at)?.as_ref().map(|press| press(()))
+    }
+
+    /// What can be done to it now, each by the name of its [`Act`](crate::Act) as that act's
+    /// JSON writes it: `press`, `type`, `choose` and so on. `accept` says that a thing carried
+    /// may be let go on it.
+    #[must_use]
+    pub fn can(&self) -> Vec<&'static str> {
+        let able = self.enabled;
+        [
+            (self.press.is_some() && able, "press"),
+            (self.change.is_some() && able, "type"),
+            (self.submit.is_some() && able, "enter"),
+            (self.choose.is_some() && able, "choose"),
+            (self.close.is_some(), "close"),
+            (self.acts.iter().any(Option::is_some), "take"),
+            (self.date.is_some() && able, "set date"),
+            (self.number.is_some() && able, "set number"),
+            (self.slide.is_some() && able, "slide"),
+            (self.press_row.is_some(), "press row"),
+            (self.select.is_some(), "select"),
+            (self.open.is_some(), "open"),
+            (!self.keys.is_empty(), "strike"),
+            (self.drag.is_some(), "drag"),
+            (self.carried.is_some(), "carry"),
+            (self.accepts.is_some(), "accept"),
+        ]
+        .into_iter()
+        .filter_map(|(can, act)| can.then_some(act))
+        .collect()
     }
 
     /// Whether a press does anything to it.
@@ -396,6 +451,15 @@ pub enum Problem {
         /// The id, as it prints.
         id: String,
     },
+    /// A thing she moves or carries by a pointer that answers no key and offers no menu, so
+    /// that whoever uses keys alone cannot do what a hand does with it. It is given the same
+    /// act with `on_key` or `menu`.
+    PointerOnly {
+        /// What the thing is called.
+        name: String,
+        /// How many things stand before it in the outline.
+        at: usize,
+    },
 }
 
 impl fmt::Display for Problem {
@@ -407,6 +471,10 @@ impl fmt::Display for Problem {
                 role.words()
             ),
             Self::IdTwice { id } => write!(formatter, "two things are called {id}"),
+            Self::PointerOnly { name, at } => write!(
+                formatter,
+                "{name:?}, thing {at} of the window, is moved by a pointer and answers no key and offers no menu"
+            ),
         }
     }
 }
@@ -582,11 +650,19 @@ impl<M> Outline<M> {
         let mut problems = Vec::new();
         let mut ids: Vec<&Id> = Vec::new();
         for (at, thing) in self.things.iter().enumerate() {
-            // A picture and a bar of progress are met only by their names, too.
-            let reached = thing.takes_keyboard_kind() || matches!(thing.role, Role::Progress);
+            // A bar of progress and a document are met only by their names, too.
+            let reached = thing.takes_keyboard_kind()
+                || matches!(thing.role, Role::Progress | Role::Document);
             if reached && thing.name.trim().is_empty() {
                 problems.push(Problem::Nameless {
                     role: thing.role,
+                    at,
+                });
+            }
+            let by_pointer = thing.drag.is_some() || thing.carried.is_some();
+            if by_pointer && thing.keys.is_empty() && thing.menu.is_empty() {
+                problems.push(Problem::PointerOnly {
+                    name: thing.name.clone(),
                     at,
                 });
             }
@@ -656,6 +732,12 @@ impl<M> fmt::Display for Outline<M> {
             if thing.drag.is_some() {
                 acts.push("drag".to_owned());
             }
+            if thing.carried.is_some() {
+                acts.push("carry".to_owned());
+            }
+            if thing.accepts.is_some() {
+                acts.push("take what is carried".to_owned());
+            }
             acts.extend(thing.keys.iter().map(ToString::to_string));
             if !thing.enabled {
                 write!(formatter, " (not available)")?;
@@ -701,6 +783,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Empty
         | Kind::Spacer(_)
         | Kind::Shape(_)
+        | Kind::Solid(_)
         | Kind::Choice(_)
         | Kind::Slider(_)
         | Kind::Date(_)
@@ -710,6 +793,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::List(_)
         | Kind::Table(_)
         | Kind::Picture(_)
+        | Kind::Document(_)
         | Kind::Badge(_)
         | Kind::Divider => {}
         Kind::Toggle(toggle) => add(&toggle.words),
@@ -787,6 +871,8 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         drag: said
             .and_then(|said| said.drag.clone())
             .map(|drag| -> Sent<crate::view::Drag, M> { Rc::new(move |moved| drag(moved)) }),
+        carried: said.and_then(|said| said.carried.clone()),
+        accepts: said.and_then(|said| said.accepts.clone()),
         rows: None,
         chosen: None,
         press_row: None,
@@ -818,8 +904,8 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
     };
     match &view.kind {
         Kind::Empty | Kind::Spacer(_) => {}
-        // A shape is met only where the program names what it tells.
-        Kind::Shape(_) => {
+        // A shape and a solid are met only where the program names what they tell.
+        Kind::Shape(_) | Kind::Solid(_) => {
             if let Some(name) = name {
                 each(thing(Role::Picture, name.to_owned()));
             }
@@ -839,6 +925,14 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 _ => Role::Button,
             };
             each(pressed(button, name, thing(role, String::new())));
+            // What its press opens beside it is met after it, inside it.
+            if let Some((content, _)) = &button.flyout {
+                let inside = At {
+                    depth: depth + 1,
+                    within: at.within.clone(),
+                };
+                walk(content, &inside, each);
+            }
         }
         Kind::TextField(field) => {
             each(typed_in(field, name, thing(Role::TextField, String::new())));
@@ -856,6 +950,9 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 Role::Picture,
                 name.unwrap_or(&picture.words).to_owned(),
             ));
+        }
+        Kind::Document(_) => {
+            each(thing(Role::Document, name.unwrap_or_default().to_owned()));
         }
         Kind::Icon(_) | Kind::Divider => {
             // A sign is met only where the program names what it says.
@@ -1164,6 +1261,8 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         keys: Vec::new(),
         key_sends: Vec::new(),
         drag: None,
+        carried: None,
+        accepts: None,
         rows: None,
         chosen: None,
         press_row: None,
@@ -1227,8 +1326,10 @@ fn pressed<M: 'static>(
     );
     // A button that opens a menu is used by its menu, and one she moves by her moving it.
     met.enabled = button.press.is_some()
+        || button.flyout.is_some()
         || !met.menu.is_empty()
         || met.drag.is_some()
+        || met.carried.is_some()
         || !met.keys.is_empty();
     met.press = button
         .press
@@ -1317,6 +1418,11 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             })
             .collect(),
         drag: through(thing.drag, wrap),
+        carried: thing.carried,
+        accepts: thing.accepts.map(|accepts| -> crate::view::Accepts<M> {
+            let wrap = Rc::clone(wrap);
+            Rc::new(move |carried| accepts(carried).map(|message| wrap(message)))
+        }),
         rows: thing.rows,
         chosen: thing.chosen,
         press_row: through(thing.press_row, wrap),

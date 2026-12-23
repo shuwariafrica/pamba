@@ -103,7 +103,61 @@ fn lowered<M: 'static>(
     if let Some((count, words)) = window.waiting {
         made = made.needs(crate::windows::Needs::count(count, String::from(words)));
     }
+    stands_around(window.close, window.tray, window.notice, &lowering);
     made
+}
+
+/// Says what stands around the window, as this drawing has it: what her closing it comes to,
+/// the icon beside the clock, and what her press of a notice comes to.
+fn stands_around<M: 'static>(
+    close: Option<crate::view::Sends<M>>,
+    tray: Option<crate::window::Tray<M>>,
+    notice: Option<crate::view::Sends<M>>,
+    lowering: &Lowering<M>,
+) {
+    use crate::view::menu::MenuLine;
+    use crate::windows::around::{Declared, Line, Tray};
+    fn lines<M>(
+        given: Vec<MenuLine<M>>,
+        under: &str,
+        does: &dyn Fn(crate::view::Sends<M>) -> Rc<dyn Fn()>,
+        into: &mut Vec<Line>,
+    ) {
+        for line in given {
+            match line {
+                MenuLine::Item { words, press } => {
+                    into.push(Line::Act(format!("{under}{words}"), press.map(does)));
+                }
+                MenuLine::Separator => into.push(Line::Separator),
+                // Windows' own menu of an icon is one list: an act inside another's stands
+                // after it, called by both.
+                MenuLine::Submenu {
+                    words,
+                    lines: inner,
+                } => {
+                    lines(inner, &format!("{under}{words}: "), does, into);
+                }
+            }
+        }
+    }
+    let pressed = lowering.presses();
+    let does = move |sends: crate::view::Sends<M>| -> Rc<dyn Fn()> {
+        let pressed = Rc::clone(&pressed);
+        Rc::new(move || pressed(sends()))
+    };
+    crate::windows::around::declare(Declared {
+        close: close.map(&does),
+        notice: notice.map(&does),
+        tray: tray.map(|tray| {
+            let mut menu = Vec::new();
+            lines(tray.menu.lines, "", &does, &mut menu);
+            Tray {
+                tooltip: String::from(tray.tooltip),
+                press: tray.press.map(&does),
+                menu,
+            }
+        }),
+    });
 }
 
 /// `content` with `dialog` asked over it: Windows' own dialog, which takes the keyboard and keeps

@@ -115,6 +115,23 @@ impl<M> Menu<M> {
         self
     }
 
+    /// The message the act called `act` sends, where the menu offers it now. An act inside
+    /// another's list is called by both with ` > ` between.
+    pub(crate) fn taken(&self, act: &str) -> Option<M> {
+        fn find<M>(lines: &[MenuLine<M>], under: &str, act: &str) -> Option<M> {
+            lines.iter().find_map(|line| match line {
+                MenuLine::Item { words, press } => (format!("{under}{words}") == act)
+                    .then(|| press.as_ref().map(|press| press()))
+                    .flatten(),
+                MenuLine::Separator => None,
+                MenuLine::Submenu { words, lines } => {
+                    find(lines, &format!("{under}{words} > "), act)
+                }
+            })
+        }
+        find(&self.lines, "", act)
+    }
+
     /// Whether the menu holds nothing.
     #[must_use]
     pub fn is_empty(&self) -> bool {

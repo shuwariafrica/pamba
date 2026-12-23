@@ -72,11 +72,11 @@ pub use motion::{Axis, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
-pub use scene::{Camera, Scene, Stance, scene};
+pub use scene::{Camera, Scene, Solid, Stance, block, cylinder, scene};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
-    Badge, Divider, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge, divider,
-    expander, icon, notice, picture, progress,
+    Badge, Divider, Document, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge,
+    divider, document, expander, icon, notice, picture, progress,
 };
 pub use split::{Split, split};
 pub use surface::{Surface, SurfaceView, card, surface};
@@ -106,6 +106,7 @@ pub(crate) enum Kind<M> {
     Divider,
     Badge(u32),
     Picture(Box<show::PictureSpec>),
+    Document(Box<show::DocumentSpec<M>>),
     Notice(Box<show::NoticeSpec<M>>),
     Expander(Box<show::ExpanderSpec<M>>),
     Line(Box<layout::LineSpec<M>>),
@@ -117,6 +118,7 @@ pub(crate) enum Kind<M> {
     Spacer(layout::SpacerSpec),
     Plan(Box<plan::PlanSpec<M>>),
     Scene(Box<scene::SceneSpec<M>>),
+    Solid(Box<scene::SolidSpec>),
     Shape(Box<shape::ShapeSpec>),
     Surface(Box<surface::SurfaceSpec<M>>),
     /// A view of a part's own messages, each made a message of the whole's.
@@ -203,6 +205,7 @@ impl<M> Debug for View<M> {
             Kind::Divider => "Divider",
             Kind::Badge(_) => "Badge",
             Kind::Picture(_) => "Picture",
+            Kind::Document(_) => "Document",
             Kind::Notice(_) => "Notice",
             Kind::Expander(_) => "Expander",
             Kind::Line(_) => "Line",
@@ -214,6 +217,7 @@ impl<M> Debug for View<M> {
             Kind::Spacer(_) => "Spacer",
             Kind::Plan(_) => "Plan",
             Kind::Scene(_) => "Scene",
+            Kind::Solid(_) => "Solid",
             Kind::Shape(_) => "Shape",
             Kind::Surface(_) => "Surface",
             Kind::Mapped(_) => "Mapped",
@@ -583,6 +587,8 @@ pub(crate) struct AttrSet<M> {
     pub(crate) tooltip: Option<Box<str>>,
     pub(crate) menu: Option<Menu<M>>,
     pub(crate) drag: Option<SendsOf<Drag, M>>,
+    pub(crate) carried: Option<Rc<dyn Any>>,
+    pub(crate) accepts: Option<Accepts<M>>,
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
@@ -620,6 +626,8 @@ impl<M> Default for AttrSet<M> {
             tooltip: None,
             menu: None,
             drag: None,
+            carried: None,
+            accepts: None,
             keys: Vec::new(),
             transform: None,
             motion: None,
@@ -879,6 +887,63 @@ pub trait Element<M>: Sized {
         self
     }
 
+    /// She takes hold of the view and carries it onto another, by a pointer, a pen or a finger:
+    /// `what` is what she carries, a value of the program's own, such as the number of a bill's
+    /// line. While she holds it the view is drawn following her hand, and where she lets go,
+    /// the view there that [accepts](Self::accepts) such a value is given it. Let go anywhere
+    /// else, nothing happens.
+    ///
+    /// Whoever uses keys alone cannot carry: give the same act another way, as a
+    /// [menu](Self::menu) or a [key](Self::on_key). [`Outline::problems`](crate::Outline::problems)
+    /// tells of a view that is carried and offers neither.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Menu, View, card, column, each, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Move { visit: u32, lane: usize },
+    /// }
+    ///
+    /// // A board: each lane takes a visit dropped on it.
+    /// fn board(lanes: &[(&str, Vec<u32>)]) -> View<Message> {
+    ///     column(each(lanes.iter().enumerate().map(|(lane, (name, visits))| {
+    ///         card(column((
+    ///             text(*name).strong(),
+    ///             each(visits.iter().map(|visit| {
+    ///                 text(format!("Visit {visit}")).carries(*visit).menu(
+    ///                     Menu::new().item("Move to the next lane", Message::Move {
+    ///                         visit: *visit,
+    ///                         lane: lane + 1,
+    ///                     }),
+    ///                 )
+    ///             })),
+    ///         )))
+    ///         .accepts(move |visit: &u32| Some(Message::Move { visit: *visit, lane }))
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = board(&[("Waiting", vec![1])]);
+    /// ```
+    #[must_use]
+    fn carries<T: 'static>(mut self, what: T) -> Self {
+        self.attrs().set().carried = Some(Rc::new(what));
+        self
+    }
+
+    /// The view takes what she carries onto it: where she lets go of a view that
+    /// [carries](Self::carries) a `T` over this one, the program is sent what `message` makes
+    /// of it, or nothing where `message` gives none, as for a thing dropped on itself. What is
+    /// carried as another type is not taken. Of two accepting views one inside the other, the
+    /// inner is asked.
+    #[must_use]
+    fn accepts<T: 'static>(mut self, message: impl Fn(&T) -> Option<M> + 'static) -> Self {
+        self.attrs().set().accepts = Some(Rc::new(move |carried: &dyn Any| {
+            carried.downcast_ref::<T>().and_then(&message)
+        }));
+        self
+    }
+
     /// A key the view answers while the keyboard stands on it or on something inside it: what
     /// the program is sent when she strikes `shortcut` there.
     ///
@@ -1102,6 +1167,9 @@ pub(crate) type Sends<M> = Rc<dyn Fn() -> M>;
 
 /// What a control sends of a value it reports.
 pub(crate) type SendsOf<T, M> = Rc<dyn Fn(T) -> M>;
+
+/// What a view sends of a thing dropped on it, where it takes it.
+pub(crate) type Accepts<M> = Rc<dyn Fn(&dyn Any) -> Option<M>>;
 
 /// What a control sends when she takes one of several by its place among them: nothing for a
 /// place it does not have.

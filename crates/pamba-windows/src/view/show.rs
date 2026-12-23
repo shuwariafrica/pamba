@@ -436,3 +436,58 @@ pub fn badge<M>(count: u32) -> Badge<M> {
         count,
     }
 }
+
+/// What a [`Document`] holds.
+pub(crate) struct DocumentSpec<M> {
+    pub(crate) html: std::sync::Arc<[u8]>,
+    pub(crate) shown: Option<SendsOf<Result<(), crate::Unshown>, M>>,
+}
+
+element! {
+    /// A document shown as its author wrote it, as [`document`] gives it.
+    Document<M>(DocumentSpec<M>) => Document
+}
+
+/// A document the program holds, shown as its author wrote it and able to do nothing: `html` is
+/// a page of HTML with whatever styles it carries in itself. No script runs in it, it asks the
+/// network for nothing, it goes nowhere, and nothing of the program is within its reach, so a
+/// receipt, a letter or a report that came from outside is shown safely. It fills the room it
+/// is given.
+///
+/// Give it a [name](super::Element::name) that says what it is, and an
+/// [id](super::Element::id) where it is to be [printed](crate::print).
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use pamba_windows::view::{Element as _, View, document};
+///
+/// #[derive(Debug, PartialEq, Eq, Hash)]
+/// struct Receipt;
+///
+/// fn receipt(html: &Arc<[u8]>) -> View<()> {
+///     document(Arc::clone(html)).name("Receipt").id(Receipt).into()
+/// }
+/// # let _ = receipt(&Arc::from(&b"<p>Paid</p>"[..]));
+/// ```
+///
+/// It is loaded again only when its bytes change: a program that keeps the same `Arc` from one
+/// drawing to the next is compared by the pointer alone.
+pub fn document<M>(html: impl Into<std::sync::Arc<[u8]>>) -> Document<M> {
+    Document {
+        attrs: Attrs::default(),
+        spec: DocumentSpec {
+            html: html.into(),
+            shown: None,
+        },
+    }
+}
+
+impl<M> Document<M> {
+    /// What the program is sent once the document stands, or cannot: what `message` makes of
+    /// which.
+    pub fn on_shown(mut self, message: impl Fn(Result<(), crate::Unshown>) -> M + 'static) -> Self {
+        self.spec.shown = Some(std::rc::Rc::new(message));
+        self
+    }
+}
