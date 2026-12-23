@@ -983,13 +983,7 @@ fn number_of<M: 'static>(
 
 /// How far something has come.
 fn progress_of(progress: crate::view::show::ProgressSpec) -> Engine {
-    let done = progress.done.map(|done| {
-        if done.is_finite() {
-            done.clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    });
+    let done = progress.share();
     if progress.ring {
         let ring = windows_reactor::ProgressRing::new().is_active(true);
         match done {
@@ -1842,6 +1836,10 @@ fn offering_box<M: 'static>(
         offers,
         took,
         submitted,
+    })
+    .setting(crate::windows::offers::Told {
+        name: called.name.clone(),
+        more: called.more.clone(),
     })
 }
 
