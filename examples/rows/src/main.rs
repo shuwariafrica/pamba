@@ -11,8 +11,8 @@
 //! menu, and its mark has a place; Void can be dropped from it. The presses beneath the pane set
 //! its width, change what the row's fold reads (the acts' fold orders, one act's words, the first
 //! act there or not, Charge's sign), give Refund twice and mark Print foremost too, draw the row
-//! at a table row's compact size, and ask the
-//! keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was; "Plain
+//! at a table row's compact size, draw another sale's acts where the row stands, each with a place
+//! of its own, and ask the keyboard of Discount's place and of the mark's; "Draw again" draws it all as it was; "Plain
 //! Charge soon", "Narrow soon" and "Wide soon" make their change two seconds after the press, while
 //! the keyboard rests where she left it. Each act
 //! pressed, each ask, each change and each thing the layer tells is appended a line each to the
@@ -81,6 +81,8 @@ mod shown {
         Plain,
         /// The row is drawn at a table row's compact size.
         Compact,
+        /// The row holds another sale's acts, none of whose places the first sale's row gave.
+        OtherSale,
     }
 
     /// The places the program asks the keyboard of.
@@ -90,6 +92,7 @@ mod shown {
         Discount,
         Mark,
         Note,
+        TakePayment,
     }
 
     enum Effect {
@@ -228,7 +231,27 @@ mod shown {
         }
     }
 
+    /// Another sale's row, drawn where the first sale's stands.
+    fn other_row(rows: &Rows, messages: &Messages<Message>) -> View {
+        let row = act_row([
+            act("Take payment", messages.press(Message::Act("Take payment")))
+                .foremost(true)
+                .named(Place::TakePayment),
+            act("Send receipt", messages.press(Message::Act("Send receipt"))),
+        ])
+        .menu([act("Reopen", messages.press(Message::Act("Reopen"))).into()])
+        .automation_name("Next sale");
+        if rows.has(Change::Compact) {
+            row.compact().into()
+        } else {
+            row.into()
+        }
+    }
+
     fn row(rows: &Rows, messages: &Messages<Message>) -> View {
+        if rows.has(Change::OtherSale) {
+            return other_row(rows, messages);
+        }
         let (print, refund) = if rows.has(Change::Reorder) {
             (2, 1)
         } else {
@@ -371,6 +394,7 @@ mod shown {
             press("Repeat acts", Message::Toggle(Change::Twice), messages),
             press("Compact", Message::Toggle(Change::Compact), messages),
             press("Drop Void", Message::Toggle(Change::DropVoid), messages),
+            press("Other sale", Message::Toggle(Change::OtherSale), messages),
             press("Ask Discount", Message::Ask(Place::Discount), messages),
             press("Ask the mark", Message::Ask(Place::Mark), messages),
             press("Draw again", Message::DrawAgain, messages),
