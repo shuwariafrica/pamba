@@ -59,8 +59,56 @@ pub struct App<P: Program, W = ByWindow> {
     begin: Vec<P::Effect>,
     view: Draws<P>,
     log: Option<Log>,
+    costs: Option<Costs>,
     identity: Option<Identity>,
 }
+
+/// What one drawing of a program's window cost: how long each part of it took, and how much
+/// it changed in Windows. Told after every drawing to what [`App::cost`] names.
+///
+/// A drawing is everything between a step of the program and the window standing as the step
+/// left it. The parts are taken one after another on the window's thread, so their sum is how
+/// long that thread was held, and a hand that types meanwhile waits that long.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Cost {
+    /// How long the program's own function that draws its window took.
+    pub view: std::time::Duration,
+    /// How long it took to make of that drawing what is compared with the one before.
+    pub lowering: std::time::Duration,
+    /// How long it took to find what differs from the drawing before.
+    pub comparing: std::time::Duration,
+    /// How long it took to change in Windows what differs.
+    pub writing: std::time::Duration,
+    /// How many changes were written to Windows: nought where the drawing was as the one
+    /// before.
+    pub changes: usize,
+    /// How long the window's [plans](crate::view::plan) took to lay their things out since
+    /// the drawing before this one.
+    pub plans: std::time::Duration,
+}
+
+impl Cost {
+    /// No cost.
+    pub(crate) const NONE: Self = Self {
+        view: std::time::Duration::ZERO,
+        lowering: std::time::Duration::ZERO,
+        comparing: std::time::Duration::ZERO,
+        writing: std::time::Duration::ZERO,
+        changes: 0,
+        plans: std::time::Duration::ZERO,
+    };
+
+    /// How long the drawing held the window's thread, from the program's own function to the
+    /// last change written.
+    #[must_use]
+    pub fn whole(&self) -> std::time::Duration {
+        self.view + self.lowering + self.comparing + self.writing
+    }
+}
+
+/// What is told each drawing's cost.
+pub(crate) type Costs = std::rc::Rc<dyn Fn(&Cost)>;
 
 /// A program as Windows knows it: its identifier and the name people call it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,6 +246,7 @@ pub fn app<P: Program>(program: P, view: impl Fn(&P) -> Window<P::Message> + 'st
         begin: Vec::new(),
         view: Box::new(view),
         log: None,
+        costs: None,
         identity: None,
     }
 }
@@ -224,8 +273,41 @@ impl<P: Program, W> App<P, W> {
             begin: self.begin,
             view: self.view,
             log: self.log,
+            costs: self.costs,
             identity: self.identity,
         }
+    }
+
+    /// Has `told` called after every drawing of the window with what it [cost](Cost), on the
+    /// window's thread. A program writes the slow ones where it keeps its own log, so that a
+    /// window that is slow at a customer's says which part was slow and how much it changed;
+    /// whoever measures a program writes them all.
+    ///
+    /// ```no_run
+    /// # use std::time::Duration;
+    /// # use pamba_windows::{Fault, Program, Window, app};
+    /// # struct Notes;
+    /// # impl Program for Notes {
+    /// #     type Message = ();
+    /// #     type Effect = !;
+    /// #     type Subscription = !;
+    /// #     fn update(&mut self, (): ()) -> Vec<!> { Vec::new() }
+    /// # }
+    /// # fn view(_: &Notes) -> Window<()> { Window::new("Notes", "") }
+    /// fn main() -> Result<(), Fault> {
+    ///     app(Notes, view)
+    ///         .cost(|cost| {
+    ///             // A drawing she would have felt.
+    ///             if cost.whole() > Duration::from_millis(50) {
+    ///                 eprintln!("a slow drawing: {cost:?}");
+    ///             }
+    ///         })
+    ///         .run()
+    /// }
+    /// ```
+    pub fn cost(mut self, told: impl Fn(&Cost) + 'static) -> Self {
+        self.costs = Some(std::rc::Rc::new(told));
+        self
     }
 
     /// Makes the program known to Windows as one thing: by `id`, an identifier of its own
@@ -331,6 +413,7 @@ where
                 self.performer,
                 self.view,
                 self.log,
+                self.costs,
                 self.identity.as_ref(),
             )
         }
@@ -342,6 +425,7 @@ where
                 begin: _,
                 view: _,
                 log: _,
+                costs: _,
                 identity: _,
             } = self;
             Err(Fault::NotWindows)
