@@ -7,7 +7,7 @@ use pamba_windows::view::{
     Element as _, KeyboardKey, Menu, Shortcut, Surface, TextStyle, ThemeColor, View, button,
     column, each, row, surface, text,
 };
-use pamba_windows::{Fault, Program, Window, run};
+use pamba_windows::{Fault, Program, Request, Window, focus, run};
 
 const LANES: [&str; 3] = ["Waiting", "Under way", "Done"];
 
@@ -22,20 +22,25 @@ enum Message {
     Move { job: usize, lane: usize },
 }
 
+/// What the program calls a job as it is drawn: its place among the jobs.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct Job(usize);
+
 impl Program for Board {
     type Message = Message;
-    type Effect = !;
+    type Effect = Request;
     type Subscription = !;
 
-    fn update(&mut self, message: Message) -> Vec<!> {
+    fn update(&mut self, message: Message) -> Vec<Request> {
         match message {
             Message::Move { job, lane } => {
                 if let (Some(moved), true) = (self.jobs.get_mut(job), lane < LANES.len()) {
                     moved.1 = lane;
                 }
+                // The job is drawn in another lane, and the keyboard goes there with it.
+                vec![focus(Job(job))]
             }
         }
-        Vec::new()
     }
 }
 
@@ -61,6 +66,7 @@ fn job(at: usize, name: &str, lane: usize) -> View<Message> {
             LANES.get(lane).copied().unwrap_or("")
         ))
         .key(at)
+        .id(Job(at))
         .into()
 }
 
@@ -124,6 +130,8 @@ mod tests {
         let mut board = Tester::new(board(), view);
         board.strike_on("New zip, Under way", Shortcut::alt(KeyboardKey::Right))?;
         assert_eq!(board.program().jobs[2].1, 2);
+        // The next key is for the same job.
+        assert_eq!(board.focused().as_deref(), Some("New zip, Done"));
         board.take("New zip, Done", "Move to Waiting")?;
         assert_eq!(board.program().jobs[2].1, 0);
         // The lane a job stands in is offered and cannot be taken.

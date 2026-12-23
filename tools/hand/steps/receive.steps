@@ -1,0 +1,12 @@
+# A delivery counted in: scanned fast, one taken back by the pointer, and scanned on without a look.
+program receive
+on Code
+keys 6001{ENTER}6002{ENTER}6001{ENTER}7777{ENTER}6003{ENTER}6002{ENTER}6001{ENTER}
+sees Scanned 7
+sees 3 of 3
+sees 2 of 2
+sees 1, not ordered
+on One less of 7777
+keys 6001{ENTER}6001{ENTER}
+sees Scanned 9
+sees 5 of 3
