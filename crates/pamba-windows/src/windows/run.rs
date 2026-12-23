@@ -373,6 +373,7 @@ pub(crate) fn run<P, W, V>(
     performer: W,
     view: V,
     log: Option<crate::app::Log>,
+    costs: Option<crate::app::Costs>,
     identity: Option<&crate::app::Identity>,
 ) -> Result<(), Fault>
 where
@@ -392,7 +393,7 @@ where
         return Ok(());
     }
     let view = Rc::new(view);
-    let timed = crate::windows::times::asked();
+    let timed = crate::windows::times::asked(costs);
     // One callback for the window's life: each thing it finds, in the vocabulary's words.
     let told = log.map(|log| {
         windows_reactor::Callback::new(move |told: crate::windows::Told| log(&trouble(told)))
@@ -401,10 +402,10 @@ where
         if timed {
             let began = std::time::Instant::now();
             let drawn = view(program);
-            crate::windows::times::note("drawn", began.elapsed(), 0);
+            crate::windows::times::drew(began.elapsed());
             let began = std::time::Instant::now();
             let lowered = lowered(drawn, messages, told.as_ref());
-            crate::windows::times::note("lowered", began.elapsed(), 0);
+            crate::windows::times::lowered(began.elapsed());
             lowered
         } else {
             lowered(view(program), messages, told.as_ref())

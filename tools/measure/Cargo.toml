@@ -1,0 +1,18 @@
+[package]
+name = "measure"
+description = "What a drawing costs and what a window holds after many, written to a file for whoever measures Pamba"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true
