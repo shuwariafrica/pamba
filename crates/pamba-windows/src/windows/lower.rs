@@ -486,7 +486,8 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     // the other.
     let mut moved_press = None;
     let made = match kind {
-        Kind::Empty => Border::new().width(0.0).height(0.0).into(),
+        // A solid is drawn by the scene it stands in, face by face: alone it is nothing.
+        Kind::Empty | Kind::Solid(_) => Border::new().width(0.0).height(0.0).into(),
         Kind::Shape(shape) => {
             let drawn = crate::windows::drawn::shape::lowered(*shape);
             let named = said.is_some_and(|said| said.name.is_some());
@@ -1292,6 +1293,61 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
     padded(made, grid.padding)
 }
 
+/// What stands in a scene: a view, or one face of a solid with what it is made of and, on its
+/// first face, what the solid is called.
+enum Standing<M> {
+    View(View<M>),
+    Face(crate::logic::scene::Face, Paint, Option<Box<str>>),
+}
+
+/// One face of a solid, drawn flat at its own size: its paint, and over it as much shade as it
+/// does not take of the scene's light. Under a contrast theme it is its paint alone with an
+/// edge, since a shade would take from the contrast she asked for.
+fn face_of(
+    face: &crate::logic::scene::Face,
+    paint: &Paint,
+    light: f64,
+    unit: f64,
+    called: Option<Box<str>>,
+) -> Engine {
+    let unit = if unit.is_finite() && unit > 0.0 {
+        unit
+    } else {
+        48.0
+    };
+    let (wide, high) = (face.size.0 * unit, face.size.1 * unit);
+    let corners = CornerRadius::uniform(if face.round { wide / 2.0 } else { 0.0 });
+    let contrast = matches!(APPEARANCE.get(), Appearance::Contrast(_));
+    let mut body = Border::new()
+        .width(wide)
+        .height(high)
+        .horizontal_alignment(HorizontalAlignment::Center)
+        .vertical_alignment(VerticalAlignment::Center)
+        .corner_radius(corners)
+        .background(brush(paint));
+    if contrast {
+        body = body
+            .border_brush(brush(&Paint::Theme(ThemeColor::Text)))
+            .border_thickness(Thickness::uniform(1.0));
+    } else {
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a share of light is held between nought and one"
+        )]
+        let shade = ((1.0 - light.clamp(0.0, 1.0)) * 0.7 * 255.0) as u8;
+        body = body.content(
+            Border::new()
+                .corner_radius(corners)
+                .background(Brush::Solid(EngineColor::argb(shade, 0, 0, 0))),
+        );
+    }
+    match called {
+        Some(called) => picture(body.into()).common(|solid| solid.automation_name(&*called)),
+        None => body.into(),
+    }
+}
+
 /// The side of the square a thing of a scene stands in the middle of, which lets it be turned
 /// and placed about its own centre before Windows has measured it.
 const AROUND: f64 = 4096.0;
@@ -1303,15 +1359,37 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     use crate::logic::scene::Seen;
     use crate::windows::scene::{Spotted, Turning};
     let seen = Seen::new(scene.camera, scene.unit);
+    // What stands in the scene, each with the place it is ranked by: a view as it is, and a
+    // solid as each of its faces.
+    let mut stand_in: Vec<((f64, f64, f64), Standing<M>)> = Vec::new();
+    for child in scene.children {
+        let said = child.attrs.get();
+        let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
+        match &child.kind {
+            Kind::Solid(solid) => {
+                let name = said.and_then(|said| said.name.clone());
+                let faces = match solid.form {
+                    crate::view::scene::Form::Block(wide, high, deep) => {
+                        crate::logic::scene::block(spot, (wide, high, deep)).to_vec()
+                    }
+                    crate::view::scene::Form::Cylinder(radius, high) => {
+                        crate::logic::scene::cylinder(spot, radius, high)
+                    }
+                };
+                for (at, face) in faces.into_iter().enumerate() {
+                    // The solid is called by its first face, which is its top.
+                    let called = name.clone().filter(|_| at == 0);
+                    stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
+                }
+            }
+            _ => stand_in.push((spot, Standing::View(child))),
+        }
+    }
     // Each thing's rank by how near it stands: what is nearer is painted later.
-    let mut nearness: Vec<(usize, f64)> = scene
-        .children
+    let mut nearness: Vec<(usize, f64)> = stand_in
         .iter()
         .enumerate()
-        .map(|(at, child)| {
-            let spot = child.attrs.get().and_then(|said| said.spot);
-            (at, seen.nearness(spot.unwrap_or((0.0, 0.0, 0.0))))
-        })
+        .map(|(at, (spot, _))| (at, seen.nearness(*spot)))
         .collect();
     nearness.sort_by(|one, other| one.1.total_cmp(&other.1));
     let mut ranks = vec![0_i32; nearness.len()];
@@ -1323,32 +1401,41 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     let half = AROUND / 2.0;
     // A canvas alone lets a thing be larger than its room uncut, and knows its children by
     // their places among each other.
-    let things: Vec<Engine> = scene
-        .children
+    let things: Vec<Engine> = stand_in
         .into_iter()
         .enumerate()
-        .map(|(at, child)| {
-            let said = child.attrs.get();
-            let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
-            let stance = said.map_or_default(|said| said.stance);
+        .map(|(at, (spot, standing))| {
+            let (stance, shown, takes, drawn) = match standing {
+                Standing::View(child) => {
+                    let stance = child.attrs.get().map_or_default(|said| said.stance);
+                    let stood = Stood {
+                        across: Some(Align::Center),
+                        down: Some(Align::Center),
+                        ..Stood::default()
+                    };
+                    (stance, true, true, stand(child, lowering, stood))
+                }
+                Standing::Face(face, paint, called) => {
+                    let shown = seen.faces_her(face.spot, face.stance);
+                    let light = seen.light(face.stance);
+                    let drawn = face_of(&face, &paint, light, scene.unit, called);
+                    (face.stance, shown, false, drawn)
+                }
+            };
             // About the square's middle, where the thing's own centre stands.
             let matrix = crate::logic::scene::about_middle(&seen.matrix(spot, stance), half);
-            let seen_at_all = seen.scale(spot).is_some();
-            let stood = Stood {
-                across: Some(Align::Center),
-                down: Some(Align::Center),
-                ..Stood::default()
-            };
+            // What stands at her eye or behind it, and a face turned from her, is not drawn
+            // and takes no press.
+            let seen_at_all = shown && seen.scale(spot).is_some();
             Grid::new()
                 .width(AROUND)
                 .height(AROUND)
                 .canvas_left(-half)
                 .canvas_top(-half)
                 .canvas_z_index(ranks.get(at).copied().unwrap_or(0))
-                // What stands at her eye or behind it is not drawn and takes no press.
                 .opacity(if seen_at_all { 1.0 } else { 0.0 })
-                .is_hit_test_visible(seen_at_all)
-                .children([stand(child, lowering, stood)])
+                .is_hit_test_visible(seen_at_all && takes)
+                .children([drawn])
                 .setting(Spotted(matrix))
         })
         .collect();
