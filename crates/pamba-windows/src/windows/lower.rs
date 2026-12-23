@@ -9,11 +9,11 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use windows_reactor::{
-    Border, Brush, Callback, Color as EngineColor, CornerRadius, FontIcon, FontWeight, Grid,
-    GridLength, HorizontalAlignment, KeyEventInfo, KeyedView, PasswordBox, RoutedCallback,
-    ScrollBarVisibility, SettingExt as _, TextAlignment, TextBlock, TextBox, TextTrimming,
-    TextWrapping, ThemeBrush, Thickness, TooltipExt as _, VerticalAlignment, View as Engine,
-    VirtualKey,
+    Border, Brush, Callback, Color as EngineColor, CornerRadius, Element, ElementKind, FontIcon,
+    FontWeight, Grid, GridLength, HorizontalAlignment, KeyEventInfo, KeyedView, PasswordBox,
+    RoutedCallback, ScrollBarVisibility, SettingExt as _, TextAlignment, TextBlock, TextBox,
+    TextTrimming, TextWrapping, ThemeBrush, Thickness, TooltipExt as _, VerticalAlignment,
+    View as Engine, VirtualKey,
 };
 
 use crate::view::{
@@ -364,7 +364,11 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
     let mut lift = 0.0;
     let made = match kind {
         Kind::Empty => Border::new().width(0.0).height(0.0).into(),
-        Kind::Shape(shape) => placed(id, crate::windows::drawn::shape::lowered(*shape)),
+        Kind::Shape(shape) => {
+            let drawn = crate::windows::drawn::shape::lowered(*shape);
+            let named = said.is_some_and(|said| said.name.is_some());
+            placed(id, if named { picture(drawn) } else { drawn })
+        }
         Kind::Plan(plan) => placed(id, plan_of(*plan, lowering)),
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(button) => {
@@ -415,6 +419,15 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         Kind::Old(old) => placed(id, *old),
     };
     common(made, said, stood, lift)
+}
+
+/// `drawn` as something a screen reader calls by the name it is given.
+fn picture(drawn: Engine) -> Engine {
+    const KIND: ElementKind = ElementKind {
+        name: "pamba.picture",
+        make: crate::windows::xaml::table::composed_picture,
+    };
+    Element::new(KIND).children([drawn]).into()
 }
 
 /// The key a child gives, where it gives one.
