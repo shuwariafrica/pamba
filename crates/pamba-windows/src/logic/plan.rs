@@ -222,9 +222,82 @@ impl Sight {
     }
 }
 
+/// What two fingers have made of what they lie on: `by` times nearer about `about`, and then
+/// moved by `then`, both given from the plan's top left corner in effective pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pinch {
+    /// How many times nearer.
+    pub by: f64,
+    /// The point between the fingers before they moved.
+    pub about: (f64, f64),
+    /// How far that point has moved.
+    pub then: (f64, f64),
+}
+
+/// The fingers down on a plan, wherever in it each went down: Windows gives each finger to the
+/// thing beneath it, so two that lie on two things are one gesture only here.
+#[derive(Debug, Default)]
+pub struct Fingers {
+    down: Vec<(u32, (f64, f64))>,
+    pinching: bool,
+}
+
+impl Fingers {
+    /// `finger` went down at `at`.
+    pub fn went_down(&mut self, finger: u32, at: (f64, f64)) {
+        self.lifted(finger);
+        self.pinching = !self.down.is_empty();
+        self.down.push((finger, at));
+    }
+
+    /// `finger` was lifted, or went where the plan hears nothing of it.
+    pub fn lifted(&mut self, finger: u32) {
+        self.down.retain(|(down, _)| *down != finger);
+    }
+
+    /// Whether two fingers have been down together since the first of them went down: until each
+    /// is lifted and another goes down, one finger alone moves nothing.
+    #[must_use]
+    pub fn pinching(&self) -> bool {
+        self.pinching
+    }
+
+    /// `finger` moved to `at`: what the first two fingers down have made by it, where it is one
+    /// of them.
+    pub fn moved(&mut self, finger: u32, at: (f64, f64)) -> Option<Pinch> {
+        let two = |down: &[(u32, (f64, f64))]| match down {
+            [(_, one), (_, other), ..] => Some((*one, *other)),
+            _ => None,
+        };
+        let before = two(&self.down);
+        let held = self.down.iter_mut().find(|(down, _)| *down == finger)?;
+        held.1 = at;
+        let (before, after) = (before?, two(&self.down)?);
+        if before == after {
+            return None;
+        }
+        let apart = |((x, y), (other_x, other_y)): ((f64, f64), (f64, f64))| {
+            (other_x - x).hypot(other_y - y)
+        };
+        let between = |((x, y), (other_x, other_y)): ((f64, f64), (f64, f64))| {
+            (f64::midpoint(x, other_x), f64::midpoint(y, other_y))
+        };
+        let (about, now) = (between(before), between(after));
+        Some(Pinch {
+            by: if apart(before) > 0.0 {
+                apart(after) / apart(before)
+            } else {
+                1.0
+            },
+            about,
+            then: (now.0 - about.0, now.1 - about.1),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Clear, Placed, Sight};
+    use super::{Clear, Fingers, Placed, Sight};
 
     const DAY: Sight = Sight {
         scale: (120.0, 48.0),
@@ -383,6 +456,60 @@ mod tests {
                 scale: (1.0, 1.0),
                 origin: (0.0, 2.0)
             }
+        );
+    }
+
+    /// What `moves` of the fingers make of `sight`, zoomed and moved across alone.
+    fn pinched(fingers: &mut Fingers, sight: Sight, moves: &[(u32, (f64, f64))]) -> Sight {
+        moves.iter().fold(sight, |sight, (finger, at)| {
+            fingers.moved(*finger, *at).map_or(sight, |pinch| {
+                sight
+                    .zoomed(pinch.by, pinch.about, Some((1.0, 1_000.0)), None)
+                    .panned(pinch.then, true, false)
+            })
+        })
+    }
+
+    #[test]
+    fn what_lies_under_each_of_two_fingers_stays_under_it_as_they_part() {
+        let sight = Sight {
+            scale: (120.0, 56.0),
+            origin: (7.5, 0.0),
+        };
+        let under = |sight: Sight, x: f64| sight.unit_at((x, 100.0)).0;
+        let (left, right) = (under(sight, 450.0), under(sight, 650.0));
+        let mut fingers = Fingers::default();
+        fingers.went_down(1, (450.0, 100.0));
+        fingers.went_down(2, (650.0, 100.0));
+        let made = pinched(
+            &mut fingers,
+            sight,
+            &[
+                (1, (400.0, 100.0)),
+                (2, (700.0, 100.0)),
+                (1, (350.0, 100.0)),
+                (2, (750.0, 100.0)),
+            ],
+        );
+        assert!((made.scale.0 - 240.0).abs() < 1e-9);
+        assert!((under(made, 350.0) - left).abs() < 1e-9);
+        assert!((under(made, 750.0) - right).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_finger_left_down_after_a_pinch_moves_nothing_until_all_are_lifted() {
+        let mut fingers = Fingers::default();
+        fingers.went_down(1, (0.0, 0.0));
+        assert!(!fingers.pinching(), "one finger alone was taken for two");
+        fingers.went_down(2, (100.0, 0.0));
+        fingers.lifted(1);
+        assert!(fingers.pinching());
+        assert_eq!(fingers.moved(2, (140.0, 0.0)), None);
+        fingers.lifted(2);
+        fingers.went_down(3, (0.0, 0.0));
+        assert!(
+            !fingers.pinching(),
+            "a new finger went on with the last pinch"
         );
     }
 }
