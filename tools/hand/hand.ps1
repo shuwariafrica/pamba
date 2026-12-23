@@ -27,6 +27,7 @@
       across NAME         the same from just inside the left edge of the element ON finds by NAME to just inside its
                           right edge, at its middle height
       pull NAME RIGHT DOWN  the same from the middle of the element ON finds by NAME, so far to the right and down
+      carry NAME > OTHER  the same from the middle of the one element to the middle of the other
       selected NAME       writes the text selected in the element ON finds by NAME, as UI Automation reads it, or that
                           it offers no text
       keys TEXT           keys as System.Windows.Forms.SendKeys writes them: ^c is Ctrl+C, {TAB} is Tab; {SPACE} is the
@@ -483,6 +484,12 @@ try {
                 $name, $right, $down = Split-Pull -Given $rest
                 $x, $y = Get-Middle -Name $name
                 Send-Drag -X1 $x -Y1 $y -X2 ($x + $right) -Y2 ($y + $down)
+            }
+            'carry' {
+                $name, $other = $rest -split ' > ', 2
+                if ($null -eq $other) { throw 'a carry names what is carried and what it is carried onto' }
+                $from, $to = (Get-Middle -Name $name), (Get-Middle -Name $other)
+                Send-Drag -X1 $from[0] -Y1 $from[1] -X2 $to[0] -Y2 $to[1]
             }
             'selected' {
                 $pattern = $null
