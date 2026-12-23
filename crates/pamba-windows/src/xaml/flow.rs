@@ -194,7 +194,7 @@ fn watch(this: &Flowing_Impl, panel: &Panel, scroller: &ScrollViewer) {
     });
     // The handler lives as long as the scroller, and the panel stands inside it.
     if let Ok(revoker) = watched {
-        std::mem::forget(revoker);
+        super::kept(revoker);
     }
 }
 

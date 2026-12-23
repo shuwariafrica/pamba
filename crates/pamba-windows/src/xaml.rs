@@ -267,6 +267,12 @@ fn learnt(root: XamlRoot) {
     }
 }
 
+/// Keeps the handler `made` gives on its element for as long as the element lives. A revoker holds
+/// the element itself, so one forgotten would keep the element, and all it holds, for good.
+fn kept(made: windows_core::EventRevoker) {
+    let _ = made.into_token();
+}
+
 /// Carries out `work`, which needs the window's root, now where the root is known, and once it is
 /// known where it is not yet; not at all where no window stands.
 pub(crate) fn when_reached(work: impl FnOnce() + 'static) {

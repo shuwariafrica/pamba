@@ -19,7 +19,7 @@ use super::bindings::{
     MenuFlyoutItemBase, Panel, ToggleButton, ToolTipService, UIElement, VerticalAlignment,
     Visibility, VisualTreeHelper, XamlReader,
 };
-use super::{lay_out, onward, root, seen, tagged, when_reached};
+use super::{kept, lay_out, onward, root, seen, tagged, when_reached};
 use crate::acts::{Act, Given, Item, Sign, SignValue, Submenu, Target};
 
 const PRESENTATION: &str = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -383,21 +383,21 @@ fn made_bar(tag: &Rc<str>, border: &Border) -> windows_core::Result<CommandBar> 
     border.SetChild(&bar)?;
     let watched = tag.to_string();
     // The row lives as long as its border, and the handler with it.
-    std::mem::forget(bar.cast::<FrameworkElement>()?.LayoutUpdated(move |_, _| {
+    kept(bar.cast::<FrameworkElement>()?.LayoutUpdated(move |_, _| {
         laid_out(&watched);
     })?);
     let refolded = tag.to_string();
-    std::mem::forget(bar.DynamicOverflowItemsChanging(move |bar, _| {
+    kept(bar.DynamicOverflowItemsChanging(move |bar, _| {
         refolding(&refolded, bar.as_ref());
     })?);
     let opening = tag.to_string();
-    std::mem::forget(bar.cast::<AppBar>()?.Opening(move |_, _| {
+    kept(bar.cast::<AppBar>()?.Opening(move |_, _| {
         if let Some(bar) = bar_of(&opening) {
             tip_as_named(&opening, &bar);
         }
     })?);
     let closing = tag.to_string();
-    std::mem::forget(bar.cast::<AppBar>()?.Closing(move |_, _| {
+    kept(bar.cast::<AppBar>()?.Closing(move |_, _| {
         if let Some(bar) = bar_of(&closing) {
             tip_as_named(&closing, &bar);
         }
@@ -519,7 +519,7 @@ fn handed(button: &ButtonBase, tag: &Rc<str>, words: &Rc<str>) -> windows_core::
     super::letters::made_here(button);
     let (tag, words) = (tag.to_string(), words.to_string());
     // The element lives as long as the row, and the handler with it.
-    std::mem::forget(button.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
+    kept(button.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
     Ok(())
 }
 
@@ -654,7 +654,7 @@ fn submenu_element(tag: &Rc<str>, submenu: &Submenu) -> windows_core::Result<ICo
         }
         let (tag, words) = (tag.to_string(), act.words.to_string());
         // The item lives as long as its menu, and the handler with it.
-        std::mem::forget(item.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
+        kept(item.Click(move |sender, _| pressed(&tag, &words, sender.as_ref()))?);
         items.Append(&item.cast::<MenuFlyoutItemBase>()?)?;
     }
     // Given before the act is shown, so that Windows draws it as an act with a menu.
