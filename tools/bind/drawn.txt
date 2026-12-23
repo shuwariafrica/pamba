@@ -120,3 +120,15 @@ Microsoft.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs::{}
 Microsoft.UI.Input.ManipulationDelta
 Microsoft.UI.Dispatching.DispatcherQueue::{GetForCurrentThread, CreateTimer}
 Microsoft.UI.Dispatching.DispatcherQueueTimer::{put_Interval, put_IsRepeating, Start, Stop, add_Tick, remove_Tick}
+
+// A list she chooses rows from: which rows stand chosen, as ranges, read and set; each change of them heard; and a
+// row opened by a double press.
+Microsoft.UI.Xaml.Controls.ListViewBase::{get_SelectedRanges, SelectRange, DeselectRange}
+Microsoft.UI.Xaml.Controls.Primitives.Selector::{add_SelectionChanged, remove_SelectionChanged}
+Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler
+Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs::{}
+Microsoft.UI.Xaml.Data.ItemIndexRange::{CreateInstance, get_FirstIndex, get_Length}
+Microsoft.UI.Xaml.UIElement::{add_DoubleTapped, remove_DoubleTapped}
+Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
+Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs::{put_Handled}
+Windows.Foundation.Collections.IVectorView

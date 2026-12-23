@@ -102,7 +102,7 @@ impl Performer<Drawn> for Reading {
 }
 
 /// What `outline` says.
-fn said<M>(outline: &Outline<'_, M>) -> Vec<Thing> {
+fn said<M>(outline: &Outline<M>) -> Vec<Thing> {
     outline
         .things()
         .iter()
