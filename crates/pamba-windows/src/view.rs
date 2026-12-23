@@ -245,6 +245,13 @@ impl<M> From<String> for View<M> {
     }
 }
 
+/// Words alone are a view: text as [`text`] draws it.
+impl<M> From<&String> for View<M> {
+    fn from(words: &String) -> Self {
+        text(words).into()
+    }
+}
+
 /// A view of a part's messages inside a view of the whole's.
 pub(crate) trait Mapped<M> {
     /// Every word the part shows, added to `into`.
@@ -916,15 +923,15 @@ pub trait Element<M>: Sized {
     /// What a screen reader calls the view. A view that shows words is called by them unless
     /// this says otherwise; a control that shows none needs this.
     #[must_use]
-    fn name(mut self, name: impl Into<Box<str>>) -> Self {
-        self.attrs().set().name = Some(name.into());
+    fn name(mut self, name: impl AsRef<str>) -> Self {
+        self.attrs().set().name = Some(name.as_ref().into());
         self
     }
 
     /// What a screen reader says more of the view when asked.
     #[must_use]
-    fn description(mut self, description: impl Into<Box<str>>) -> Self {
-        self.attrs().set().description = Some(description.into());
+    fn description(mut self, description: impl AsRef<str>) -> Self {
+        self.attrs().set().description = Some(description.as_ref().into());
         self
     }
 
@@ -945,8 +952,8 @@ pub trait Element<M>: Sized {
 
     /// Words shown beside the view while a pointer rests on it or the keyboard stands on it.
     #[must_use]
-    fn tooltip(mut self, words: impl Into<Box<str>>) -> Self {
-        self.attrs().set().tooltip = Some(words.into());
+    fn tooltip(mut self, words: impl AsRef<str>) -> Self {
+        self.attrs().set().tooltip = Some(words.as_ref().into());
         self
     }
 
@@ -1237,7 +1244,7 @@ pub struct Each<I>(I);
 /// use pamba_windows::view::{View, column, each, text};
 ///
 /// fn names(names: &[String]) -> View<()> {
-///     column(each(names.iter().map(|name| text(name.as_str())))).into()
+///     column(each(names.iter().map(|name| text(&name)))).into()
 /// }
 /// # let _ = names(&[]);
 /// ```

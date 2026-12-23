@@ -44,7 +44,7 @@
 //!         "Guests",
 //!         column((
 //!             text(format!("{} here", guests.here.len())),
-//!             text_field(guests.name.as_str())
+//!             text_field(&guests.name)
 //!                 .label("Name")
 //!                 .on_change(Message::Name)
 //!                 .on_submit(Message::Add),
@@ -541,7 +541,7 @@ where
     ///
     /// fn view(till: &Till) -> Window<Message> {
     ///     let paying = till.paying.then(|| {
-    ///         text_field(till.amount.as_str())
+    ///         text_field(&till.amount)
     ///             .label("Amount")
     ///             .on_change(Message::Amount)
     ///             .on_submit(Message::Take)

@@ -95,7 +95,7 @@ element! {
 ///     scene((
 ///         card("").width(480.0).height(320.0).stance(Stance::Flat),
 ///         each(tills.iter().enumerate().map(|(at, till)| {
-///             button(till.name.as_str())
+///             button(&till.name)
 ///                 .on_press(Message::Open(at))
 ///                 .name(format!("{}, {} taken", till.name, till.taken))
 ///                 .place(till.at.0, 0.5, till.at.1)

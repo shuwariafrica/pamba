@@ -30,11 +30,11 @@ element! {
     Toggle<M>(ToggleSpec<M>) => Toggle
 }
 
-fn toggle<M>(words: impl Into<Box<str>>, on: bool, look: ToggleLook) -> Toggle<M> {
+fn toggle<M>(words: impl AsRef<str>, on: bool, look: ToggleLook) -> Toggle<M> {
     Toggle {
         attrs: Attrs::default(),
         spec: ToggleSpec {
-            words: words.into(),
+            words: words.as_ref().into(),
             on,
             look,
             change: None,
@@ -53,20 +53,20 @@ fn toggle<M>(words: impl Into<Box<str>>, on: bool, look: ToggleLook) -> Toggle<M
 /// }
 /// # let _ = receipt(true);
 /// ```
-pub fn checkbox<M>(words: impl Into<Box<str>>, checked: bool) -> Toggle<M> {
+pub fn checkbox<M>(words: impl AsRef<str>, checked: bool) -> Toggle<M> {
     toggle(words, checked, ToggleLook::Checkbox)
 }
 
 /// A switch that stands on while `on`, called `words`: a setting a person expects to hold from
 /// the moment she turns it.
-pub fn switch<M>(words: impl Into<Box<str>>, on: bool) -> Toggle<M> {
+pub fn switch<M>(words: impl AsRef<str>, on: bool) -> Toggle<M> {
     toggle(words, on, ToggleLook::Switch)
 }
 
 /// A button that stays pressed while `on`, showing `words`: something that is on while she
 /// works and is turned by a press, as bold is among the marks over a text. A screen reader says
 /// whether it is pressed.
-pub fn toggle_button<M>(words: impl Into<Box<str>>, on: bool) -> Toggle<M> {
+pub fn toggle_button<M>(words: impl AsRef<str>, on: bool) -> Toggle<M> {
     toggle(words, on, ToggleLook::Button)
 }
 
@@ -132,11 +132,11 @@ fn one_of<M, T, W>(
 ) -> Choice<M, T>
 where
     T: PartialEq,
-    W: Into<Box<str>>,
+    W: AsRef<str>,
 {
     let (values, words): (Vec<T>, Vec<Box<str>>) = options
         .into_iter()
-        .map(|(value, words)| (value, words.into()))
+        .map(|(value, words)| (value, words.as_ref().into()))
         .unzip();
     let chosen = chosen.and_then(|chosen| values.iter().position(|value| value == chosen));
     Choice {
@@ -182,7 +182,7 @@ pub fn choice<M, T, W>(
 ) -> Choice<M, T>
 where
     T: PartialEq,
-    W: Into<Box<str>>,
+    W: AsRef<str>,
 {
     one_of(options, chosen, ChoiceLook::Open)
 }
@@ -195,7 +195,7 @@ pub fn picker<M, T, W>(
 ) -> Choice<M, T>
 where
     T: PartialEq,
-    W: Into<Box<str>>,
+    W: AsRef<str>,
 {
     one_of(options, chosen, ChoiceLook::Closed)
 }
@@ -231,7 +231,7 @@ where
 pub fn tabs<M, T, W>(options: impl IntoIterator<Item = (T, W)>, chosen: Option<&T>) -> Choice<M, T>
 where
     T: PartialEq,
-    W: Into<Box<str>>,
+    W: AsRef<str>,
 {
     one_of(options, chosen, ChoiceLook::Tabs)
 }
@@ -259,8 +259,8 @@ impl<M, T: Clone + 'static> Choice<M, T> {
 
 impl<M, T> Choice<M, T> {
     /// What is being chosen, shown above the options and said by a screen reader as their name.
-    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
-        self.spec.label = Some(label.into());
+    pub fn label(mut self, label: impl AsRef<str>) -> Self {
+        self.spec.label = Some(label.as_ref().into());
         self
     }
 }
@@ -322,8 +322,8 @@ impl<M> Slider<M> {
     }
 
     /// What the number is, shown above the slider and said by a screen reader as its name.
-    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
-        self.spec.label = Some(label.into());
+    pub fn label(mut self, label: impl AsRef<str>) -> Self {
+        self.spec.label = Some(label.as_ref().into());
         self
     }
 }
@@ -455,14 +455,14 @@ impl<M> DateField<M> {
     }
 
     /// What the day is, shown above the field and said by a screen reader as its name.
-    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
-        self.spec.label = Some(label.into());
+    pub fn label(mut self, label: impl AsRef<str>) -> Self {
+        self.spec.label = Some(label.as_ref().into());
         self
     }
 
     /// Words shown in the field while it holds no day.
-    pub fn placeholder(mut self, words: impl Into<Box<str>>) -> Self {
-        self.spec.placeholder = Some(words.into());
+    pub fn placeholder(mut self, words: impl AsRef<str>) -> Self {
+        self.spec.placeholder = Some(words.as_ref().into());
         self
     }
 }
@@ -524,8 +524,8 @@ impl<M> NumberField<M> {
     }
 
     /// What the number is, shown above the field and said by a screen reader as its name.
-    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
-        self.spec.label = Some(label.into());
+    pub fn label(mut self, label: impl AsRef<str>) -> Self {
+        self.spec.label = Some(label.as_ref().into());
         self
     }
 }

@@ -188,7 +188,7 @@ fn view(inbox: &Inbox) -> Window<Message> {
     let orders = column(each(inbox.orders.iter().rev().map(|(number, what)| {
         button(column((
             text(format!("Order {number}")).strong(),
-            text(what.as_str()).caption().secondary(),
+            text(what).caption().secondary(),
         )))
         .bare()
         .on_press(Message::Read(*number))
@@ -204,7 +204,7 @@ fn view(inbox: &Inbox) -> Window<Message> {
             |(number, what)| {
                 column((
                     text(format!("Order {number}")).style(TextStyle::Title),
-                    text(what.as_str()),
+                    text(what),
                 ))
                 .padding(20.0)
                 .into()

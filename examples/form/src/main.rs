@@ -194,7 +194,7 @@ fn view(booking: &Booking) -> Window<Message> {
         )))
     });
     let reminder = booking.remind.then(|| {
-        text_field(booking.phone.as_str())
+        text_field(&booking.phone)
             .label("Her number")
             .placeholder("0722 555 202")
             .on_change(Message::Phone)
@@ -206,11 +206,11 @@ fn view(booking: &Booking) -> Window<Message> {
     let booked = booking
         .booked
         .last()
-        .map(|said| notice(Severity::Success, "Booked", said.as_str()).on_close(Message::Seen));
+        .map(|said| notice(Severity::Success, "Booked", said).on_close(Message::Seen));
     let form = column((
         booked,
         text("New visit").style(TextStyle::Subtitle).heading(1),
-        text_field(booking.name.as_str())
+        text_field(&booking.name)
             .label("Who is it for?")
             .on_change(Message::Name)
             .on_submit(Message::Book)

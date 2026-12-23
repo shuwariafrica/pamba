@@ -117,9 +117,9 @@ impl<M> Tray<M> {
     /// The program's icon, with the `tooltip` shown while a pointer rests on it and said by a
     /// screen reader: what the program is and, in a few words, how it stands. The icon is the
     /// program's own, as its window's title bar shows it.
-    pub fn new(tooltip: impl Into<Box<str>>) -> Self {
+    pub fn new(tooltip: impl AsRef<str>) -> Self {
         Self {
-            tooltip: tooltip.into(),
+            tooltip: tooltip.as_ref().into(),
             press: None,
             menu: crate::view::Menu::new(),
         }
@@ -187,9 +187,9 @@ impl<M> Dialog<M> {
     /// that puts it down: its `close` words and what the program is sent when she presses it or
     /// Escape.
     pub fn new(
-        title: impl Into<Box<str>>,
+        title: impl AsRef<str>,
         content: impl Into<View<M>>,
-        close: impl Into<Box<str>>,
+        close: impl AsRef<str>,
         message: impl Into<M>,
     ) -> Self
     where
@@ -197,22 +197,25 @@ impl<M> Dialog<M> {
     {
         let message = message.into();
         Self {
-            title: title.into(),
+            title: title.as_ref().into(),
             content: content.into(),
             primary: None,
             secondary: None,
-            close: (close.into(), Rc::new(move || message.clone())),
+            close: (close.as_ref().into(), Rc::new(move || message.clone())),
         }
     }
 
     /// The press the dialog most asks for, drawn in her accent, which Enter also takes: its
     /// words and what the program is sent.
-    pub fn primary(mut self, words: impl Into<Box<str>>, message: impl Into<M>) -> Self
+    pub fn primary(mut self, words: impl AsRef<str>, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,
     {
         let message = message.into();
-        self.primary = Some((words.into(), Some(Rc::new(move || message.clone()))));
+        self.primary = Some((
+            words.as_ref().into(),
+            Some(Rc::new(move || message.clone())),
+        ));
         self
     }
 
@@ -221,7 +224,7 @@ impl<M> Dialog<M> {
     pub fn primary_if(
         mut self,
         offered: bool,
-        words: impl Into<Box<str>>,
+        words: impl AsRef<str>,
         message: impl Into<M>,
     ) -> Self
     where
@@ -230,17 +233,20 @@ impl<M> Dialog<M> {
         if offered {
             return self.primary(words, message);
         }
-        self.primary = Some((words.into(), None));
+        self.primary = Some((words.as_ref().into(), None));
         self
     }
 
     /// A second press beside the first: its words and what the program is sent.
-    pub fn secondary(mut self, words: impl Into<Box<str>>, message: impl Into<M>) -> Self
+    pub fn secondary(mut self, words: impl AsRef<str>, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,
     {
         let message = message.into();
-        self.secondary = Some((words.into(), Some(Rc::new(move || message.clone()))));
+        self.secondary = Some((
+            words.as_ref().into(),
+            Some(Rc::new(move || message.clone())),
+        ));
         self
     }
 }
@@ -248,9 +254,9 @@ impl<M> Dialog<M> {
 impl<M> Window<M> {
     /// A window called `title`, which its title bar, the taskbar and a screen reader say, holding
     /// `content`.
-    pub fn new(title: impl Into<Box<str>>, content: impl Into<View<M>>) -> Self {
+    pub fn new(title: impl AsRef<str>, content: impl Into<View<M>>) -> Self {
         Self {
-            title: title.into(),
+            title: title.as_ref().into(),
             content: content.into(),
             size: None,
             least: None,
@@ -436,8 +442,8 @@ impl<M> Window<M> {
     /// the count, which a screen reader says with `words`, and where more come to wait while
     /// she works in another window the button flashes once and stays lit until she comes back.
     /// A count of nought takes the mark away.
-    pub fn waiting(mut self, count: u32, words: impl Into<Box<str>>) -> Self {
-        self.waiting = (count > 0).then(|| (count, words.into()));
+    pub fn waiting(mut self, count: u32, words: impl AsRef<str>) -> Self {
+        self.waiting = (count > 0).then(|| (count, words.as_ref().into()));
         self
     }
 }
