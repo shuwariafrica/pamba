@@ -388,7 +388,7 @@ impl Reading {
                                     self.node(child, &at);
                                 }
                                 ObjectType::TabView
-                                    if property(item, PropertyId::Header).is_none() =>
+                                    if self::relation(item, RelationId::Header).is_none() =>
                                 {
                                     self.declaration(item, &at, true);
                                 }
