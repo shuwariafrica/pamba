@@ -108,8 +108,8 @@ impl fmt::Display for Waiting {
 
 /// Keys the person typed that did not arrive: typed after her press and before the keyboard came
 /// to the place its step asked it to, and given there with none of them; her Enter made then and
-/// taken by no door; or a character that reached a field holding the keyboard, which the field did
-/// not take, as while a pointer's button is down in it.
+/// taken by no door; or keys typed at a field that did not take them, as while a pointer's button is
+/// down in it, or just after a click in it where they cannot be given there in the order typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unarrived {
     /// Where they were typed for: the place, as its name's `Debug` writes it, or `a field` for a

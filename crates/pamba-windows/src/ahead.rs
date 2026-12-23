@@ -10,7 +10,12 @@
 //! how many keys of hers did not arrive. Her Enter is held to the ask's end and handed on only
 //! where everything she typed before it stands in the place. What she types after it is typed
 //! ahead of whatever her Enter's own press asks, and goes on to that press's window, with the
-//! instant of her Enter as the instant of its press.
+//! instant of her Enter as the instant of its press. What she types after she has moved on is typed
+//! where she moved to, and is no key of the window's.
+//!
+//! A pointer's click in a field is a press whose place is that field, from the instant the button
+//! came up: what she types from then and the window hears before the release is given there by the
+//! same rule.
 
 use pamba::Lost;
 
@@ -34,14 +39,8 @@ pub(crate) enum Struck {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Window {
     made: At,
-    /// What she typed before her Enter, in order.
-    typed: String,
-    /// Keys before her Enter that did not type a kept character: they leave nothing to give.
-    spoilt: usize,
-    /// When she made her Enter.
-    taking: Option<At>,
-    /// The keys made after her Enter, each with when it was made.
-    after: Vec<(At, Struck)>,
+    /// What she struck, in order, each with when it was made.
+    keys: Vec<(At, Struck)>,
 }
 
 /// Her Enter, to be handed to the program's door for it with what she typed before it.
@@ -76,20 +75,23 @@ pub(crate) enum Arrival {
 
 /// A window whose text is being given at the place.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Giving(Window);
+pub(crate) struct Giving {
+    window: Window,
+    text: String,
+}
 
 impl Giving {
     /// What is to be given.
     pub(crate) fn text(&self) -> &str {
-        &self.0.typed
+        &self.text
     }
 
     /// What was given read back as given, or did not.
     pub(crate) fn given(self, read_back: bool) -> Ended {
         if read_back {
-            self.0.stood()
+            self.window.stood()
         } else {
-            self.0.given_up()
+            self.window.given_up()
         }
     }
 }
@@ -98,19 +100,10 @@ impl Window {
     /// The window of a press her hand made at `made`, with the keys heard before the press was,
     /// each with the instant it was made: those made after the press are its own.
     pub(crate) fn opened(made: At, heard: impl IntoIterator<Item = (At, Struck)>) -> Self {
-        let mut window = Self {
+        Self {
             made,
-            typed: String::new(),
-            spoilt: 0,
-            taking: None,
-            after: Vec::new(),
-        };
-        for (at, struck) in heard {
-            if at >= made {
-                window.struck(at, struck);
-            }
+            keys: heard.into_iter().filter(|(at, _)| *at >= made).collect(),
         }
-        window
     }
 
     /// When the press was made.
@@ -120,35 +113,49 @@ impl Window {
 
     /// She struck a key in the window, made at `at`.
     pub(crate) fn struck(&mut self, at: At, struck: Struck) {
-        if self.taking.is_some() {
-            self.after.push((at, struck));
-            return;
-        }
-        match struck {
-            Struck::Typed(character) => self.typed.push(character),
-            Struck::TakenElsewhere | Struck::Edits => self.spoilt = self.spoilt.saturating_add(1),
-            Struck::Takes => self.taking = Some(at),
-        }
+        self.keys.push((at, struck));
+    }
+
+    /// She moved on at `at`: the keys she struck after it are the window's no more. One of the same
+    /// instant was struck before it, since a key's instant is as coarse as Windows' tick.
+    pub(crate) fn moved_on(&mut self, at: At) -> Vec<(At, Struck)> {
+        let (kept, moved) = self.keys.drain(..).partition(|(made, _)| *made <= at);
+        self.keys = kept;
+        moved
+    }
+
+    /// What she struck before her Enter, or all of it where she struck none.
+    fn before(&self) -> impl Iterator<Item = Struck> {
+        self.keys
+            .iter()
+            .map(|(_, struck)| *struck)
+            .take_while(|struck| *struck != Struck::Takes)
     }
 
     /// The keyboard has come to the place: `typing` says whether the place takes her typing.
     pub(crate) fn arrived(self, typing: bool) -> Arrival {
-        if self.spoilt > 0 || (!self.typed.is_empty() && !typing) {
-            return Arrival::Ended(self.given_up());
+        let text: Option<String> = self
+            .before()
+            .map(|struck| match struck {
+                Struck::Typed(character) => Some(character),
+                Struck::TakenElsewhere | Struck::Edits | Struck::Takes => None,
+            })
+            .collect();
+        match text {
+            Some(text) if text.is_empty() => Arrival::Ended(self.stood()),
+            Some(text) if typing => Arrival::Give(Giving { window: self, text }),
+            Some(_) | None => Arrival::Ended(self.given_up()),
         }
-        if self.typed.is_empty() {
-            return Arrival::Ended(self.stood());
-        }
-        Arrival::Give(Giving(self))
     }
 
     /// Everything she typed before her Enter stands in the place: the Enter is handed on with what
     /// came after it.
     fn stood(self) -> Ended {
-        let typed = self.typed.chars().count();
+        let typed = self.before().count();
+        let mut after = self.keys.into_iter().skip(typed);
         Ended {
-            taking: self.taking.map(|made| Taking { typed, made }),
-            after: self.after,
+            taking: after.next().map(|(made, _)| Taking { typed, made }),
+            after: after.collect(),
             lost: None,
         }
     }
@@ -156,19 +163,13 @@ impl Window {
     /// The ask was given up, or nothing could be given: every key of hers in the window is told,
     /// and her Enter is handed to no door.
     pub(crate) fn given_up(self) -> Ended {
-        let keys = self
-            .typed
-            .chars()
-            .count()
-            .saturating_add(self.spoilt)
-            .saturating_add(usize::from(self.taking.is_some()))
-            .saturating_add(self.after.len());
+        let keys = self.keys.len();
         Ended {
             taking: None,
             after: Vec::new(),
             lost: (keys > 0).then_some(Lost {
                 keys,
-                taking: self.taking.is_some(),
+                taking: self.before().count() < keys,
             }),
         }
     }
@@ -209,9 +210,26 @@ impl Heard {
         }
     }
 
-    /// A press is heard: every key kept is handed to its window, which takes those made after it.
+    /// Every key kept, let go.
     pub(crate) fn take(&mut self) -> Vec<(At, Struck)> {
         std::mem::take(&mut self.keys)
+    }
+
+    /// The keys kept that she struck before she moved on at `moved`, or all of them where she has
+    /// not.
+    pub(crate) fn until(&self, moved: Option<At>) -> Vec<(At, Struck)> {
+        self.keys
+            .iter()
+            .copied()
+            .filter(|(at, _)| moved.is_none_or(|moved| *at <= moved))
+            .collect()
+    }
+
+    /// The keys she struck before she moved on at `moved`, or all of them where she has not, are
+    /// a press's, and are kept no longer.
+    pub(crate) fn let_go(&mut self, moved: Option<At>) {
+        self.keys
+            .retain(|(at, _)| moved.is_some_and(|moved| *at > moved));
     }
 }
 
@@ -319,6 +337,17 @@ mod tests {
             }),
             "a part of what she typed was given"
         );
+    }
+
+    #[test]
+    fn what_she_typed_after_she_moved_on_is_no_key_of_the_window_left() {
+        let mut window = Window::opened(At(10), []);
+        window.struck(At(20), Struck::Typed('4'));
+        window.struck(At(30), Struck::Typed('0'));
+        window.struck(At(31), Struck::Typed('a'));
+
+        assert_eq!(window.moved_on(At(30)), [(At(31), Struck::Typed('a'))]);
+        assert_eq!(window.given_up().lost, Some(lost(2, false)));
     }
 
     #[test]
