@@ -52,6 +52,10 @@
       in-sight NAME       as SEES, for the element ON finds by NAME: it stands inside the front window, on the screen
       keyboard NAME       as SEES, for the keyboard: what holds it is called NAME
       copied TEXT         as SEES, for the clipboard's text, where \t is a tab and \n the end of a line
+      tap NAME            a finger put down and lifted where ON would press
+      rest MS NAME        a finger put down there and kept still so long before it is lifted
+      slide NAME RIGHT DOWN  as PULL, by a finger
+      pinch NAME FROM TO  two fingers put down about that middle, FROM pixels apart, moved until they are TO apart
       focus               writes the name, kind and class of the control that holds the keyboard
       wheel X Y N [ctrl]  the pointer to a place and the wheel turned N notches there, away from her where N is above
                           nought, with Ctrl held where the step says so
@@ -146,20 +150,23 @@ public static string Cursor() {
     return "another shape (" + info.Cursor.ToString() + ")";
 }
 
-// One finger at a place: flags 0x10006 is down, 0x20006 a move in contact, 0x40000 up.
-public static bool Finger(int x, int y, uint flags) {
-    TouchInfo[] contact = new TouchInfo[1];
-    contact[0].Pointer.Kind = 2;
-    contact[0].Pointer.Id = 0;
-    contact[0].Pointer.Flags = flags;
-    contact[0].Pointer.Pixel.X = x;
-    contact[0].Pointer.Pixel.Y = y;
-    contact[0].TouchMask = 0x7;
-    contact[0].Orientation = 90;
-    contact[0].Pressure = 32000;
-    contact[0].Contact.Left = x - 2; contact[0].Contact.Right = x + 2;
-    contact[0].Contact.Top = y - 2; contact[0].Contact.Bottom = y + 2;
-    return InjectTouchInput(1, contact);
+// Fingers at places, x and y in turn: flags 0x10006 is down, 0x20006 a move in contact, 0x40000 up.
+public static bool Fingers(int[] places, uint flags) {
+    TouchInfo[] contacts = new TouchInfo[places.Length / 2];
+    for (int at = 0; at < contacts.Length; at++) {
+        int x = places[2 * at], y = places[2 * at + 1];
+        contacts[at].Pointer.Kind = 2;
+        contacts[at].Pointer.Id = (uint)at;
+        contacts[at].Pointer.Flags = flags;
+        contacts[at].Pointer.Pixel.X = x;
+        contacts[at].Pointer.Pixel.Y = y;
+        contacts[at].TouchMask = 0x7;
+        contacts[at].Orientation = 90;
+        contacts[at].Pressure = 32000;
+        contacts[at].Contact.Left = x - 2; contacts[at].Contact.Right = x + 2;
+        contacts[at].Contact.Top = y - 2; contacts[at].Contact.Bottom = y + 2;
+    }
+    return InjectTouchInput((uint)contacts.Length, contacts);
 }
 '@
 
@@ -272,7 +279,7 @@ function Send-Drag {
     }
 }
 
-function Set-Front {
+function Show-Front {
     [CmdletBinding()]
     [OutputType([void])]
     param([Parameter(Mandatory)][IntPtr] $Window)
@@ -317,6 +324,48 @@ function Test-Seen {
     }
 }
 
+function Get-Middle {
+    [CmdletBinding()]
+    [OutputType([int])]
+    param([Parameter(Mandatory)][ValidateNotNullOrEmpty()][string] $Name)
+    process {
+        $named = Find-Named -Name $Name
+        [int]($named.Left + $named.Width / 2), [int]($named.Top + $named.Height / 2)
+    }
+}
+
+function Split-Pull {
+    [CmdletBinding()]
+    [OutputType([string], [int])]
+    param([Parameter(Mandatory)][string] $Given)
+    process {
+        if ($Given -notmatch '^(?<name>.+) (?<first>-?\d+) (?<second>-?\d+)$') { throw 'this step names what it takes hold of and two numbers' }
+        $Matches.name, [int] $Matches.first, [int] $Matches.second
+    }
+}
+
+function Send-Touch {
+    [CmdletBinding()]
+    [OutputType([void])]
+    param([Parameter(Mandatory)][int[]] $From, [Parameter(Mandatory)][int[]] $To, [int] $Moves = 20)
+    process {
+        if (-not $script:fingers) {
+            if (-not [Pamba.Hand]::InitializeTouchInjection(2, 1)) { throw 'Windows refused to let a finger be injected' }
+            $script:fingers = $true
+        }
+        Assert-Front
+        if (-not [Pamba.Hand]::Fingers($From, 0x10006)) { throw "no finger went down at $From" }
+        Start-Sleep -Milliseconds 30
+        foreach ($move in 1..$Moves) {
+            $now = foreach ($at in 0..($From.Count - 1)) { $From[$at] + [int](($To[$at] - $From[$at]) * $move / $Moves) }
+            [void][Pamba.Hand]::Fingers($now, 0x20006)
+            Start-Sleep -Milliseconds 30
+        }
+        [void][Pamba.Hand]::Fingers($To, 0x40000)
+        Start-Sleep -Milliseconds 120
+    }
+}
+
 function Get-Focus {
     [CmdletBinding()]
     [OutputType([string])]
@@ -358,7 +407,7 @@ try {
                 $process = if ($rest -match '^\d+$') { Get-Process -Id ([int] $rest) } else { Get-Process -Name $rest | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1 }
                 $window = if ($null -eq $process) { [IntPtr]::Zero } else { $process.MainWindowHandle }
                 if ($window -eq [IntPtr]::Zero) { throw "process $rest has no window to bring to the front" }
-                Set-Front -Window $window
+                Show-Front -Window $window
             }
             'program' {
                 if (-not $Programs) { throw 'a program step needs the folder of the programs' }
@@ -370,7 +419,7 @@ try {
                     $script:started.Refresh()
                     $script:started.MainWindowHandle -ne [IntPtr]::Zero
                 }
-                Set-Front -Window $script:started.MainWindowHandle
+                Show-Front -Window $script:started.MainWindowHandle
             }
             'sees' { Wait-Until -Otherwise 'it was never seen' -Condition { Test-Seen -Words $rest } }
             'unseen' { if (Test-Seen -Words $rest) { throw 'it is there' } }
@@ -431,10 +480,9 @@ try {
                 Send-Drag -X1 ([int]$named.Left + 2) -Y1 $middle -X2 ([int]$named.Right - 2) -Y2 $middle
             }
             'pull' {
-                if ($rest -notmatch '^(?<name>.+) (?<right>-?\d+) (?<down>-?\d+)$') { throw 'a pull names what it takes hold of and how far' }
-                $named = Find-Named -Name $Matches.name
-                $x, $y = [int]($named.Left + $named.Width / 2), [int]($named.Top + $named.Height / 2)
-                Send-Drag -X1 $x -Y1 $y -X2 ($x + [int] $Matches.right) -Y2 ($y + [int] $Matches.down)
+                $name, $right, $down = Split-Pull -Given $rest
+                $x, $y = Get-Middle -Name $name
+                Send-Drag -X1 $x -Y1 $y -X2 ($x + $right) -Y2 ($y + $down)
             }
             'selected' {
                 $pattern = $null
@@ -508,20 +556,26 @@ try {
             'cursor' { $answers.Add("cursor: $([Pamba.Hand]::Cursor())") }
             'touch' {
                 $from = $rest -split '\s+' | ForEach-Object { [int] $_ }
-                if (-not $script:fingers) {
-                    if (-not [Pamba.Hand]::InitializeTouchInjection(1, 1)) { throw 'Windows refused to let a finger be injected' }
-                    $script:fingers = $true
-                }
-                if (-not [Pamba.Hand]::Finger($from[0], $from[1], 0x10006)) { throw "the finger did not go down at $($from[0]) $($from[1])" }
-                Start-Sleep -Milliseconds 60
-                foreach ($part in 1..20) {
-                    $x = $from[0] + [int](($from[2] - $from[0]) * $part / 20)
-                    $y = $from[1] + [int](($from[3] - $from[1]) * $part / 20)
-                    [void][Pamba.Hand]::Finger($x, $y, 0x20006)
-                    Start-Sleep -Milliseconds 30
-                }
-                [void][Pamba.Hand]::Finger($from[2], $from[3], 0x40000)
-                Start-Sleep -Milliseconds 120
+                Send-Touch -From $from[0, 1] -To $from[2, 3]
+            }
+            'tap' {
+                $at = Get-Middle -Name $rest
+                Send-Touch -From $at -To $at -Moves 1
+            }
+            'rest' {
+                $for, $name = $rest -split '\s+', 2
+                $at = Get-Middle -Name $name
+                Send-Touch -From $at -To $at -Moves ([int] $for / 30)
+            }
+            'slide' {
+                $name, $right, $down = Split-Pull -Given $rest
+                $at = Get-Middle -Name $name
+                Send-Touch -From $at -To ($at[0] + $right), ($at[1] + $down)
+            }
+            'pinch' {
+                $name, $from, $to = Split-Pull -Given $rest
+                $x, $y = Get-Middle -Name $name
+                Send-Touch -From ($x - $from / 2), $y, ($x + $from / 2), $y -To ($x - $to / 2), $y, ($x + $to / 2), $y
             }
             'focus' { $answers.Add((Get-Focus)) }
             'wheel' {
