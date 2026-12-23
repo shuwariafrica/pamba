@@ -95,7 +95,7 @@ pub struct Thing<M> {
     press: Option<Sent<(), M>>,
     change: Option<Sent<String, M>>,
     submit: Option<Sent<(), M>>,
-    choose: Option<Sent<usize, M>>,
+    choose: Option<crate::view::SendsAt<M>>,
     slide: Option<Sent<f64, M>>,
     /// The keys it answers while the keyboard stands on it.
     pub keys: Vec<crate::view::Shortcut>,
@@ -164,7 +164,7 @@ impl<M> Thing<M> {
         self.choose
             .as_ref()
             .filter(|_| self.enabled)
-            .map(|choose| choose(at))
+            .and_then(|choose| choose(at))
     }
 
     /// The message it sends where she moves it to `value`, where it is a number along a range.
@@ -698,17 +698,13 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         submit: None,
         choose: None,
         slide: None,
-        keys: said
-            .map(|said| said.keys.iter().map(|(shortcut, _)| *shortcut).collect())
-            .unwrap_or_default(),
-        key_sends: said
-            .map(|said| {
-                said.keys
-                    .iter()
-                    .map(|(_, sends)| Rc::clone(sends))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        keys: said.map_or_default(|said| said.keys.iter().map(|(shortcut, _)| *shortcut).collect()),
+        key_sends: said.map_or_default(|said| {
+            said.keys
+                .iter()
+                .map(|(_, sends)| Rc::clone(sends))
+                .collect()
+        }),
         drag: said
             .and_then(|said| said.drag.clone())
             .map(|drag| -> Sent<crate::view::Drag, M> { Rc::new(move |moved| drag(moved)) }),
@@ -812,10 +808,7 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 .and_then(|chosen| choice.options.get(chosen))
                 .map(ToString::to_string);
             met.enabled = choice.choose.is_some();
-            met.choose = choice
-                .choose
-                .clone()
-                .map(|choose| -> Sent<usize, M> { Rc::new(move |at| choose(at)) });
+            met.choose.clone_from(&choice.choose);
             each(met);
         }
         Kind::Slider(slider) => {
@@ -1048,10 +1041,7 @@ fn typed_in<M: 'static>(
         .flat_map(|offers| offers.iter())
         .map(ToString::to_string)
         .collect();
-    met.choose = field
-        .pick
-        .clone()
-        .map(|pick| -> Sent<usize, M> { Rc::new(move |at| pick(at)) });
+    met.choose.clone_from(&field.pick);
     met.submit = field
         .submit
         .clone()
@@ -1088,7 +1078,10 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         press: through(thing.press, wrap),
         change: through(thing.change, wrap),
         submit: through(thing.submit, wrap),
-        choose: through(thing.choose, wrap),
+        choose: thing.choose.map(|choose| -> crate::view::SendsAt<M> {
+            let wrap = Rc::clone(wrap);
+            Rc::new(move |at| choose(at).map(|message| wrap(message)))
+        }),
         slide: through(thing.slide, wrap),
         keys: thing.keys,
         key_sends: thing

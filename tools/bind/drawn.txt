@@ -147,3 +147,16 @@ Windows.UI.Core.CoreVirtualKeyStates
 Microsoft.UI.Xaml.UIElement::{get_FocusState, add_GotFocus, remove_GotFocus}
 Microsoft.UI.Xaml.FocusState
 Microsoft.UI.Xaml.RoutedEventHandler
+
+// A field that offers what she may mean: what she submits by Enter, and the offer she takes. Its text is not written
+// over by an offer the arrows stand on.
+Microsoft.UI.Xaml.Controls.AutoSuggestBox::{put_UpdateTextOnSelect, add_QuerySubmitted, remove_QuerySubmitted}
+Microsoft.UI.Xaml.Controls.AutoSuggestBoxQuerySubmittedEventArgs::{get_QueryText, get_ChosenSuggestion}
+
+// A key a view answers, with the keys held as it is struck.
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_KeyStatus}
+Windows.UI.Core.CorePhysicalKeyStatus
+
+// A view she takes hold of and moves, heard even where what stands in it takes her press, as a button does.
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerMovedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, ReleasePointerCaptures}
+Microsoft.UI.Xaml.RoutedEvent::{}

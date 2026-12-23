@@ -67,7 +67,7 @@ use crate::windows::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Show
 mod bindings;
 
 pub(crate) mod act_row;
-mod agile;
+pub(crate) mod agile;
 mod arrival;
 mod calendar;
 pub(crate) mod carry;
