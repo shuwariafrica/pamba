@@ -101,3 +101,6 @@ MF_GRAYED
 TPM_RETURNCMD
 TPM_RIGHTBUTTON
 TPM_NONOTIFY
+
+// The identity a program's windows, its pin and its notifications go by, said before its window is made.
+SetCurrentProcessExplicitAppUserModelID

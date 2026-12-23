@@ -1,14 +1,14 @@
 //! A working window whole, as most programs' windows are: a box in the title bar that finds
 //! somebody, a list beside what it shows with an edge between them that she moves, tabs, a row
-//! of tags that wraps, a day and a number she sets, and a question asked before something is
-//! deleted.
+//! of tags that wraps, a day and a number she sets, a tag asked for where she pressed, and a
+//! question asked before something is deleted.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::rc::Rc;
 
 use pamba_windows::view::{
-    Date, Element as _, Shortcut, TextStyle, View, button, column, date_field, each, list,
+    Date, Element as _, Flyout, Shortcut, TextStyle, View, button, column, date_field, each, list,
     number_field, row, spacer, split, tabs, text, text_field, toggle_button,
 };
 use pamba_windows::{App, Dialog, Fault, Program, Request, Window, app, focus};
@@ -16,7 +16,7 @@ use pamba_windows::{App, Dialog, Fault, Program, Request, Window, app, focus};
 #[derive(Clone, Debug, PartialEq)]
 struct Client {
     name: String,
-    tags: Vec<&'static str>,
+    tags: Vec<String>,
     born: Option<Date>,
     visits: f64,
     regular: bool,
@@ -39,6 +39,7 @@ enum Pane {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Place {
     Find,
+    Tag,
 }
 
 struct Desk {
@@ -52,6 +53,8 @@ struct Desk {
     deleting: bool,
     /// The pane the keyboard is in, where it is in either.
     works: Option<Pane>,
+    /// The tag she is giving the client shown, while she is asked for one.
+    tagging: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,13 +72,17 @@ enum Message {
     AskDelete,
     Delete,
     Keep,
+    AskTag,
+    Tag(String),
+    AddTag,
+    LeaveTag,
 }
 
 impl Desk {
     fn new() -> Self {
-        let client = |name: &str, tags: &[&'static str], born, visits| Client {
+        let client = |name: &str, tags: &[&str], born, visits| Client {
             name: name.to_owned(),
-            tags: tags.to_vec(),
+            tags: tags.iter().map(|&tag| tag.to_owned()).collect(),
             born,
             visits,
             regular: visits >= 6.0,
@@ -108,6 +115,7 @@ impl Desk {
             find: String::new(),
             deleting: false,
             works: None,
+            tagging: None,
         }
     }
 
@@ -155,12 +163,40 @@ impl Program for Desk {
             }
             Message::Delete => {}
             Message::Keep => self.deleting = false,
+            // The tag is asked for where she pressed, with the keyboard in its field.
+            Message::AskTag => {
+                self.tagging = Some(String::new());
+                return vec![focus(Place::Tag)];
+            }
+            Message::Tag(tag) => self.tagging = Some(tag),
+            Message::AddTag => {
+                let tag = self.tagging.take().unwrap_or_default();
+                if !tag.trim().is_empty() {
+                    self.change(|client| client.tags.push(tag.trim().to_owned()));
+                }
+            }
+            Message::LeaveTag => self.tagging = None,
         }
         Vec::new()
     }
 }
 
-fn details(client: &Client) -> View<Message> {
+fn details(client: &Client, tagging: Option<&String>) -> View<Message> {
+    let asked = tagging.map(|tag| {
+        Flyout::new(
+            column((
+                text_field(tag)
+                    .label("Tag")
+                    .on_change(Message::Tag)
+                    .on_submit(Message::AddTag)
+                    .id(Place::Tag)
+                    .width(220.0),
+                button("Add it").accent().on_press(Message::AddTag),
+            ))
+            .spacing(12.0),
+            Message::LeaveTag,
+        )
+    });
     column((
         date_field(client.born)
             .label("Born")
@@ -173,6 +209,7 @@ fn details(client: &Client) -> View<Message> {
             .on_change(Message::Visits)
             .width(200.0),
         toggle_button("Regular", client.regular).on_change(Message::Regular),
+        button("Add a tag").on_press(Message::AskTag).flyout(asked),
         button("Delete").on_press(Message::AskDelete),
     ))
     .spacing(12.0)
@@ -186,7 +223,7 @@ fn shown(desk: &Desk) -> View<Message> {
     column((
         text(&client.name).style(TextStyle::Title),
         // As many tags on a row as it holds, and the rest on the next.
-        row(each(client.tags.iter().map(|tag| text(*tag).caption())))
+        row(each(client.tags.iter().map(|tag| text(tag).caption())))
             .wrap()
             .spacing(12.0),
         tabs(
@@ -196,7 +233,7 @@ fn shown(desk: &Desk) -> View<Message> {
         .on_choose(Message::Tab)
         .name("Parts"),
         match desk.tab {
-            Tab::Details => details(client),
+            Tab::Details => details(client, desk.tagging.as_ref()),
             Tab::Visits => text(format!("{:.0} visits this year", client.visits)).into(),
         },
         spacer(),
@@ -304,6 +341,25 @@ mod tests {
         desk.press("Delete")?;
         assert_eq!(desk.program().clients.len(), 3);
         assert!(!desk.says("Asha Mwangi"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_tag_is_asked_for_where_she_pressed_and_escape_adds_none() -> Result<(), Missed> {
+        let mut desk = desk().test();
+        desk.press("Add a tag")?;
+        // The keyboard is in the question, and what is behind it takes no press.
+        assert_eq!(desk.focused().as_deref(), Some("Tag"));
+        assert!(matches!(desk.press("Delete"), Err(Missed::Behind { .. })));
+        desk.type_text("Pays late")?;
+        desk.enter()?;
+        assert!(desk.says("Pays late"));
+        assert_eq!(desk.focused().as_deref(), Some("Add a tag"));
+        desk.press("Add a tag")?;
+        desk.type_text("Never mind")?;
+        desk.escape()?;
+        assert!(!desk.says("Never mind"));
+        assert_eq!(desk.problems(), []);
         Ok(())
     }
 

@@ -40,6 +40,8 @@ pub enum Act {
     Select { at: usize, rows: Vec<usize> },
     /// Its first chosen row opened.
     Open { at: usize },
+    /// The flyout or the dialog at `at` put down, as Escape does.
+    Dismiss { at: usize },
     /// The keys `keys` struck, as `Ctrl+K`: on the thing at `at`, or with none, wherever the
     /// keyboard stands in the window.
     Strike { at: Option<usize>, keys: String },
@@ -82,6 +84,7 @@ impl<M> Outline<M> {
                 one(thing(at).and_then(|thing| thing.select(&chosen)))
             }
             Act::Open { at } => one(thing(at).and_then(Thing::open)),
+            Act::Dismiss { at } => one(thing(at).and_then(Thing::dismiss)),
             Act::Strike { at: Some(at), keys } => one(thing(at).and_then(|thing| {
                 let struck = thing.keys.iter().find(|held| held.to_string() == *keys)?;
                 thing.strike(*struck)
@@ -415,6 +418,7 @@ impl Act {
                 json.push(']');
             }
             Self::Open { at } => at_of(&mut json, "open", *at),
+            Self::Dismiss { at } => at_of(&mut json, "dismiss", *at),
             Self::Strike { at, keys } => {
                 string(&mut json, "strike");
                 if let Some(at) = at {
@@ -511,6 +515,7 @@ impl Act {
                 },
             },
             "open" => Self::Open { at: at? },
+            "dismiss" => Self::Dismiss { at: at? },
             "strike" => Self::Strike {
                 at,
                 keys: said("keys")?,
@@ -578,6 +583,7 @@ mod tests {
                 rows: Vec::new(),
             },
             Act::Open { at: 8 },
+            Act::Dismiss { at: 2 },
             Act::Strike {
                 at: None,
                 keys: "Ctrl+K".into(),

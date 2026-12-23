@@ -83,6 +83,8 @@ pub enum Mutation {
         target: ObjectId,
         content: Option<ObjectId>,
         placement: FlyoutPlacement,
+        /// Whether the flyout stands open while it is attached, shown by the adapter itself.
+        standing: bool,
         on_opened: Option<Callback<()>>,
         on_closed: Option<Callback<()>>,
     },
@@ -407,6 +409,7 @@ struct RetainedTooltip {
 struct RetainedFlyout {
     object: ObjectId,
     placement: FlyoutPlacement,
+    standing: bool,
     on_opened: Option<Callback<()>>,
     on_closed: Option<Callback<()>>,
 }

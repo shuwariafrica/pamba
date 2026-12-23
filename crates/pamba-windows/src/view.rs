@@ -38,6 +38,7 @@ use std::panic::Location;
 use std::rc::Rc;
 
 pub(crate) mod control;
+pub(crate) mod flyout;
 pub(crate) mod input;
 mod keys;
 pub(crate) mod layout;
@@ -58,6 +59,7 @@ pub(crate) mod text;
 pub use control::{
     Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
 };
+pub use flyout::Flyout;
 pub use input::{
     Choice, Date, DateField, NumberField, Slider, Toggle, checkbox, choice, date_field,
     number_field, picker, slider, switch, tabs, toggle_button,
@@ -593,6 +595,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) live: Option<Live>,
     pub(crate) tooltip: Option<Box<str>>,
     pub(crate) menu: Option<Menu<M>>,
+    pub(crate) flyout: Option<Box<Flyout<M>>>,
     pub(crate) drag: Option<SendsOf<Drag, M>>,
     pub(crate) carried: Option<Rc<dyn Any>>,
     pub(crate) accepts: Option<Accepts<M>>,
@@ -667,6 +670,7 @@ impl<M> Default for AttrSet<M> {
             live: None,
             tooltip: None,
             menu: None,
+            flyout: None,
             drag: None,
             carried: None,
             accepts: None,
@@ -962,6 +966,15 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn menu(mut self, menu: Menu<M>) -> Self {
         self.attrs().set().menu = (!menu.is_empty()).then_some(menu);
+        self
+    }
+
+    /// A small panel that stands beside the view, over the window, while the program gives
+    /// one: see [`Flyout`]. The program's state says whether it stands, as it does of a
+    /// [dialog](crate::Window::dialog).
+    #[must_use]
+    fn flyout(mut self, flyout: Option<Flyout<M>>) -> Self {
+        self.attrs().set().flyout = flyout.map(Box::new);
         self
     }
 

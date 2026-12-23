@@ -52,6 +52,9 @@ pub enum Role {
     NumberField,
     /// A question the window asks over its content, which waits for her answer.
     Dialog,
+    /// A small panel that stands beside a view while the program gives it. What it holds is
+    /// met inside it, and everything else in the window stands behind it.
+    Flyout,
     /// Rows she reads across, under heads.
     Table,
     /// A document shown as its author wrote it.
@@ -82,6 +85,7 @@ impl Role {
             Self::DateField => "date field",
             Self::NumberField => "number field",
             Self::Dialog => "dialog",
+            Self::Flyout => "flyout",
             Self::Table => "table",
             Self::Document => "document",
         }
@@ -114,6 +118,9 @@ pub struct Thing<M> {
     pub menu: Vec<String>,
     /// Whether it can be used now.
     pub enabled: bool,
+    /// Whether it stands behind a flyout: it is read, and nothing can be done to it until the
+    /// flyout is put down.
+    pub behind: bool,
     /// The program's own name for it, where it has one.
     pub id: Option<Id>,
     /// How many named groups it stands inside.
@@ -135,6 +142,8 @@ pub struct Thing<M> {
     carried: Option<Rc<dyn std::any::Any>>,
     accepts: Option<crate::view::Accepts<M>>,
     focus_in: Option<Sent<(), M>>,
+    /// What her putting it down sends, where it is a flyout or a dialog.
+    dismiss: Option<Sent<(), M>>,
     /// How many rows it has, where it is a list.
     pub rows: Option<usize>,
     /// Which of its rows stand chosen, where it is a list she chooses from.
@@ -263,6 +272,13 @@ impl<M> Thing<M> {
         ])
     }
 
+    /// The message her putting it down sends, by Escape or by a press outside it, where it is
+    /// a flyout or a dialog.
+    #[must_use]
+    pub fn dismiss(&self) -> Option<M> {
+        self.dismiss.as_ref().map(|dismiss| dismiss(()))
+    }
+
     /// The message it sends where the keyboard comes into it from outside it, where it is told
     /// of that.
     #[must_use]
@@ -354,6 +370,7 @@ impl<M> Thing<M> {
             (self.drag.is_some(), "drag"),
             (self.carried.is_some(), "carry"),
             (self.accepts.is_some(), "accept"),
+            (self.dismiss.is_some(), "dismiss"),
         ]
         .into_iter()
         .filter_map(|(can, act)| can.then_some(act))
@@ -392,6 +409,7 @@ impl<M> Thing<M> {
                 | Role::NumberField
                 | Role::Table
         ) && (self.enabled || self.change.is_some())
+            && !self.behind
     }
 
     /// Whether it is of a kind the keyboard stands on, whether or not it can be used now.
@@ -575,6 +593,7 @@ impl<M> Outline<M> {
                     things.push(thing);
                 });
             }
+            behind_a_flyout(&mut things);
             things
         });
         Self {
@@ -598,6 +617,7 @@ impl<M> Outline<M> {
         let (things, wrong) = noting(|| {
             let mut things = Vec::new();
             walk(view, &At::default(), &mut |thing| things.push(thing));
+            behind_a_flyout(&mut things);
             things
         });
         Self {
@@ -635,13 +655,50 @@ impl<M> Outline<M> {
     }
 
     /// The first thing called exactly `name` that a person can act on, or else the first thing
-    /// of any kind called so.
+    /// of any kind called so. Where a flyout stands, what is inside it is found before what is
+    /// behind it.
     #[must_use]
     pub fn find(&self, name: &str) -> Option<&Thing<M>> {
         let called = || self.things.iter().filter(|thing| thing.name == name);
-        called()
+        let reached = || called().filter(|thing| !thing.behind);
+        reached()
             .find(|thing| thing.takes_keyboard_kind())
+            .or_else(|| reached().next())
+            .or_else(|| called().find(|thing| thing.takes_keyboard_kind()))
             .or_else(|| called().next())
+    }
+
+    /// The flyout or the dialog that stands in front, where one does: what her Escape puts
+    /// down.
+    #[must_use]
+    pub fn in_front(&self) -> Option<&Thing<M>> {
+        self.things
+            .iter()
+            .rev()
+            .find(|thing| thing.dismiss.is_some())
+    }
+
+    /// The first thing inside the flyout or the dialog that stands in front that the keyboard
+    /// can stand on: where Windows puts the keyboard as it opens.
+    pub(crate) fn first_in_front(&self) -> Option<&Thing<M>> {
+        let at = self
+            .things
+            .iter()
+            .rposition(|thing| thing.dismiss.is_some())?;
+        let depth = self.things.get(at)?.depth;
+        self.things
+            .iter()
+            .skip(at + 1)
+            .take_while(|thing| thing.depth > depth)
+            .find(|thing| thing.takes_keyboard())
+    }
+
+    /// How many flyouts and dialogs stand, one in front of another.
+    pub(crate) fn standing(&self) -> usize {
+        self.things
+            .iter()
+            .filter(|thing| matches!(thing.role, Role::Flyout | Role::Dialog))
+            .count()
     }
 
     /// The thing the program calls `id`.
@@ -782,8 +839,13 @@ impl<M> fmt::Display for Outline<M> {
             if thing.accepts.is_some() {
                 acts.push("take what is carried".to_owned());
             }
+            if thing.dismiss.is_some() {
+                acts.push("escape".to_owned());
+            }
             acts.extend(thing.keys.iter().map(ToString::to_string));
-            if !thing.enabled {
+            if thing.behind {
+                write!(formatter, " (behind the flyout)")?;
+            } else if !thing.enabled {
                 write!(formatter, " (not available)")?;
             } else if !acts.is_empty() {
                 write!(formatter, " ({})", acts.join(", "))?;
@@ -883,11 +945,43 @@ pub(crate) fn cells_said<M>(cells: &[View<M>]) -> String {
 }
 
 /// Each thing a person meets in `view`, in the order read, given to `each`.
+pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M>)) {
+    walk_itself(view, at, each);
+    // What stands beside it while the program gives it is met after it, inside a thing of its
+    // own that her Escape puts down.
+    let Some(flyout) = view
+        .attrs
+        .get()
+        .filter(|said| !said.hidden)
+        .and_then(|said| said.flyout.as_deref())
+    else {
+        return;
+    };
+    let mut stands_at = view
+        .attrs
+        .get()
+        .and_then(|said| said.name.as_deref())
+        .map_or_else(String::new, str::to_owned);
+    if stands_at.is_empty() {
+        words(view, &mut stands_at);
+    }
+    let mut whole = blank(Role::Flyout, &stands_at, at.depth);
+    let close = Rc::clone(&flyout.close);
+    whole.dismiss = Some(Rc::new(move |()| close()));
+    each(whole);
+    let inside = At {
+        depth: at.depth + 1,
+        within: at.within.clone(),
+    };
+    walk(&flyout.content, &inside, each);
+}
+
+/// Each thing a person meets in `view` itself, apart from what stands beside it.
 #[allow(
     clippy::too_many_lines,
     reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind read"
 )]
-pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M>)) {
+fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M>)) {
     let said: Option<&AttrSet<M>> = view.attrs.get();
     // Every view is passed here, drawn or not: what it says wrongly is noted for the outline.
     if let Some(said) = said.filter(|said| !said.wrong.is_empty()) {
@@ -909,6 +1003,7 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         value: None,
         wrong: None,
         enabled: true,
+        behind: false,
         id: id.clone(),
         depth,
         within: at.within.clone(),
@@ -937,6 +1032,7 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         focus_in: said
             .and_then(|said| said.focus_in.clone())
             .map(|comes| -> Sent<(), M> { Rc::new(move |()| comes()) }),
+        dismiss: None,
         rows: None,
         chosen: None,
         press_row: None,
@@ -989,14 +1085,6 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
                 _ => Role::Button,
             };
             each(pressed(button, name, thing(role, String::new())));
-            // What its press opens beside it is met after it, inside it.
-            if let Some((content, _)) = &button.flyout {
-                let inside = At {
-                    depth: depth + 1,
-                    within: at.within.clone(),
-                };
-                walk(content, &inside, each);
-            }
         }
         Kind::TextField(field) => {
             each(typed_in(field, name, thing(Role::TextField, String::new())));
@@ -1279,10 +1367,53 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
     }
 }
 
+/// Where a flyout stands, everything outside it is put behind it: read still, and taking no
+/// act, as a press outside a flyout only puts the flyout down. Of several, the last met stands
+/// in front, as one opened from inside another does.
+fn behind_a_flyout<M>(things: &mut [Thing<M>]) {
+    let Some(at) = things.iter().rposition(|thing| thing.role == Role::Flyout) else {
+        return;
+    };
+    let depth = things.get(at).map_or(0, |flyout| flyout.depth);
+    let inside = things
+        .iter()
+        .skip(at + 1)
+        .take_while(|thing| thing.depth > depth)
+        .count();
+    for (place, thing) in things.iter_mut().enumerate() {
+        if place < at || place > at + inside {
+            thing.behind = true;
+            thing.press = None;
+            thing.change = None;
+            thing.submit = None;
+            thing.choose = None;
+            thing.close = None;
+            thing.date = None;
+            thing.number = None;
+            thing.slide = None;
+            thing.keys.clear();
+            thing.key_sends.clear();
+            thing.drag = None;
+            thing.carried = None;
+            thing.accepts = None;
+            thing.focus_in = None;
+            thing.dismiss = None;
+            thing.press_row = None;
+            thing.select = None;
+            thing.open = None;
+            thing.acts.iter_mut().for_each(|act| *act = None);
+        }
+    }
+}
+
 /// A dialog as a person meets it: its title, what it holds, then its presses, the one that puts
 /// it down last.
 fn asked<M: 'static>(dialog: &crate::window::Dialog<M>, things: &mut Vec<Thing<M>>) {
-    things.push(blank(Role::Dialog, &dialog.title, 0));
+    let mut whole = blank(Role::Dialog, &dialog.title, 0);
+    // Escape is the press that puts it down.
+    let close = Rc::clone(&dialog.close.1);
+    whole.dismiss = Some(Rc::new(move |()| close()));
+    things.push(whole);
     let inside = At {
         depth: 1,
         within: None,
@@ -1317,6 +1448,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         options: Vec::new(),
         menu: Vec::new(),
         enabled: true,
+        behind: false,
         id: None,
         depth,
         within: None,
@@ -1334,6 +1466,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         carried: None,
         accepts: None,
         focus_in: None,
+        dismiss: None,
         rows: None,
         chosen: None,
         press_row: None,
@@ -1410,7 +1543,6 @@ fn pressed<M: 'static>(
     );
     // A button that opens a menu is used by its menu, and one she moves by her moving it.
     met.enabled = button.press.is_some()
-        || button.flyout.is_some()
         || !met.menu.is_empty()
         || met.drag.is_some()
         || met.carried.is_some()
@@ -1473,6 +1605,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         value: thing.value,
         wrong: thing.wrong,
         enabled: thing.enabled,
+        behind: thing.behind,
         id: thing.id,
         depth: thing.depth,
         within: thing.within,
@@ -1508,6 +1641,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             Rc::new(move |carried| accepts(carried).map(|message| wrap(message)))
         }),
         focus_in: through(thing.focus_in, wrap),
+        dismiss: through(thing.dismiss, wrap),
         rows: thing.rows,
         chosen: thing.chosen,
         press_row: through(thing.press_row, wrap),

@@ -102,6 +102,15 @@ pub enum Missed {
         /// The window as it stood.
         stands: String,
     },
+    /// The thing called this stands behind a flyout, where a press only puts the flyout down:
+    /// the case puts it down first, with [`escape`](Tester::escape). `stands` is the window's
+    /// outline as it stood.
+    Behind {
+        /// The name the case gave.
+        name: String,
+        /// The window as it stood.
+        stands: String,
+    },
     /// The program was still stepping after ten thousand steps.
     Unsettled,
     /// The keyboard stands on nothing that takes what the case typed. `asked` is what the
@@ -126,6 +135,12 @@ impl fmt::Display for Missed {
             }
             Self::Unable { name, stands } => {
                 write!(formatter, "{name:?} does not take that now:\n{stands}")
+            }
+            Self::Behind { name, stands } => {
+                write!(
+                    formatter,
+                    "{name:?} stands behind a flyout, which Escape puts down first:\n{stands}"
+                )
             }
             Self::Unsettled => {
                 formatter.write_str("the program was still stepping after ten thousand steps")
@@ -157,13 +172,16 @@ pub struct Tester<P: Program, W: Performer<P> = ByWindow> {
     threads: Arc<Manual>,
     view: Draws<P>,
     keyboard: Keyboard,
+    /// Where the keyboard stood as each flyout or dialog that now stands opened, the first
+    /// opened first: where it goes back as that one is put down.
+    beneath: Vec<Keyboard>,
     announced: Vec<String>,
     shown: Vec<String>,
     clipboard: Option<String>,
     printed: Vec<String>,
     hidden: bool,
     ended: bool,
-    notices: Vec<(String, String)>,
+    notifications: Vec<crate::Notification>,
 }
 
 /// What draws a program's window.
@@ -226,13 +244,14 @@ where
             threads,
             view: Box::new(view),
             keyboard: Keyboard::Nowhere,
+            beneath: Vec::new(),
             announced: Vec::new(),
             shown: Vec::new(),
             clipboard: None,
             printed: Vec::new(),
             hidden: false,
             ended: false,
-            notices: Vec::new(),
+            notifications: Vec::new(),
         };
         tester.heard(asked);
         // A program that never settles at its start is found at the first act.
@@ -280,27 +299,58 @@ where
     /// Takes what a step asked of the window: the keyboard goes where it was last asked, and
     /// what was said and brought into sight is kept for the case to read.
     fn heard(&mut self, asked: Vec<Request>) {
+        let mut sent = None;
         for ask in asked {
             match ask {
-                Request::Focus(id) => {
-                    self.keyboard = Keyboard::Asked { id, selected: true };
-                }
+                Request::Focus(id) => sent = Some(Keyboard::Asked { id, selected: true }),
                 Request::ScrollTo(id) => self.shown.push(format!("{id:?}")),
                 Request::Announce(words) => self.announced.push(words),
                 Request::Copy { text, .. } => self.clipboard = Some(text),
                 Request::Hide => self.hidden = true,
                 Request::Show => self.hidden = false,
                 Request::Quit => self.ended = true,
-                Request::Notify { title, words } => self.notices.push((title, words)),
+                Request::Notify(shown) => {
+                    // One shown under a tag takes the place of the one before it.
+                    if shown.tag.is_some() {
+                        self.notifications.retain(|stands| stands.tag != shown.tag);
+                    }
+                    self.notifications.push(shown);
+                }
+                Request::Withdraw(tag) => self
+                    .notifications
+                    .retain(|stands| stands.tag.as_deref() != Some(tag.as_str())),
             }
         }
         self.printed.append(&mut ask::printed());
-        // An ask is for the drawing that follows it: one the drawing gives to nothing is lost.
-        if let Keyboard::Asked { id, .. } = &self.keyboard {
-            let drawn = self.outline().keyboard_at(id).is_some();
-            if !drawn {
-                self.keyboard = Keyboard::Unreached(format!("{id:?}"));
+        let outline = self.outline();
+        // A flyout or a dialog that opens takes the keyboard to the first thing in it that
+        // holds it, and one that is put down gives it back to where it stood before.
+        let standing = outline.standing();
+        while self.beneath.len() > standing {
+            if let Some(before) = self.beneath.pop() {
+                self.keyboard = before;
             }
+        }
+        while self.beneath.len() < standing {
+            self.beneath
+                .push(std::mem::replace(&mut self.keyboard, Keyboard::Nowhere));
+            if let Some(first) = outline.first_in_front() {
+                self.keyboard = Keyboard::Pressed {
+                    id: first.id.clone(),
+                    role: first.role,
+                    name: first.name.clone(),
+                };
+            }
+        }
+        // What the step asked for stands over both: an ask is for the drawing that follows
+        // it, and one the drawing gives to nothing is lost.
+        if let Some(sent) = sent {
+            self.keyboard = sent;
+        }
+        if let Keyboard::Asked { id, .. } = &self.keyboard
+            && outline.keyboard_at(id).is_none()
+        {
+            self.keyboard = Keyboard::Unreached(format!("{id:?}"));
         }
     }
 
@@ -322,10 +372,12 @@ where
         self.ended
     }
 
-    /// The notices the program has had Windows show through [`notify`](crate::notify), each
-    /// with its title and its words, in order.
-    pub fn notices(&self) -> &[(String, String)] {
-        &self.notices
+    /// The notifications of the program's that stand in Windows' notification centre, the
+    /// oldest first: those it has had Windows show, apart from any she pressed, any that a
+    /// later one of the same [tag](crate::Notification::tag) took the place of, and any the
+    /// program [took back](crate::withdraw).
+    pub fn notifications(&self) -> &[crate::Notification] {
+        &self.notifications
     }
 
     /// Does what the window draws for something around it, and steps the message of it.
@@ -400,22 +452,103 @@ where
         })
     }
 
-    /// Presses the notice Windows last showed for the program.
+    /// Presses the notification Windows last showed for the program, which goes from the
+    /// notification centre. A window that takes no press of one is shown.
     ///
     /// # Errors
     ///
-    /// [`Missed::Unable`] where no notice was shown or the window takes no press of one, and
-    /// [`Missed::Unsettled`].
-    pub fn press_notice(&mut self) -> Result<(), Missed> {
-        if self.notices.is_empty() {
+    /// [`Missed::Unable`] where no notification stands, and [`Missed::Unsettled`].
+    pub fn press_notification(&mut self) -> Result<(), Missed> {
+        let Some(pressed) = self.notifications.pop() else {
             return Err(Missed::Unable {
-                name: "a notice".to_owned(),
+                name: "a notification".to_owned(),
                 stands: self.stands(),
             });
-        }
-        self.around("a notice", |window| {
-            window.notice.as_ref().map(|notice| notice())
-        })
+        };
+        self.notification_pressed(pressed.carried)
+    }
+
+    /// Presses the button called `words` on the latest notification that has one, which goes
+    /// from the notification centre.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::NotThere`] where no notification that stands has such a button, and
+    /// [`Missed::Unsettled`].
+    pub fn press_notification_button(&mut self, words: &str) -> Result<(), Missed> {
+        let has = |shown: &crate::Notification| shown.buttons.iter().any(|(said, _)| said == words);
+        let Some(at) = self.notifications.iter().rposition(has) else {
+            return Err(Missed::NotThere {
+                name: words.to_owned(),
+                stands: self.stands(),
+            });
+        };
+        let pressed = self.notifications.remove(at);
+        let carried = pressed
+            .buttons
+            .into_iter()
+            .find(|(said, _)| said == words)
+            .map_or_else(String::new, |(_, carried)| carried);
+        self.notification_pressed(carried)
+    }
+
+    /// Steps what the window makes of a notification's press that carries `carried`, or shows
+    /// the window where it makes nothing of one.
+    fn notification_pressed(&mut self, carried: String) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        let Some(sent) = window.notification.as_ref().map(|sends| sends(carried)) else {
+            self.hidden = false;
+            return Ok(());
+        };
+        drop(window);
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
+    /// Takes the task called `words` from the list at the program's button on the taskbar.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::NotThere`] where the window gives no such task, and [`Missed::Unsettled`].
+    pub fn take_task(&mut self, words: &str) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        let carried = window
+            .tasks
+            .iter()
+            .find(|(_, said)| &**said == words)
+            .map(|(carried, _)| carried.to_string());
+        let sent = carried
+            .zip(window.task.as_ref())
+            .map(|(carried, sends)| sends(carried))
+            .ok_or_else(|| Missed::NotThere {
+                name: words.to_owned(),
+                stands: Outline::of(&window).to_string(),
+            });
+        drop(window);
+        let sent = sent?;
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
+    /// Starts the program again while it runs, with `given` as the words of that start. A
+    /// window that takes no later start is shown.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unsettled`] where the program does not settle after it.
+    pub fn launch(&mut self, given: &[&str]) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        let given: Vec<String> = given.iter().map(|&word| word.to_owned()).collect();
+        let Some(sent) = window.launch.as_ref().map(|sends| sends(given)) else {
+            self.hidden = false;
+            return Ok(());
+        };
+        drop(window);
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
     }
 
     /// The documents the program has asked to be printed through [`print`](crate::print), each
@@ -593,6 +726,28 @@ where
         })
     }
 
+    /// Presses Escape: puts down the flyout or the dialog that stands in front, as a press
+    /// outside a flyout also does.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unable`] where neither stands, and [`Missed::Unsettled`].
+    pub fn escape(&mut self) -> Result<(), Missed> {
+        let outline = self.outline();
+        let sent = outline
+            .in_front()
+            .and_then(Thing::dismiss)
+            .ok_or_else(|| Missed::Unable {
+                name: "Escape".to_owned(),
+                stands: outline.to_string(),
+            });
+        drop(outline);
+        let sent = sent?;
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
     /// Runs what the performer spawned and takes what it sent, until nothing is left.
     ///
     /// # Errors
@@ -614,6 +769,10 @@ where
         let outline = self.outline();
         let sent = match outline.find(name) {
             None => Err(Missed::NotThere {
+                name: name.to_owned(),
+                stands: outline.to_string(),
+            }),
+            Some(thing) if thing.behind => Err(Missed::Behind {
                 name: name.to_owned(),
                 stands: outline.to_string(),
             }),

@@ -64,13 +64,137 @@ pub enum Request {
     Show,
     /// The program ends: see [`quit`].
     Quit,
-    /// Windows shows a notice: see [`notify`].
-    Notify {
-        /// What the notice is about, in a few words.
-        title: String,
-        /// What it says.
-        words: String,
-    },
+    /// Windows shows a notification: see [`notify`] and [`Notification`].
+    Notify(Notification),
+    /// The notifications shown under this tag are taken back: see [`withdraw`].
+    Withdraw(String),
+}
+
+/// Something Windows tells her for the program while she works elsewhere: a title, the words
+/// under it, and up to five buttons. Windows shows it as it shows every program's, keeps it in
+/// its notification centre, and holds it back while she has asked not to be disturbed.
+///
+/// What she presses comes back to the program as words: the notification and each of its
+/// buttons carry a few words of the program's own, and the window's
+/// [`on_notification`](crate::Window::on_notification) makes a message of the words of what
+/// she pressed. They are words and not a value because a notification outlives the program:
+/// where the program has an [identity](crate::App::identity), a press starts it again if it
+/// has ended, and the words are what it is started with.
+///
+/// ```
+/// use pamba_windows::{Notification, Program, Request, Window};
+///
+/// struct Floor;
+///
+/// #[derive(Clone, Debug, PartialEq)]
+/// enum Message {
+///     Ready(u32),
+///     Pressed(String),
+/// }
+///
+/// impl Program for Floor {
+///     type Message = Message;
+///     type Effect = Request;
+///     type Subscription = !;
+///
+///     fn update(&mut self, message: Message) -> Vec<Request> {
+///         match message {
+///             Message::Ready(room) => vec![
+///                 Notification::new(format!("Room {room} is ready"), "Cleaned and checked")
+///                     .carries(format!("room:{room}"))
+///                     .button("Tell the guest", format!("tell:{room}"))
+///                     .tag(format!("room:{room}"))
+///                     .show(),
+///             ],
+///             Message::Pressed(_) => Vec::new(),
+///         }
+///     }
+/// }
+///
+/// fn view(_: &Floor) -> Window<Message> {
+///     Window::new("Floor", "").on_notification(|carried| Message::Pressed(carried.to_owned()))
+/// }
+///
+/// let mut floor = pamba_windows::test::Tester::new(Floor, view);
+/// floor.tell(Message::Ready(3))?;
+/// floor.press_notification_button("Tell the guest")?;
+/// # Ok::<(), pamba_windows::test::Missed>(())
+/// ```
+///
+/// Without an identity a notification is shown by the program's icon beside the clock, headed
+/// by the name of the program's file and with no buttons, and its press is heard only while
+/// the program runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use = "a notification is shown only once `show` makes it a request that `update` returns"]
+pub struct Notification {
+    pub(crate) title: String,
+    pub(crate) words: String,
+    pub(crate) carried: String,
+    pub(crate) buttons: Vec<(String, String)>,
+    pub(crate) tag: Option<String>,
+}
+
+impl Notification {
+    /// The most buttons Windows shows on one notification.
+    pub const MOST_BUTTONS: usize = 5;
+
+    /// A notification with a `title`, what it is about in a few words, and the `words` under
+    /// it.
+    pub fn new(title: impl Into<String>, words: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            words: words.into(),
+            carried: String::new(),
+            buttons: Vec::new(),
+            tag: None,
+        }
+    }
+
+    /// The words her press on the notification itself comes back with. With none said, they
+    /// are empty.
+    pub fn carries(mut self, carried: impl Into<String>) -> Self {
+        self.carried = carried.into();
+        self
+    }
+
+    /// A button under the notification's words, with the words her press on it comes back
+    /// with. Windows shows at most [five](Self::MOST_BUTTONS): a sixth is not added.
+    pub fn button(mut self, words: impl Into<String>, carried: impl Into<String>) -> Self {
+        if self.buttons.len() < Self::MOST_BUTTONS {
+            self.buttons.push((words.into(), carried.into()));
+        }
+        self
+    }
+
+    /// What the notification is about, as a tag of the program's own: one shown under a tag
+    /// takes the place of the one shown under it before, so that she is told of a thing once,
+    /// as it now stands, and [`withdraw`] takes it back.
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        self.tag = Some(tag.into());
+        self
+    }
+
+    /// The request that has Windows show it.
+    pub fn show(self) -> Request {
+        Request::Notify(self)
+    }
+
+    /// Its title.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The words under its title.
+    #[must_use]
+    pub fn words(&self) -> &str {
+        &self.words
+    }
+
+    /// The words of each of its buttons, in order.
+    pub fn buttons(&self) -> impl Iterator<Item = &str> {
+        self.buttons.iter().map(|(words, _)| words.as_str())
+    }
 }
 
 thread_local! {
@@ -195,7 +319,8 @@ impl Request {
             Some(Self::Hide) => crate::windows::around::hide(),
             Some(Self::Show) => crate::windows::around::show(),
             Some(Self::Quit) => crate::windows::around::quit(),
-            Some(Self::Notify { title, words }) => crate::windows::around::notify(&title, &words),
+            Some(Self::Notify(notification)) => crate::windows::around::notify(&notification),
+            Some(Self::Withdraw(tag)) => crate::windows::around::withdraw(&tag),
             None => {}
         }
         #[cfg(not(windows))]
@@ -348,20 +473,24 @@ pub const fn quit() -> Request {
     Request::Quit
 }
 
-/// Has Windows show a notice by the program's icon beside the clock, with a `title` and the
-/// `words` under it: what tells her something while she works in another program. Windows shows
-/// it as it shows every program's, keeps it in its notification centre, and holds it back
-/// while she has asked not to be disturbed. Her press on it is sent as the window's
-/// [`on_notice`](crate::Window::on_notice) says.
+/// Has Windows show a notification with a `title` and the `words` under it: what tells her
+/// something while she works in another program. Her press on it is sent as the window's
+/// [`on_notification`](crate::Window::on_notification) says. One with buttons, or that takes
+/// the place of an earlier one, is made as a [`Notification`].
 ///
-/// A notice is for what she would want to be interrupted by. What only needs showing when she
-/// next looks stands in the window, with a count on the taskbar by
+/// A notification is for what she would want to be interrupted by. What only needs showing
+/// when she next looks stands in the window, with a count on the taskbar by
 /// [`waiting`](crate::Window::waiting).
 pub fn notify(title: impl Into<String>, words: impl Into<String>) -> Request {
-    Request::Notify {
-        title: title.into(),
-        words: words.into(),
-    }
+    Notification::new(title, words).show()
+}
+
+/// Takes back the notifications shown under `tag`, from the screen and from Windows'
+/// notification centre: what a program asks once the thing they told of is seen to, so that
+/// nothing stale waits for her there. It needs the program's
+/// [identity](crate::App::identity); without one nothing is taken back.
+pub fn withdraw(tag: impl Into<String>) -> Request {
+    Request::Withdraw(tag.into())
 }
 
 /// An effect the window carries out by itself, with nothing of the program's to perform it: a
