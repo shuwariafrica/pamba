@@ -295,6 +295,11 @@ pub(crate) fn asking() -> Asking {
     }
 }
 
+/// Whether an ask of the layer's own for the keyboard is being carried out.
+pub(crate) fn carrying_out() -> bool {
+    SEEN.with_borrow(|seen| seen.asking > 0)
+}
+
 /// Whether the keyboard, come to `element`, came there by a move the layer did not ask for, into
 /// what an open popup shows: a dialog, flyout, menu, tip or list opened over the window.
 pub(crate) fn came_into_popup_unasked(element: &windows_core::IInspectable) -> bool {

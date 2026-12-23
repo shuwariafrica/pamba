@@ -46,7 +46,7 @@ struct Named {
     /// content may not be on the screen, and no control of it can take the keyboard.
     taken: bool,
     /// The control of an ask Windows refused before any control had held the keyboard, with the
-    /// ask: asked once more when one first does.
+    /// ask: asked once more when one first does, or when the content has first been shown.
     waits: Option<(ElementRef, Asked)>,
     /// Told how each ask ended.
     ended: Ended,
@@ -171,6 +171,9 @@ enum Next {
     Later,
     /// The window's content is laid out, and the control asked once more, now.
     LaidOut(ElementRef, Asked),
+    /// The ask is made again once the window's content has been shown, or a control of it has held
+    /// the keyboard, whichever comes first.
+    Shown,
 }
 
 thread_local! {
@@ -387,7 +390,7 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
             return Some(Next::Now(control.clone(), asked.clone()));
         }
         named.waits = Some((control.clone(), asked.clone()));
-        None
+        Some(Next::Shown)
     });
     if let Some((ended, came)) = came {
         let arrived = matches!(came, Came::Arrived);
@@ -401,6 +404,7 @@ fn answered(control: &ElementRef, asked: &Asked, taken_when_asked: bool, took: b
             ask_again(&control, asked, true);
         }
         Some(Next::Later) => pause(),
+        Some(Next::Shown) => crate::windows::xaml::after_frame(shown),
         None => {}
     }
 }
@@ -433,11 +437,19 @@ pub(crate) fn retry() {
 /// window's content is carried out. An ask that is to be made again stays: Windows also moves the
 /// keyboard by itself, and only [`by_hand`] gives the ask up.
 pub(crate) fn took() {
-    let waited = NAMED.with_borrow_mut(|named| {
-        let named = named.as_mut()?;
-        named.taken = true;
-        named.waits.take()
+    NAMED.with_borrow_mut(|named| {
+        if let Some(named) = named {
+            named.taken = true;
+        }
     });
+    shown();
+}
+
+/// The window's content can take the keyboard: an ask that waited for that is carried out. It may
+/// be shown with no control of it holding the keyboard, as where all of it stands in a scrolling
+/// area.
+fn shown() {
+    let waited = NAMED.with_borrow_mut(|named| named.as_mut()?.waits.take());
     if let Some((control, asked)) = waited {
         ask_again(&control, asked, false);
     }
