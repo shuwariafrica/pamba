@@ -206,6 +206,8 @@ enum Role {
     /// A region a screen reader finds as a landmark: a grid of one child, whose name, kind and
     /// word of kind XAML's own peer reads from the properties the drawing sets on it.
     Landmark,
+    /// Something drawn that tells what its name says: a grid of one child, read as an image.
+    Picture,
 }
 
 /// What a list read as a table knows of itself: the table that names it, how many rows and columns
@@ -368,6 +370,11 @@ pub(crate) fn composed_landmark() -> Result<IInspectable> {
     element(Role::Landmark)?.cast()
 }
 
+/// What a drawn thing stands in to be read as an image by its name: XAML gives a drawn path no peer.
+pub(crate) fn composed_picture() -> Result<IInspectable> {
+    element(Role::Picture)?.cast()
+}
+
 /// A list view of Pamba's own, which the reactor makes each list view as.
 pub(crate) fn composed_list() -> Result<IInspectable> {
     let base = Arc::new(Base::default());
@@ -385,7 +392,9 @@ impl Role {
             Self::Head { layout, .. } | Self::Cell { layout, .. } => layout
                 .upgrade()
                 .ok_or_else(|| Error::from_hresult(UNEXPECTED)),
-            Self::List | Self::Listed(_) | Self::Landmark => Err(Error::from_hresult(UNEXPECTED)),
+            Self::List | Self::Listed(_) | Self::Landmark | Self::Picture => {
+                Err(Error::from_hresult(UNEXPECTED))
+            }
         }
     }
 }
@@ -469,6 +478,7 @@ impl Peer {
             Role::Cell { .. } => AutomationControlType::DataItem,
             Role::List => AutomationControlType::List,
             Role::Landmark => AutomationControlType::Group,
+            Role::Picture => AutomationControlType::Image,
         }
     }
 
@@ -479,6 +489,7 @@ impl Peer {
             Role::Cell { .. } => "PambaTableCell",
             Role::List => "ListView",
             Role::Landmark => "PambaLandmark",
+            Role::Picture => "PambaPicture",
         })
     }
 
@@ -600,7 +611,7 @@ impl IGridItemProvider_Impl for Peer_Impl {
     fn Column(&self) -> Result<i32> {
         match self.role {
             Role::Cell { column, .. } | Role::Head { column, .. } => Ok(column),
-            Role::Table(_) | Role::List | Role::Listed(_) | Role::Landmark => {
+            Role::Table(_) | Role::List | Role::Listed(_) | Role::Landmark | Role::Picture => {
                 Err(Error::from_hresult(UNEXPECTED))
             }
         }
