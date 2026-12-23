@@ -359,7 +359,7 @@ pub struct Document {
 /// }
 ///
 /// // Where the program's effect is performed: what came of the print is sent on as a message.
-/// fn print(messages: crate::logic::Sender<bool>) {
+/// fn print(messages: pamba_windows::logic::Sender<bool>) {
 ///     pamba_windows::old::print(Paper::Receipt, pamba_windows::old::Printer::Default, move |printed| {
 ///         let _ = messages.send(printed.is_ok());
 ///     });
