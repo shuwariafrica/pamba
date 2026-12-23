@@ -23,7 +23,7 @@ fn wide(text: &str) -> Vec<u16> {
 /// Tells the person `message` in a dialog of Windows' own, titled `title`, and returns once it is
 /// closed.
 ///
-/// It is for the one moment no window of the program can speak: [`run`](crate::windows::run) has returned
+/// It is for the one moment no window of the program can speak: `run` has returned
 /// a [`Fault`](crate::windows::Fault), so WinUI did not start. A program that then ends without a word
 /// leaves the person who pressed it with nothing. The words are the program's own.
 pub fn tell(title: &str, message: &str) {
