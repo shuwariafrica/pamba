@@ -2,10 +2,12 @@
 //! down, by the rule of [`logic::drag`](crate::logic::drag), and the program told as the drag
 //! begins, moves and ends.
 //!
-//! The pointer is heard whether or not something in the view took its press, so a button she
-//! presses is also a thing she moves. Once the press has become a drag, the view takes the
-//! pointer for itself, which ends whatever press was under way in it: a drag is never also a
-//! press.
+//! The hand is followed by Windows' own manipulation of the view, which is the same for a mouse,
+//! a pen and a finger, and which the view keeps to itself: what holds the view, such as a plan
+//! she moves by a drag of its ground, does not move while she moves the view.
+//!
+//! A drag is never also a press. A button she can move has its press heard here and not by the
+//! engine, and a press Windows raises for a hold that became a drag is not sent on.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -23,192 +25,159 @@ pub(crate) type Drags = Rc<dyn Fn(Drag)>;
 
 /// What a view that is moved by hand asks of its element.
 #[derive(Clone)]
-pub(crate) struct Dragged(pub(crate) Drags);
+pub(crate) struct Dragged {
+    /// Told each thing of a drag.
+    pub(crate) told: Drags,
+    /// What her press of the view does, where the view is a button that is pressed.
+    pub(crate) press: Option<Rc<dyn Fn()>>,
+}
 
 impl PartialEq for Dragged {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.told, &other.told)
+            && match (&self.press, &other.press) {
+                (Some(one), Some(other)) => Rc::ptr_eq(one, other),
+                (None, None) => true,
+                _ => false,
+            }
     }
-}
-
-/// A pointer held down on the view.
-#[derive(Clone, Copy)]
-struct Under {
-    pointer: u32,
-    hold: Hold,
 }
 
 /// What the handlers of one view share.
 struct Shared {
     element: bindings::UIElement,
-    told: RefCell<Drags>,
-    under: Cell<Option<Under>>,
-    /// The view is letting the pointer go to take it again, which Windows tells as a pointer lost.
-    retaking: Cell<bool>,
+    asked: RefCell<Dragged>,
+    /// A drag has ended and what Windows is delivering with its end has not all been heard: a
+    /// press raised now is that drag's letting go.
+    ended: Cell<bool>,
+    /// Where in the view the pointer last went down, from the view's top left corner.
+    within: Cell<(f64, f64)>,
+    /// Her hold on the view, from the first move after the pointer went down until she lets go.
+    hold: Cell<Option<Hold>>,
 }
 
 /// What a view keeps while it is moved by hand.
 pub(crate) struct Hearing {
     shared: Rc<Shared>,
-    handlers: Vec<(bindings::RoutedEvent, IInspectable)>,
+    pressed: Option<(bindings::RoutedEvent, IInspectable)>,
+    _heard: Vec<windows_core::EventRevoker>,
 }
 
 impl Drop for Hearing {
     fn drop(&mut self) {
-        for (event, handler) in &self.handlers {
+        if let Some((event, handler)) = &self.pressed {
             let _ = self.shared.element.RemoveHandler(event, handler);
         }
     }
 }
 
-/// Where a pointer stands as Windows tells of it.
-#[derive(Clone, Copy)]
-struct Point {
-    pointer: u32,
-    /// Its place in the view, from the view's top left corner.
-    within: (f64, f64),
-    /// Its place in the window.
-    window: (f64, f64),
-    /// Whether it is down: a mouse's left button, a finger or a pen in contact.
-    down: bool,
-}
-
-/// Where the pointer of `args` stands.
-fn point(shared: &Shared, args: &bindings::PointerRoutedEventArgs) -> Option<Point> {
-    let pointer = args.Pointer().ok()?.PointerId().ok()?;
-    let inside = args.GetCurrentPoint(&shared.element).ok()?;
-    let within = inside.Position().ok()?;
-    let window = args.GetCurrentPoint(None).ok()?.Position().ok()?;
-    let down = inside
-        .Properties()
-        .and_then(|properties| properties.IsLeftButtonPressed())
-        .unwrap_or(false);
-    Some(Point {
-        pointer,
-        within: (f64::from(within.X), f64::from(within.Y)),
-        window: (f64::from(window.X), f64::from(window.Y)),
-        down,
-    })
-}
-
 fn tell(shared: &Shared, drag: Option<Drag>) {
     if let Some(drag) = drag {
-        let told = shared.told.borrow().clone();
+        let told = Rc::clone(&shared.asked.borrow().told);
         told(drag);
     }
 }
 
-fn pressed(shared: &Shared, args: &bindings::PointerRoutedEventArgs) {
-    let Some(Point {
-        pointer,
-        within,
-        window,
-        down: true,
-    }) = point(shared, args)
-    else {
-        return;
-    };
-    // One pointer moves a view: a second finger put down on it is not followed.
-    if shared.under.get().is_some() {
-        return;
-    }
-    shared.under.set(Some(Under {
-        pointer,
-        hold: Hold::new(within, window),
-    }));
-    // Held from the press, so that a move that leaves the view is still heard.
-    if let Ok(held) = args.Pointer() {
-        let _ = shared.element.CapturePointer(&held);
-    }
+/// How far the hand has come since it took hold, as Windows tells it.
+fn come(total: &bindings::ManipulationDelta) -> (f64, f64) {
+    (
+        f64::from(total.Translation.X),
+        f64::from(total.Translation.Y),
+    )
 }
 
-fn moved(shared: &Shared, args: &bindings::PointerRoutedEventArgs) {
-    let (Some(mut under), Some(now)) = (shared.under.get(), point(shared, args)) else {
-        return;
-    };
-    if under.pointer != now.pointer {
-        return;
-    }
-    let before = under.hold.began();
-    let [first, then] = under.hold.moved(now.window);
-    shared.under.set(Some(under));
-    if !before && under.hold.began() {
-        // The press in the view ends here: it lets go of the pointer, which a button takes as
-        // its press abandoned, and takes it again for the drag.
-        shared.retaking.set(true);
+/// The hand has moved `total` from where it took hold.
+fn moved(shared: &Shared, total: (f64, f64)) {
+    let mut hold = shared
+        .hold
+        .get()
+        .unwrap_or_else(|| Hold::new(shared.within.get(), (0.0, 0.0)));
+    let before = hold.began();
+    let [first, then] = hold.moved(total);
+    shared.hold.set(Some(hold));
+    if !before && hold.began() {
+        // The press in the view ends here: a button that loses the pointer has not been pressed.
         let _ = shared.element.ReleasePointerCaptures();
-        shared.retaking.set(false);
-        if let Ok(held) = args.Pointer() {
-            let _ = shared.element.CapturePointer(&held);
-        }
     }
     tell(shared, first);
     tell(shared, then);
-    if under.hold.began() {
-        let _ = args.SetHandled(true);
-    }
 }
 
-fn ended(shared: &Shared, args: &bindings::PointerRoutedEventArgs, let_go: bool) {
-    if shared.retaking.get() {
-        return;
-    }
-    let Some(under) = shared.under.get() else {
-        return;
-    };
-    let at = point(shared, args);
-    if at.is_some_and(|at| at.pointer != under.pointer) {
-        return;
-    }
-    shared.under.set(None);
-    let dragged = under.hold.began();
-    if let (true, Ok(held)) = (let_go, args.Pointer()) {
-        let _ = shared.element.ReleasePointerCapture(&held);
-    }
-    tell(shared, under.hold.ended(at.map(|at| at.window), let_go));
-    if dragged {
+fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
+    let moving = Ui::new(Rc::clone(shared));
+    let delta = shared.element.ManipulationDelta(move |_, args| {
+        let (Some(shared), Some(args)) = (moving.get(), args.as_ref()) else {
+            return;
+        };
+        // Hers alone: what holds the view does not move with it.
         let _ = args.SetHandled(true);
-    }
-}
-
-fn hear(shared: &Rc<Shared>) -> Result<Vec<(bindings::RoutedEvent, IInspectable)>> {
-    let handler = |act: fn(&Shared, &bindings::PointerRoutedEventArgs)| {
-        let held = Ui::new(Rc::clone(shared));
-        boxed(bindings::PointerEventHandler::new(
-            move |_, args: Ref<'_, bindings::PointerRoutedEventArgs>| {
-                if let (Some(shared), Some(args)) = (held.get(), args.as_ref()) {
-                    act(shared, args);
-                }
-                Ok(())
-            },
-        ))
-    };
-    let wanted = [
-        (
-            bindings::UIElement::PointerPressedEvent()?,
-            handler(pressed)?,
-        ),
-        (bindings::UIElement::PointerMovedEvent()?, handler(moved)?),
-        (
-            bindings::UIElement::PointerReleasedEvent()?,
-            handler(|shared, args| ended(shared, args, true))?,
-        ),
-        (
-            bindings::UIElement::PointerCanceledEvent()?,
-            handler(|shared, args| ended(shared, args, false))?,
-        ),
-        (
-            bindings::UIElement::PointerCaptureLostEvent()?,
-            handler(|shared, args| ended(shared, args, false))?,
-        ),
-    ];
-    let mut heard = Vec::with_capacity(wanted.len());
-    for (event, handler) in wanted {
-        // Heard where something inside took the press too.
-        shared.element.AddHandler(&event, &handler, true)?;
-        heard.push((event, handler));
+        if let Ok(total) = args.Cumulative() {
+            moved(shared, come(&total));
+        }
+    })?;
+    let ending = Ui::new(Rc::clone(shared));
+    let completed = shared.element.ManipulationCompleted(move |_, args| {
+        let (Some(shared), Some(args)) = (ending.get(), args.as_ref()) else {
+            return;
+        };
+        let _ = args.SetHandled(true);
+        if let Some(hold) = shared.hold.take() {
+            if hold.began() {
+                // Until everything Windows delivers with her letting go has been heard.
+                shared.ended.set(true);
+                let later = Ui::new(Rc::clone(shared));
+                crate::windows::xaml::put(move || {
+                    if let Some(shared) = later.get() {
+                        shared.ended.set(false);
+                    }
+                });
+            }
+            let total = args.Cumulative().ok().map(|total| come(&total));
+            tell(shared, hold.ended(total, true));
+        }
+    })?;
+    let mut heard = vec![delta, completed];
+    // A button's press, sent on unless it is the letting go of a drag.
+    if let Ok(button) = shared.element.cast::<bindings::ButtonBase>() {
+        let pressing = Ui::new(Rc::clone(shared));
+        heard.push(button.Click(move |_, _| {
+            let Some(shared) = pressing.get() else {
+                return;
+            };
+            let dragging = shared.hold.get().is_some_and(|hold| hold.began());
+            if dragging || shared.ended.get() {
+                return;
+            }
+            let press = shared.asked.borrow().press.clone();
+            if let Some(press) = press {
+                press();
+            }
+        })?);
     }
     Ok(heard)
+}
+
+/// Hears where in the view each pointer goes down, whether or not something in the view takes
+/// the press, as a button does.
+fn hear_presses(shared: &Rc<Shared>) -> Result<(bindings::RoutedEvent, IInspectable)> {
+    let held = Ui::new(Rc::clone(shared));
+    let handler = boxed(bindings::PointerEventHandler::new(
+        move |_, args: Ref<'_, bindings::PointerRoutedEventArgs>| {
+            if let (Some(shared), Some(args)) = (held.get(), args.as_ref())
+                && let Ok(at) = args
+                    .GetCurrentPoint(&shared.element)
+                    .and_then(|point| point.Position())
+            {
+                shared.within.set((f64::from(at.X), f64::from(at.Y)));
+                // A hold that never ended, as where Windows took the pointer away untold.
+                shared.hold.set(None);
+            }
+            Ok(())
+        },
+    ))?;
+    let event = bindings::UIElement::PointerPressedEvent()?;
+    shared.element.AddHandler(&event, &handler, true)?;
+    Ok((event, handler))
 }
 
 impl Setting for Dragged {
@@ -216,22 +185,32 @@ impl Setting for Dragged {
 
     fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
-        // A finger's drag on the view is the view's, and moves nothing that holds the view.
-        let _ = element.SetManipulationMode(bindings::ManipulationModes::None);
+        let across_and_down = bindings::ManipulationModes(
+            bindings::ManipulationModes::TranslateX.0 | bindings::ManipulationModes::TranslateY.0,
+        );
+        if let Err(refused) = element.SetManipulationMode(across_and_down) {
+            crate::windows::told::refused("a view's following of her hand", &refused);
+        }
         let shared = Rc::new(Shared {
             element,
-            told: RefCell::new(Rc::clone(&self.0)),
-            under: Cell::new(None),
-            retaking: Cell::new(false),
+            asked: RefCell::new(self.clone()),
+            ended: Cell::new(false),
+            within: Cell::new((0.0, 0.0)),
+            hold: Cell::new(None),
         });
-        let handlers = match hear(&shared) {
-            Ok(handlers) => handlers,
-            Err(refused) => {
-                crate::windows::told::refused("a view's hearing of a drag", &refused);
-                Vec::new()
-            }
+        let told = |refused: &windows_core::Error| {
+            crate::windows::told::refused("a view's hearing of a drag", refused);
         };
-        Some(Hearing { shared, handlers })
+        let heard = hear(&shared).unwrap_or_else(|refused| {
+            told(&refused);
+            Vec::new()
+        });
+        let pressed = hear_presses(&shared).map_err(|refused| told(&refused)).ok();
+        Some(Hearing {
+            shared,
+            pressed,
+            _heard: heard,
+        })
     }
 
     // The view goes on hearing her: only what is told is given anew, so a drag under way goes on
@@ -240,7 +219,7 @@ impl Setting for Dragged {
         let Some(hearing) = held else {
             return self.apply(native);
         };
-        hearing.shared.told.replace(Rc::clone(&self.0));
+        hearing.shared.asked.replace(self.clone());
         Some(hearing)
     }
 }
