@@ -333,6 +333,10 @@ thread_local! {
 /// The window became the one she works in, or stopped being it (`WM_ACTIVATE`): the low word of
 /// what comes with it is nought where it stopped.
 const ACTIVATED: UINT = 0x0006;
+/// The window's frame is drawn as the one she works in, or no longer (`WM_NCACTIVATE`). It alone
+/// is sent where a window opened behind another first comes forward, since that window was its
+/// thread's active one all along.
+const FRAME_ACTIVATED: UINT = 0x0086;
 
 /// The number the window's subclass of this module goes by.
 const SUBCLASS: UINT_PTR = 0x7061_6d62;
@@ -485,7 +489,7 @@ unsafe extern "system" fn heard(
     if again {
         mark();
     }
-    if message == ACTIVATED {
+    if message == ACTIVATED || message == FRAME_ACTIVATED {
         crate::windows::front::tell(wparam & 0xFFFF != 0);
     }
     // SAFETY: the arguments are the ones Windows handed this subclass.
