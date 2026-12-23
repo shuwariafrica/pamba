@@ -547,6 +547,11 @@ fn first_showing(getting: &GettingFocusEventArgs) -> bool {
         return false;
     }
     CONTENT_MOVED.set(true);
+    // The ask itself moves it where Windows never did, as in a window whose content all stands in
+    // a scrolling area.
+    if seen::carrying_out() {
+        return false;
+    }
     let asked = crate::windows::named::pending();
     if !asked && BEGIN.with_borrow(Option::is_none) {
         return false;
