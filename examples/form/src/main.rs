@@ -140,17 +140,17 @@ impl Program for Booking {
             Message::Phone(number) => self.phone = number,
             Message::Book => {
                 self.asked = true;
-                return match self.first_wrong() {
-                    Some((field, wrong)) => {
-                        vec![Effect::Focus(field), Effect::Say(wrong.to_owned())]
-                    }
-                    None => {
-                        let said = format!("Booked {} for {:.0} minutes", self.name, self.minutes);
-                        let booked = std::mem::take(&mut self.booked);
-                        *self = Self {
-                            booked,
-                            ..Self::default()
-                        };
+                if let Some((field, wrong)) = self.first_wrong() {
+                    return vec![Effect::Focus(field), Effect::Say(wrong.to_owned())];
+                }
+                let said = format!("Booked {} for {:.0} minutes", self.name, self.minutes);
+                let booked = std::mem::take(&mut self.booked);
+                *self = Self {
+                    booked,
+                    ..Self::default()
+                };
+                self.booked.push(said.clone());
+                return vec![Effect::Focus(Field::Name), Effect::Say(said)];
                         self.booked.push(said.clone());
                         vec![Effect::Focus(Field::Name), Effect::Say(said)]
                     }
@@ -293,7 +293,7 @@ mod tests {
 
     use super::{Booking, Effect, Field, Message, Windows, view};
 
-    fn form() -> Tester<Booking, Windows, fn(&Booking) -> pamba_windows::Window<Message>> {
+    fn form() -> Tester<Booking, Windows> {
         Tester::with(
             Booking::default(),
             vec![Effect::Focus(Field::Name)],
