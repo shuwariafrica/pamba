@@ -177,7 +177,7 @@ impl Copied {
     /// cell of its own, and a mail or a document takes the table.
     ///
     /// ```no_run
-    /// use crate::logic::table::Kind;
+    /// use pamba_windows::logic::table::Kind;
     /// use pamba_windows::old::Copied;
     ///
     /// let takings = Copied::plain_rows(
@@ -588,7 +588,7 @@ fn written(
 /// is given on as a message of the program's.
 ///
 /// ```no_run
-/// # use crate::logic::Sender;
+/// # use pamba_windows::logic::Sender;
 /// # use pamba_windows::old::{Copied, Uncopied};
 /// # enum Effect { CopyNumber(String) }
 /// # enum Message { Copied(Result<(), Uncopied>) }

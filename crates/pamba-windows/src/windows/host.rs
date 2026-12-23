@@ -985,7 +985,7 @@ pub fn slips<P, M: 'static>(
 /// keyboard, with the drawing that step leads to.
 ///
 /// ```
-/// use crate::logic::Slip;
+/// use pamba_windows::logic::Slip;
 /// use pamba_windows::old::ui::{Button, StackPanel};
 /// use pamba_windows::old::{Messages, Nameable as _, Window, place, slips_asking};
 ///

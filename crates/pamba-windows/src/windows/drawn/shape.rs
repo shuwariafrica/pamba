@@ -71,7 +71,7 @@ struct Drawn {
 /// stands in.
 ///
 /// ```no_run
-/// use crate::logic::path::{Angle, Path};
+/// use pamba_windows::logic::path::{Angle, Path};
 /// use pamba_windows::old::ui::{Cap, Shape, ThemeBrush, View};
 ///
 /// // How much of the day is gone, as a ring.
