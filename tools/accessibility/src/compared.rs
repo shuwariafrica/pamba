@@ -19,7 +19,7 @@ pub(crate) struct Thing {
 }
 
 /// What is held one for one: what a person acts on, and what tells her a figure or a fault.
-const HELD: [Role; 11] = [
+const HELD: [Role; 16] = [
     Role::Button,
     Role::Link,
     Role::TextField,
@@ -31,6 +31,11 @@ const HELD: [Role; 11] = [
     Role::Notice,
     Role::Expander,
     Role::Row,
+    Role::Tabs,
+    Role::ToggleButton,
+    Role::DateField,
+    Role::NumberField,
+    Role::Table,
 ];
 
 /// Where what is `read` of a window is not what is `said` of it, a line for each place; none where they agree.
@@ -90,7 +95,12 @@ fn differ(said: &Thing, read: &Thing, found: &mut Vec<String>) {
             format!("{:?}", read.name),
         );
     }
-    if said.value != read.value {
+    let same = if role == Role::DateField {
+        figures(said.value.as_deref()) == figures(read.value.as_deref())
+    } else {
+        said.value == read.value
+    };
+    if !same {
         add(
             "value",
             format!("{:?}", said.value),
@@ -114,6 +124,16 @@ fn differ(said: &Thing, read: &Thing, found: &mut Vec<String>) {
     if said.usable != read.usable {
         add("use", said.usable.to_string(), read.usable.to_string());
     }
+}
+
+/// The numbers a day is written with, in no order: an outline writes it one way, and Windows in hers.
+fn figures(day: Option<&str>) -> Vec<u32> {
+    let parts = day
+        .unwrap_or_default()
+        .split(|mark: char| !mark.is_ascii_digit());
+    let mut figures: Vec<u32> = parts.filter_map(|part| part.parse().ok()).collect();
+    figures.sort_unstable();
+    figures
 }
 
 #[cfg(test)]
