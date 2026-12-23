@@ -38,6 +38,11 @@ said below, and no other does.
 - `canvas_z_index(index)` paints an element over what stands beside it, whatever their order.
 - `Window::on_active` tells whether the window is the one a person works in.
 - `drawn_size(name)` gives the size a named part of the drawing stands at.
+- `ui::raised(depth, content)` stands `content` above what is beneath it, with Windows' shadow, at a
+  `Depth`: `Depth::CARD`, `Depth::FORWARD` or `Depth::above(pixels)`.
+- `text_scale()` gives the factor a person has set Windows' text size to, from 1 to 2.25.
+- A `data_table` draws its heads smaller and with no box, marks the head it is ordered by with an
+  arrow, and keeps 16 pixels between two columns.
 - `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
 - An `act_row`, a `fact_line`, a `data_table`, a menu of `ShownPicture::menu`, a tip made
   `wide_to_content` and what is `wheeled` stand from the first drawing that holds them, also inside
