@@ -30,7 +30,7 @@ pub enum Axis {
 /// inside a [`perspective`](Transformed::perspective).
 ///
 /// ```no_run
-/// use crate::logic::path::Angle;
+/// use pamba_windows::logic::path::Angle;
 /// use pamba_windows::old::ui::{Border, Transform, Transformed as _, View};
 ///
 /// // A card of her hand, a little larger and leaning.
