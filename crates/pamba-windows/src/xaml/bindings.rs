@@ -7537,7 +7537,8 @@ pub struct ITextBox_Vtbl {
     SetSelectionStart: usize,
     MaxLength: usize,
     SetMaxLength: usize,
-    IsReadOnly: usize,
+    pub IsReadOnly:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
     SetIsReadOnly: usize,
     pub AcceptsReturn:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
@@ -12325,6 +12326,16 @@ impl TextBox {
         unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(self).SelectionStart)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn IsReadOnly(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsReadOnly)(
                 windows_core::Interface::as_raw(self),
                 &mut result__,
             )

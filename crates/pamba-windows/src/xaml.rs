@@ -1885,14 +1885,18 @@ struct Hearing {
     _laid_out: Option<EventRevoker>,
 }
 
+/// When what `args` tells of a pointer was made.
+fn made(args: &PointerRoutedEventArgs) -> At {
+    args.GetCurrentPoint(None::<&UIElement>)
+        .and_then(|point| point.Timestamp())
+        .map_or_else(|_| clock::now(), At)
+}
+
 /// A pointer went down, as the root hears it: what it fell on is judged, and its press kept for the
 /// click it may raise.
 fn went_down(args: &PointerRoutedEventArgs) {
     let point = args.GetCurrentPoint(None::<&UIElement>).ok();
-    let made = point
-        .as_ref()
-        .and_then(|point| point.Timestamp().ok())
-        .map_or_else(clock::now, At);
+    let made = made(args);
     typing::moved(made);
     let (down, rested) = seen::pressed(args, made);
     let stopped = args
@@ -1901,6 +1905,9 @@ fn went_down(args: &PointerRoutedEventArgs) {
         .is_ok_and(seen::stopped_down);
     calendar::pressed(args, source(args), stopped);
     carry::pressed(args);
+    if !stopped && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId()) {
+        typing::pointer_down(pointer, source(args), made);
+    }
     // Heard after the text began a selection, which making it unselectable ends.
     text_reached(source(args));
     if let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
@@ -1927,6 +1934,8 @@ impl Hearing {
                 {
                     seen::ended(pointer);
                     carry::ended(pointer, let_go);
+                    // Behind the release, where one is raised with this.
+                    put(move || typing::pointer_gone(pointer));
                 }
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
@@ -1939,6 +1948,14 @@ impl Hearing {
                 Ok(())
             })
         };
+        let released = PointerEventHandler::new(|_, args: Ref<'_, PointerRoutedEventArgs>| {
+            if let Some(args) = args.as_ref()
+                && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
+            {
+                typing::pointer_up(pointer, made(args));
+            }
+            Ok(())
+        });
         // The preview travels from the root down, so the root hears a key before the control
         // acts on it.
         let key = KeyEventHandler::new(|_, args: Ref<'_, KeyRoutedEventArgs>| {
@@ -1978,6 +1995,7 @@ impl Hearing {
         });
         let mut handlers = vec![
             (UIElement::PointerPressedEvent()?, boxed(pressed)?),
+            (UIElement::PointerReleasedEvent()?, boxed(released)?),
             (UIElement::PointerReleasedEvent()?, boxed(ended(true))?),
             (UIElement::PointerCanceledEvent()?, boxed(ended(true))?),
             (UIElement::PointerCaptureLostEvent()?, boxed(ended(false))?),
@@ -2113,12 +2131,21 @@ pub(crate) fn clicked() -> Paired<Control> {
 /// a press stays released, and the wait for a frame ends only at a frame drawn, both of which err
 /// to early.
 pub(crate) fn put(work: impl Fn() + Send + Sync + 'static) {
+    put_at(DispatcherQueuePriority::Normal, work);
+}
+
+/// Puts `work` on the window's dispatcher queue behind everything else, input included.
+fn put_last(work: impl Fn() + Send + Sync + 'static) {
+    put_at(DispatcherQueuePriority::Low, work);
+}
+
+fn put_at(priority: DispatcherQueuePriority, work: impl Fn() + Send + Sync + 'static) {
     let handler = DispatcherQueueHandler::new(move || {
         work();
         Ok(())
     });
     let _ = DispatcherQueue::GetForCurrentThread()
-        .and_then(|queue| queue.TryEnqueueWithPriority(DispatcherQueuePriority::Normal, &handler));
+        .and_then(|queue| queue.TryEnqueueWithPriority(priority, &handler));
 }
 
 /// A press has been taken and its step has ended: until a step leaves the program answered, no
