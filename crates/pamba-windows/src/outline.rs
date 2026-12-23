@@ -1,43 +1,4 @@
-//! A window as a person meets it: each thing in it in the order it is read, with what it is
-//! called, what it holds and what can be done to it.
-//!
-//! An [`Outline`] is read from the value a program's drawing returns, with no window and on any
-//! system. It is what a test finds a control in to press it, what [`Outline::problems`] reads for
-//! what a person could not use, and what a program hands a model that acts for somebody: the
-//! outline printed is what stands before her, and each act a thing takes comes to the same
-//! message her own hand would send.
-//!
-//! ```
-//! use pamba_windows::view::{button, column, text, text_field};
-//! use pamba_windows::{Outline, Role, Window};
-//!
-//! #[derive(Clone, Debug, PartialEq)]
-//! enum Message {
-//!     Name(String),
-//!     Add,
-//! }
-//!
-//! let window = Window::new(
-//!     "Guests",
-//!     column((
-//!         text("2 guests"),
-//!         text_field("").label("Name").on_change(Message::Name),
-//!         button("Add").on_press(Message::Add),
-//!     )),
-//! );
-//! let outline = Outline::of(&window);
-//!
-//! assert_eq!(outline.find("Add").map(|add| add.role), Some(Role::Button));
-//! assert_eq!(outline.find("Add").and_then(|add| add.press()), Some(Message::Add));
-//! assert_eq!(
-//!     outline.find("Name").and_then(|name| name.type_text("Asha")),
-//!     Some(Message::Name("Asha".into()))
-//! );
-//! assert_eq!(
-//!     outline.to_string(),
-//!     "window \"Guests\"\n  text \"2 guests\"\n  text field \"Name\" = \"\" (type)\n  button \"Add\" (press)\n"
-//! );
-//! ```
+//! What a person meets in a window, read from the value a drawing returns.
 
 use std::fmt;
 use std::rc::Rc;
@@ -186,7 +147,46 @@ impl fmt::Display for Problem {
     }
 }
 
-/// A window as a person meets it: see the [module](self).
+/// A window as a person meets it: each thing in it in the order it is read, with what it is
+/// called, what it holds and what can be done to it.
+///
+/// It is read from the value a program's drawing returns, with no window and on any
+/// system. It is what a test finds a control in to press it, what [`problems`](Self::problems) reads for
+/// what a person could not use, and what a program hands a model that acts for somebody: the
+/// outline printed is what stands before her, and each act a thing takes comes to the same
+/// message her own hand would send.
+///
+/// ```
+/// use pamba_windows::view::{button, column, text, text_field};
+/// use pamba_windows::{Outline, Role, Window};
+///
+/// #[derive(Clone, Debug, PartialEq)]
+/// enum Message {
+///     Name(String),
+///     Add,
+/// }
+///
+/// let window = Window::new(
+///     "Guests",
+///     column((
+///         text("2 guests"),
+///         text_field("").label("Name").on_change(Message::Name),
+///         button("Add").on_press(Message::Add),
+///     )),
+/// );
+/// let outline = Outline::of(&window);
+///
+/// assert_eq!(outline.find("Add").map(|add| add.role), Some(Role::Button));
+/// assert_eq!(outline.find("Add").and_then(|add| add.press()), Some(Message::Add));
+/// assert_eq!(
+///     outline.find("Name").and_then(|name| name.type_text("Asha")),
+///     Some(Message::Name("Asha".into()))
+/// );
+/// assert_eq!(
+///     outline.to_string(),
+///     "window \"Guests\"\n  text \"2 guests\"\n  text field \"Name\" = \"\" (type)\n  button \"Add\" (press)\n"
+/// );
+/// ```
 pub struct Outline<'a, M> {
     title: &'a str,
     things: Vec<Thing<'a, M>>,

@@ -600,7 +600,7 @@ pub trait Element<M>: Sized {
         self.align_x(Align::Center).align_y(Align::Center)
     }
 
-    /// In a [`row`] or a [`column`], the view takes this share of the room the others leave: two
+    /// In a [`row`] or a [`column`](fn@column), the view takes this share of the room the others leave: two
     /// views that grow by 1 and 2 take a third and two thirds of it.
     #[must_use]
     fn grow(mut self, share: f64) -> Self {
