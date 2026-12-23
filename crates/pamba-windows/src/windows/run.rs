@@ -66,6 +66,10 @@ fn lowered<M: 'static>(
             .into();
     }
     let content = keyed(content, window.shortcuts, lowering.presses());
+    let content = match window.dialog {
+        Some(dialog) => asked(content, dialog, &lowering),
+        None => content,
+    };
     let mut made = crate::windows::window::Window::new(content)
         .title(String::from(window.title))
         .visuals(visuals)
@@ -100,6 +104,58 @@ fn lowered<M: 'static>(
         made = made.needs(crate::windows::Needs::count(count, String::from(words)));
     }
     made
+}
+
+/// `content` with `dialog` asked over it: Windows' own dialog, which takes the keyboard and keeps
+/// it until she answers.
+fn asked<M: 'static>(
+    content: windows_reactor::View,
+    dialog: crate::window::Dialog<M>,
+    lowering: &Lowering<M>,
+) -> windows_reactor::View {
+    use windows_reactor::{
+        ContentDialog, ContentDialogButton, ContentDialogExt as _, ContentDialogResult,
+    };
+    let mut made = ContentDialog::new()
+        .is_open(true)
+        .title(&*dialog.title)
+        .content(lower::view(dialog.content, lowering))
+        .close_button_text(&*dialog.close.0)
+        .default_button(if dialog.primary.is_some() {
+            ContentDialogButton::Primary
+        } else {
+            ContentDialogButton::Close
+        });
+    if let Some((words, press)) = &dialog.primary {
+        made = made
+            .primary_button_text(&**words)
+            .is_primary_button_enabled(press.is_some());
+    }
+    if let Some((words, press)) = &dialog.secondary {
+        made = made
+            .secondary_button_text(&**words)
+            .is_secondary_button_enabled(press.is_some());
+    }
+    let pressed = lowering.presses();
+    let (primary, secondary, close) = (
+        dialog.primary.and_then(|(_, press)| press),
+        dialog.secondary.and_then(|(_, press)| press),
+        dialog.close.1,
+    );
+    made = made.on_closed(windows_reactor::Callback::new(
+        move |answer: ContentDialogResult| {
+            let sends = match answer {
+                ContentDialogResult::Primary => primary.as_ref(),
+                ContentDialogResult::Secondary => secondary.as_ref(),
+                // Her Escape, and the press that puts the dialog down.
+                _ => Some(&close),
+            };
+            if let Some(sends) = sends {
+                pressed(sends());
+            }
+        },
+    ));
+    content.content_dialog(made)
 }
 
 /// `content` with the window's own keys heard before whatever holds the keyboard hears them.

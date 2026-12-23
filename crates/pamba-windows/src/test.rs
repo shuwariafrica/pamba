@@ -546,6 +546,36 @@ where
         self.act(name, |thing| thing.choose(option))
     }
 
+    /// Closes the tab whose words are `option` in the tabs called `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no tabs are called so, where they hold no such tab or tabs cannot be
+    /// closed, or where the program does not settle after it.
+    pub fn close(&mut self, name: &str, option: &str) -> Result<(), Missed> {
+        self.act(name, |thing| thing.close(option))
+    }
+
+    /// Picks `day` in the date field called `name`, or clears it with none.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no date field is called so, where it cannot be changed now, or where
+    /// the program does not settle after it.
+    pub fn set_date(&mut self, name: &str, day: Option<crate::view::Date>) -> Result<(), Missed> {
+        self.act(name, |thing| thing.set_date(day))
+    }
+
+    /// Makes the number field called `name` hold `number`, or nothing with none.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no number field is called so, where it cannot be changed now, or where
+    /// the program does not settle after it.
+    pub fn set_number(&mut self, name: &str, number: Option<f64>) -> Result<(), Missed> {
+        self.act(name, |thing| thing.set_number(number))
+    }
+
     /// Moves the slider called `name` to `value`.
     ///
     /// # Errors

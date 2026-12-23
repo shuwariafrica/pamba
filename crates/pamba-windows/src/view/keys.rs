@@ -3,8 +3,8 @@
 /// A key of the keyboard, by what is written on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum Key {
-    /// A letter or a digit, written as its capital: `Key::Char('K')`, `Key::Char('1')`.
+pub enum KeyboardKey {
+    /// A letter or a digit, written as its capital: `KeyboardKey::Char('K')`, `KeyboardKey::Char('1')`.
     Char(char),
     /// Enter.
     Enter,
@@ -32,18 +32,18 @@ pub enum Key {
     PageUp,
     /// Page Down.
     PageDown,
-    /// A function key: `Key::F(6)` is F6.
+    /// A function key: `KeyboardKey::F(6)` is F6.
     F(u8),
 }
 
 /// A letter or a digit is its key: `'K'`, `'1'`.
-impl From<char> for Key {
+impl From<char> for KeyboardKey {
     fn from(letter: char) -> Self {
         Self::Char(letter)
     }
 }
 
-impl Key {
+impl KeyboardKey {
     /// Windows' number of the key, where it has one.
     #[must_use]
     pub(crate) const fn code(self) -> Option<u32> {
@@ -91,7 +91,7 @@ impl Key {
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Shortcut {
-    pub(crate) key: Key,
+    pub(crate) key: KeyboardKey,
     pub(crate) ctrl: bool,
     pub(crate) shift: bool,
     pub(crate) alt: bool,
@@ -101,7 +101,7 @@ impl Shortcut {
     /// `key` alone. A letter, a digit or the space bar alone is what she types, so a window
     /// takes those only with Ctrl or Alt.
     #[must_use]
-    pub fn key(key: impl Into<Key>) -> Self {
+    pub fn key(key: impl Into<KeyboardKey>) -> Self {
         Self {
             key: key.into(),
             ctrl: false,
@@ -112,13 +112,13 @@ impl Shortcut {
 
     /// `key` with Ctrl: `Shortcut::ctrl('K')`.
     #[must_use]
-    pub fn ctrl(key: impl Into<Key>) -> Self {
+    pub fn ctrl(key: impl Into<KeyboardKey>) -> Self {
         Self::key(key).with_ctrl()
     }
 
     /// `key` with Alt.
     #[must_use]
-    pub fn alt(key: impl Into<Key>) -> Self {
+    pub fn alt(key: impl Into<KeyboardKey>) -> Self {
         let mut made = Self::key(key);
         made.alt = true;
         made
@@ -142,7 +142,7 @@ impl Shortcut {
     /// hers to type.
     #[must_use]
     pub(crate) const fn taken(&self) -> bool {
-        self.ctrl || self.alt || !matches!(self.key, Key::Char(_) | Key::Space)
+        self.ctrl || self.alt || !matches!(self.key, KeyboardKey::Char(_) | KeyboardKey::Space)
     }
 }
 
@@ -158,10 +158,10 @@ impl std::fmt::Display for Shortcut {
             }
         }
         match self.key {
-            Key::Char(letter) => write!(formatter, "{}", letter.to_ascii_uppercase()),
-            Key::F(number) => write!(formatter, "F{number}"),
-            Key::PageUp => formatter.write_str("Page Up"),
-            Key::PageDown => formatter.write_str("Page Down"),
+            KeyboardKey::Char(letter) => write!(formatter, "{}", letter.to_ascii_uppercase()),
+            KeyboardKey::F(number) => write!(formatter, "F{number}"),
+            KeyboardKey::PageUp => formatter.write_str("Page Up"),
+            KeyboardKey::PageDown => formatter.write_str("Page Down"),
             other => write!(formatter, "{other:?}"),
         }
     }

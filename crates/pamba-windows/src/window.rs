@@ -77,6 +77,108 @@ pub struct Window<M> {
     pub(crate) waiting: Option<(u32, Box<str>)>,
     pub(crate) shortcuts: Vec<(Shortcut, Sends<M>)>,
     pub(crate) bar: Option<(View<M>, View<M>)>,
+    pub(crate) dialog: Option<Dialog<M>>,
+}
+
+/// A question the window asks over its content, which waits for her answer: while it stands,
+/// nothing else in the window can be reached. Given to a window with
+/// [`dialog`](Window::dialog).
+///
+/// A dialog always has a way out, which Escape also takes. What she presses is sent to the
+/// program, which then stops giving the dialog: the program's state says whether it stands.
+///
+/// ```
+/// use pamba_windows::{Dialog, Window};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Delete,
+///     Keep,
+/// }
+///
+/// fn view(deleting: Option<&str>) -> Window<Message> {
+///     Window::new("Clients", "").dialog(deleting.map(|who| {
+///         Dialog::new(
+///             format!("Delete {who}?"),
+///             "Her visits and what she owes go with her. This cannot be undone.",
+///             "Keep",
+///             Message::Keep,
+///         )
+///         .primary("Delete", Message::Delete)
+///     }))
+/// }
+/// # let _ = view(Some("Asha Mwangi"));
+/// ```
+#[must_use = "a dialog is shown only where a window is given it"]
+pub struct Dialog<M> {
+    pub(crate) title: Box<str>,
+    pub(crate) content: View<M>,
+    pub(crate) primary: Option<(Box<str>, Option<Sends<M>>)>,
+    pub(crate) secondary: Option<(Box<str>, Option<Sends<M>>)>,
+    pub(crate) close: (Box<str>, Sends<M>),
+}
+
+impl<M> Dialog<M> {
+    /// A dialog called `title`, holding `content`, which is words or any view, with the press
+    /// that puts it down: its `close` words and what the program is sent when she presses it or
+    /// Escape.
+    pub fn new(
+        title: impl Into<Box<str>>,
+        content: impl Into<View<M>>,
+        close: impl Into<Box<str>>,
+        message: impl Into<M>,
+    ) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        Self {
+            title: title.into(),
+            content: content.into(),
+            primary: None,
+            secondary: None,
+            close: (close.into(), Rc::new(move || message.clone())),
+        }
+    }
+
+    /// The press the dialog most asks for, drawn in her accent, which Enter also takes: its
+    /// words and what the program is sent.
+    pub fn primary(mut self, words: impl Into<Box<str>>, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.primary = Some((words.into(), Some(Rc::new(move || message.clone()))));
+        self
+    }
+
+    /// As [`primary`](Self::primary), and it can be pressed only while `offered`: a form in a
+    /// dialog whose answer is not yet whole.
+    pub fn primary_if(
+        mut self,
+        offered: bool,
+        words: impl Into<Box<str>>,
+        message: impl Into<M>,
+    ) -> Self
+    where
+        M: Clone + 'static,
+    {
+        if offered {
+            return self.primary(words, message);
+        }
+        self.primary = Some((words.into(), None));
+        self
+    }
+
+    /// A second press beside the first: its words and what the program is sent.
+    pub fn secondary(mut self, words: impl Into<Box<str>>, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.secondary = Some((words.into(), Some(Rc::new(move || message.clone()))));
+        self
+    }
 }
 
 impl<M> Window<M> {
@@ -96,6 +198,7 @@ impl<M> Window<M> {
             waiting: None,
             shortcuts: Vec::new(),
             bar: None,
+            dialog: None,
         }
     }
 
@@ -185,6 +288,13 @@ impl<M> Window<M> {
     /// window by the bar's free room.
     pub fn title_bar(mut self, middle: impl Into<View<M>>, end: impl Into<View<M>>) -> Self {
         self.bar = Some((middle.into(), end.into()));
+        self
+    }
+
+    /// A question asked over the window's content, while the program gives one: see
+    /// [`Dialog`].
+    pub fn dialog(mut self, dialog: Option<Dialog<M>>) -> Self {
+        self.dialog = dialog;
         self
     }
 
