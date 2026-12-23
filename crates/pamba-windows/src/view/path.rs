@@ -116,7 +116,7 @@ enum Step {
 /// down. A number that is not finite is drawn as nought.
 ///
 /// ```
-/// use pamba_windows::logic::path::{Angle, Path};
+/// use pamba_windows::view::{Angle, Path};
 ///
 /// // Three quarters of a ring, from the top, to stroke as a level.
 /// let level = Path::arc(20.0, 20.0, 16.0, Angle::ZERO, Angle::turns(0.75));

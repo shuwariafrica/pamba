@@ -20,8 +20,9 @@ use crate::view::{
     Align, AttrSet, Color, Edges, Key, KeyValue, Kind, Live, Paint, ThemeColor, Track, View, Weight,
 };
 use crate::windows::appearance::{Appearance, FillColor};
+use crate::windows::drawn::moved::{Perspective, Posed, Travelling};
 use crate::windows::named::Nameable as _;
-use crate::windows::native::{Hidden, Padded, Raised};
+use crate::windows::native::{Hidden, Padded};
 
 thread_local! {
     /// How Windows draws now, as the window was last told: what a colour of its theme is
@@ -82,6 +83,13 @@ pub(crate) fn brush(paint: &Paint) -> Brush {
     let fill = |fill| APPEARANCE.get().brush(fill);
     match paint {
         Paint::Color(color) => Brush::Solid(colour(*color)),
+        // What cannot be drawn in colours that run takes the first of them.
+        Paint::Gradient(gradient) => Brush::Solid(
+            gradient
+                .stops
+                .first()
+                .map_or(EngineColor::transparent(), |(_, first)| colour(*first)),
+        ),
         Paint::Theme(theme) => match theme {
             ThemeColor::Text => ThemeBrush::PrimaryText.into(),
             ThemeColor::TextSecondary => fill(FillColor::TextSecondary),
@@ -146,7 +154,8 @@ struct Stood {
 }
 
 /// What every view takes, written to the element `engine` declares.
-fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood) -> Engine {
+/// `lift` is how far its kind stands it above what is beneath it.
+fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood, lift: f64) -> Engine {
     let none = AttrSet::default();
     let said = attrs.unwrap_or(&none);
     let wants = said.align_x.or(stood.across);
@@ -171,6 +180,7 @@ fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood) -> Engine
         .or(stood.down)
         .or(shortened.then_some(Align::Start));
     let nothing = attrs.is_none()
+        && lift <= 0.0
         && align_x.is_none()
         && align_y.is_none()
         && stood.row.is_none()
@@ -183,6 +193,21 @@ fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood) -> Engine
     let engine = engine.common(|element| own(element, said, capped.is_some(), align_x));
     let engine = match &said.tooltip {
         Some(words) => engine.tooltip(words),
+        None => engine,
+    };
+    let engine = match (said.transform, lift > 0.0) {
+        (None, false) => engine,
+        (transform, _) => engine.setting(Posed {
+            transform: transform.unwrap_or_default(),
+            lift,
+        }),
+    };
+    let engine = match said.motion {
+        Some(motion) => engine.setting(Travelling(motion)),
+        None => engine,
+    };
+    let engine = match said.perspective {
+        Some(eye) => engine.setting(Perspective { eye }),
         None => engine,
     };
     let engine = match capped {
@@ -330,8 +355,10 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
     let attrs = attrs.0;
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
+    let mut lift = 0.0;
     let made = match kind {
         Kind::Empty => Border::new().width(0.0).height(0.0).into(),
+        Kind::Shape(shape) => placed(id, crate::windows::drawn::shape::lowered(*shape)),
         Kind::Text(text) => placed(id, words(&text)),
         Kind::Button(button) => {
             let named = said.is_some_and(|said| said.name.is_some());
@@ -367,11 +394,14 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             placed(id, scrolled.into())
         }
         Kind::Spacer(_) => placed(id, Border::new().into()),
-        Kind::Surface(spec) => surface_of(*spec, id, lowering),
+        Kind::Surface(spec) => {
+            lift = spec.surface.depth;
+            surface_of(*spec, id, lowering)
+        }
         Kind::Mapped(mapped) => placed(id, mapped.lower(lowering)),
         Kind::Old(old) => placed(id, *old),
     };
-    common(made, said, stood)
+    common(made, said, stood, lift)
 }
 
 /// The key a child gives, where it gives one.
@@ -574,14 +604,9 @@ fn surface_of<M: 'static>(
             .border_brush(brush(&edge.into()))
             .border_thickness(Thickness::uniform(thick));
     }
-    let border = match id {
+    match id {
         Some(id) => border.named(id),
         None => border.into(),
-    };
-    if surface.depth > 0.0 {
-        border.setting(Raised(surface.depth))
-    } else {
-        border
     }
 }
 

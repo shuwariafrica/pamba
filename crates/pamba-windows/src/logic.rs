@@ -9,7 +9,6 @@ mod files;
 mod flow;
 mod fold;
 pub mod letters;
-pub mod path;
 mod picture;
 mod places;
 mod received;

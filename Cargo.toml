@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/counter", "tools/bind"]
+members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/counter", "examples/drawn", "tools/bind"]
 # The examples of the vocabulary before the crate's own, kept beside the tree until each is written again.
 exclude = ["examples/old"]
 
