@@ -12,7 +12,9 @@
 //! - `swap`: the same two pages, each made anew and the other taken away at every turn;
 //! - `one`: three hundred buttons of two lines each, of which one changes at each turn;
 //! - `all`: the same, of which every one changes;
-//! - `plan`: a plan of a hundred lanes and twelve hundred bars, of which one moves.
+//! - `plan`: a plan of a hundred lanes and twelve hundred bars, of which one moves;
+//! - `texts`, `plain`, `bare`, `cards`: three hundred of one kind standing still, for what each
+//!   kind holds: words alone, a button of words, a bare button of words, a card of words.
 //!
 //! Each line of the file is one drawing: how long the program's own drawing took, the making of
 //! what is compared, the comparing and the writing to Windows, in microseconds; how many
@@ -77,6 +79,17 @@ enum What {
     One,
     All,
     Plan,
+    /// Three hundred of one kind, standing still.
+    Still(Kind),
+}
+
+/// A kind of view whose standing cost is measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Texts,
+    Plain,
+    Bare,
+    Cards,
 }
 
 struct Measured {
@@ -228,6 +241,23 @@ fn buttons(turn: usize, all: bool) -> View<Message> {
         .into()
 }
 
+/// Three hundred of one kind, the same at every turn.
+fn still(kind: Kind) -> View<Message> {
+    let cells = (0..300_usize).map(|at| -> View<Message> {
+        let words = format!("Thing {at}");
+        match kind {
+            Kind::Texts => text(words).into(),
+            Kind::Plain => button(words).on_press(Message::Nothing).into(),
+            Kind::Bare => button(words).bare().on_press(Message::Nothing).into(),
+            Kind::Cards => card(text(words)).into(),
+        }
+    });
+    grid(std::iter::repeat_n(Track::Fill(1.0), 15), each(cells))
+        .spacing(4.0, 4.0)
+        .padding(8.0)
+        .into()
+}
+
 /// A hundred lanes and twelve hundred bars, of which the one `turn` names moves a day.
 fn bars(turn: usize) -> View<Message> {
     let lanes = (0..100_u32).map(|lane| {
@@ -264,6 +294,7 @@ fn view(measured: &Measured) -> Window<Message> {
         What::One => buttons(measured.turn, false),
         What::All => buttons(measured.turn, true),
         What::Plan => bars(measured.turn),
+        What::Still(kind) => still(kind),
     };
     Window::new(format!("Measure, turn {}", measured.turn), content).size(1280.0, 860.0)
 }
@@ -406,6 +437,10 @@ fn main() -> Result<(), Fault> {
         Some("one") => What::One,
         Some("all") => What::All,
         Some("plan") => What::Plan,
+        Some("texts") => What::Still(Kind::Texts),
+        Some("plain") => What::Still(Kind::Plain),
+        Some("bare") => What::Still(Kind::Bare),
+        Some("cards") => What::Still(Kind::Cards),
         _ => What::Pages,
     };
     let turns = given
