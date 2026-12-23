@@ -825,6 +825,19 @@ pub(crate) fn words_of<M>(view: &View<M>, into: &mut String) {
     words(view, into);
 }
 
+/// What a row of a table is called: the words of each cell, a comma between two.
+pub(crate) fn cells_said<M>(cells: &[View<M>]) -> String {
+    let said: Vec<String> = cells
+        .iter()
+        .map(|cell| {
+            let mut said = String::new();
+            words(cell, &mut said);
+            said
+        })
+        .collect();
+    said.join(", ")
+}
+
 /// Each thing a person meets in `view`, in the order read, given to `each`.
 #[allow(
     clippy::too_many_lines,
@@ -1171,8 +1184,14 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
             // A person meets the rows in sight, and an outline the first of them.
             for row in 0..list.len.min(ROWS_READ) {
                 let built = (list.row)(row);
-                let mut said = String::new();
-                words(&built, &mut said);
+                // The words of each cell are set apart as they are when the row is heard.
+                let said = if let Kind::Table(table) = &view.kind {
+                    cells_said(&(table.cells)(row))
+                } else {
+                    let mut said = String::new();
+                    words(&built, &mut said);
+                    said
+                };
                 let mut met = thing(Role::Row, said);
                 met.depth = depth + 1;
                 met.id = None;

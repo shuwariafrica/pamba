@@ -573,6 +573,8 @@ fn shown(
 impl Planned {
     /// Gives the panel of `state` this drawing, and lays it where what it lays by has changed.
     fn give(&self, state: &Rc<RefCell<State>>, panel: &bindings::UIElement) {
+        use bindings::ManipulationModes as Modes;
+
         let relaid = {
             let mut held = state.borrow_mut();
             let laid = held.given.placed != self.placed;
@@ -586,18 +588,20 @@ impl Planned {
             held.given = self.clone();
             laid || before != held.sight()
         };
-        // A finger moves and pinches the plan only the ways it may.
-        let mut modes = 0_u32;
-        if self.pans.0 {
-            modes |= 1 | 16;
-        }
-        if self.pans.1 {
-            modes |= 2 | 16;
-        }
-        if self.zoom_across.is_some() || self.zoom_down.is_some() {
-            modes |= 32;
-        }
-        let _ = panel.SetManipulationMode(bindings::ManipulationModes(modes));
+        // A finger moves and pinches the plan only the ways it may, and a plan she moves glides on
+        // as she lets go, as whatever Windows scrolls does.
+        let modes = [
+            (self.pans.0, Modes::TranslateX.0),
+            (self.pans.1, Modes::TranslateY.0),
+            (self.pans.0 || self.pans.1, Modes::TranslateInertia.0),
+            (
+                self.zoom_across.is_some() || self.zoom_down.is_some(),
+                Modes::Scale.0,
+            ),
+        ];
+        let modes = modes.into_iter().filter(|(may, _)| *may);
+        let modes = modes.fold(Modes::None.0, |modes, (_, mode)| modes | mode);
+        let _ = panel.SetManipulationMode(Modes(modes));
         if relaid {
             lay(panel);
         }
