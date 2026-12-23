@@ -1,0 +1,18 @@
+[package]
+name = "receive"
+description = "A delivery counted in by a scanner, each code and Enter one more of what came"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true
