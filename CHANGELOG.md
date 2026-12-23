@@ -41,10 +41,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   another. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
   view, and until then moves what the view stands in.
 - What a program asks of its window is a `Request`, a value `update` returns: `focus`,
-  `scroll_to`, `announce`, `copy`, `copy_private`, `open_file`, `save_file`, `print`, `notify`,
-  `hide`, `show` and `quit`. A program whose only effects are requests writes
-  `type Effect = Request` and `run(program, view)`; one with effects of its own holds a request
-  in one of them and calls `Request::perform` for it.
+  `scroll_to`, `announce`, `copy`, `copy_private`, `notify`, `hide`, `show` and `quit`. A program
+  whose only effects are requests writes `type Effect = Request` and `run(program, view)`; one
+  with effects of its own holds a request in one of them and calls `Request::perform` for it.
+- What has an outcome is a call from what performs the program's effects, and the outcome comes
+  back as a message: `open_file`, `save_file` and `print`.
 - `app(program, view)` describes a program once, and is then `.run()` in its window or
   `.test()` with none.
 - `Window::placement` and `on_placement` keep where she left the window; `on_size` and

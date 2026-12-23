@@ -99,6 +99,20 @@ impl Program for Till {
 assert_eq!(Till::default().update(Message::Pay), [focus(Field::Amount)]);
 ```
 
+`run(program, view)` is the short form of `app(program, view)`, which describes a program once,
+for `main` to run and for a case to test. What the program asks as it starts is said there, such
+as a window that opens with the keyboard in its first field:
+
+```rust
+fn till() -> App<Till> {
+    app(Till::default(), view).begin_with(vec![focus(Field::Code)])
+}
+
+fn main() -> Result<(), Fault> {
+    till().run()
+}
+```
+
 A side effect of your own (save this, send that) is a value of a type of yours, carried out by
 a function you give `app(..)`, and whatever comes of it comes back as a message. Work that
 should stop when the state no longer wants it, such as a connection or a clock, is a
@@ -181,6 +195,7 @@ of its source where that is known. The window stands.
 
 The examples under `examples/` are whole programs: `counter` (a first window), `form`
 (questions that depend on her answers), `till` (the keyboard sent where the next thing goes),
+`receive` (a delivery counted in by a scanner, code after code),
 `rows` (a hundred thousand rows found in, ordered, chosen and copied), `desk` (a working window
 whole: a list beside what it shows, tabs, a dialog), `board` (jobs carried from lane to lane),
 `day` (a day drawn as time), `drawn` (shapes, depth and movement), `floor` (a scene in depth with
