@@ -76,7 +76,7 @@ fn view(delivery: &Delivery) -> Window<Message> {
         "Delivery",
         column((
             text(format!("Scanned {}", delivery.scans)).style(TextStyle::Title),
-            text_field(delivery.code.as_str())
+            text_field(&delivery.code)
                 .label("Code")
                 .on_change(Message::Typed)
                 .on_submit(Message::Scanned)

@@ -367,6 +367,19 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
+    let engine = if said.files.is_some() || said.words_in.is_some() {
+        let files = said.files.clone().map(|files| -> Rc<dyn Fn(Vec<_>)> {
+            let did = Rc::clone(&lowering.did);
+            Rc::new(move |paths| did(files(paths)))
+        });
+        let words = said.words_in.clone().map(|words| -> Rc<dyn Fn(String)> {
+            let did = Rc::clone(&lowering.did);
+            Rc::new(move |given| did(words(given)))
+        });
+        crate::windows::outside::taking(engine, files, words)
+    } else {
+        engine
+    };
     if said.keys.is_empty() {
         engine
     } else {
@@ -525,6 +538,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         said.name = said.name.take().map(|name| format!(" {name}").into());
     }
     let menu = attrs.as_deref_mut().and_then(|said| said.menu.take());
+    let flyout = attrs.as_deref_mut().and_then(|said| said.flyout.take());
     let opens = menu.is_some();
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
@@ -553,7 +567,6 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
             // answers keys, as the edge between two panes does.
             let used = opens
                 || moved_press.is_some()
-                || button.flyout.is_some()
                 || said.is_some_and(|said| by_hand(said) || !said.keys.is_empty());
             // What a bare button holds is the whole of what is seen, so it takes its whole
             // room, as what it holds would: a card that is a press is as wide as a card.
@@ -723,6 +736,22 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         Some(menu) => made.menu(menu_of(menu, lowering)),
         None => made,
     };
+    // What stands beside it while the program gives it, shown and shut by the drawing. Her
+    // putting it down is told as any act is.
+    let made = match flyout {
+        Some(flyout) => {
+            use windows_reactor::FlyoutExt as _;
+            let crate::view::Flyout { content, close } = *flyout;
+            let did = Rc::clone(&lowering.did);
+            made.flyout_with(
+                windows_reactor::Flyout::rich(view_of(content, lowering))
+                    .placement(windows_reactor::FlyoutPlacement::BottomEdgeAlignedLeft)
+                    .standing()
+                    .on_closed(Callback::new(move |()| did(close()))),
+            )
+        }
+        None => made,
+    };
     common(made, said, stood, lift, lowering, moved_press)
 }
 
@@ -813,23 +842,9 @@ fn pressed<M: 'static>(
         None if opens => control,
         None => control.is_enabled(false),
     };
-    let made = match id {
+    match id {
         Some(id) => known(id, control),
         None => control.into(),
-    };
-    // What the press opens beside the button, which Windows opens and shuts by itself.
-    match button.flyout {
-        Some((content, closed)) => {
-            use windows_reactor::FlyoutExt as _;
-            let mut flyout = windows_reactor::Flyout::rich(view_of(content, lowering))
-                .placement(windows_reactor::FlyoutPlacement::BottomEdgeAlignedLeft);
-            if let Some(closed) = closed {
-                let did = Rc::clone(&lowering.did);
-                flyout = flyout.on_closed(Callback::new(move |()| did(closed())));
-            }
-            made.flyout_with(flyout)
-        }
-        None => made,
     }
 }
 

@@ -73,7 +73,7 @@ element! {
 /// // A day: hours across at 120 pixels each, lanes down at 48, from eight o'clock.
 /// fn day(visits: &[Visit]) -> View<Message> {
 ///     plan(each(visits.iter().enumerate().map(|(at, visit)| {
-///         button(visit.who.as_str())
+///         button(&visit.who)
 ///             .on_press(Message::Open(at))
 ///             .frame(visit.from, visit.lane, visit.hours, 1.0)
 ///             .min_width(8.0)

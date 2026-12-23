@@ -40,6 +40,12 @@ pub enum Act {
     Select { at: usize, rows: Vec<usize> },
     /// Its first chosen row opened.
     Open { at: usize },
+    /// The flyout or the dialog at `at` put down, as Escape does.
+    Dismiss { at: usize },
+    /// The files at `paths` brought to it from outside the program.
+    GiveFiles { at: usize, paths: Vec<String> },
+    /// The words `text` brought to it from outside the program.
+    GiveText { at: usize, text: String },
     /// The keys `keys` struck, as `Ctrl+K`: on the thing at `at`, or with none, wherever the
     /// keyboard stands in the window.
     Strike { at: Option<usize>, keys: String },
@@ -82,6 +88,11 @@ impl<M> Outline<M> {
                 one(thing(at).and_then(|thing| thing.select(&chosen)))
             }
             Act::Open { at } => one(thing(at).and_then(Thing::open)),
+            Act::Dismiss { at } => one(thing(at).and_then(Thing::dismiss)),
+            Act::GiveFiles { at, paths } => one(thing(at).and_then(|thing| {
+                thing.give_files(paths.iter().map(std::path::PathBuf::from).collect())
+            })),
+            Act::GiveText { at, text } => one(thing(at).and_then(|thing| thing.give_text(text))),
             Act::Strike { at: Some(at), keys } => one(thing(at).and_then(|thing| {
                 let struck = thing.keys.iter().find(|held| held.to_string() == *keys)?;
                 thing.strike(*struck)
@@ -249,6 +260,8 @@ enum Value {
     Words(String),
     Number(f64),
     Numbers(Vec<f64>),
+    /// A list of words; an empty list is read as [`Value::Numbers`] of none.
+    Several(Vec<String>),
 }
 
 /// Reads the members of one flat JSON object: `None` where `json` is not one.
@@ -323,6 +336,19 @@ fn value(json: &str) -> Option<(Value, &str)> {
         rest = rest.trim_start();
         if let Some(after) = rest.strip_prefix(']') {
             return Some((Value::Numbers(numbers), after));
+        }
+        if rest.starts_with('"') {
+            let mut several = Vec::new();
+            loop {
+                let (read, after) = words(rest)?;
+                several.push(read);
+                let after = after.trim_start();
+                if let Some(after) = after.strip_prefix(',') {
+                    rest = after.trim_start();
+                } else {
+                    return Some((Value::Several(several), after.strip_prefix(']')?));
+                }
+            }
         }
         loop {
             let (read, after) = number(rest)?;
@@ -415,6 +441,22 @@ impl Act {
                 json.push(']');
             }
             Self::Open { at } => at_of(&mut json, "open", *at),
+            Self::Dismiss { at } => at_of(&mut json, "dismiss", *at),
+            Self::GiveFiles { at, paths } => {
+                at_of(&mut json, "give files", *at);
+                json.push_str(",\"paths\":[");
+                for (place, path) in paths.iter().enumerate() {
+                    if place > 0 {
+                        json.push(',');
+                    }
+                    string(&mut json, path);
+                }
+                json.push(']');
+            }
+            Self::GiveText { at, text } => {
+                at_of(&mut json, "give text", *at);
+                said(&mut json, "text", text);
+            }
             Self::Strike { at, keys } => {
                 string(&mut json, "strike");
                 if let Some(at) = at {
@@ -511,6 +553,19 @@ impl Act {
                 },
             },
             "open" => Self::Open { at: at? },
+            "dismiss" => Self::Dismiss { at: at? },
+            "give files" => Self::GiveFiles {
+                at: at?,
+                paths: match find("paths")? {
+                    Value::Several(paths) => paths.clone(),
+                    Value::Numbers(none) if none.is_empty() => Vec::new(),
+                    _ => return None,
+                },
+            },
+            "give text" => Self::GiveText {
+                at: at?,
+                text: said("text")?,
+            },
             "strike" => Self::Strike {
                 at,
                 keys: said("keys")?,
@@ -578,6 +633,19 @@ mod tests {
                 rows: Vec::new(),
             },
             Act::Open { at: 8 },
+            Act::Dismiss { at: 2 },
+            Act::GiveFiles {
+                at: 3,
+                paths: vec![r"C:\orders\today.csv".into(), "a \"b\".png".into()],
+            },
+            Act::GiveFiles {
+                at: 3,
+                paths: Vec::new(),
+            },
+            Act::GiveText {
+                at: 3,
+                text: "one\ttwo\nthree".into(),
+            },
             Act::Strike {
                 at: None,
                 keys: "Ctrl+K".into(),

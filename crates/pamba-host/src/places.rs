@@ -114,6 +114,35 @@ pub fn write_start_entry(at: &Path, entry: &StartEntry) -> Result<(), Refused> {
     }
 }
 
+/// Something she can start from a program's button on the taskbar and its entry in Start, in the
+/// list a right press opens there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    /// What she reads in the list.
+    pub words: String,
+    /// What the program is started with when she takes it.
+    pub argument: String,
+}
+
+/// Writes `tasks` as the list at the taskbar button of the program whose identity, its
+/// `AppUserModelID`, is `identity`: each starts `program` with its argument. The list stands
+/// until it is written again, whether or not the program runs; with no task it is taken away.
+///
+/// # Errors
+///
+/// [`Refused::Platform`] with the platform's code and words; [`Refused::Unbuilt`] off Windows.
+pub fn write_tasks(identity: &str, program: &Path, tasks: &[Task]) -> Result<(), Refused> {
+    #[cfg(windows)]
+    {
+        windows::write_tasks(identity, program, tasks)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (identity, program, tasks);
+        Err(Refused::Unbuilt)
+    }
+}
+
 /// What the Start entry at `at` opens, and the identity it carries.
 ///
 /// # Errors
