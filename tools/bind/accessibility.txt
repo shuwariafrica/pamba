@@ -29,6 +29,8 @@ UIA_EditControlTypeId
 UIA_GroupControlTypeId
 UIA_HyperlinkControlTypeId
 UIA_ImageControlTypeId
+UIA_ListControlTypeId
+UIA_ListItemControlTypeId
 UIA_PaneControlTypeId
 UIA_ProgressBarControlTypeId
 UIA_RadioButtonControlTypeId
