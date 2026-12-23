@@ -1,10 +1,11 @@
 //! What is drawn and read: each kind of view, in each state that changes what is said of it.
 
 use pamba_windows::view::{
-    ButtonStyle, Element as _, Menu, Path, Selection, Severity, Sign, Surface, TextStyle,
-    ThemeColor, Track, View, button, card, checkbox, choice, column, divider, expander, grid, icon,
-    layers, list, notice, picker, picture, plan, progress, row, scene, scroll, secret_field, shape,
-    slider, spacer, surface, switch, text, text_field,
+    Angle, ButtonStyle, Element as _, KeyboardKey, Menu, Path, Selection, Severity, Shortcut, Sign,
+    Surface, TextStyle, ThemeColor, Track, Transform, View, badge, button, card, checkbox, choice,
+    column, divider, expander, grid, icon, layers, link, list, notice, picker, picture, plan,
+    progress, row, scene, scroll, secret_field, shape, slider, spacer, surface, switch, text,
+    text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -70,6 +71,25 @@ pub(crate) const ALL: &[Case] = &[
                 .label("Password")
                 .on_change(|_| ())
                 .into()
+        },
+    },
+    Case {
+        name: "fields that offer",
+        view: || {
+            let offers = || [(1_u8, "Asha Mwangi"), (2, "Asha Otieno")];
+            column((
+                text_field("Asha")
+                    .label("Client")
+                    .on_change(|_| ())
+                    .offers(offers(), |_| ()),
+                text_field("Zed")
+                    .name("Find")
+                    .placeholder("Find somebody")
+                    .error(Some("Nobody is called that"))
+                    .on_change(|_| ())
+                    .offers([(0_u8, ""); 0], |_| ()),
+            ))
+            .into()
         },
     },
     Case {
@@ -221,6 +241,92 @@ pub(crate) const ALL: &[Case] = &[
                 .name("Sold")
                 .height(60.0),
             ))
+            .into()
+        },
+    },
+    Case {
+        name: "what leads elsewhere, and how many wait",
+        view: || {
+            row((
+                link("Terms").on_press(()),
+                layers((icon(Sign::BELL), badge(3))).name("3 messages wait"),
+                button(layers((icon(Sign::BELL), badge(12))))
+                    .on_press(())
+                    .name("12 orders wait"),
+                badge(4),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "what is moved by hand and by keys",
+        view: || {
+            column((
+                button("Asha, 9:00")
+                    .on_press(())
+                    .on_drag(|_| ())
+                    .on_key(Shortcut::alt(KeyboardKey::Right), ()),
+                surface(Surface::CARD, text("Baraka, 10:00"))
+                    .on_drag(|_| ())
+                    .name("Baraka's visit"),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "a picture that can be shown",
+        view: || {
+            picture(
+                std::sync::Arc::from(&include_bytes!("red.png")[..]),
+                "A red square",
+            )
+            .width(40.0)
+            .height(40.0)
+            .into()
+        },
+    },
+    Case {
+        name: "numbers that are no numbers, which leave the window standing",
+        view: || {
+            const NO: f64 = f64::NAN;
+            const ENDLESS: f64 = f64::INFINITY;
+            column((
+                text("Sized")
+                    .size(NO)
+                    .width(-2.0)
+                    .min_width(NO)
+                    .max_height(-1.0)
+                    .margin(ENDLESS)
+                    .opacity(NO),
+                button("Turned").on_press(()).transform(
+                    Transform::new()
+                        .shift(NO, ENDLESS)
+                        .scale(NO)
+                        .turn(Angle::degrees(NO)),
+                ),
+                row((text("One"), text("Two"))).spacing(NO).padding(NO),
+                grid(
+                    [Track::Fixed(NO), Track::Fixed(-4.0), Track::Fill(NO)],
+                    (text("Cell"), text("Next"), text("Last")),
+                ),
+                shape(Path::circle(NO, 20.0, ENDLESS))
+                    .stroke(ThemeColor::Accent, NO)
+                    .height(-1.0)
+                    .name("Drawn"),
+                progress(Some(NO)).name("Sending"),
+                slider(NO, 0.0..=10.0).name("Loudness").on_change(|_| ()),
+                icon(Sign::BELL).size(-3.0).name("Bell"),
+                plan(button("Placed").on_press(()).frame(NO, ENDLESS, NO, -1.0))
+                    .scale(NO, 0.0)
+                    .origin(NO, NO)
+                    .height(40.0)
+                    .name("Plan"),
+                scene(button("Stood").on_press(()).place(NO, ENDLESS, 0.0))
+                    .height(40.0)
+                    .name("Scene"),
+                scroll(text("Moved")).height(NO).name("Long"),
+            ))
+            .spacing(NO)
             .into()
         },
     },
