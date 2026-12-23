@@ -1,0 +1,711 @@
+//! A view made the engine's: each kind of [`View`] turned into the declaration the engine draws,
+//! with what a person does to it sent on as the program's messages.
+//!
+//! This is the one place that knows both vocabularies. A kind added to `view` is added here, and
+//! the compiler says so: every match on [`Kind`] is whole.
+
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use windows_reactor::{
+    Border, Brush, Callback, Color as EngineColor, CornerRadius, FontIcon, FontWeight, Grid,
+    GridLength, HorizontalAlignment, KeyEventInfo, KeyedView, PasswordBox, RoutedCallback,
+    ScrollBarVisibility, SettingExt as _, TextAlignment, TextBlock, TextBox, TextTrimming,
+    TextWrapping, ThemeBrush, Thickness, TooltipExt as _, VerticalAlignment, View as Engine,
+    VirtualKey,
+};
+
+use crate::view::{
+    Align, AttrSet, Color, Edges, Key, KeyValue, Kind, Live, Paint, ThemeColor, Track, View, Weight,
+};
+use crate::windows::appearance::{Appearance, FillColor};
+use crate::windows::named::Nameable as _;
+use crate::windows::native::{Hidden, Padded, Raised};
+
+thread_local! {
+    /// How Windows draws now, as the window was last told: what a colour of its theme is
+    /// resolved by.
+    static APPEARANCE: Cell<Appearance> = const { Cell::new(Appearance::Light) };
+}
+
+/// From now a drawing resolves the theme's colours for `appearance`.
+pub(crate) fn appears(appearance: Appearance) {
+    APPEARANCE.set(appearance);
+}
+
+/// Where the messages of what is being lowered go.
+pub(crate) struct Lowering<M> {
+    /// Takes the message of a control whose every activation counts.
+    did: Rc<dyn Fn(M)>,
+    /// Takes the message of a press: what she types after it is kept for the place its step asks
+    /// the keyboard to.
+    pressed: Rc<dyn Fn(M)>,
+}
+
+impl<M> Clone for Lowering<M> {
+    fn clone(&self) -> Self {
+        Self {
+            did: Rc::clone(&self.did),
+            pressed: Rc::clone(&self.pressed),
+        }
+    }
+}
+
+impl<M: 'static> Lowering<M> {
+    pub(crate) fn new(did: Rc<dyn Fn(M)>, pressed: Rc<dyn Fn(M)>) -> Self {
+        Self { did, pressed }
+    }
+
+    /// Where a part's messages go: to where the whole's do, each as `wrap` makes of it.
+    pub(crate) fn part<N: 'static>(&self, wrap: impl Fn(N) -> M + 'static) -> Lowering<N> {
+        let wrap = Rc::new(wrap);
+        let (did, pressed) = (Rc::clone(&self.did), Rc::clone(&self.pressed));
+        let (for_did, for_pressed) = (Rc::clone(&wrap), wrap);
+        Lowering {
+            did: Rc::new(move |message| did(for_did(message))),
+            pressed: Rc::new(move |message| pressed(for_pressed(message))),
+        }
+    }
+}
+
+fn thickness(edges: Edges) -> Thickness {
+    Thickness::new(edges.left, edges.top, edges.right, edges.bottom)
+}
+
+const fn colour(color: Color) -> EngineColor {
+    EngineColor::argb(color.alpha, color.red, color.green, color.blue)
+}
+
+/// `paint` as the engine draws it, a colour of the theme resolved for how Windows draws now.
+pub(crate) fn brush(paint: &Paint) -> Brush {
+    let fill = |fill| APPEARANCE.get().brush(fill);
+    match paint {
+        Paint::Color(color) => Brush::Solid(colour(*color)),
+        Paint::Theme(theme) => match theme {
+            ThemeColor::Text => ThemeBrush::PrimaryText.into(),
+            ThemeColor::TextSecondary => fill(FillColor::TextSecondary),
+            ThemeColor::TextTertiary => fill(FillColor::TextTertiary),
+            ThemeColor::TextDisabled => fill(FillColor::TextDisabled),
+            ThemeColor::Accent => ThemeBrush::Accent.into(),
+            ThemeColor::AccentText => ThemeBrush::AccentText.into(),
+            ThemeColor::Ground => ThemeBrush::SolidBackground.into(),
+            ThemeColor::GroundSecondary => fill(FillColor::SolidBackgroundSecondary),
+            ThemeColor::Card => ThemeBrush::CardBackground.into(),
+            ThemeColor::CardEdge => ThemeBrush::CardStroke.into(),
+            ThemeColor::Divider => fill(FillColor::DividerStroke),
+            ThemeColor::Success => fill(FillColor::SystemSuccess),
+            ThemeColor::SuccessGround => fill(FillColor::SystemSuccessBackground),
+            ThemeColor::Caution => fill(FillColor::SystemCaution),
+            ThemeColor::CautionGround => fill(FillColor::SystemCautionBackground),
+            ThemeColor::Critical => ThemeBrush::SystemCritical.into(),
+            ThemeColor::CriticalGround => ThemeBrush::SystemCriticalBackground.into(),
+            ThemeColor::Neutral => fill(FillColor::SystemNeutral),
+            ThemeColor::NeutralGround => fill(FillColor::SystemNeutralBackground),
+        },
+    }
+}
+
+const fn across(align: Align) -> HorizontalAlignment {
+    match align {
+        Align::Start => HorizontalAlignment::Left,
+        Align::Center => HorizontalAlignment::Center,
+        Align::End => HorizontalAlignment::Right,
+        Align::Fill => HorizontalAlignment::Stretch,
+    }
+}
+
+const fn down(align: Align) -> VerticalAlignment {
+    match align {
+        Align::Start => VerticalAlignment::Top,
+        Align::Center => VerticalAlignment::Center,
+        Align::End => VerticalAlignment::Bottom,
+        Align::Fill => VerticalAlignment::Stretch,
+    }
+}
+
+const fn weight(weight: Weight) -> FontWeight {
+    match weight {
+        Weight::Light => FontWeight::LIGHT,
+        Weight::Regular => FontWeight::NORMAL,
+        Weight::Semibold => FontWeight::SEMI_BOLD,
+        Weight::Bold => FontWeight::BOLD,
+    }
+}
+
+/// Where a parent stands a child, said after the child is lowered.
+#[derive(Clone, Copy, Default)]
+struct Stood {
+    row: Option<i32>,
+    column: Option<i32>,
+    rows: Option<i32>,
+    columns: Option<i32>,
+    /// Where the child stands across and down unless it says for itself.
+    across: Option<Align>,
+    down: Option<Align>,
+}
+
+/// What every view takes, written to the element `engine` declares.
+fn common<M>(engine: Engine, attrs: Option<&AttrSet<M>>, stood: Stood) -> Engine {
+    let none = AttrSet::default();
+    let said = attrs.unwrap_or(&none);
+    let wants = said.align_x.or(stood.across);
+    // A view with a most it may be wide fills its room up to that, from the side it stands at.
+    // Windows has no such place: it stands what stretches in the middle, and what stands at a
+    // side only as wide as it needs. So such a view is stood in a column of its own that fills
+    // up to its most.
+    let capped = match (said.max_width.filter(|_| said.width.is_none()), wants) {
+        (Some(most), None | Some(Align::Start)) => Some((most, false)),
+        (Some(most), Some(Align::End)) => Some((most, true)),
+        _ => None,
+    };
+    // Windows stands a thing of a stated size in the middle of a larger room. A program that
+    // states a size and no place means the start, where every other thing there stands.
+    let align_x = match capped {
+        Some(_) => None,
+        None => wants.or(said.width.map(|_| Align::Start)),
+    };
+    let shortened = said.height.is_some() || said.max_height.is_some();
+    let align_y = said
+        .align_y
+        .or(stood.down)
+        .or(shortened.then_some(Align::Start));
+    let nothing = attrs.is_none()
+        && align_x.is_none()
+        && align_y.is_none()
+        && stood.row.is_none()
+        && stood.column.is_none()
+        && stood.rows.is_none()
+        && stood.columns.is_none();
+    if nothing {
+        return engine;
+    }
+    let engine = engine.common(|element| own(element, said, capped.is_some(), align_x));
+    let engine = match &said.tooltip {
+        Some(words) => engine.tooltip(words),
+        None => engine,
+    };
+    let engine = match capped {
+        Some((most, false)) => Grid::new()
+            .columns([GridLength::Star(1.0).max(most)])
+            .children([engine])
+            .into(),
+        Some((most, true)) => Grid::new()
+            .columns([GridLength::STAR, GridLength::Star(1.0e6).max(most)])
+            .children([engine.common(|element| element.grid_column(1))])
+            .into(),
+        None => engine,
+    };
+    // Where it stands in what holds it is said of the outermost element it is drawn as.
+    let engine = engine.common(|element| held(element, said.margin, align_y, stood));
+    if said.hidden {
+        engine.setting(Hidden)
+    } else {
+        engine
+    }
+}
+
+/// What a view says of itself, written to its own element. `capped` says that its greatest
+/// width is held by a column around it and not by itself.
+fn own<M>(
+    mut element: windows_reactor::Common,
+    said: &AttrSet<M>,
+    capped: bool,
+    align_x: Option<Align>,
+) -> windows_reactor::Common {
+    if let Some(width) = said.width {
+        element = element.width(width);
+    }
+    if let Some(height) = said.height {
+        element = element.height(height);
+    }
+    if let Some(width) = said.min_width {
+        element = element.min_width(width);
+    }
+    if let (Some(width), false) = (said.max_width, capped) {
+        element = element.max_width(width);
+    }
+    if let Some(height) = said.min_height {
+        element = element.min_height(height);
+    }
+    if let Some(height) = said.max_height {
+        element = element.max_height(height);
+    }
+    if let Some(align) = align_x {
+        element = element.horizontal_alignment(across(align));
+    }
+    if let Some(opacity) = said.opacity {
+        element = element.opacity(opacity);
+    }
+    if let Some(name) = &said.name {
+        element = element.automation_name(name);
+    }
+    if let Some(description) = &said.description {
+        element = element.automation_help_text(description);
+    }
+    if let Some(level) = said.heading {
+        element = element.automation_heading_level(heading(level));
+    }
+    if let Some(live) = said.live {
+        element = element.automation_live_setting(match live {
+            Live::Polite => windows_reactor::AutomationLiveSetting::Polite,
+            Live::Assertive => windows_reactor::AutomationLiveSetting::Assertive,
+        });
+    }
+    element
+}
+
+/// Where a view stands in what holds it, written to the outermost element it is drawn as.
+fn held(
+    mut element: windows_reactor::Common,
+    margin: Option<Edges>,
+    align_y: Option<Align>,
+    stood: Stood,
+) -> windows_reactor::Common {
+    if let Some(margin) = margin {
+        element = element.margin(thickness(margin));
+    }
+    if let Some(align) = align_y {
+        element = element.vertical_alignment(down(align));
+    }
+    if let Some(row) = stood.row {
+        element = element.grid_row(row);
+    }
+    if let Some(column) = stood.column {
+        element = element.grid_column(column);
+    }
+    if let Some(rows) = stood.rows {
+        element = element.grid_row_span(rows);
+    }
+    if let Some(columns) = stood.columns {
+        element = element.grid_column_span(columns);
+    }
+    element
+}
+
+const fn heading(level: u8) -> windows_reactor::AutomationHeadingLevel {
+    use windows_reactor::AutomationHeadingLevel as Level;
+    match level {
+        0 | 1 => Level::Level1,
+        2 => Level::Level2,
+        3 => Level::Level3,
+        4 => Level::Level4,
+        5 => Level::Level5,
+        6 => Level::Level6,
+        7 => Level::Level7,
+        8 => Level::Level8,
+        _ => Level::Level9,
+    }
+}
+
+/// `grid` with `padding` inside its edge, where there is any.
+fn padded(grid: Grid, padding: Edges) -> Engine {
+    if padding == Edges::NONE {
+        grid.into()
+    } else {
+        grid.setting(Padded(padding))
+    }
+}
+
+/// The engine's key for a child: its own where it gave one no sibling before it gave, else its
+/// place among its siblings. A key a child gives is never taken for a place.
+fn keyed(key: Option<&Key>, at: usize, given: &mut HashSet<Key>) -> windows_reactor::Key {
+    match key {
+        Some(key) if given.insert(key.clone()) => match &key.0 {
+            KeyValue::Number(number) => windows_reactor::Key::from(format!("#{number}")),
+            KeyValue::Words(words) => windows_reactor::Key::from(format!("={words}")),
+        },
+        _ => windows_reactor::Key::from(at as u64),
+    }
+}
+
+/// `view` as the engine draws it.
+pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine {
+    stand(view, lowering, Stood::default())
+}
+
+/// `view` as the engine draws it, stood by its parent as `stood` says.
+fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Engine {
+    let View { attrs, kind } = view;
+    let attrs = attrs.0;
+    let said = attrs.as_deref();
+    let id = said.and_then(|said| said.id.clone());
+    let made = match kind {
+        Kind::Empty => Border::new().width(0.0).height(0.0).into(),
+        Kind::Text(text) => placed(id, words(&text)),
+        Kind::Button(button) => {
+            let named = said.is_some_and(|said| said.name.is_some());
+            pressed(*button, named, id, lowering)
+        }
+        Kind::TextField(field) => text_field(*field, id, lowering),
+        Kind::Line(line) => placed(id, line_of(*line, lowering)),
+        Kind::Layers(layers) => {
+            let mut given = HashSet::new();
+            let children: Vec<KeyedView> = layers
+                .into_iter()
+                .enumerate()
+                .map(|(at, child)| {
+                    let key = keyed(key_of(&child), at, &mut given);
+                    KeyedView::new(key, stand(child, lowering, Stood::default()))
+                })
+                .collect();
+            placed(id, Grid::new().keyed_children(children).into())
+        }
+        Kind::Grid(grid) => placed(id, grid_of(*grid, lowering)),
+        Kind::Scroll(area) => {
+            let show = |moves: bool| {
+                if moves {
+                    ScrollBarVisibility::Auto
+                } else {
+                    ScrollBarVisibility::Disabled
+                }
+            };
+            let scrolled = crate::windows::scroll::ScrollViewer::new()
+                .horizontal_scroll_bar_visibility(show(area.across))
+                .vertical_scroll_bar_visibility(show(area.down))
+                .content(view_of(area.content, lowering));
+            placed(id, scrolled.into())
+        }
+        Kind::Spacer(_) => placed(id, Border::new().into()),
+        Kind::Surface(spec) => surface_of(*spec, id, lowering),
+        Kind::Mapped(mapped) => placed(id, mapped.lower(lowering)),
+        Kind::Old(old) => placed(id, *old),
+    };
+    common(made, said, stood)
+}
+
+/// The key a child gives, where it gives one.
+fn key_of<M>(child: &View<M>) -> Option<&Key> {
+    child.attrs.get().and_then(|said| said.key.as_ref())
+}
+
+/// Words.
+fn words(text: &crate::view::text::TextSpec) -> Engine {
+    let mut block = TextBlock::new()
+        .text(&*text.words)
+        .font_size(text.size.unwrap_or(text.style.size()))
+        .font_weight(weight(text.weight.unwrap_or(text.style.weight())));
+    block = match text.lines {
+        None => block.text_wrapping(TextWrapping::Wrap),
+        Some(1) => block
+            .text_wrapping(TextWrapping::NoWrap)
+            .text_trimming(TextTrimming::CharacterEllipsis),
+        Some(lines) => block
+            .text_wrapping(TextWrapping::Wrap)
+            .text_trimming(TextTrimming::CharacterEllipsis)
+            .max_lines(i32::try_from(lines).unwrap_or(i32::MAX)),
+    };
+    if let Some(paint) = &text.paint {
+        block = block.foreground(brush(paint));
+    }
+    if let Some(selectable) = text.selectable {
+        block = block.is_text_selection_enabled(selectable);
+    }
+    if text.centered {
+        block = block.text_alignment(TextAlignment::Center);
+    }
+    block.into()
+}
+
+/// Something she presses. `named` says whether the program gave it a name of its own.
+fn pressed<M: 'static>(
+    button: crate::view::control::ButtonSpec<M>,
+    named: bool,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let words = worded(&button.content).map(Box::<str>::from);
+    let content = view_of(button.content, lowering);
+    let mut control = windows_reactor::Button::new().content(content);
+    control = match button.style {
+        crate::view::ButtonStyle::Standard => control,
+        crate::view::ButtonStyle::Accent => control.style(windows_reactor::ButtonStyle::Accent),
+        crate::view::ButtonStyle::Subtle => control.style(windows_reactor::ButtonStyle::Subtle),
+    };
+    // A press whose words are drawn as a view of their own is still called by them.
+    if let (Some(words), false) = (words, named) {
+        control = control.automation_name(words);
+    }
+    control = match button.press {
+        Some(press) => {
+            let pressed = Rc::clone(&lowering.pressed);
+            control.on_click(Callback::new(move |()| pressed(press())))
+        }
+        None => control.is_enabled(false),
+    };
+    match id {
+        Some(id) => control.named(id),
+        None => control.into(),
+    }
+}
+
+/// Views one after another: a grid of one row or one column, each child in a track as large as
+/// it needs, or a share of what the others leave where it grows.
+fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Lowering<M>) -> Engine {
+    let mut tracks = Vec::with_capacity(line.children.len());
+    let mut children = Vec::with_capacity(line.children.len());
+    let mut given = HashSet::new();
+    for (at, child) in line.children.into_iter().enumerate() {
+        let grows = child.attrs.get().and_then(|said| said.grow);
+        let fixed = match &child.kind {
+            Kind::Spacer(spacer) => Some(spacer.length),
+            _ => None,
+        };
+        tracks.push(match (fixed, grows) {
+            (Some(Some(length)), _) => GridLength::Pixel(length),
+            (Some(None), grows) => GridLength::Star(grows.unwrap_or(1.0)),
+            (None, Some(share)) => GridLength::Star(share),
+            (None, None) => GridLength::Auto,
+        });
+        let index = i32::try_from(at).unwrap_or(i32::MAX);
+        let key = keyed(key_of(&child), at, &mut given);
+        let stood = if line.down {
+            Stood {
+                row: Some(index),
+                across: line.across,
+                ..Stood::default()
+            }
+        } else {
+            Stood {
+                column: Some(index),
+                // What stands beside other things stands in the middle of their height.
+                down: Some(line.across.unwrap_or(Align::Center)),
+                ..Stood::default()
+            }
+        };
+        children.push(KeyedView::new(key, stand(child, lowering, stood)));
+    }
+    let grid = if line.down {
+        Grid::new().rows(tracks).row_spacing(line.spacing)
+    } else {
+        Grid::new().columns(tracks).column_spacing(line.spacing)
+    };
+    padded(grid.keyed_children(children), line.padding)
+}
+
+/// Views in rows and columns, each in the cell it names or the next no child before it took.
+fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Lowering<M>) -> Engine {
+    let columns = grid.columns.len().max(1);
+    let mut taken: Vec<Vec<bool>> = Vec::new();
+    let mut children = Vec::with_capacity(grid.children.len());
+    let mut given = HashSet::new();
+    let mut next = (0_usize, 0_usize);
+    let whole = |count: usize| i32::try_from(count).unwrap_or(i32::MAX);
+    for (at, child) in grid.children.into_iter().enumerate() {
+        let said = child.attrs.get();
+        let (rows, across) = said
+            .and_then(|said| said.span)
+            .map_or((1, 1), |(rows, across)| {
+                (usize::from(rows.max(1)), usize::from(across.max(1)))
+            });
+        let (row, column) = if let Some((row, column)) = said.and_then(|said| said.cell) {
+            (usize::from(row), usize::from(column))
+        } else {
+            let free = |at: (usize, usize)| {
+                !taken
+                    .get(at.0)
+                    .and_then(|row: &Vec<bool>| row.get(at.1))
+                    .copied()
+                    .unwrap_or(false)
+            };
+            while !free(next) {
+                next = if next.1 + 1 < columns {
+                    (next.0, next.1 + 1)
+                } else {
+                    (next.0 + 1, 0)
+                };
+            }
+            next
+        };
+        for row in row..row + rows {
+            if taken.len() <= row {
+                taken.resize_with(row + 1, || vec![false; columns]);
+            }
+            for column in column..(column + across).min(columns) {
+                if let Some(cell) = taken.get_mut(row).and_then(|row| row.get_mut(column)) {
+                    *cell = true;
+                }
+            }
+        }
+        let key = keyed(said.and_then(|said| said.key.as_ref()), at, &mut given);
+        let stood = Stood {
+            row: Some(whole(row)),
+            column: Some(whole(column)),
+            rows: (rows > 1).then(|| whole(rows)),
+            columns: (across > 1).then(|| whole(across)),
+            ..Stood::default()
+        };
+        children.push(KeyedView::new(key, stand(child, lowering, stood)));
+    }
+    let track = |track: &Track| match *track {
+        Track::Fit => GridLength::Auto,
+        Track::Fill(share) => GridLength::Star(share),
+        Track::Fixed(length) => GridLength::Pixel(length),
+    };
+    let rows: Vec<GridLength> = (0..taken.len().max(grid.rows.len()))
+        .map(|row| grid.rows.get(row).map_or(GridLength::Auto, track))
+        .collect();
+    let columns: Vec<GridLength> = grid.columns.iter().map(track).collect();
+    let made = Grid::new()
+        .columns(columns)
+        .rows(rows)
+        .column_spacing(grid.spacing.0)
+        .row_spacing(grid.spacing.1)
+        .keyed_children(children);
+    padded(made, grid.padding)
+}
+
+/// A ground with an edge, beneath what it holds.
+fn surface_of<M: 'static>(
+    spec: crate::view::surface::SurfaceSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let surface = spec.surface;
+    let mut border = Border::new()
+        .corner_radius(CornerRadius::uniform(surface.corners))
+        .padding(thickness(surface.padding))
+        .content(view_of(spec.content, lowering));
+    if let Some(ground) = surface.ground {
+        border = border.background(brush(&ground.into()));
+    }
+    if let Some((edge, thick)) = surface.edge {
+        border = border
+            .border_brush(brush(&edge.into()))
+            .border_thickness(Thickness::uniform(thick));
+    }
+    let border = match id {
+        Some(id) => border.named(id),
+        None => border.into(),
+    };
+    if surface.depth > 0.0 {
+        border.setting(Raised(surface.depth))
+    } else {
+        border
+    }
+}
+
+/// `view` as the engine draws it, as the one thing another holds.
+fn view_of<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine {
+    stand(view, lowering, Stood::default())
+}
+
+/// `made`, as the place the program calls `id` where it calls it anything: what it asks to be
+/// brought into sight, and where the keyboard goes to the first thing inside that takes it.
+fn placed(id: Option<crate::view::Id>, made: Engine) -> Engine {
+    match id {
+        Some(id) => crate::windows::arrive::place(id, made).into(),
+        None => made,
+    }
+}
+
+/// The words `view` shows, where it is words alone.
+fn worded<M>(view: &View<M>) -> Option<&str> {
+    match &view.kind {
+        Kind::Text(text) => Some(&text.words),
+        _ => None,
+    }
+}
+
+/// A field she types in.
+fn text_field<M: 'static>(
+    field: crate::view::control::TextFieldSpec<M>,
+    id: Option<crate::view::Id>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    let changed = field.change.map(|change| {
+        let did = Rc::clone(&lowering.did);
+        Callback::new(move |text: Rc<str>| did(change(text.to_string())))
+    });
+    let label = field.label.as_deref();
+    let wrong = field.error.as_deref();
+    let made: Engine = if field.secret {
+        let mut control = PasswordBox::new().password(&*field.value);
+        if let Some(label) = label {
+            control = control.header(label).automation_name(label);
+        }
+        if let Some(words) = &field.placeholder {
+            control = control.placeholder_text(words);
+        }
+        if let Some(wrong) = wrong {
+            control = control.automation_help_text(wrong);
+        }
+        if let Some(changed) = changed {
+            control = control.on_password_changed(changed);
+        }
+        match id {
+            Some(id) => control.named(id),
+            None => control.into(),
+        }
+    } else {
+        let mut control = TextBox::new()
+            .text(&*field.value)
+            .is_read_only(field.read_only);
+        if field.lines {
+            control = control
+                .accepts_return(true)
+                .text_wrapping(TextWrapping::Wrap);
+        }
+        if let Some(label) = label {
+            control = control.header(label).automation_name(label);
+        }
+        if let Some(words) = &field.placeholder {
+            control = control.placeholder_text(words);
+        }
+        if let Some(wrong) = wrong {
+            control = control.automation_help_text(wrong);
+        }
+        if let Some(changed) = changed {
+            control = control.on_text_changed(changed);
+        }
+        match id {
+            Some(id) => control.named(id),
+            None => control.into(),
+        }
+    };
+    // Enter in a field of one line is the field's own press. The field stands in the same two
+    // elements whether or not it has a press or anything wrong, so that neither appearing takes
+    // the keyboard from it.
+    let submit = field.submit.filter(|_| !field.lines);
+    let pressed = Rc::clone(&lowering.pressed);
+    let made = Border::new()
+        .on_key_down(RoutedCallback::new(move |key: KeyEventInfo| {
+            let taken = key.key == VirtualKey::ENTER && !key.status.was_down;
+            match (&submit, taken) {
+                (Some(submit), true) => {
+                    pressed(submit());
+                    true
+                }
+                _ => false,
+            }
+        }))
+        .content(made);
+    let mut parts = vec![KeyedView::new("field", made)];
+    if let Some(wrong) = wrong {
+        // What is wrong stands beneath the field, with a sign that says so without colour.
+        let sign = FontIcon::new()
+            .glyph("\u{E783}")
+            .font_size(14.0)
+            .foreground(ThemeBrush::SystemCritical)
+            .vertical_alignment(VerticalAlignment::Top)
+            .margin(Thickness::new(0.0, 2.0, 0.0, 0.0));
+        let words = TextBlock::new()
+            .text(wrong)
+            .font_size(12.0)
+            .foreground(ThemeBrush::SystemCritical)
+            .text_wrapping(TextWrapping::Wrap)
+            .automation_live_setting(windows_reactor::AutomationLiveSetting::Assertive)
+            .grid_column(1);
+        let said = Grid::new()
+            .columns([GridLength::Auto, GridLength::STAR])
+            .column_spacing(6.0)
+            .grid_row(1)
+            .keyed_children([KeyedView::new("sign", sign), KeyedView::new("words", words)]);
+        parts.push(KeyedView::new("wrong", said));
+    }
+    Grid::new()
+        .rows([GridLength::Auto, GridLength::Auto])
+        .row_spacing(4.0)
+        .keyed_children(parts)
+        .into()
+}

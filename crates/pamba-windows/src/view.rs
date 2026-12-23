@@ -1,0 +1,839 @@
+//! What stands in a window, as a value.
+//!
+//! A [`View`] is plain data made by a function of the program's state. It names nothing of
+//! Windows', so it is built, read and tested wherever the program's rules are. What a person can
+//! do to a view is carried in it as the program's own messages: a button holds the message its
+//! press sends, a text field the function that makes a message of what she typed.
+//!
+//! ```
+//! use pamba_windows::view::{View, button, column, text};
+//!
+//! #[derive(Clone, Debug, PartialEq)]
+//! enum Message {
+//!     Add,
+//! }
+//!
+//! fn counter(count: u32) -> View<Message> {
+//!     column((
+//!         text(format!("Pressed {count} times")),
+//!         button("Press").on_press(Message::Add),
+//!     ))
+//!     .into()
+//! }
+//! # let _ = counter(2);
+//! ```
+//!
+//! **Every view takes the same things**, said once in [`Element`]: its size and the room around
+//! it, where it stands in the room it is given, the name a screen reader says, a tooltip, a key
+//! that tells it from its neighbours between two drawings, and an id by which the program asks
+//! the keyboard to it.
+//!
+//! **Children** are given as one view, a tuple of views, an array, a `Vec`, an `Option`, or any
+//! of these inside another: see [`Views`].
+
+use std::any::Any;
+use std::fmt::{self, Debug};
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+pub(crate) mod control;
+pub(crate) mod layout;
+mod paint;
+pub(crate) mod surface;
+pub(crate) mod text;
+
+pub use control::{Button, ButtonStyle, TextField, button, text_field};
+pub use layout::{
+    Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
+};
+pub use paint::{Color, Paint, ThemeColor};
+pub use surface::{Surface, SurfaceView, card, surface};
+pub use text::{Text, TextStyle, Weight, text};
+
+/// What stands in a window, or in a part of one: see the [module](self).
+pub struct View<M> {
+    pub(crate) attrs: Attrs<M>,
+    pub(crate) kind: Kind<M>,
+}
+
+/// Each kind of view, with what only that kind holds.
+pub(crate) enum Kind<M> {
+    /// Nothing: it is drawn as nothing and takes no room.
+    Empty,
+    Text(Box<text::TextSpec>),
+    Button(Box<control::ButtonSpec<M>>),
+    TextField(Box<control::TextFieldSpec<M>>),
+    Line(Box<layout::LineSpec<M>>),
+    Layers(Vec<View<M>>),
+    Grid(Box<layout::GridSpec<M>>),
+    Scroll(Box<layout::ScrollSpec<M>>),
+    Spacer(layout::SpacerSpec),
+    Surface(Box<surface::SurfaceSpec<M>>),
+    /// A view of a part's own messages, each made a message of the whole's.
+    Mapped(Box<dyn Mapped<M>>),
+    /// A drawing in the vocabulary this crate had before its own.
+    #[cfg(windows)]
+    Old(Box<crate::windows::ui::View>),
+}
+
+impl<M> View<M> {
+    /// A view of `kind` with nothing said of it yet.
+    pub(crate) fn of(kind: Kind<M>) -> Self {
+        Self {
+            attrs: Attrs::default(),
+            kind,
+        }
+    }
+
+    /// Nothing: drawn as nothing, taking no room. What a branch of a drawing gives where it has
+    /// nothing to show.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::of(Kind::Empty)
+    }
+
+    /// This view, with each message it sends made a message of a larger program by `wrap`.
+    ///
+    /// A part written with messages of its own is drawn by a function that returns
+    /// `View<PartMessage>`, and the program that holds the part maps it:
+    ///
+    /// ```
+    /// use pamba_windows::view::{View, button};
+    ///
+    /// #[derive(Clone)]
+    /// enum Clock {
+    ///     Reset,
+    /// }
+    ///
+    /// enum Message {
+    ///     Clock(Clock),
+    /// }
+    ///
+    /// fn clock() -> View<Clock> {
+    ///     button("Reset").on_press(Clock::Reset).into()
+    /// }
+    ///
+    /// fn whole() -> View<Message> {
+    ///     clock().map(Message::Clock)
+    /// }
+    /// # let _ = whole();
+    /// ```
+    #[must_use]
+    pub fn map<N: 'static>(self, wrap: impl Fn(M) -> N + 'static) -> View<N>
+    where
+        M: 'static,
+    {
+        View::of(Kind::Mapped(Box::new(Map {
+            view: self,
+            wrap: Rc::new(wrap),
+        })))
+    }
+}
+
+impl<M> Default for View<M> {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl<M> Debug for View<M> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match &self.kind {
+            Kind::Empty => "Empty",
+            Kind::Text(_) => "Text",
+            Kind::Button(_) => "Button",
+            Kind::TextField(_) => "TextField",
+            Kind::Line(_) => "Line",
+            Kind::Layers(_) => "Layers",
+            Kind::Grid(_) => "Grid",
+            Kind::Scroll(_) => "Scroll",
+            Kind::Spacer(_) => "Spacer",
+            Kind::Surface(_) => "Surface",
+            Kind::Mapped(_) => "Mapped",
+            #[cfg(windows)]
+            Kind::Old(_) => "Old",
+        };
+        formatter
+            .debug_struct("View")
+            .field("kind", &kind)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Words alone are a view: text as [`text`] draws it.
+impl<M> From<&str> for View<M> {
+    fn from(words: &str) -> Self {
+        text(words).into()
+    }
+}
+
+/// Words alone are a view: text as [`text`] draws it.
+impl<M> From<String> for View<M> {
+    fn from(words: String) -> Self {
+        text(words).into()
+    }
+}
+
+/// A view of a part's messages inside a view of the whole's.
+pub(crate) trait Mapped<M> {
+    /// Every word the part shows, added to `into`.
+    fn words(&self, into: &mut String);
+
+    /// Each thing a person meets in the part, as a thing of the whole's.
+    fn walk<'a>(&'a self, depth: usize, each: &mut dyn FnMut(crate::outline::Thing<'a, M>))
+    where
+        M: 'a;
+
+    /// The part's view made the engine's, its messages wrapped on their way to `sink`.
+    #[cfg(windows)]
+    fn lower(
+        self: Box<Self>,
+        lowering: &crate::windows::lower::Lowering<M>,
+    ) -> crate::windows::ui::View;
+}
+
+struct Map<N, M> {
+    view: View<N>,
+    wrap: Rc<dyn Fn(N) -> M>,
+}
+
+impl<N: 'static, M: 'static> Mapped<M> for Map<N, M> {
+    fn words(&self, into: &mut String) {
+        crate::outline::words_of(&self.view, into);
+    }
+
+    fn walk<'a>(&'a self, depth: usize, each: &mut dyn FnMut(crate::outline::Thing<'a, M>))
+    where
+        M: 'a,
+    {
+        crate::outline::walk(&self.view, depth, &mut |thing| {
+            each(crate::outline::wrapped(thing, &self.wrap));
+        });
+    }
+
+    #[cfg(windows)]
+    fn lower(
+        self: Box<Self>,
+        lowering: &crate::windows::lower::Lowering<M>,
+    ) -> crate::windows::ui::View {
+        let wrap = self.wrap;
+        crate::windows::lower::view(self.view, &lowering.part(move |message| wrap(message)))
+    }
+}
+
+/// What tells a view from its neighbours between one drawing and the next.
+///
+/// Children are told apart by their order unless they are given keys. A list whose members come,
+/// go or change order gives each a key, so that the control a person is typing in stays the one
+/// she is typing in.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Key(pub(crate) KeyValue);
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum KeyValue {
+    Number(u64),
+    Words(Rc<str>),
+}
+
+impl From<u64> for Key {
+    fn from(number: u64) -> Self {
+        Self(KeyValue::Number(number))
+    }
+}
+
+impl From<u32> for Key {
+    fn from(number: u32) -> Self {
+        Self(KeyValue::Number(u64::from(number)))
+    }
+}
+
+impl From<usize> for Key {
+    fn from(number: usize) -> Self {
+        Self(KeyValue::Number(number as u64))
+    }
+}
+
+impl From<&str> for Key {
+    fn from(words: &str) -> Self {
+        Self(KeyValue::Words(Rc::from(words)))
+    }
+}
+
+impl From<String> for Key {
+    fn from(words: String) -> Self {
+        Self(KeyValue::Words(Rc::from(words)))
+    }
+}
+
+/// The program's own name for a view: any value of the program's that can be compared and
+/// hashed. A step asks the keyboard to it, or asks that it be scrolled into sight, and a test
+/// finds the view by it.
+#[derive(Clone)]
+pub struct Id(Rc<dyn Named>);
+
+trait Named: Debug {
+    fn same(&self, other: &dyn Any) -> bool;
+    fn hashed(&self, state: &mut dyn Hasher);
+    fn any(&self) -> &dyn Any;
+}
+
+impl<T: Hash + Eq + Debug + 'static> Named for T {
+    fn same(&self, other: &dyn Any) -> bool {
+        other.downcast_ref::<T>() == Some(self)
+    }
+
+    fn hashed(&self, mut state: &mut dyn Hasher) {
+        std::any::TypeId::of::<T>().hash(&mut state);
+        self.hash(&mut state);
+    }
+
+    fn any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl Id {
+    /// The id that is `name`.
+    pub fn new(name: impl Hash + Eq + Debug + 'static) -> Self {
+        Self(Rc::new(name))
+    }
+
+    /// Whether this is the id made of `name`.
+    pub fn is<T: Hash + Eq + Debug + 'static>(&self, name: &T) -> bool {
+        self.0.same(name)
+    }
+}
+
+impl PartialEq for Id {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.same(other.0.any())
+    }
+}
+
+impl Eq for Id {}
+
+impl Hash for Id {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hashed(state);
+    }
+}
+
+impl Debug for Id {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+/// Where a view stands along one direction of the room it is given.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Align {
+    /// At the start: the left where her language reads from the left, the top.
+    Start,
+    /// In the middle.
+    Center,
+    /// At the end: the right where her language reads from the left, the bottom.
+    End,
+    /// Across all of it.
+    #[default]
+    Fill,
+}
+
+/// Lengths at a view's four sides, in effective pixels.
+///
+/// A number alone is that length on every side, and a pair is the length across and the length
+/// down:
+///
+/// ```
+/// use pamba_windows::view::Edges;
+///
+/// assert_eq!(Edges::from(8.0), Edges { left: 8.0, top: 8.0, right: 8.0, bottom: 8.0 });
+/// assert_eq!(Edges::from((16.0, 8.0)), Edges { left: 16.0, top: 8.0, right: 16.0, bottom: 8.0 });
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Edges {
+    /// At the left.
+    pub left: f64,
+    /// At the top.
+    pub top: f64,
+    /// At the right.
+    pub right: f64,
+    /// At the bottom.
+    pub bottom: f64,
+}
+
+impl Edges {
+    /// No length at any side.
+    pub const NONE: Self = Self::all(0.0);
+
+    /// `length` at every side.
+    #[must_use]
+    pub const fn all(length: f64) -> Self {
+        Self {
+            left: length,
+            top: length,
+            right: length,
+            bottom: length,
+        }
+    }
+
+    /// `across` at the left and the right, `down` at the top and the bottom.
+    #[must_use]
+    pub const fn xy(across: f64, down: f64) -> Self {
+        Self {
+            left: across,
+            top: down,
+            right: across,
+            bottom: down,
+        }
+    }
+}
+
+impl From<f64> for Edges {
+    fn from(length: f64) -> Self {
+        Self::all(length)
+    }
+}
+
+impl From<(f64, f64)> for Edges {
+    fn from((across, down): (f64, f64)) -> Self {
+        Self::xy(across, down)
+    }
+}
+
+impl From<(f64, f64, f64, f64)> for Edges {
+    fn from((left, top, right, bottom): (f64, f64, f64, f64)) -> Self {
+        Self {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+}
+
+/// How a screen reader is told of a view whose words change while it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Live {
+    /// Said when the reader is next idle.
+    Polite,
+    /// Said at once, over what is being read.
+    Assertive,
+}
+
+/// What every view takes, kept apart from what its kind holds. Nothing is allocated for a view
+/// of which none of it is said.
+#[doc(hidden)]
+pub struct Attrs<M>(pub(crate) Option<Box<AttrSet<M>>>);
+
+impl<M> Default for Attrs<M> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<M> Attrs<M> {
+    fn set(&mut self) -> &mut AttrSet<M> {
+        self.0.get_or_insert_with(Box::default)
+    }
+
+    /// What was said, where anything was.
+    pub(crate) fn get(&self) -> Option<&AttrSet<M>> {
+        self.0.as_deref()
+    }
+}
+
+/// See [`Element`], whose methods set these.
+pub(crate) struct AttrSet<M> {
+    pub(crate) key: Option<Key>,
+    pub(crate) id: Option<Id>,
+    pub(crate) width: Option<f64>,
+    pub(crate) height: Option<f64>,
+    pub(crate) min_width: Option<f64>,
+    pub(crate) max_width: Option<f64>,
+    pub(crate) min_height: Option<f64>,
+    pub(crate) max_height: Option<f64>,
+    pub(crate) margin: Option<Edges>,
+    pub(crate) align_x: Option<Align>,
+    pub(crate) align_y: Option<Align>,
+    pub(crate) grow: Option<f64>,
+    pub(crate) cell: Option<(u16, u16)>,
+    pub(crate) span: Option<(u16, u16)>,
+    pub(crate) opacity: Option<f64>,
+    pub(crate) hidden: bool,
+    pub(crate) name: Option<Box<str>>,
+    pub(crate) description: Option<Box<str>>,
+    pub(crate) heading: Option<u8>,
+    pub(crate) live: Option<Live>,
+    pub(crate) tooltip: Option<Box<str>>,
+    pub(crate) messages: std::marker::PhantomData<fn() -> M>,
+}
+
+impl<M> Default for AttrSet<M> {
+    fn default() -> Self {
+        Self {
+            key: None,
+            id: None,
+            width: None,
+            height: None,
+            min_width: None,
+            max_width: None,
+            min_height: None,
+            max_height: None,
+            margin: None,
+            align_x: None,
+            align_y: None,
+            grow: None,
+            cell: None,
+            span: None,
+            opacity: None,
+            hidden: false,
+            name: None,
+            description: None,
+            heading: None,
+            live: None,
+            tooltip: None,
+            messages: std::marker::PhantomData,
+        }
+    }
+}
+
+/// What every view takes, whatever its kind.
+///
+/// Each method returns the view it was called on, so what is said of a button's size reads beside
+/// what is said of its press:
+///
+/// ```
+/// use pamba_windows::view::{Align, Element as _, View, button};
+///
+/// fn pay() -> View<()> {
+///     button("Pay").width(120.0).on_press(()).align_x(Align::End).into()
+/// }
+/// # let _ = pay();
+/// ```
+///
+/// Lengths are effective pixels: the unit Windows lays a window out in, which is one pixel of the
+/// screen at a scale of 100 per cent and more at a larger one.
+pub trait Element<M>: Sized {
+    #[doc(hidden)]
+    fn attrs(&mut self) -> &mut Attrs<M>;
+
+    /// What tells this view from its neighbours between one drawing and the next: see [`Key`].
+    #[must_use]
+    fn key(mut self, key: impl Into<Key>) -> Self {
+        self.attrs().set().key = Some(key.into());
+        self
+    }
+
+    /// The program's own name for this view: see [`Id`].
+    #[must_use]
+    fn id(mut self, id: impl Hash + Eq + Debug + 'static) -> Self {
+        self.attrs().set().id = Some(Id::new(id));
+        self
+    }
+
+    /// How wide the view is.
+    #[must_use]
+    fn width(mut self, width: f64) -> Self {
+        self.attrs().set().width = Some(width);
+        self
+    }
+
+    /// How high the view is.
+    #[must_use]
+    fn height(mut self, height: f64) -> Self {
+        self.attrs().set().height = Some(height);
+        self
+    }
+
+    /// The least the view is wide.
+    #[must_use]
+    fn min_width(mut self, width: f64) -> Self {
+        self.attrs().set().min_width = Some(width);
+        self
+    }
+
+    /// The most the view is wide.
+    #[must_use]
+    fn max_width(mut self, width: f64) -> Self {
+        self.attrs().set().max_width = Some(width);
+        self
+    }
+
+    /// The least the view is high.
+    #[must_use]
+    fn min_height(mut self, height: f64) -> Self {
+        self.attrs().set().min_height = Some(height);
+        self
+    }
+
+    /// The most the view is high.
+    #[must_use]
+    fn max_height(mut self, height: f64) -> Self {
+        self.attrs().set().max_height = Some(height);
+        self
+    }
+
+    /// The room kept clear around the view.
+    #[must_use]
+    fn margin(mut self, margin: impl Into<Edges>) -> Self {
+        self.attrs().set().margin = Some(margin.into());
+        self
+    }
+
+    /// Where the view stands across the room it is given.
+    #[must_use]
+    fn align_x(mut self, align: Align) -> Self {
+        self.attrs().set().align_x = Some(align);
+        self
+    }
+
+    /// Where the view stands down the room it is given.
+    #[must_use]
+    fn align_y(mut self, align: Align) -> Self {
+        self.attrs().set().align_y = Some(align);
+        self
+    }
+
+    /// The view in the middle of the room it is given, both ways.
+    #[must_use]
+    fn centered(self) -> Self {
+        self.align_x(Align::Center).align_y(Align::Center)
+    }
+
+    /// In a [`row`] or a [`column`], the view takes this share of the room the others leave: two
+    /// views that grow by 1 and 2 take a third and two thirds of it.
+    #[must_use]
+    fn grow(mut self, share: f64) -> Self {
+        self.attrs().set().grow = Some(share);
+        self
+    }
+
+    /// In a [`grid`], the row and the column the view stands in, the first of each being 0. A
+    /// view given none takes the next free cell.
+    #[must_use]
+    fn cell(mut self, row: u16, column: u16) -> Self {
+        self.attrs().set().cell = Some((row, column));
+        self
+    }
+
+    /// In a [`grid`], how many rows and columns the view takes.
+    #[must_use]
+    fn span(mut self, rows: u16, columns: u16) -> Self {
+        self.attrs().set().span = Some((rows, columns));
+        self
+    }
+
+    /// How much of the view is seen, from 0 to 1.
+    #[must_use]
+    fn opacity(mut self, opacity: f64) -> Self {
+        self.attrs().set().opacity = Some(opacity);
+        self
+    }
+
+    /// Whether the view is drawn and takes room. A hidden view keeps what it holds, such as the
+    /// text typed in it.
+    #[must_use]
+    fn shown(mut self, shown: bool) -> Self {
+        self.attrs().set().hidden = !shown;
+        self
+    }
+
+    /// What a screen reader calls the view. A view that shows words is called by them unless
+    /// this says otherwise; a control that shows none needs this.
+    #[must_use]
+    fn name(mut self, name: impl Into<Box<str>>) -> Self {
+        self.attrs().set().name = Some(name.into());
+        self
+    }
+
+    /// What a screen reader says more of the view when asked.
+    #[must_use]
+    fn description(mut self, description: impl Into<Box<str>>) -> Self {
+        self.attrs().set().description = Some(description.into());
+        self
+    }
+
+    /// The view is a heading of this level, 1 the highest and 9 the lowest: a screen reader
+    /// moves among headings by their level.
+    #[must_use]
+    fn heading(mut self, level: u8) -> Self {
+        self.attrs().set().heading = Some(level.clamp(1, 9));
+        self
+    }
+
+    /// A screen reader says the view's words whenever they change.
+    #[must_use]
+    fn live(mut self, live: Live) -> Self {
+        self.attrs().set().live = Some(live);
+        self
+    }
+
+    /// Words shown beside the view while a pointer rests on it or the keyboard stands on it.
+    #[must_use]
+    fn tooltip(mut self, words: impl Into<Box<str>>) -> Self {
+        self.attrs().set().tooltip = Some(words.into());
+        self
+    }
+}
+
+impl<M> Element<M> for View<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.attrs
+    }
+}
+
+/// Declares a kind of view: the value a function such as [`button`] returns, which takes what
+/// every view takes and becomes a [`View`].
+macro_rules! element {
+    ($(#[$doc:meta])* $name:ident<$message:ident>($spec:ty) => $variant:ident) => {
+        $(#[$doc])*
+        #[must_use = "a view is drawn only where it is given to a window or to another view"]
+        pub struct $name<$message> {
+            pub(crate) attrs: $crate::view::Attrs<$message>,
+            pub(crate) spec: $spec,
+        }
+
+        impl<$message> $crate::view::Element<$message> for $name<$message> {
+            fn attrs(&mut self) -> &mut $crate::view::Attrs<$message> {
+                &mut self.attrs
+            }
+        }
+
+        impl<$message> From<$name<$message>> for $crate::view::View<$message> {
+            fn from(element: $name<$message>) -> Self {
+                Self {
+                    attrs: element.attrs,
+                    kind: $crate::view::Kind::$variant(Box::new(element.spec)),
+                }
+            }
+        }
+    };
+}
+pub(crate) use element;
+
+/// Views given as the children of another: one view, a tuple of them, an array, a `Vec`, an
+/// `Option`, the unit for none, or any of these inside another.
+///
+/// ```
+/// use pamba_windows::view::{View, column, row, text};
+///
+/// fn lines(warning: Option<&str>, more: Vec<String>) -> View<()> {
+///     column((
+///         text("Always here"),
+///         warning.map(text),
+///         row(("One", "Two")),
+///         more,
+///     ))
+///     .into()
+/// }
+/// # let _ = lines(None, Vec::new());
+/// ```
+///
+/// What an iterator yields is given with [`each`].
+pub trait Views<M> {
+    #[doc(hidden)]
+    fn add_to(self, views: &mut Vec<View<M>>);
+}
+
+impl<M, V: Into<View<M>>> Views<M> for V {
+    fn add_to(self, views: &mut Vec<View<M>>) {
+        views.push(self.into());
+    }
+}
+
+impl<M> Views<M> for () {
+    fn add_to(self, _views: &mut Vec<View<M>>) {}
+}
+
+impl<M, V: Views<M>> Views<M> for Option<V> {
+    fn add_to(self, views: &mut Vec<View<M>>) {
+        if let Some(given) = self {
+            given.add_to(views);
+        }
+    }
+}
+
+impl<M, V: Views<M>> Views<M> for Vec<V> {
+    fn add_to(self, views: &mut Vec<View<M>>) {
+        for given in self {
+            given.add_to(views);
+        }
+    }
+}
+
+impl<M, V: Views<M>, const N: usize> Views<M> for [V; N] {
+    fn add_to(self, views: &mut Vec<View<M>>) {
+        for given in self {
+            given.add_to(views);
+        }
+    }
+}
+
+/// What [`each`] gives: the views an iterator yields.
+pub struct Each<I>(I);
+
+/// The views `views` yields, as children:
+///
+/// ```
+/// use pamba_windows::view::{View, column, each, text};
+///
+/// fn names(names: &[String]) -> View<()> {
+///     column(each(names.iter().map(|name| text(name.as_str())))).into()
+/// }
+/// # let _ = names(&[]);
+/// ```
+pub fn each<I: IntoIterator>(views: I) -> Each<I::IntoIter> {
+    Each(views.into_iter())
+}
+
+impl<M, V: Views<M>, I: Iterator<Item = V>> Views<M> for Each<I> {
+    fn add_to(self, views: &mut Vec<View<M>>) {
+        for given in self.0 {
+            given.add_to(views);
+        }
+    }
+}
+
+macro_rules! views_of_tuples {
+    ($(($($name:ident $at:tt),+))+) => {
+        $(
+            impl<M, $($name: Views<M>),+> Views<M> for ($($name,)+) {
+                fn add_to(self, views: &mut Vec<View<M>>) {
+                    $(self.$at.add_to(views);)+
+                }
+            }
+        )+
+    };
+}
+
+views_of_tuples! {
+    (A 0, B 1)
+    (A 0, B 1, C 2)
+    (A 0, B 1, C 2, D 3)
+    (A 0, B 1, C 2, D 3, E 4)
+    (A 0, B 1, C 2, D 3, E 4, F 5)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, N 12)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, N 12, O 13)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, N 12, O 13, P 14)
+    (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7, I 8, J 9, K 10, L 11, N 12, O 13, P 14, Q 15)
+}
+
+/// The views `children` gives, in order.
+pub(crate) fn collected<M>(children: impl Views<M>) -> Vec<View<M>> {
+    let mut views = Vec::new();
+    children.add_to(&mut views);
+    views
+}
+
+/// What a control sends when a person does the one thing it takes: made anew for each time she
+/// does it.
+pub(crate) type Sends<M> = Rc<dyn Fn() -> M>;
+
+/// What a control sends of a value it reports.
+pub(crate) type SendsOf<T, M> = Rc<dyn Fn(T) -> M>;

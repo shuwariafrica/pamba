@@ -93,3 +93,12 @@ Windows.System.VirtualKeyModifiers
 // What a screen reader says of a drawn thing.
 Microsoft.UI.Xaml.Automation.AutomationProperties::{SetName, SetHelpText, SetItemStatus, SetAccessibilityView}
 Microsoft.UI.Xaml.Automation.Peers.AccessibilityView
+
+// What every element takes that the engine's own declarations do not name: whether it is drawn and takes room, the
+// room inside a grid's edge, and the shadow Windows draws for what stands above what is beneath it.
+Microsoft.UI.Xaml.UIElement::{put_Visibility, put_Shadow}
+Microsoft.UI.Xaml.Visibility
+Microsoft.UI.Xaml.Controls.Grid::{put_Padding}
+Microsoft.UI.Xaml.Thickness
+Microsoft.UI.Xaml.Media.Shadow::{}
+Microsoft.UI.Xaml.Media.ThemeShadow::{CreateInstance}
