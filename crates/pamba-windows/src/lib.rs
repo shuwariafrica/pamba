@@ -146,7 +146,7 @@ pub mod old {
 }
 
 pub use acts::Act;
-pub use app::{App, Cost, Fault, app, run};
+pub use app::{App, Cost, Fault, app, folder, run};
 pub use language::{collate, languages};
 
 pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};

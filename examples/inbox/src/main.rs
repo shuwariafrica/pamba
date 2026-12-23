@@ -14,7 +14,7 @@ use std::time::Duration;
 use pamba_windows::view::{Element as _, Menu, TextStyle, View, button, column, each, split, text};
 use pamba_windows::{
     App, Fault, Notification, Performer, Program, Request, Running, Sender, Tray, Window, app,
-    hide, quit, show, withdraw,
+    folder, hide, quit, show, withdraw,
 };
 
 /// What is kept from one run to the next.
@@ -283,20 +283,19 @@ impl Performer<Inbox> for Shop {
     }
 }
 
-/// Where what she left is kept: a file among the program's own in her account.
+/// What Windows knows the program by.
+const ID: &str = "example.pamba.inbox";
+
+/// Where what she left is kept: a file in the program's own folder under her account.
 fn kept() -> Option<PathBuf> {
-    let folder = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)?
-        .join("PambaInbox");
-    std::fs::create_dir_all(&folder).ok()?;
-    Some(folder.join("left.txt"))
+    Some(folder(ID)?.join("left.txt"))
 }
 
 /// The program as it is run and as it is tested, taking up what was `left`.
 fn inbox(left: Left, shop: Shop) -> App<Inbox, Shop> {
     app(Inbox::new(left), view)
         .performer(shop)
-        .identity("example.pamba.inbox", "Orders")
+        .identity(ID, "Orders")
 }
 
 fn main() -> Result<(), Fault> {
