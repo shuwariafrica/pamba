@@ -27,7 +27,7 @@ unsafe extern "system" {
     fn ShowWindow(window: *mut c_void, show: i32) -> i32;
     fn SetForegroundWindow(window: *mut c_void) -> i32;
     /// `winuser/mod.rs:389` of `windows-sys` at the commit `Cargo.lock` names.
-    fn GetActiveWindow() -> *mut c_void;
+    fn GetForegroundWindow() -> *mut c_void;
     /// `winuser/mod.rs:1021` of `windows-sys` at the commit `Cargo.lock` names.
     fn PostMessageW(window: *mut c_void, message: u32, word: usize, long: isize) -> i32;
 }
@@ -52,11 +52,11 @@ pub(crate) fn gone() {
     WINDOW.with(|held| held.set(null_mut()));
 }
 
-/// Whether the window that stands on this thread is the active window: the one the person works
-/// in, which Windows gives the keyboard.
+/// Whether the window that stands on this thread is the one the person works in, which Windows
+/// gives the keyboard. A window opened behind another is its thread's active window, and is not.
 pub(crate) fn active() -> bool {
-    // SAFETY: `GetActiveWindow` takes nothing and gives a handle of this thread's, or null.
-    window().is_some_and(|window| unsafe { GetActiveWindow() } == window)
+    // SAFETY: `GetForegroundWindow` takes nothing and gives a handle of any thread's, or null.
+    window().is_some_and(|window| unsafe { GetForegroundWindow() } == window)
 }
 
 /// The window that stands on this thread, where one does.
