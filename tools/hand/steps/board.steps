@@ -3,7 +3,11 @@
 program board
 carry Hem trousers, Waiting > Done lane
 sees Hem trousers, Done
+# A press opens what can be done with the job, and Escape puts that away and leaves the keyboard on it.
 on New zip, Under way
+sees Move to Waiting
+keys {ESC}
+keyboard New zip, Under way
 keys %{RIGHT}
 sees New zip, Done
 keyboard New zip, Done
