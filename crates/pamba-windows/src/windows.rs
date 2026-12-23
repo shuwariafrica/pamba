@@ -1,13 +1,6 @@
 //! Everything of the crate that calls Windows: the engine driven, the window's own thread, and each
 //! thing a program asks of Windows. Nothing outside this module names a type of Windows'.
 
-// What judged a press by its timing is no longer called and is being taken out, module by module.
-#![allow(
-    dead_code,
-    unused_imports,
-    reason = "the judgement of presses is being removed; what it alone used goes with it"
-)]
-
 mod accepting;
 mod acts;
 mod again;

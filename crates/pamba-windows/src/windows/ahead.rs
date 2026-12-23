@@ -210,7 +210,8 @@ impl Heard {
         }
     }
 
-    /// Every key kept, let go.
+    /// Every key kept, let go: what a case reads.
+    #[cfg(test)]
     pub(crate) fn take(&mut self) -> Vec<(At, Struck)> {
         std::mem::take(&mut self.keys)
     }

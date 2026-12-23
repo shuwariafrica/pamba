@@ -334,44 +334,6 @@ pub(crate) fn carry(made: At, after: Vec<(At, Struck)>) {
     });
 }
 
-/// Her Enter's press was judged the same gesture as her last press, and dropped: what she struck
-/// after it is that last press's, given at its place where its ask is open, and typed into what
-/// holds the keyboard where it is not.
-pub(crate) fn same_gesture() {
-    let closed = TYPING.with_borrow_mut(|typing| {
-        let enter = typing.enter.take()?;
-        typing.holding = false;
-        let mut after = typing.heard.take();
-        after.retain(|(at, _)| *at >= enter);
-        match typing.window.as_mut() {
-            Some(window) if typing.ask.is_some() => {
-                for (at, struck) in after {
-                    window.struck(at, struck);
-                }
-                None
-            }
-            _ => Some(after),
-        }
-    });
-    let Some(after) = closed else {
-        return;
-    };
-    let text: String = after
-        .into_iter()
-        .filter_map(|(_, struck)| match struck {
-            Struck::Typed(character) => Some(character),
-            Struck::TakenElsewhere | Struck::Takes | Struck::Edits => None,
-        })
-        .collect();
-    let element = root().and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok());
-    if !text.is_empty()
-        && let Some(Field::Text(field) | Field::Suggest { inner: field, .. }) =
-            element.as_ref().and_then(fields::field_of)
-    {
-        let _ = give(&field, &text);
-    }
-}
-
 /// Whether a field's change now begun is a key of hers struck while an Enter's press waits, which
 /// no field takes.
 pub(super) fn holds_her_key() -> bool {
