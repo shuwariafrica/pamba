@@ -13,13 +13,16 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 
 - `pamba_windows::view` is the crate's own drawing vocabulary: `text`, `button`, `link`,
   `text_field`, `secret_field`, `checkbox`, `switch`, `choice`, `picker`, `slider`, `progress`,
-  `icon`, `notice`, `divider`, `expander`, `row`, `column`, `grid`, `layers`, `spacer`, `scroll`,
-  `surface`, `card`, `list`, `shape`, `plan` and `scene`. A view is plain data that carries the
+  `icon`, `badge`, `picture`, `notice`, `divider`, `expander`, `row`, `column`, `grid`, `layers`,
+  `spacer`, `scroll`, `surface`, `card`, `list`, `shape`, `plan` and `scene`. A view is plain data that carries the
   messages it sends, so `fn view(&Program) -> Window<Message>` is a pure function and no
   `Messages` is threaded through a drawing. `View::map` draws a part with messages of its own.
 - What every view takes is said once, in `view::Element`: size, margin, alignment, `grow`, a
   screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
-  `perspective`.
+  `perspective`. `on_drag` tells of a view she takes hold of and moves, and `on_key` of a key
+  struck while the keyboard stands on it.
+- `TextField::offers` gives what a field offers beneath itself as she types, each the program's
+  own value with the words she reads for it.
 - `shape` draws a `Path` (lines, curves, arcs, rings, sectors), filled or stroked with a
   `Color`, a `ThemeColor` or a `Gradient`.
 - `plan` places things by measure, in units of the program's own under a scale and an origin.
@@ -31,11 +34,17 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   one by Enter or a double press, and copies the chosen rows with Ctrl+C.
 - `pamba_windows::test::Tester` runs a program and its performer with no window, on every
   system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
-  keyboard stands, `type_into`, `choose`, `select`, `take`. `Outline` is the same reading as a
+  keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`. `Outline` is the same reading as a
   value, and `Outline::problems` finds what she reaches that has no name.
-- `focus`, `scroll_to` and `announce` are what a performer asks of the window for an effect.
-- `Window::placement` and `on_placement` keep where she left the window; `waiting` marks the
-  taskbar; `App::log` receives each thing the window found wrong, in words.
+- What a program asks of its window is a `Request`, a value `update` returns: `focus`,
+  `scroll_to`, `announce`, `copy` and `copy_private`. A program whose only effects are requests
+  writes `type Effect = Request` and `run(program, view)`; one with effects of its own holds a
+  request in one of them and calls `Request::perform` for it.
+- `app(program, view)` describes a program once, and is then `.run()` in its window or
+  `.test()` with none.
+- `Window::placement` and `on_placement` keep where she left the window; `on_size` and
+  `on_active` tell how large it is and whether she works in it; `shortcut` gives it a key of its
+  own; `title_bar` stands views beside its name; `waiting` marks the taskbar; `App::log` receives each thing the window found wrong, in words.
 - `pamba-windows` builds on every system. It draws on Windows alone.
 
 **What changed beneath**
@@ -47,6 +56,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   reaches the program, in the order she made them: a program that wants a second press to do
   nothing while the first is being answered says so in `update`.
 - No key and no press is taken away for coming soon after a drawing.
+- What she types after an Enter, or after a key the window answers, comes after it. The press is
+  stepped, drawn and the keyboard moved before Windows gives the window her next key. Codes sent
+  by a scanner, each with Enter, ran together while the program was busy, and always in an
+  `AutoSuggestBox`: `a1`, `b2`, `c3` could reach the program as `a1` and `b2c3`.
 - An Enter she strikes after typing, before the keyboard has come where a press's step asked
   it, is the press of the field's own `on_submit`. Enter alone, struck before what she opened
   stood, presses nothing and is told through `App::log`.
@@ -59,9 +72,13 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - Delete `type Moment`, the `now` argument of `update`, `Performer::moment`, and the whole
   `impl Pressed`. Write `!` for `Never`.
 - `run(program, effects, performer, view)` is `app(program, view).performer(performer)
-  .effects(effects).run()`.
-- The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old`. `old::in_view` stands an old
-  drawing in a new view and `old::from_view` the reverse, so a window moves a part at a time.
+  .begin_with(effects).run()`, and `.perform(function)` where nothing is subscribed to.
+- An effect that only asked the window for the keyboard, or to copy, is a `Request`.
+- The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old` in this release, and is gone before
+  0.5.0. `old::in_view` stands an old drawing in a new view and `old::from_view` the reverse, so
+  a window moves a part at a time. Printing a document, choosing a file, asking for a date, a
+  dialog, a voice note and carrying a thing onto another are reached through `old` alone in this
+  release.
 - What was `pamba::table`, `pamba::Picture`, `pamba::SentName` and the rest that was no part of
   the loop is no longer in `pamba`.
 

@@ -1,0 +1,13 @@
+# A field that offers: an offer taken by the arrows and Enter is that offer, and one pressed is too.
+program codes
+on Find
+type 60 Br
+wait 500
+keys {DOWN}{ENTER}
+sees Found: Bread
+type 60 Mi
+wait 500
+keys {DOWN}{ENTER}
+sees Found: Bread, Milk
+keys x{ENTER}
+sees Found: Bread, Milk, x
