@@ -747,6 +747,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Empty
         | Kind::Spacer(_)
         | Kind::Shape(_)
+        | Kind::Solid(_)
         | Kind::Choice(_)
         | Kind::Slider(_)
         | Kind::Date(_)
@@ -867,8 +868,8 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
     };
     match &view.kind {
         Kind::Empty | Kind::Spacer(_) => {}
-        // A shape is met only where the program names what it tells.
-        Kind::Shape(_) => {
+        // A shape and a solid are met only where the program names what they tell.
+        Kind::Shape(_) | Kind::Solid(_) => {
             if let Some(name) = name {
                 each(thing(Role::Picture, name.to_owned()));
             }
