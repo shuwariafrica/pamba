@@ -141,6 +141,32 @@ pub fn started(id: &str, given: Vec<String>) -> Start {
     }
 }
 
+/// Where a window stands, written as one line to be kept from one run to the next.
+#[must_use]
+pub fn placed(at: crate::Placement) -> String {
+    format!(
+        "{} {} {} {} {}\n",
+        at.x, at.y, at.width, at.height, at.maximized
+    )
+}
+
+/// What [`placed`] wrote, read back: none where the line is not whole, or names a window of no
+/// size.
+#[must_use]
+pub fn placement(kept: &str) -> Option<crate::Placement> {
+    let mut words = kept.split_whitespace();
+    let mut number = || words.next()?.parse::<i32>().ok();
+    let (x, y, width, height) = (number()?, number()?, number()?, number()?);
+    let maximized = words.next()?.parse::<bool>().ok()?;
+    (width > 0 && height > 0 && words.next().is_none()).then_some(crate::Placement {
+        x,
+        y,
+        width,
+        height,
+        maximized,
+    })
+}
+
 /// `words` as they stand in what Windows reads a notification from.
 fn written(words: &str, into: &mut String) {
     for letter in words.chars() {
@@ -252,6 +278,28 @@ mod tests {
              <action content=\"Tell the guest\" activationType=\"protocol\" \
              arguments=\"africa.example.floor:notification?tell%3A3\"/></actions></toast>"
         );
+    }
+
+    #[test]
+    fn where_a_window_stood_is_read_back_as_written_and_half_a_line_is_none() {
+        let at = crate::Placement {
+            x: -1920,
+            y: 40,
+            width: 1280,
+            height: 860,
+            maximized: true,
+        };
+        assert_eq!(super::placement(&super::placed(at)), Some(at));
+        for none in [
+            "",
+            "1 2 3",
+            "1 2 3 4",
+            "1 2 0 4 false",
+            "1 2 3 4 false 5",
+            "a b c d e",
+        ] {
+            assert_eq!(super::placement(none), None, "{none:?}");
+        }
     }
 
     #[test]
