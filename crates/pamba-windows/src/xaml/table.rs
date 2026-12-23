@@ -65,7 +65,7 @@ use self::bindings::{
     IItemsControl, IListViewBase, IRawElementProviderSimple, ITableItemProvider,
     ITableItemProvider_Impl, ITableProvider, ITableProvider_Impl, IUIElement, IUIElementOverrides,
     KeyboardNavigationMode, ListView, ListViewAutomationPeer, Panel, PatternInterface,
-    RowDefinition, RowOrColumnMajor, TextBlock, UIElement, VisualTreeHelper,
+    RowDefinition, RowOrColumnMajor, Selector, TextBlock, UIElement, VisualTreeHelper,
 };
 
 /// Windows' code for a call made where what it needs is not there.
@@ -282,6 +282,55 @@ pub(crate) fn one_stop(tag: &str) {
     };
     // A row that refuses keeps a stop at each head, which she still reaches by Tab.
     let _ = row.SetTabFocusNavigation(KeyboardNavigationMode::Once);
+}
+
+/// The row she has chosen in the list tagged `tag`, as the list holds it, or none where she has
+/// chosen none.
+pub(crate) fn chosen(tag: &str) -> Option<IInspectable> {
+    let list = tagged(tag)?.cast::<Selector>().ok()?;
+    (list.SelectedIndex().ok()? >= 0)
+        .then(|| list.SelectedItem().ok())
+        .flatten()
+}
+
+/// Chooses `row` again in the list tagged `tag` where the list let go of it: Windows keeps the
+/// choice of a row that a new order leaves in sight, and drops that of any other. Does nothing
+/// where a row is chosen by now, or where `row` is in the list no longer.
+pub(crate) fn choose_again(tag: &str, row: &IInspectable) {
+    let Some(list) = tagged(tag) else { return };
+    let again = || {
+        let chooser = list.cast::<Selector>()?;
+        if chooser.SelectedIndex()? >= 0 {
+            return Ok(());
+        }
+        let mut at = 0;
+        let stands = list
+            .cast::<IItemsControl>()?
+            .Items()?
+            .cast::<windows_collections::IVector<IInspectable>>()?
+            .IndexOf(row, &mut at)?;
+        match i32::try_from(at) {
+            Ok(at) if stands => chooser.SetSelectedIndex(at),
+            _ => Ok(()),
+        }
+    };
+    // A list that refuses leaves her to choose the row again.
+    let _: Result<()> = again();
+}
+
+/// Scrolls the list tagged `tag` to its first row. Does nothing where the list is not in the
+/// window's content or holds no row.
+pub(crate) fn to_top(tag: &str) {
+    let Some(list) = tagged(tag) else { return };
+    let first = || {
+        let rows = list.cast::<IItemsControl>()?.Items()?;
+        let first = rows
+            .cast::<windows_collections::IVector<IInspectable>>()?
+            .GetAt(0)?;
+        list.cast::<IListViewBase>()?.ScrollIntoView(&first)
+    };
+    // A list that refuses stands where it stood, in her order all the same.
+    let _ = first();
 }
 
 /// The element under `from` whose automation id is `tag`, `from` itself included; the search goes

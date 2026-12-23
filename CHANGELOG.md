@@ -43,6 +43,11 @@ said below, and no other does.
 - `text_scale()` gives the factor a person has set Windows' text size to, from 1 to 2.25.
 - A `Table` draws its heads smaller and with no box, marks the head its rows are ordered by with an
   arrow, and keeps 16 pixels between two columns.
+- A `Table` she puts in another order goes to its first row. It kept in sight the row that stood
+  first before, so that the largest figures, asked for first, stood out of sight. News that moves
+  the rows leaves those in sight where they stand.
+- A `Table` keeps the row she chose through every order and every change of its rows. It let go of
+  it before where the row went out of sight.
 - A press on a `Table`'s head orders the rows and opens no menu. It also opened the head's menu
   before, over the first rows. Shift+F10, the menu key, the right button and a long press open it.
 - `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
