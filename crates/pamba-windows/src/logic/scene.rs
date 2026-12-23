@@ -233,7 +233,7 @@ fn length(value: f64) -> f64 {
 pub fn block(at: (f64, f64, f64), size: (f64, f64, f64)) -> [Face; 5] {
     use crate::view::Angle;
     let (wide, high, deep) = (length(size.0), length(size.1), length(size.2));
-    let side = |quarter: u8, spot, size| Face {
+    let wall = |quarter: u8, spot, size| Face {
         spot,
         stance: Stance::Upright(Angle::degrees(f64::from(quarter) * 90.0)),
         size,
@@ -246,10 +246,10 @@ pub fn block(at: (f64, f64, f64), size: (f64, f64, f64)) -> [Face; 5] {
             size: (wide, deep),
             round: false,
         },
-        side(0, (at.0, at.1, at.2 + deep / 2.0), (wide, high)),
-        side(1, (at.0 + wide / 2.0, at.1, at.2), (deep, high)),
-        side(2, (at.0, at.1, at.2 - deep / 2.0), (wide, high)),
-        side(3, (at.0 - wide / 2.0, at.1, at.2), (deep, high)),
+        wall(0, (at.0, at.1, at.2 + deep / 2.0), (wide, high)),
+        wall(1, (at.0 + wide / 2.0, at.1, at.2), (deep, high)),
+        wall(2, (at.0, at.1, at.2 - deep / 2.0), (wide, high)),
+        wall(3, (at.0 - wide / 2.0, at.1, at.2), (deep, high)),
     ]
 }
 
