@@ -46,7 +46,7 @@ pub(crate) mod shape;
 pub(crate) mod surface;
 pub(crate) mod text;
 
-pub use control::{Button, ButtonStyle, TextField, button, text_field};
+pub use control::{Button, ButtonStyle, SecretField, TextField, button, secret_field, text_field};
 pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
@@ -192,8 +192,11 @@ pub(crate) trait Mapped<M> {
     fn words(&self, into: &mut String);
 
     /// Each thing a person meets in the part, as a thing of the whole's.
-    fn walk<'a>(&'a self, depth: usize, each: &mut dyn FnMut(crate::outline::Thing<'a, M>))
-    where
+    fn walk<'a>(
+        &'a self,
+        at: &crate::outline::At,
+        each: &mut dyn FnMut(crate::outline::Thing<'a, M>),
+    ) where
         M: 'a;
 
     /// The part's view made the engine's, its messages wrapped on their way to `sink`.
@@ -214,11 +217,14 @@ impl<N: 'static, M: 'static> Mapped<M> for Map<N, M> {
         crate::outline::words_of(&self.view, into);
     }
 
-    fn walk<'a>(&'a self, depth: usize, each: &mut dyn FnMut(crate::outline::Thing<'a, M>))
-    where
+    fn walk<'a>(
+        &'a self,
+        at: &crate::outline::At,
+        each: &mut dyn FnMut(crate::outline::Thing<'a, M>),
+    ) where
         M: 'a,
     {
-        crate::outline::walk(&self.view, depth, &mut |thing| {
+        crate::outline::walk(&self.view, at, &mut |thing| {
             each(crate::outline::wrapped(thing, &self.wrap));
         });
     }
@@ -305,9 +311,13 @@ impl<T: Hash + Eq + Debug + 'static> Named for T {
 }
 
 impl Id {
-    /// The id that is `name`.
-    pub fn new(name: impl Hash + Eq + Debug + 'static) -> Self {
-        Self(Rc::new(name))
+    /// The id that is `name`. The id of an id is that id.
+    pub fn new<T: Hash + Eq + Debug + 'static>(name: T) -> Self {
+        let any: &dyn Any = &name;
+        match any.downcast_ref::<Self>() {
+            Some(id) => id.clone(),
+            None => Self(Rc::new(name)),
+        }
     }
 
     /// Whether this is the id made of `name`.

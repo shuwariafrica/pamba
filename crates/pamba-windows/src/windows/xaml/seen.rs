@@ -888,6 +888,9 @@ fn place_popup(shown: DependencyObject, now: At) {
     });
 }
 
+/// Every press reaches its control.
+const NO_PRESS_IS_STOPPED: bool = true;
+
 /// A pointer went down inside `control`'s template, before `control` hears it. Where she cannot
 /// have seen `control`, the press is marked handled, so that `control` takes neither the keyboard
 /// nor the press (`microsoft-ui-xaml` 7cc6dcc, `ButtonBase_Partial.cpp` 677-681,
@@ -895,6 +898,12 @@ fn place_popup(shown: DependencyObject, now: At) {
 /// click at its release on it. Of a control whose press fires a click, a press a drawing made or
 /// moved under within her double-press time is stopped too.
 fn stop(args: &PointerRoutedEventArgs, control: Control, clicks: bool) {
+    // No press is taken for having come soon after a drawing: every press of hers is hers, and
+    // what it means is the program's to say. What follows is no longer reached, and goes with
+    // the rest of the judgement of presses.
+    if NO_PRESS_IS_STOPPED {
+        return;
+    }
     let point = args.GetCurrentPoint(None::<&UIElement>).ok();
     let Some(kind) = point.as_ref().and_then(Kind::of) else {
         return;
