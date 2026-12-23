@@ -19,7 +19,7 @@ use super::bindings::{
     MenuFlyoutItemBase, Panel, ToggleButton, ToolTipService, UIElement, VerticalAlignment,
     Visibility, VisualTreeHelper, XamlReader,
 };
-use super::{kept, lay_out, onward, root, seen, tagged, when_reached};
+use super::{kept, lay_out, once_in_tree, onward, root, seen, tagged};
 use crate::acts::{Act, Given, Item, Sign, SignValue, Submenu, Target};
 
 const PRESENTATION: &str = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -218,23 +218,22 @@ pub(super) fn orders(acts: &[Act]) -> Vec<i32> {
 }
 
 /// Writes the row tagged `tag` as `given` draws it, making Windows' command bar in its border the
-/// first time: once the window's root is known, since the border is found from it. Does nothing
-/// where the border is not in the window's content.
-pub(crate) fn draw(tag: &str, given: &Given) {
-    if given.compact {
-        super::compact::draw(tag, given);
-        return;
-    }
-    if root().is_none() {
-        let (tag, given) = (tag.to_owned(), given.clone());
-        when_reached(move || draw(&tag, &given));
-        return;
-    }
-    let Some(border) = tagged(tag).and_then(|border| border.cast::<Border>().ok()) else {
-        return;
-    };
-    let tag: Rc<str> = Rc::from(tag);
-    let Some(bar) = bar_in(&tag, &border) else {
+/// first time: once the border stands in the window's tree.
+pub(crate) fn draw(tag: &Rc<str>, given: Given) {
+    once_in_tree(tag, move |tag, border| {
+        let Ok(border) = border.cast::<Border>() else {
+            return;
+        };
+        if given.compact {
+            super::compact::draw(tag, &border, &given);
+        } else {
+            draw_in(tag, &border, &given);
+        }
+    });
+}
+
+fn draw_in(tag: &Rc<str>, border: &Border, given: &Given) {
+    let Some(bar) = bar_in(tag, border) else {
         return;
     };
     if let Ok(object) = bar.cast::<DependencyObject>() {
@@ -249,7 +248,7 @@ pub(crate) fn draw(tag: &str, given: &Given) {
     let names: Vec<Option<ElementRef>> =
         given.acts.iter().map(|act| act.reference.clone()).collect();
     let (held_acts, held_names, held_menu, held_orders) = ROWS.with_borrow_mut(|rows| {
-        let held = rows.entry(Rc::clone(&tag)).or_default();
+        let held = rows.entry(Rc::clone(tag)).or_default();
         held.presses = presses(given);
         held.open = given
             .acts
@@ -269,11 +268,11 @@ pub(crate) fn draw(tag: &str, given: &Given) {
             given
                 .acts
                 .get(index)
-                .and_then(|act| act_element(&tag, act).ok())
+                .and_then(|act| act_element(tag, act).ok())
         };
         let held = holding(&row);
         if held_acts != acts {
-            giving_back(&tag, held.as_ref().map(|(_, element)| element));
+            giving_back(tag, held.as_ref().map(|(_, element)| element));
         }
         PATCHING.set(true);
         patch(&row, &held_acts, &acts, made);
@@ -296,7 +295,7 @@ pub(crate) fn draw(tag: &str, given: &Given) {
             given
                 .menu
                 .get(index)
-                .and_then(|item| item_element(&tag, item).ok())
+                .and_then(|item| item_element(tag, item).ok())
         };
         patch(&menu_row, &held_menu, &menu, made);
         for (index, item) in given.menu.iter().enumerate() {
@@ -313,9 +312,9 @@ pub(crate) fn draw(tag: &str, given: &Given) {
         let _ = bar.SetIsDynamicOverflowEnabled(false);
         let _ = bar.SetIsDynamicOverflowEnabled(true);
     }
-    marks(&tag, &bar);
+    marks(tag, &bar);
     if let Some((index, _)) = made_anew {
-        land(&tag, index, &held_acts, &held_names, given);
+        land(tag, index, &held_acts, &held_names, given);
     }
 }
 

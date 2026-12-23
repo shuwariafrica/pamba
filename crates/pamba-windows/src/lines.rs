@@ -170,7 +170,7 @@ impl Component for Shown {
             "pamba-windows: a line's size",
             Rc::clone(&self.tag),
             move || {
-                lines::hear(tag, told);
+                lines::hear(&tag, told);
                 None
             },
         );

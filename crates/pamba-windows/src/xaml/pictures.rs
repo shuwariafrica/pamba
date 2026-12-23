@@ -16,7 +16,7 @@ use super::bindings::{
     PointerEventHandler, PointerRoutedEventArgs, RoutedEventArgs, ScrollView, ScrollingZoomMode,
     SoftwareBitmap, SoftwareBitmapSource, UIElement,
 };
-use super::{kept, tagged, when_reached};
+use super::{kept, once_in_tree};
 
 /// An image source XAML shows `picture` through: a bitmap copied from its pixels, already in the
 /// form Windows draws, so that no decoder of Windows reads the picture's bytes.
@@ -71,16 +71,17 @@ thread_local! {
 }
 
 /// Hears the larger view tagged `tag`, whose picture, tagged `picture`, is `size` effective pixels
-/// at its own size: its zoom runs from its fit to that size, and it opens fitted. Waits for the
-/// window's root, and does nothing where the view is not drawn by then.
-pub(crate) fn hear(tag: Rc<str>, picture: Rc<str>, size: (f64, f64), told: Told) {
-    if super::root().is_none() {
-        when_reached(move || hear(tag, picture, size, told));
-        return;
-    }
-    let Some(view) = tagged(&tag).and_then(|view| view.cast::<ScrollView>().ok()) else {
-        return;
-    };
+/// at its own size: its zoom runs from its fit to that size, and it opens fitted. Waits until the
+/// view stands in the window's tree.
+pub(crate) fn hear(tag: &Rc<str>, picture: Rc<str>, size: (f64, f64), told: Told) {
+    once_in_tree(tag, move |tag, view| {
+        if let Ok(view) = view.cast::<ScrollView>() {
+            hear_at(tag, &view, picture, size, told);
+        }
+    });
+}
+
+fn hear_at(tag: &Rc<str>, view: &ScrollView, picture: Rc<str>, size: (f64, f64), told: Told) {
     let heard = tag.to_string();
     let Ok(completed) = view.ZoomCompleted(move |view, _| {
         if let Some(view) = view.as_ref() {
@@ -122,7 +123,7 @@ pub(crate) fn hear(tag: Rc<str>, picture: Rc<str>, size: (f64, f64), told: Told)
     let _ = view.SetMaxZoomFactor(1.0);
     VIEWS.with_borrow_mut(|views| {
         views.insert(
-            Rc::clone(&tag),
+            Rc::clone(tag),
             Heard {
                 view: weak,
                 picture,
@@ -133,7 +134,7 @@ pub(crate) fn hear(tag: Rc<str>, picture: Rc<str>, size: (f64, f64), told: Told)
             },
         );
     });
-    zoom(&tag, Zoom::Fit);
+    zoom(tag, Zoom::Fit);
 }
 
 /// Lets go of the larger view tagged `tag`.
@@ -285,19 +286,17 @@ fn released(tag: &str, args: &PointerRoutedEventArgs) {
     }
 }
 
-/// Gives the element tagged `tag` a menu of `items`, each its words and what its press tells.
-/// Waits for the window's root, and does nothing where the element is not drawn by then.
 /// A picture's menu: each item's words, and what choosing it tells.
 pub(crate) type Acts = Rc<[(Rc<str>, Callback<()>)]>;
 
-pub(crate) fn menu(tag: Rc<str>, items: Acts) {
-    if super::root().is_none() {
-        when_reached(move || menu(tag, items));
-        return;
-    }
-    let Some(element) = tagged(&tag) else {
-        return;
-    };
+/// Gives the element tagged `tag` a menu of `items`, once it stands in the window's tree.
+pub(crate) fn menu(tag: &Rc<str>, items: Acts) {
+    once_in_tree(tag, move |tag, element| {
+        menu_at(Rc::clone(tag), &element, items);
+    });
+}
+
+fn menu_at(tag: Rc<str>, element: &UIElement, items: Acts) {
     let made = || -> windows_core::Result<MenuFlyout> {
         let menu = MenuFlyout::new()?;
         let list = menu.Items()?;

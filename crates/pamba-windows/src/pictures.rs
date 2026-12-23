@@ -391,7 +391,7 @@ impl Component for Row {
                 Rc::as_ptr(&items).cast::<u8>() as usize,
                 move || {
                     let forget = Rc::clone(&tag);
-                    native::menu(tag, items);
+                    native::menu(&tag, items);
                     Some(Box::new(move || native::forget_menu(&forget)))
                 },
             );
@@ -677,7 +677,7 @@ impl Component for Larger {
                     }
                     crate::xaml::after_frame(move || {
                         native::hear(
-                            tag,
+                            &tag,
                             picture_tag,
                             size,
                             Told {
@@ -703,7 +703,7 @@ impl Component for Larger {
                 Rc::as_ptr(&menu).cast::<u8>() as usize,
                 move || {
                     let forget = Rc::clone(&tag);
-                    native::menu(tag, menu);
+                    native::menu(&tag, menu);
                     Some(Box::new(move || native::forget_menu(&forget)))
                 },
             );

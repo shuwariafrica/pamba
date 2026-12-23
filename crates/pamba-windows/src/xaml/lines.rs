@@ -11,7 +11,7 @@ use windows_reactor::Callback;
 use super::bindings::{
     DependencyObject, FrameworkElement, Grid, Size, UIElement, VisualTreeHelper,
 };
-use super::{root, tagged, when_reached};
+use super::once_in_tree;
 
 /// A line heard: its grid, what tells its component where the fact stands, what it was last told,
 /// and the hearing of its size, which stops as the entry goes.
@@ -28,17 +28,17 @@ thread_local! {
 }
 
 /// Hears each change of the size of the line tagged `tag`, telling `told` whether its fact now
-/// stands beneath its lead whenever that changes, and measures it once now: once the window's root
-/// is known, since the line is found from it. Does nothing where the line is not in the window's
-/// content by then.
-pub(crate) fn hear(tag: Rc<str>, told: Callback<bool>) {
-    if root().is_none() {
-        when_reached(move || hear(tag, told));
-        return;
-    }
-    let Some(grid) = tagged(&tag).and_then(|line| line.cast::<Grid>().ok()) else {
-        return;
-    };
+/// stands beneath its lead whenever that changes, and measures it at once: once the line stands in
+/// the window's tree.
+pub(crate) fn hear(tag: &Rc<str>, told: Callback<bool>) {
+    once_in_tree(tag, move |tag, line| {
+        if let Ok(grid) = line.cast::<Grid>() {
+            hear_at(tag, &grid, told);
+        }
+    });
+}
+
+fn hear_at(tag: &Rc<str>, grid: &Grid, told: Callback<bool>) {
     let Ok(sized) = grid.cast::<FrameworkElement>() else {
         return;
     };
@@ -52,7 +52,7 @@ pub(crate) fn hear(tag: Rc<str>, told: Callback<bool>) {
     };
     LINES.with_borrow_mut(|lines| {
         lines.insert(
-            Rc::clone(&tag),
+            Rc::clone(tag),
             Heard {
                 grid: weak,
                 told,
@@ -61,7 +61,7 @@ pub(crate) fn hear(tag: Rc<str>, told: Callback<bool>) {
             },
         );
     });
-    measure(&tag);
+    measure(tag);
 }
 
 /// The line tagged `tag` is gone: its size is heard no more.
