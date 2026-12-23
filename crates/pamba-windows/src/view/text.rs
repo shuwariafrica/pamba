@@ -101,11 +101,11 @@ element! {
 /// }
 /// # let _ = heading();
 /// ```
-pub fn text<M>(words: impl Into<Box<str>>) -> Text<M> {
+pub fn text<M>(words: impl AsRef<str>) -> Text<M> {
     Text {
         attrs: super::Attrs::default(),
         spec: TextSpec {
-            words: words.into(),
+            words: words.as_ref().into(),
             style: TextStyle::Body,
             size: None,
             weight: None,

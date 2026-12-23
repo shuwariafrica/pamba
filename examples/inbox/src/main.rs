@@ -1,7 +1,9 @@
-//! A program that is there when its window is shut. Orders arrive while she works elsewhere:
-//! Windows tells her of each, the taskbar counts them, and the program's icon stands beside the
-//! clock. Shutting the window hides it. What she left, the order she was reading and where the
-//! window stood, is kept in a file and stands again at the next start.
+//! A program that is there when its window is shut, and that Windows knows by its own name.
+//! Orders arrive while she works elsewhere: Windows tells her of each under the program's name,
+//! with a press that opens that order, the taskbar counts them, and the program's icon stands
+//! beside the clock. Shutting the window hides it. Started again while it runs, the one that
+//! runs comes to the front. What she left, the order she was reading and where the window
+//! stood, is kept in a file and stands again at the next start.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -10,8 +12,8 @@ use std::time::Duration;
 
 use pamba_windows::view::{Element as _, Menu, TextStyle, View, button, column, each, split, text};
 use pamba_windows::{
-    App, Fault, Performer, Placement, Program, Request, Running, Sender, Tray, Window, app, hide,
-    notify, quit, show,
+    App, Fault, Notification, Performer, Placement, Program, Request, Running, Sender, Tray,
+    Window, app, hide, quit, show, withdraw,
 };
 
 /// What is kept from one run to the next.
@@ -92,8 +94,10 @@ enum Message {
     Active(bool),
     /// She shut the window.
     Shut,
-    /// She asked for the window: by the icon, its menu, or a notice.
+    /// She asked for the window: by the icon, its menu, or a later start of the program.
     Open,
+    /// She pressed a notification or took a task, which carried these words.
+    Asked(String),
     Quit,
 }
 
@@ -142,11 +146,21 @@ impl Program for Inbox {
                     return Vec::new();
                 }
                 self.unseen += 1;
-                vec![Effect::Window(notify("A new order", told))]
+                let shown = Notification::new("A new order", told)
+                    .carries(format!("order:{number}"))
+                    .tag(format!("order:{number}"))
+                    .button("Open it", format!("order:{number}"))
+                    .button("Later", "later")
+                    .show();
+                vec![Effect::Window(shown)]
             }
+            // An order she reads in the window no longer waits for her in Windows' centre.
             Message::Read(number) => {
                 self.left.reading = Some(number);
-                vec![self.keep()]
+                vec![
+                    Effect::Window(withdraw(format!("order:{number}"))),
+                    self.keep(),
+                ]
             }
             Message::ListWidth(width) => {
                 self.left.list_width = Some(width);
@@ -171,8 +185,20 @@ impl Program for Inbox {
             Message::Open => {
                 self.shut = false;
                 self.unseen = 0;
-                // The newest order is what a notice was about.
                 self.left.reading = self.orders.last().map(|(number, _)| *number);
+                vec![Effect::Window(show()), self.keep()]
+            }
+            // "Later" leaves the window where it is.
+            Message::Asked(carried) if carried == "later" => Vec::new(),
+            // What she pressed says which order: that one is shown, or else the newest.
+            Message::Asked(carried) => {
+                let asked = carried
+                    .strip_prefix("order:")
+                    .and_then(|number| number.parse().ok())
+                    .filter(|asked| self.orders.iter().any(|(number, _)| number == asked));
+                self.shut = false;
+                self.unseen = 0;
+                self.left.reading = asked.or(self.orders.last().map(|(number, _)| *number));
                 vec![Effect::Window(show()), self.keep()]
             }
             Message::Quit => vec![Effect::Window(quit())],
@@ -188,7 +214,7 @@ fn view(inbox: &Inbox) -> Window<Message> {
     let orders = column(each(inbox.orders.iter().rev().map(|(number, what)| {
         button(column((
             text(format!("Order {number}")).strong(),
-            text(what.as_str()).caption().secondary(),
+            text(what).caption().secondary(),
         )))
         .bare()
         .on_press(Message::Read(*number))
@@ -204,7 +230,7 @@ fn view(inbox: &Inbox) -> Window<Message> {
             |(number, what)| {
                 column((
                     text(format!("Order {number}")).style(TextStyle::Title),
-                    text(what.as_str()),
+                    text(what),
                 ))
                 .padding(20.0)
                 .into()
@@ -222,7 +248,11 @@ fn view(inbox: &Inbox) -> Window<Message> {
     .on_placement(Message::Placed)
     .on_active(Message::Active)
     .on_close(Message::Shut)
-    .on_notice(Message::Open)
+    .on_notification(|carried| Message::Asked(carried.to_owned()))
+    .tasks([("newest", "Newest order")], |carried| {
+        Message::Asked(carried.to_owned())
+    })
+    .on_launch(|_| Message::Open)
     .waiting(inbox.unseen, "orders have arrived")
     .tray(
         Tray::new(format!("Orders: {} today", inbox.orders.len()))
@@ -294,7 +324,9 @@ fn kept() -> Option<PathBuf> {
 
 /// The program as it is run and as it is tested, taking up what was `left`.
 fn inbox(left: Left, shop: Shop) -> App<Inbox, Shop> {
-    app(Inbox::new(left), view).performer(shop)
+    app(Inbox::new(left), view)
+        .performer(shop)
+        .identity("example.pamba.inbox", "Orders")
 }
 
 fn main() -> Result<(), Fault> {
@@ -332,21 +364,37 @@ mod tests {
         let mut inbox = inbox(Left::default(), shop()).test();
         // In front of her, an order is shown and nothing is told.
         inbox.tell(Message::Arrived(2, "6 rolls".into()))?;
-        assert_eq!(inbox.notices(), []);
+        assert_eq!(inbox.notifications(), []);
 
         inbox.close_window()?;
         assert!(inbox.hidden() && !inbox.ended());
         inbox.tell(Message::Arrived(3, "12 buns".into()))?;
-        assert_eq!(
-            inbox.notices(),
-            [("A new order".to_owned(), "Order 3: 12 buns".to_owned())]
-        );
+        let told: Vec<_> = inbox
+            .notifications()
+            .iter()
+            .map(|shown| (shown.title(), shown.words()))
+            .collect();
+        assert_eq!(told, [("A new order", "Order 3: 12 buns")]);
         assert_eq!(inbox.program().unseen, 1);
 
-        inbox.press_notice()?;
+        // A second order arrives; she presses the first one's button, and it is the first
+        // that is shown.
+        inbox.tell(Message::Arrived(4, "3 loaves".into()))?;
+        assert_eq!(inbox.notifications().len(), 2);
+        inbox.press_notification_button("Later")?;
+        assert!(inbox.hidden());
+        inbox.press_notification()?;
         assert!(!inbox.hidden());
-        assert!(inbox.says("12 buns"));
+        assert_eq!(inbox.program().left.reading, Some(3));
         assert_eq!(inbox.program().unseen, 0);
+        assert_eq!(inbox.notifications(), []);
+
+        // Started again while it runs, and by its task at the taskbar, it shows the newest.
+        inbox.close_window()?;
+        inbox.launch(&[])?;
+        assert!(!inbox.hidden());
+        inbox.take_task("Newest order")?;
+        assert_eq!(inbox.program().left.reading, Some(4));
 
         inbox.close_window()?;
         inbox.take_from_tray("Quit")?;

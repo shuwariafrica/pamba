@@ -38,6 +38,7 @@ use std::panic::Location;
 use std::rc::Rc;
 
 pub(crate) mod control;
+pub(crate) mod flyout;
 pub(crate) mod input;
 mod keys;
 pub(crate) mod layout;
@@ -58,6 +59,7 @@ pub(crate) mod text;
 pub use control::{
     Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
 };
+pub use flyout::Flyout;
 pub use input::{
     Choice, Date, DateField, NumberField, Slider, Toggle, checkbox, choice, date_field,
     number_field, picker, slider, switch, tabs, toggle_button,
@@ -241,6 +243,13 @@ impl<M> From<&str> for View<M> {
 /// Words alone are a view: text as [`text`] draws it.
 impl<M> From<String> for View<M> {
     fn from(words: String) -> Self {
+        text(words).into()
+    }
+}
+
+/// Words alone are a view: text as [`text`] draws it.
+impl<M> From<&String> for View<M> {
+    fn from(words: &String) -> Self {
         text(words).into()
     }
 }
@@ -586,9 +595,12 @@ pub(crate) struct AttrSet<M> {
     pub(crate) live: Option<Live>,
     pub(crate) tooltip: Option<Box<str>>,
     pub(crate) menu: Option<Menu<M>>,
+    pub(crate) flyout: Option<Box<Flyout<M>>>,
     pub(crate) drag: Option<SendsOf<Drag, M>>,
     pub(crate) carried: Option<Rc<dyn Any>>,
     pub(crate) accepts: Option<Accepts<M>>,
+    pub(crate) files: Option<SendsOf<Vec<std::path::PathBuf>, M>>,
+    pub(crate) words_in: Option<SendsOf<String, M>>,
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) focus_in: Option<Sends<M>>,
     pub(crate) transform: Option<Transform>,
@@ -660,9 +672,12 @@ impl<M> Default for AttrSet<M> {
             live: None,
             tooltip: None,
             menu: None,
+            flyout: None,
             drag: None,
             carried: None,
             accepts: None,
+            files: None,
+            words_in: None,
             keys: Vec::new(),
             focus_in: None,
             transform: None,
@@ -916,15 +931,15 @@ pub trait Element<M>: Sized {
     /// What a screen reader calls the view. A view that shows words is called by them unless
     /// this says otherwise; a control that shows none needs this.
     #[must_use]
-    fn name(mut self, name: impl Into<Box<str>>) -> Self {
-        self.attrs().set().name = Some(name.into());
+    fn name(mut self, name: impl AsRef<str>) -> Self {
+        self.attrs().set().name = Some(name.as_ref().into());
         self
     }
 
     /// What a screen reader says more of the view when asked.
     #[must_use]
-    fn description(mut self, description: impl Into<Box<str>>) -> Self {
-        self.attrs().set().description = Some(description.into());
+    fn description(mut self, description: impl AsRef<str>) -> Self {
+        self.attrs().set().description = Some(description.as_ref().into());
         self
     }
 
@@ -945,8 +960,8 @@ pub trait Element<M>: Sized {
 
     /// Words shown beside the view while a pointer rests on it or the keyboard stands on it.
     #[must_use]
-    fn tooltip(mut self, words: impl Into<Box<str>>) -> Self {
-        self.attrs().set().tooltip = Some(words.into());
+    fn tooltip(mut self, words: impl AsRef<str>) -> Self {
+        self.attrs().set().tooltip = Some(words.as_ref().into());
         self
     }
 
@@ -955,6 +970,15 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn menu(mut self, menu: Menu<M>) -> Self {
         self.attrs().set().menu = (!menu.is_empty()).then_some(menu);
+        self
+    }
+
+    /// A small panel that stands beside the view, over the window, while the program gives
+    /// one: see [`Flyout`]. The program's state says whether it stands, as it does of a
+    /// [dialog](crate::Window::dialog).
+    #[must_use]
+    fn flyout(mut self, flyout: Option<Flyout<M>>) -> Self {
+        self.attrs().set().flyout = flyout.map(Box::new);
         self
     }
 
@@ -1028,6 +1052,82 @@ pub trait Element<M>: Sized {
         self.attrs().set().accepts = Some(Rc::new(move |carried: &dyn Any| {
             carried.downcast_ref::<T>().and_then(&message)
         }));
+        self
+    }
+
+    /// The view takes files brought to it from outside the program: the program is sent what
+    /// `message` makes of their paths when she drops files on the view from another program,
+    /// and when she pastes files or a picture while the keyboard stands in the view, by
+    /// Ctrl+V or by a field's own Paste. Whoever uses keys alone is so given the same as a
+    /// hand that drags.
+    ///
+    /// A file is told by where it stands, and nothing of it is read: the program reads what it
+    /// needs of it, as much as it is ready to hold. A picture pasted, and a file dragged from
+    /// a program that keeps it nowhere of its own, as a browser does, are written among her
+    /// temporary files, kept to her, and told by their paths there until the program ends.
+    ///
+    /// The view takes a drop where something of it is drawn: a [`surface`] with a ground does
+    /// over its whole room.
+    ///
+    /// ```
+    /// use std::path::PathBuf;
+    ///
+    /// use pamba_windows::view::{Element as _, View, card, column, each, text, text_field};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Said(String),
+    ///     Attach(Vec<PathBuf>),
+    /// }
+    ///
+    /// // A message with what is attached to it: files dropped anywhere on the card are
+    /// // attached, and so is a picture pasted while she types.
+    /// fn draft(said: &str, attached: &[PathBuf]) -> View<Message> {
+    ///     card(column((
+    ///         text_field(said).label("Message").multiline().on_change(Message::Said),
+    ///         each(attached.iter().map(|file| text(file.display().to_string()).caption())),
+    ///     )))
+    ///     .accepts_files(Message::Attach)
+    ///     .into()
+    /// }
+    /// # let _ = draft("", &[]);
+    /// ```
+    #[must_use]
+    fn accepts_files(mut self, message: impl Fn(Vec<std::path::PathBuf>) -> M + 'static) -> Self {
+        self.attrs().set().files = Some(Rc::new(message));
+        self
+    }
+
+    /// The view takes words brought to it from outside the program: the program is sent what
+    /// `message` makes of them when she drops words on the view from another program, and
+    /// when she pastes words while the keyboard stands in the view on something that is not
+    /// itself a field. A field takes what is pasted into it by itself. No more than four
+    /// million bytes of words are taken at once.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, column, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Open,
+    ///     Rows(String),
+    /// }
+    ///
+    /// // A supplier's list, taken as rows copied out of a spreadsheet.
+    /// fn list(rows: usize) -> View<Message> {
+    ///     column((
+    ///         text(format!("{rows} rows")),
+    ///         button("Open a list").on_press(Message::Open),
+    ///     ))
+    ///     .accepts_text(Message::Rows)
+    ///     .name("The supplier's list")
+    ///     .into()
+    /// }
+    /// # let _ = list(0);
+    /// ```
+    #[must_use]
+    fn accepts_text(mut self, message: impl Fn(String) -> M + 'static) -> Self {
+        self.attrs().set().words_in = Some(Rc::new(message));
         self
     }
 
@@ -1237,7 +1337,7 @@ pub struct Each<I>(I);
 /// use pamba_windows::view::{View, column, each, text};
 ///
 /// fn names(names: &[String]) -> View<()> {
-///     column(each(names.iter().map(|name| text(name.as_str())))).into()
+///     column(each(names.iter().map(|name| text(&name)))).into()
 /// }
 /// # let _ = names(&[]);
 /// ```

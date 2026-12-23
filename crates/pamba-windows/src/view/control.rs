@@ -29,8 +29,6 @@ pub(crate) struct ButtonSpec<M> {
     pub(crate) content: View<M>,
     pub(crate) press: Option<Sends<M>>,
     pub(crate) style: ButtonStyle,
-    /// What opens beside the button at its press, and what the program is sent as it shuts.
-    pub(crate) flyout: Option<(View<M>, Option<Sends<M>>)>,
 }
 
 element! {
@@ -66,14 +64,13 @@ pub fn button<M>(content: impl Into<View<M>>) -> Button<M> {
             content: content.into(),
             press: None,
             style: ButtonStyle::Standard,
-            flyout: None,
         },
     }
 }
 
 /// Words she presses that take her somewhere: to another part of the program, or out of it. It
 /// is a [`button`] drawn as a link and called one by a screen reader.
-pub fn link<M>(words: impl Into<Box<str>>) -> Button<M> {
+pub fn link<M>(words: impl AsRef<str>) -> Button<M> {
     button(super::text(words)).style(ButtonStyle::Link)
 }
 
@@ -89,50 +86,6 @@ impl<M> Button<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
-        self
-    }
-
-    /// The button's press opens `content` beside it, over the window: a few settings, a short
-    /// form, more about the thing pressed. It shuts at Escape, at a press outside it, and when
-    /// the keyboard leaves it. Any view stands in it, and what it sends reaches the program as
-    /// from anywhere.
-    ///
-    /// ```
-    /// use pamba_windows::view::{View, button, checkbox, column};
-    ///
-    /// #[derive(Clone)]
-    /// enum Message {
-    ///     Owing(bool),
-    ///     Regular(bool),
-    /// }
-    ///
-    /// fn filter(owing: bool, regular: bool) -> View<Message> {
-    ///     button("Filter")
-    ///         .flyout(column((
-    ///             checkbox("Owes money", owing).on_change(Message::Owing),
-    ///             checkbox("Regular", regular).on_change(Message::Regular),
-    ///         )))
-    ///         .into()
-    /// }
-    /// # let _ = filter(false, true);
-    /// ```
-    pub fn flyout(mut self, content: impl Into<View<M>>) -> Self {
-        let closed = self.spec.flyout.take().and_then(|(_, closed)| closed);
-        self.spec.flyout = Some((content.into(), closed));
-        self
-    }
-
-    /// What the program is sent when the button's [flyout](Self::flyout) shuts.
-    pub fn on_flyout_closed(mut self, message: impl Into<M>) -> Self
-    where
-        M: Clone + 'static,
-    {
-        let message = message.into();
-        let closed: Sends<M> = Rc::new(move || message.clone());
-        self.spec.flyout = Some(match self.spec.flyout.take() {
-            Some((content, _)) => (content, Some(closed)),
-            None => (View::empty(), Some(closed)),
-        });
         self
     }
 
@@ -205,11 +158,11 @@ element! {
 /// }
 /// # let _ = name("Asha", false);
 /// ```
-pub fn text_field<M>(value: impl Into<Box<str>>) -> TextField<M> {
+pub fn text_field<M>(value: impl AsRef<str>) -> TextField<M> {
     TextField {
         attrs: Attrs::default(),
         spec: TextFieldSpec {
-            value: value.into(),
+            value: value.as_ref().into(),
             change: None,
             submit: None,
             label: None,
@@ -244,22 +197,22 @@ impl<M> TextField<M> {
     }
 
     /// What the field is for, shown above it and said by a screen reader as its name.
-    pub fn label(mut self, label: impl Into<Box<str>>) -> Self {
-        self.spec.label = Some(label.into());
+    pub fn label(mut self, label: impl AsRef<str>) -> Self {
+        self.spec.label = Some(label.as_ref().into());
         self
     }
 
     /// Words shown in the field while it is empty.
-    pub fn placeholder(mut self, words: impl Into<Box<str>>) -> Self {
-        self.spec.placeholder = Some(words.into());
+    pub fn placeholder(mut self, words: impl AsRef<str>) -> Self {
+        self.spec.placeholder = Some(words.as_ref().into());
         self
     }
 
     /// What is wrong with what the field holds, shown beneath it in Windows' colour for what is
     /// wrong, with a sign that says so without colour, and said by a screen reader when it
     /// appears and with the field. `None` where nothing is wrong.
-    pub fn error<W: Into<Box<str>>>(mut self, wrong: Option<W>) -> Self {
-        self.spec.error = wrong.map(Into::into);
+    pub fn error<W: AsRef<str>>(mut self, wrong: Option<W>) -> Self {
+        self.spec.error = wrong.map(|wrong| wrong.as_ref().into());
         self
     }
 
@@ -306,11 +259,11 @@ impl<M> TextField<M> {
     ) -> Self
     where
         T: Clone + 'static,
-        W: Into<Box<str>>,
+        W: AsRef<str>,
     {
         let (values, words): (Vec<T>, Vec<Box<str>>) = offers
             .into_iter()
-            .map(|(value, words)| (value, words.into()))
+            .map(|(value, words)| (value, words.as_ref().into()))
             .unzip();
         self.spec.offers = Some(words.into());
         self.spec.pick = Some(Rc::new(move |at: usize| {
@@ -370,7 +323,7 @@ impl<M> From<SecretField<M>> for View<M> {
 /// }
 /// # let _ = secret("");
 /// ```
-pub fn secret_field<M>(value: impl Into<Box<str>>) -> SecretField<M> {
+pub fn secret_field<M>(value: impl AsRef<str>) -> SecretField<M> {
     let mut field = text_field(value);
     field.spec.secret = true;
     SecretField(field)
@@ -392,17 +345,17 @@ impl<M> SecretField<M> {
     }
 
     /// What the field is for, shown above it and said by a screen reader as its name.
-    pub fn label(self, label: impl Into<Box<str>>) -> Self {
+    pub fn label(self, label: impl AsRef<str>) -> Self {
         Self(self.0.label(label))
     }
 
     /// Words shown in the field while it is empty.
-    pub fn placeholder(self, words: impl Into<Box<str>>) -> Self {
+    pub fn placeholder(self, words: impl AsRef<str>) -> Self {
         Self(self.0.placeholder(words))
     }
 
     /// What is wrong with what the field holds: see [`TextField::error`].
-    pub fn error<W: Into<Box<str>>>(self, wrong: Option<W>) -> Self {
+    pub fn error<W: AsRef<str>>(self, wrong: Option<W>) -> Self {
         Self(self.0.error(wrong))
     }
 }

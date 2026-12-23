@@ -220,6 +220,7 @@ impl Planner<'_> {
             target,
             content: None,
             placement: flyout.placement,
+            standing: flyout.standing,
             on_opened: None,
             on_closed: None,
         });
@@ -249,14 +250,25 @@ impl Planner<'_> {
         let flyout = RetainedFlyout {
             object,
             placement: desired.placement,
+            standing: desired.standing,
             on_opened: desired.on_opened.clone(),
             on_closed: desired.on_closed.clone(),
         };
-        if replaced || previous.as_ref() != Some(&flyout) {
+        // One that changed how it is opened is taken off as it was before it is put on anew.
+        if !replaced
+            && let Some(previous) = &previous
+            && previous.standing != desired.standing
+        {
+            self.detach_flyout(target, previous);
+        }
+        // A flyout that stands is set at every drawing that declares it, so that one the person
+        // put down, and the program still declares, is shown again.
+        if replaced || desired.standing || previous.as_ref() != Some(&flyout) {
             self.mutations.push(Mutation::SetFlyout {
                 target,
                 content: Some(object),
                 placement: desired.placement,
+                standing: desired.standing,
                 on_opened: desired.on_opened.clone(),
                 on_closed: desired.on_closed.clone(),
             });

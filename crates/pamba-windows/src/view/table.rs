@@ -28,9 +28,9 @@ pub struct Column<M> {
 impl<M> Column<M> {
     /// A column headed `head`, which takes an equal share of the room the others leave until
     /// [`width`](Column::width) or [`fill`](Column::fill) says otherwise.
-    pub fn new(head: impl Into<Box<str>>) -> Self {
+    pub fn new(head: impl AsRef<str>) -> Self {
         Self {
-            head: head.into(),
+            head: head.as_ref().into(),
             name: None,
             track: Track::Fill(1.0),
             figures: false,
@@ -77,8 +77,8 @@ impl<M> Column<M> {
 
     /// What a screen reader calls the head, where that is more than its words: "Owed, greatest
     /// first".
-    pub fn name(mut self, name: impl Into<Box<str>>) -> Self {
-        self.name = Some(name.into());
+    pub fn name(mut self, name: impl AsRef<str>) -> Self {
+        self.name = Some(name.as_ref().into());
         self
     }
 }
@@ -140,7 +140,7 @@ element! {
 ///         all.len(),
 ///         move |at| {
 ///             let client = &shown[at];
-///             vec![text(client.name.as_str()).into(), text(client.owed.to_string()).into()]
+///             vec![text(&client.name).into(), text(client.owed.to_string()).into()]
 ///         },
 ///     )
 ///     .selected(chosen)

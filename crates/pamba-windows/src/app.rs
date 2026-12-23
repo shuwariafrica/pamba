@@ -14,6 +14,13 @@ use crate::window::Window;
 pub enum Fault {
     /// The program was built for a system that is not Windows, where this crate draws nothing.
     NotWindows,
+    /// The identifier given to [`App::identity`] is not one Windows takes: it is 1 to 100
+    /// letters of the Latin alphabet, digits, dots and hyphens, begins with a letter and
+    /// ends with a letter or a digit.
+    Identity {
+        /// The identifier given.
+        id: String,
+    },
     /// Windows could not open the window, or ended it: its own code and words for why. The
     /// commonest is that the Windows App Runtime is neither beside the program nor installed.
     Windows {
@@ -30,6 +37,11 @@ impl fmt::Display for Fault {
             Self::NotWindows => {
                 formatter.write_str("this program's window is drawn on Windows alone")
             }
+            Self::Identity { id } => write!(
+                formatter,
+                "{id:?} is no identifier for a program: letters, digits, dots and hyphens, \
+                 a letter first and no dot or hyphen last"
+            ),
             Self::Windows { code, message } => write!(formatter, "{message} (0x{code:08X})"),
         }
     }
@@ -47,6 +59,28 @@ pub struct App<P: Program, W = ByWindow> {
     begin: Vec<P::Effect>,
     view: Draws<P>,
     log: Option<Log>,
+    identity: Option<Identity>,
+}
+
+/// A program as Windows knows it: its identifier and the name people call it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Identity {
+    pub(crate) id: Box<str>,
+    pub(crate) name: Box<str>,
+}
+
+impl Identity {
+    /// Whether `id` is an identifier Windows takes for a program, and that can also begin
+    /// the links its notifications and tasks start it by.
+    pub(crate) fn takes(id: &str) -> bool {
+        let letters = id.as_bytes();
+        (1..=100).contains(&letters.len())
+            && letters.first().is_some_and(u8::is_ascii_alphabetic)
+            && letters.last().is_some_and(u8::is_ascii_alphanumeric)
+            && letters
+                .iter()
+                .all(|letter| letter.is_ascii_alphanumeric() || matches!(letter, b'.' | b'-'))
+    }
 }
 
 /// What draws a program's window.
@@ -164,6 +198,7 @@ pub fn app<P: Program>(program: P, view: impl Fn(&P) -> Window<P::Message> + 'st
         begin: Vec::new(),
         view: Box::new(view),
         log: None,
+        identity: None,
     }
 }
 
@@ -189,7 +224,48 @@ impl<P: Program, W> App<P, W> {
             begin: self.begin,
             view: self.view,
             log: self.log,
+            identity: self.identity,
         }
+    }
+
+    /// Makes the program known to Windows as one thing: by `id`, an identifier of its own
+    /// that no other program uses, written as a domain its maker holds turned about, such as
+    /// `africa.example.till`, and by `name`, what people call it.
+    ///
+    /// With an identity:
+    ///
+    /// - **It runs once.** Started again while it runs, the later start hands the words it
+    ///   was given to the one that runs, which comes to the front, and ends: see
+    ///   [`Window::on_launch`].
+    /// - **A [`Notification`](crate::Notification) is headed by its name**, has buttons, and
+    ///   starts the program again where she presses it after the program has ended.
+    /// - **Its windows, its pin on the taskbar and its entry in Start are one button**, with
+    ///   the [tasks](Window::tasks) the window gives in its list.
+    ///
+    /// Nothing has to be installed for it: what Windows needs is written under her own
+    /// account as the program starts. An identifier Windows does not take is told by
+    /// [`run`](Self::run) as [`Fault::Identity`].
+    ///
+    /// ```no_run
+    /// # use pamba_windows::{Fault, Program, Window, app};
+    /// # struct Till;
+    /// # impl Program for Till {
+    /// #     type Message = ();
+    /// #     type Effect = !;
+    /// #     type Subscription = !;
+    /// #     fn update(&mut self, (): ()) -> Vec<!> { Vec::new() }
+    /// # }
+    /// # fn view(_: &Till) -> Window<()> { Window::new("Till", "") }
+    /// fn main() -> Result<(), Fault> {
+    ///     app(Till, view).identity("africa.example.till", "Till").run()
+    /// }
+    /// ```
+    pub fn identity(mut self, id: impl AsRef<str>, name: impl AsRef<str>) -> Self {
+        self.identity = Some(Identity {
+            id: id.as_ref().into(),
+            name: name.as_ref().into(),
+        });
+        self
     }
 
     /// The effects the program's making asked for, performed as it starts.
@@ -240,6 +316,13 @@ where
     /// [`Fault`] where the window could not be opened or Windows ended it, and on any system that
     /// is not Windows.
     pub fn run(self) -> Result<(), Fault> {
+        if let Some(identity) = &self.identity
+            && !Identity::takes(&identity.id)
+        {
+            return Err(Fault::Identity {
+                id: identity.id.to_string(),
+            });
+        }
         #[cfg(windows)]
         {
             crate::windows::run::run(
@@ -248,6 +331,7 @@ where
                 self.performer,
                 self.view,
                 self.log,
+                self.identity.as_ref(),
             )
         }
         #[cfg(not(windows))]
@@ -258,6 +342,7 @@ where
                 begin: _,
                 view: _,
                 log: _,
+                identity: _,
             } = self;
             Err(Fault::NotWindows)
         }

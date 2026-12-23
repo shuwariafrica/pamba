@@ -289,17 +289,13 @@ element! {
 /// }
 /// # let _ = away(2);
 /// ```
-pub fn notice<M>(
-    severity: Severity,
-    title: impl Into<Box<str>>,
-    words: impl Into<Box<str>>,
-) -> Notice<M> {
+pub fn notice<M>(severity: Severity, title: impl AsRef<str>, words: impl AsRef<str>) -> Notice<M> {
     Notice {
         attrs: Attrs::default(),
         spec: NoticeSpec {
             severity,
-            title: title.into(),
-            words: words.into(),
+            title: title.as_ref().into(),
+            words: words.as_ref().into(),
             close: None,
         },
     }
@@ -395,12 +391,12 @@ impl<M> From<Picture<M>> for View<M> {
 /// unsafe code, in a child of the program that can reach nothing and is ended where it takes
 /// too long or too much, so a picture made to do harm does none to the program. One that cannot
 /// be read is drawn as its words.
-pub fn picture<M>(bytes: std::sync::Arc<[u8]>, words: impl Into<Box<str>>) -> Picture<M> {
+pub fn picture<M>(bytes: std::sync::Arc<[u8]>, words: impl AsRef<str>) -> Picture<M> {
     Picture {
         attrs: Attrs::default(),
         spec: PictureSpec {
             bytes,
-            words: words.into(),
+            words: words.as_ref().into(),
         },
     }
 }

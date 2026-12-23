@@ -178,7 +178,7 @@ fn view(day: &Day) -> Window<Message> {
             button(surface(
                 VISIT,
                 column((
-                    text(visit.who.as_str()).strong().one_line(),
+                    text(&visit.who).strong().one_line(),
                     text(visit.what).caption().secondary().one_line(),
                 ))
                 .spacing(0.0),
@@ -241,7 +241,7 @@ fn view(day: &Day) -> Window<Message> {
             row((
                 text("Tuesday").style(TextStyle::Subtitle),
                 spacer(),
-                text(day.said.as_str()).secondary(),
+                text(&day.said).secondary(),
             ))
             .padding((16.0, 8.0)),
             field,
