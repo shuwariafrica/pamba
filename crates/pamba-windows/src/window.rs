@@ -80,7 +80,10 @@ pub struct Window<M> {
     pub(crate) dialog: Option<Dialog<M>>,
     pub(crate) close: Option<Sends<M>>,
     pub(crate) tray: Option<Tray<M>>,
-    pub(crate) notice: Option<Sends<M>>,
+    pub(crate) notification: Option<SendsOf<String, M>>,
+    pub(crate) tasks: Vec<(Box<str>, Box<str>)>,
+    pub(crate) task: Option<SendsOf<String, M>>,
+    pub(crate) launch: Option<SendsOf<Vec<String>, M>>,
 }
 
 /// The program's icon beside the clock, which stands there while a window's drawing gives it:
@@ -271,7 +274,10 @@ impl<M> Window<M> {
             dialog: None,
             close: None,
             tray: None,
-            notice: None,
+            notification: None,
+            tasks: Vec::new(),
+            task: None,
+            launch: None,
         }
     }
 
@@ -419,15 +425,61 @@ impl<M> Window<M> {
         self
     }
 
-    /// What the program is sent when she presses a notice it had Windows show with
-    /// [`notify`](crate::notify): most often what shows the window and what the notice was
-    /// about.
-    pub fn on_notice(mut self, message: impl Into<M>) -> Self
-    where
-        M: Clone + 'static,
-    {
-        let message = message.into();
-        self.notice = Some(Rc::new(move || message.clone()));
+    /// What the program is sent when she presses a notification it had Windows show, or one
+    /// of its buttons: what `message` makes of the words that the notification or the button
+    /// [carries](crate::Notification::carries). Most often it shows the window and what the
+    /// notification was about. With none, a press shows the window.
+    ///
+    /// Where the program has an [identity](crate::App::identity), a press made after the
+    /// program has ended starts it again, and this is sent as its window opens.
+    pub fn on_notification(mut self, message: impl Fn(&str) -> M + 'static) -> Self {
+        self.notification = Some(Rc::new(move |carried: String| message(&carried)));
+        self
+    }
+
+    /// What she can start from the program's button on the taskbar and its entry in Start,
+    /// in the list a right press opens there, whether or not the program runs: each as the
+    /// words it carries and the words she reads, with what `message` makes of the words a task
+    /// she took carries. A task taken while the program has ended starts it, and the message
+    /// is sent as its window opens.
+    ///
+    /// It needs the program's [identity](crate::App::identity): without one no list is shown.
+    /// The list stays as the latest drawing gave it after the program ends.
+    ///
+    /// ```
+    /// use pamba_windows::Window;
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Task(String),
+    /// }
+    ///
+    /// let window: Window<Message> = Window::new("Till", "").tasks(
+    ///     [("new-bill", "New bill"), ("day", "Close the day")],
+    ///     |carried| Message::Task(carried.to_owned()),
+    /// );
+    /// # drop(window);
+    /// ```
+    pub fn tasks<C: AsRef<str>, W: AsRef<str>>(
+        mut self,
+        tasks: impl IntoIterator<Item = (C, W)>,
+        message: impl Fn(&str) -> M + 'static,
+    ) -> Self {
+        self.tasks = tasks
+            .into_iter()
+            .map(|(carried, words)| (carried.as_ref().into(), words.as_ref().into()))
+            .collect();
+        self.task = Some(Rc::new(move |carried: String| message(&carried)));
+        self
+    }
+
+    /// What the program is sent when it is started again while it runs, as by its entry in
+    /// Start or by a file of its kind opened: what `message` makes of the words that start
+    /// was given, without the program's own path. A program with an
+    /// [identity](crate::App::identity) runs once: the later start hands its words to the one
+    /// that runs and ends. With none said here, a later start shows the window.
+    pub fn on_launch(mut self, message: impl Fn(&[String]) -> M + 'static) -> Self {
+        self.launch = Some(Rc::new(move |given: Vec<String>| message(&given)));
         self
     }
 

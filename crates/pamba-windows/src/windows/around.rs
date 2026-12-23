@@ -64,8 +64,14 @@ pub(crate) struct Tray {
 pub(crate) struct Declared {
     /// What is done when she asks the window to close, where the program takes that.
     pub(crate) close: Option<Rc<dyn Fn()>>,
-    /// What is done when she presses a notice.
-    pub(crate) notice: Option<Rc<dyn Fn()>>,
+    /// What is done when she presses a notification, with the words it carried.
+    pub(crate) notification: Option<Rc<dyn Fn(String)>>,
+    /// What is done when she takes a task at the taskbar, with the words it carries.
+    pub(crate) task: Option<Rc<dyn Fn(String)>>,
+    /// The tasks at the taskbar: what each carries, and its words.
+    pub(crate) tasks: Vec<(String, String)>,
+    /// What is done when the program is started again, with the words of that start.
+    pub(crate) launch: Option<Rc<dyn Fn(Vec<String>)>>,
     pub(crate) tray: Option<Tray>,
 }
 
@@ -78,6 +84,11 @@ struct State {
     ending: bool,
     /// The message Explorer sends every window when its taskbar is made again.
     taskbar_made: u32,
+    /// What the notification last shown by the icon carries: the icon tells of a press and
+    /// not of which.
+    carried: String,
+    /// The tasks last written to the taskbar.
+    tasks: Vec<(String, String)>,
 }
 
 thread_local! {
@@ -181,9 +192,17 @@ pub(crate) fn declare(declared: Declared) {
                 shown: None,
                 ending: false,
                 taskbar_made,
+                carried: String::new(),
+                tasks: Vec::new(),
             }
         });
         state.declared = declared;
+        // From its first drawing the window is told of each start that arrives for it.
+        crate::windows::known::stands(state.window as isize);
+        if state.tasks != state.declared.tasks {
+            state.tasks.clone_from(&state.declared.tasks);
+            crate::windows::known::tasks(&state.tasks);
+        }
         match state
             .declared
             .tray
@@ -234,9 +253,39 @@ pub(crate) fn quit() {
     }
 }
 
-/// Has Windows show a notice by the program's icon beside the clock. Where the drawing gives no
-/// icon, one is put there for the notice and stays while the window does.
-pub(crate) fn notify(title: &str, words: &str) {
+/// What Windows refused of a notification, told to the window's log.
+fn refused(what: &'static str, done: windows_core::Result<()>) {
+    if let Err(error) = done {
+        crate::windows::told::now(crate::windows::Told::Unwritten(
+            crate::windows::told::Unwritten {
+                what,
+                code: error.code().0,
+                message: error.message(),
+            },
+        ));
+    }
+}
+
+/// Takes back the notifications shown under `tag`, where the program has an identity.
+pub(crate) fn withdraw(tag: &str) {
+    refused(
+        "a notification taken back",
+        crate::windows::known::withdraw(tag),
+    );
+}
+
+/// Has Windows show a notification: under the program's identity where it has one, and else by
+/// its icon beside the clock, with no buttons. Where the drawing gives no icon, one is put
+/// there for the notification and stays while the window does.
+pub(crate) fn notify(notification: &crate::Notification) {
+    if crate::windows::known::known() {
+        refused(
+            "a notification",
+            crate::windows::known::notify(notification),
+        );
+        return;
+    }
+    let (title, words) = (notification.title(), notification.words());
     STATE.with_borrow_mut(|state| {
         let Some(state) = state else {
             return;
@@ -244,6 +293,7 @@ pub(crate) fn notify(title: &str, words: &str) {
         if state.shown.is_none() {
             show_icon(state, title);
         }
+        state.carried.clone_from(&notification.carried);
         let mut icon = data(state.window);
         icon.uFlags = NIF_INFO as u32;
         written(words, &mut icon.szInfo);
@@ -326,19 +376,54 @@ fn menu(window: HWND) {
 /// What the icon told the window of.
 fn told(window: HWND, of: usize) {
     let does = STATE.with_borrow(|state| {
-        let declared = &state.as_ref()?.declared;
+        let state = state.as_ref()?;
+        let declared = &state.declared;
         match of {
             PRESSED | PRESSED_BY_KEY => declared.tray.as_ref().and_then(|tray| tray.press.clone()),
-            NOTICE_PRESSED => declared.notice.clone(),
+            NOTICE_PRESSED => {
+                let (pressed, carried) = (declared.notification.clone()?, state.carried.clone());
+                let does: Rc<dyn Fn()> = Rc::new(move || pressed(carried.clone()));
+                Some(does)
+            }
             _ => None,
         }
     });
     match (of, does) {
         (MENU_ASKED, _) => menu(window),
         (_, Some(does)) => does(),
-        // An icon with nothing said of its press shows the window.
-        (PRESSED | PRESSED_BY_KEY, None) => show(),
+        // An icon or a notification with nothing said of its press shows the window.
+        (PRESSED | PRESSED_BY_KEY | NOTICE_PRESSED, None) => show(),
         _ => {}
+    }
+}
+
+/// Each start of the program that has arrived is told as the latest drawing says: a press on
+/// a notification, a task taken, a later start. One nothing is said of shows the window.
+fn arrivals() {
+    use crate::logic::known::Start;
+    for start in crate::windows::known::taken() {
+        let does: Option<Box<dyn FnOnce()>> = STATE.with_borrow(|state| {
+            let declared = &state.as_ref()?.declared;
+            let does: Box<dyn FnOnce()> = match start {
+                Start::Notification(carried) => {
+                    let told = declared.notification.clone()?;
+                    Box::new(move || told(carried))
+                }
+                Start::Task(carried) => {
+                    let told = declared.task.clone()?;
+                    Box::new(move || told(carried))
+                }
+                Start::Launch(given) => {
+                    let told = declared.launch.clone()?;
+                    Box::new(move || told(given))
+                }
+            };
+            Some(does)
+        });
+        match does {
+            Some(does) => does(),
+            None => show(),
+        }
     }
 }
 
@@ -368,6 +453,10 @@ unsafe extern "system" fn heard(
         told(window, lparam.cast_unsigned() & 0xFFFF);
         return 0;
     }
+    if message == crate::windows::known::ARRIVED {
+        arrivals();
+        return 0;
+    }
     // Explorer started again: the icon is put back.
     let again = STATE.with_borrow_mut(|state| {
         let state = state.as_mut()?;
@@ -387,6 +476,7 @@ unsafe extern "system" fn heard(
 /// The window has gone: its icon is taken away and its subclass removed.
 pub(crate) fn gone() {
     let gone = STATE.with_borrow_mut(Option::take);
+    crate::windows::known::gone();
     if let Some(mut gone) = gone {
         take_icon(&mut gone);
         // SAFETY: the subclass was set on this window by this module.

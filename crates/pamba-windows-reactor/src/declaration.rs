@@ -700,6 +700,7 @@ impl Tooltip {
 pub struct Flyout {
     content: Box<View>,
     placement: FlyoutPlacement,
+    standing: bool,
     on_opened: Option<Callback<()>>,
     on_closed: Option<Callback<()>>,
 }
@@ -713,9 +714,21 @@ impl Flyout {
         Self {
             content: Box::new(content.into()),
             placement: FlyoutPlacement::Top,
+            standing: false,
             on_opened: None,
             on_closed: None,
         }
+    }
+
+    /// The flyout stands open for as long as it is declared, at whatever element it is attached
+    /// to, a button or not: the program's state opens it by declaring it and shuts it by no
+    /// longer doing so. A press on the element does not open or shut it. Where the person puts
+    /// it down herself, by Escape or a press outside it, `on_closed` is called, and a later
+    /// drawing that still declares it shows it again. It is not told that it closed when the
+    /// program stops declaring it.
+    pub fn standing(mut self) -> Self {
+        self.standing = true;
+        self
     }
 
     pub fn placement(mut self, placement: FlyoutPlacement) -> Self {
@@ -1795,6 +1808,7 @@ impl DeclaredTooltip {
 pub(crate) struct DeclaredFlyout {
     pub content: Box<DeclaredNode>,
     pub placement: FlyoutPlacement,
+    pub standing: bool,
     pub on_opened: Option<Callback<()>>,
     pub on_closed: Option<Callback<()>>,
 }
@@ -2367,6 +2381,7 @@ pub trait FlyoutExt: Into<View> + Sized {
         let flyout = DeclaredFlyout {
             content: Box::new(flyout.content.0),
             placement: flyout.placement,
+            standing: flyout.standing,
             on_opened: flyout.on_opened,
             on_closed: flyout.on_closed,
         };

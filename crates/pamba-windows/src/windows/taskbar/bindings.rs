@@ -279,6 +279,14 @@ pub unsafe fn SetBkMode(hdc: HDC, mode: i32) -> i32 {
     unsafe { SetBkMode(hdc, mode) }
 }
 #[inline]
+pub unsafe fn SetCurrentProcessExplicitAppUserModelID<P0>(appid: P0) -> windows_core::HRESULT
+where
+    P0: windows_core::Param<windows_core::PCWSTR>,
+{
+    windows_core::link!("shell32.dll" "system" fn SetCurrentProcessExplicitAppUserModelID(appid : windows_core::PCWSTR) -> windows_core::HRESULT);
+    unsafe { SetCurrentProcessExplicitAppUserModelID(appid.param().abi()) }
+}
+#[inline]
 pub unsafe fn SetForegroundWindow(hwnd: HWND) -> windows_core::BOOL {
     windows_core::link!("user32.dll" "system" fn SetForegroundWindow(hwnd : HWND) -> windows_core::BOOL);
     unsafe { SetForegroundWindow(hwnd) }

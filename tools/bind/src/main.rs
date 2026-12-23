@@ -13,6 +13,7 @@
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- storage <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- text <path of windows-default 0.101.0>/Windows.winmd
+//! cargo run -p bind -- known <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- taskbar <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
@@ -43,6 +44,8 @@
 //!   takes as its own, at the version `Cargo.lock` names; the set moves with it.
 //! - `text`: Windows' own setting of how large its text is, for a program that reckons a width or a height by its
 //!   letters to reckon it at the size she reads them in. Its metadata is the `printers` set's, and it moves with it.
+//! - `known`: Windows' notifications, for one shown under a program's own identity and taken back. Its metadata
+//!   is the `printers` set's, and it moves with it.
 //! - `storage`: Windows' storage, for the reactor's drop to read a dropped file that has no path
 //!   of its own. Its metadata is the `printers` set's, and it moves with it; it is
 //!   written into `crates/pamba-windows-reactor/src`.
@@ -193,6 +196,18 @@ const SETS: &[Set] = &[
         )],
         filter: "text.txt",
         output: "crates/pamba-windows/src/windows/text/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "known",
+        // `Windows.winmd` of `windows-default` 0.101.0, as for `printers`.
+        metadata: &[(
+            "Windows.winmd",
+            "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
+        )],
+        filter: "known.txt",
+        output: "crates/pamba-windows/src/windows/known/bindings.rs",
         implement: &[],
         compose: &[],
     },

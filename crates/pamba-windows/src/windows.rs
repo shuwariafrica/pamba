@@ -35,6 +35,7 @@ mod hold;
 pub(crate) mod host;
 mod keep;
 mod keys;
+pub(crate) mod known;
 mod landmark;
 mod lines;
 mod list;

@@ -103,18 +103,34 @@ fn lowered<M: 'static>(
     if let Some((count, words)) = window.waiting {
         made = made.needs(crate::windows::Needs::count(count, String::from(words)));
     }
-    stands_around(window.close, window.tray, window.notice, &lowering);
+    stands_around(
+        Around {
+            close: window.close,
+            tray: window.tray,
+            notification: window.notification,
+            tasks: window.tasks,
+            task: window.task,
+            launch: window.launch,
+        },
+        &lowering,
+    );
     made
 }
 
-/// Says what stands around the window, as this drawing has it: what her closing it comes to,
-/// the icon beside the clock, and what her press of a notice comes to.
-fn stands_around<M: 'static>(
+/// What a window's drawing says of what stands around it.
+struct Around<M> {
     close: Option<crate::view::Sends<M>>,
     tray: Option<crate::window::Tray<M>>,
-    notice: Option<crate::view::Sends<M>>,
-    lowering: &Lowering<M>,
-) {
+    notification: Option<crate::view::SendsOf<String, M>>,
+    tasks: Vec<(Box<str>, Box<str>)>,
+    task: Option<crate::view::SendsOf<String, M>>,
+    launch: Option<crate::view::SendsOf<Vec<String>, M>>,
+}
+
+/// Says what stands around the window, as this drawing has it: what her closing it comes to,
+/// the icon beside the clock, the tasks at its taskbar button, and what her press of a
+/// notification, her taking of a task and a later start of the program come to.
+fn stands_around<M: 'static>(around: Around<M>, lowering: &Lowering<M>) {
     use crate::view::menu::MenuLine;
     use crate::windows::around::{Declared, Line, Tray};
     fn lines<M>(
@@ -140,14 +156,36 @@ fn stands_around<M: 'static>(
             }
         }
     }
+    let Around {
+        close,
+        tray,
+        notification,
+        tasks,
+        task,
+        launch,
+    } = around;
     let pressed = lowering.presses();
     let does = move |sends: crate::view::Sends<M>| -> Rc<dyn Fn()> {
         let pressed = Rc::clone(&pressed);
         Rc::new(move || pressed(sends()))
     };
+    // What comes with words of its own is told with them.
+    let said = |sends: crate::view::SendsOf<String, M>| -> Rc<dyn Fn(String)> {
+        let pressed = lowering.presses();
+        Rc::new(move |carried| pressed(sends(carried)))
+    };
     crate::windows::around::declare(Declared {
         close: close.map(&does),
-        notice: notice.map(&does),
+        notification: notification.map(&said),
+        task: task.map(&said),
+        tasks: tasks
+            .into_iter()
+            .map(|(carried, words)| (String::from(carried), String::from(words)))
+            .collect(),
+        launch: launch.map(|sends| -> Rc<dyn Fn(Vec<String>)> {
+            let pressed = lowering.presses();
+            Rc::new(move |given| pressed(sends(given)))
+        }),
         tray: tray.map(|tray| {
             let mut menu = Vec::new();
             lines(tray.menu.lines, "", &does, &mut menu);
@@ -335,6 +373,7 @@ pub(crate) fn run<P, W, V>(
     performer: W,
     view: V,
     log: Option<crate::app::Log>,
+    identity: Option<&crate::app::Identity>,
 ) -> Result<(), Fault>
 where
     P: Program + 'static,
@@ -342,6 +381,16 @@ where
     W: Performer<P> + 'static,
     V: Fn(&P) -> Window<P::Message> + 'static,
 {
+    // A program Windows knows by an identity runs once: a later start hands its words to the
+    // one that runs, and ends here.
+    if let Some(identity) = identity.as_ref()
+        && matches!(
+            crate::windows::known::begin(identity),
+            crate::windows::known::Begun::Handed
+        )
+    {
+        return Ok(());
+    }
     let view = Rc::new(view);
     let timed = crate::windows::times::asked();
     // One callback for the window's life: each thing it finds, in the vocabulary's words.
