@@ -136,6 +136,7 @@ pub(crate) fn brush(paint: &Paint) -> Brush {
             ThemeColor::TextDisabled => fill(FillColor::TextDisabled),
             // Windows' own brush for it is the window's ground under a contrast theme.
             ThemeColor::Accent => APPEARANCE.get().accent().fill,
+            ThemeColor::OnAccent => APPEARANCE.get().accent().words,
             ThemeColor::AccentText => ThemeBrush::AccentText.into(),
             ThemeColor::Ground => ThemeBrush::SolidBackground.into(),
             ThemeColor::GroundSecondary => fill(FillColor::SolidBackgroundSecondary),
@@ -2100,7 +2101,7 @@ mod tests {
 
     /// A chart's bar and a ring are drawn with it, and stand on the window's ground.
     #[test]
-    fn what_is_drawn_in_the_accent_stands_out_from_the_ground_under_a_contrast_theme() {
+    fn the_accent_and_what_stands_on_it_are_a_contrast_themes_own_pair() {
         let of = |lightness| Color::rgb(lightness, lightness, lightness);
         let pair = |ground, words| Pair {
             ground: of(ground),
@@ -2117,9 +2118,11 @@ mod tests {
             highlight: pair(180, 20),
         };
         appears(Appearance::Contrast(theme));
-        let drawn = brush(&Paint::Theme(ThemeColor::Accent));
+        let [drawn, on_it] =
+            [ThemeColor::Accent, ThemeColor::OnAccent].map(|colour| brush(&Paint::Theme(colour)));
         appears(Appearance::Light);
         assert_eq!(drawn, Brush::Solid(theme.highlight.ground));
+        assert_eq!(on_it, Brush::Solid(theme.highlight.words));
     }
 
     /// The engine ends the program where two children of one parent hold one key.
