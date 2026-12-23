@@ -143,7 +143,7 @@ fn view(floor: &Floor) -> Window<Message> {
             row((
                 text("The floor").style(TextStyle::Subtitle),
                 spacer(),
-                text(floor.said.as_str()).secondary(),
+                text(&floor.said).secondary(),
                 button("Reset the view").on_press(Message::Reset),
             ))
             .padding((16.0, 12.0)),

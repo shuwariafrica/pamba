@@ -184,7 +184,7 @@ fn shown(desk: &Desk) -> View<Message> {
         return text("Nobody yet").secondary().centered().into();
     };
     column((
-        text(client.name.as_str()).style(TextStyle::Title),
+        text(&client.name).style(TextStyle::Title),
         // As many tags on a row as it holds, and the rest on the next.
         row(each(client.tags.iter().map(|tag| text(*tag).caption())))
             .wrap()
@@ -235,7 +235,7 @@ fn view(desk: &Desk) -> Window<Message> {
     )
     .size(860.0, 560.0)
     .title_bar(
-        text_field(desk.find.as_str())
+        text_field(&desk.find)
             .placeholder("Find somebody (Ctrl+K)")
             .name("Find")
             .on_change(Message::Sought)

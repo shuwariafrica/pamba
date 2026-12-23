@@ -58,7 +58,7 @@ fn view(counter: &Counter) -> Window<Message> {
                     .caption()
                     .secondary(),
             )),
-            text_field(counter.name.as_str())
+            text_field(&counter.name)
                 .label("Your name")
                 .placeholder("Type it here")
                 .on_change(Message::Name)

@@ -269,10 +269,10 @@ fn view(clients: &Clients) -> Window<Message> {
             row((
                 text("Clients").style(TextStyle::Subtitle),
                 spacer(),
-                text(clients.said.as_str()).secondary(),
+                text(&clients.said).secondary(),
             )),
             row((
-                text_field(clients.find.as_str())
+                text_field(&clients.find)
                     .placeholder("Find by name")
                     .name("Find")
                     .on_change(Message::Find)
@@ -288,7 +288,7 @@ fn view(clients: &Clients) -> Window<Message> {
     // A box in the title bar that goes straight to somebody: it offers as she types, and she
     // takes an offer by a press, or by the arrows and Enter.
     .title_bar(
-        text_field(clients.go.as_str())
+        text_field(&clients.go)
             .placeholder("Go to somebody")
             .name("Go to")
             .on_change(Message::Sought)

@@ -64,13 +64,13 @@ impl<M> Menu<M> {
 
     /// An act, by the `words` she reads, and what the program is sent when she takes it.
     #[must_use]
-    pub fn item(mut self, words: impl Into<Box<str>>, message: impl Into<M>) -> Self
+    pub fn item(mut self, words: impl AsRef<str>, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,
     {
         let message = message.into();
         self.lines.push(MenuLine::Item {
-            words: words.into(),
+            words: words.as_ref().into(),
             press: Some(Rc::new(move || message.clone())),
         });
         self
@@ -79,12 +79,7 @@ impl<M> Menu<M> {
     /// An act that is offered only while `offered`: while it is not, it stands in its place and
     /// cannot be taken, so the menu keeps its shape and she sees that the act exists.
     #[must_use]
-    pub fn item_if(
-        mut self,
-        offered: bool,
-        words: impl Into<Box<str>>,
-        message: impl Into<M>,
-    ) -> Self
+    pub fn item_if(mut self, offered: bool, words: impl AsRef<str>, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,
     {
@@ -92,7 +87,7 @@ impl<M> Menu<M> {
             return self.item(words, message);
         }
         self.lines.push(MenuLine::Item {
-            words: words.into(),
+            words: words.as_ref().into(),
             press: None,
         });
         self
@@ -107,9 +102,9 @@ impl<M> Menu<M> {
 
     /// Acts that open beside a line of this menu, by the `words` of that line.
     #[must_use]
-    pub fn submenu(mut self, words: impl Into<Box<str>>, menu: Self) -> Self {
+    pub fn submenu(mut self, words: impl AsRef<str>, menu: Self) -> Self {
         self.lines.push(MenuLine::Submenu {
-            words: words.into(),
+            words: words.as_ref().into(),
             lines: menu.lines,
         });
         self
