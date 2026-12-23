@@ -1,0 +1,8 @@
+# A form sent with nothing in it takes her to the first thing that is wrong, and is sent once that is put right.
+program form
+keyboard Who is it for?
+on Book
+keyboard Who is it for?
+keys Asha{TAB}{SPACE}
+on Book
+sees Booked

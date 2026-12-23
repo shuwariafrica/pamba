@@ -1,11 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/counter", "examples/day", "examples/drawn", "examples/floor", "examples/form", "examples/rows", "examples/till", "tools/accessibility", "tools/bind"]
+members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/counter", "examples/day", "examples/drawn", "examples/floor", "examples/form", "examples/rows", "examples/till", "tools/accessibility", "tools/bind", "tools/codes"]
 # The examples of the vocabulary before the crate's own, kept beside the tree until each is written again.
 exclude = ["examples/old"]
 
 [workspace.package]
-version = "0.5.0-alpha.15"
+version = "0.5.0-alpha.16"
 edition = "2024"
 # The release rust-toolchain.toml names, raised with it; or a lower one the crates build on, which
 # the checks build them on and a raise leaves as it is.
@@ -18,11 +18,11 @@ keywords = ["gui", "loop", "effects", "elm", "native"]
 categories = ["gui"]
 
 [workspace.dependencies]
-pamba = { path = "crates/pamba", version = "0.5.0-alpha.15" }
-pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.15" }
-pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.15" }
-pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.15" }
-windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.15" }
+pamba = { path = "crates/pamba", version = "0.5.0-alpha.16" }
+pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.16" }
+pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.16" }
+pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.16" }
+windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.16" }
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
 # and names that release's runtime crates, which the reactor takes already: the six move together.
 windows-bindgen = "0.101.0"
