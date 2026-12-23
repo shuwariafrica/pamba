@@ -38,6 +38,7 @@ use std::rc::Rc;
 
 pub(crate) mod control;
 pub(crate) mod input;
+mod keys;
 pub(crate) mod layout;
 pub(crate) mod list;
 pub(crate) mod menu;
@@ -55,6 +56,7 @@ pub use control::{
     Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
 };
 pub use input::{Choice, Slider, Toggle, checkbox, choice, picker, slider, switch};
+pub use keys::{Key as KeyboardKey, Shortcut};
 pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
@@ -67,8 +69,8 @@ pub use plan::{Plan, PlanView, plan};
 pub use scene::{Camera, Scene, Stance, scene};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
-    Divider, Expander, Icon, Notice, Progress, Severity, Sign, divider, expander, icon, notice,
-    progress,
+    Divider, Expander, Icon, Notice, Picture, Progress, Severity, Sign, divider, expander, icon,
+    notice, picture, progress,
 };
 pub use surface::{Surface, SurfaceView, card, surface};
 pub use text::{Text, TextStyle, Weight, text};
@@ -92,6 +94,7 @@ pub(crate) enum Kind<M> {
     Progress(show::ProgressSpec),
     Icon(Box<show::IconSpec>),
     Divider,
+    Picture(Box<show::PictureSpec>),
     Notice(Box<show::NoticeSpec<M>>),
     Expander(Box<show::ExpanderSpec<M>>),
     Line(Box<layout::LineSpec<M>>),
@@ -184,6 +187,7 @@ impl<M> Debug for View<M> {
             Kind::Progress(_) => "Progress",
             Kind::Icon(_) => "Icon",
             Kind::Divider => "Divider",
+            Kind::Picture(_) => "Picture",
             Kind::Notice(_) => "Notice",
             Kind::Expander(_) => "Expander",
             Kind::Line(_) => "Line",
