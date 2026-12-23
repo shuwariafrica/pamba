@@ -6,9 +6,10 @@ use std::rc::Rc;
 
 use pamba::table::{Columns, Direction, Kind, Measure, Order, Width, Wording, ordered};
 use windows_reactor::{
-    Border, Button, Callback, Component, ComponentContext, Grid, GridLength, HorizontalAlignment,
-    InputModifiers, ItemInvokedInfo, Key, KeyEventInfo, ListView, Menu, MenuExt as _, MenuItem,
-    RoutedCallback, TextBlock, Thickness, View, ViewContext, VirtualKey, VirtualSource,
+    Border, Button, ButtonStyle, Callback, Component, ComponentContext, FontWeight, Grid,
+    GridLength, HorizontalAlignment, InputModifiers, ItemInvokedInfo, Key, KeyEventInfo, ListView,
+    Menu, MenuExt as _, MenuItem, RoutedCallback, TextBlock, TextTrimming, Thickness, View,
+    ViewContext, VirtualKey, VirtualSource,
 };
 
 use crate::clipboard::{Copied, Kept};
@@ -26,6 +27,14 @@ const STEP: f64 = 16.0;
 /// (`DefaultListViewItemStyle`'s `Padding`, 16 on the left and 12 on the right). The head row
 /// stands inset the same, so each head stands over its column's cells.
 const ROW_INSET: Thickness = Thickness::new(16.0, 0.0, 12.0, 0.0);
+
+/// The room between two columns, so that a figure at one column's right never meets the words that
+/// begin the next.
+const BETWEEN: f64 = 16.0;
+
+/// The size a head's words stand at, and how strongly: Windows' caption, read second to the cells.
+const HEAD: f64 = 12.0;
+const HEAD_STRENGTH: f64 = 0.72;
 
 /// The acts of a head's menu, by their keys.
 const ASCENDING: &str = "ascending";
@@ -401,8 +410,30 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
             let heard = table.wording.heard(&column.head, column.kind, order);
             let mut next = table.kept.clone();
             next.pressed(&column.key);
+            // A head is read as the name of what stands beneath it, not as a control beside the rows:
+            // it is drawn quietly, with no box, over its cells' own edge, and says its order by a mark.
+            let side = match column.kind {
+                Kind::Figures => HorizontalAlignment::Right,
+                Kind::Words | Kind::Days => HorizontalAlignment::Left,
+            };
+            let said = match order {
+                Some(Direction::Ascending) => format!("{} \u{2191}", column.head),
+                Some(Direction::Descending) => format!("{} \u{2193}", column.head),
+                None => column.head.to_string(),
+            };
             let mut button = Button::new()
-                .content(TextBlock::new().text(&*column.head))
+                .style(ButtonStyle::Subtle)
+                .content(
+                    TextBlock::new()
+                        .text(said)
+                        .font_size(HEAD)
+                        .font_weight(FontWeight::SEMI_BOLD)
+                        .opacity(HEAD_STRENGTH)
+                        .text_trimming(TextTrimming::CharacterEllipsis),
+                )
+                .padding(Thickness::new(0.0, 4.0, 0.0, 4.0))
+                .min_height(0.0)
+                .horizontal_content_alignment(side)
                 .automation_name(heard)
                 .automation_id(peers::head_tag(tag, at))
                 .horizontal_alignment(HorizontalAlignment::Stretch)
@@ -461,6 +492,7 @@ fn heads(tag: &str, table: &Table, widths: Vec<GridLength>) -> View {
     });
     Grid::new()
         .columns(widths)
+        .column_spacing(BETWEEN)
         .margin(ROW_INSET)
         .automation_id(row)
         .children(heads)
@@ -552,6 +584,7 @@ fn drawn_row(tag: &str, columns: &[Column], widths: &[GridLength], row: &Row) ->
         .collect();
     Grid::new()
         .columns(widths.to_vec())
+        .column_spacing(BETWEEN)
         .automation_name(name)
         .children(cells)
         .into()
