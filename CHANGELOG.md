@@ -43,6 +43,8 @@ said below, and no other does.
 - `text_scale()` gives the factor a person has set Windows' text size to, from 1 to 2.25.
 - A `Table` draws its heads smaller and with no box, marks the head its rows are ordered by with an
   arrow, and keeps 16 pixels between two columns.
+- A press on a `Table`'s head orders the rows and opens no menu. It also opened the head's menu
+  before, over the first rows. Shift+F10, the menu key, the right button and a long press open it.
 - `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
 - An `act_row`, a `fact_line`, a `data_table`, a menu of `ShownPicture::menu`, a tip made
   `wide_to_content` and what is `wheeled` stand from the first drawing that holds them, also inside
