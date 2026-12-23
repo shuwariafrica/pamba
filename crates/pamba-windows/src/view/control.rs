@@ -14,6 +14,10 @@ pub enum ButtonStyle {
     Accent,
     /// No ground until a pointer is over it: a press among many, or a mark in a bar.
     Subtle,
+    /// Nothing of the button's own but the mark of the keyboard and a faint ground under a
+    /// pointer: what it holds is the whole of what is seen, and fills it. For a thing the
+    /// program draws itself that is pressed: a visit in a day, a tile, a row.
+    Bare,
 }
 
 /// What a [`Button`] holds.
@@ -89,6 +93,11 @@ impl<M> Button<M> {
     /// No ground until a pointer is over it: [`ButtonStyle::Subtle`].
     pub fn subtle(self) -> Self {
         self.style(ButtonStyle::Subtle)
+    }
+
+    /// What it holds is the whole of what is seen: [`ButtonStyle::Bare`].
+    pub fn bare(self) -> Self {
+        self.style(ButtonStyle::Bare)
     }
 }
 

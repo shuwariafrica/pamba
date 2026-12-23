@@ -41,6 +41,7 @@ pub(crate) mod layout;
 mod motion;
 mod paint;
 mod path;
+pub(crate) mod plan;
 pub(crate) mod shape;
 pub(crate) mod surface;
 pub(crate) mod text;
@@ -52,6 +53,7 @@ pub use layout::{
 pub use motion::{Axis, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
+pub use plan::{Plan, PlanView, plan};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use surface::{Surface, SurfaceView, card, surface};
 pub use text::{Text, TextStyle, Weight, text};
@@ -74,6 +76,7 @@ pub(crate) enum Kind<M> {
     Grid(Box<layout::GridSpec<M>>),
     Scroll(Box<layout::ScrollSpec<M>>),
     Spacer(layout::SpacerSpec),
+    Plan(Box<plan::PlanSpec<M>>),
     Shape(Box<shape::ShapeSpec>),
     Surface(Box<surface::SurfaceSpec<M>>),
     /// A view of a part's own messages, each made a message of the whole's.
@@ -155,6 +158,7 @@ impl<M> Debug for View<M> {
             Kind::Grid(_) => "Grid",
             Kind::Scroll(_) => "Scroll",
             Kind::Spacer(_) => "Spacer",
+            Kind::Plan(_) => "Plan",
             Kind::Shape(_) => "Shape",
             Kind::Surface(_) => "Surface",
             Kind::Mapped(_) => "Mapped",
@@ -466,6 +470,9 @@ pub(crate) struct AttrSet<M> {
     pub(crate) grow: Option<f64>,
     pub(crate) cell: Option<(u16, u16)>,
     pub(crate) span: Option<(u16, u16)>,
+    pub(crate) at: Option<(f64, f64)>,
+    pub(crate) extent: Option<(f64, f64)>,
+    pub(crate) pinned: (bool, bool),
     pub(crate) opacity: Option<f64>,
     pub(crate) hidden: bool,
     pub(crate) name: Option<Box<str>>,
@@ -496,6 +503,9 @@ impl<M> Default for AttrSet<M> {
             grow: None,
             cell: None,
             span: None,
+            at: None,
+            extent: None,
+            pinned: (false, false),
             opacity: None,
             hidden: false,
             name: None,
@@ -634,6 +644,42 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn span(mut self, rows: u16, columns: u16) -> Self {
         self.attrs().set().span = Some((rows, columns));
+        self
+    }
+
+    /// In a [`plan`], where the view's top left corner stands, in the plan's units. The view is
+    /// as large as it needs.
+    #[must_use]
+    fn at(mut self, across: f64, down: f64) -> Self {
+        self.attrs().set().at = Some((across, down));
+        self
+    }
+
+    /// In a [`plan`], where the view's top left corner stands and how far it reaches, in the
+    /// plan's units.
+    #[must_use]
+    fn frame(mut self, across: f64, down: f64, width: f64, height: f64) -> Self {
+        let said = self.attrs().set();
+        said.at = Some((across, down));
+        said.extent = Some((width, height));
+        self
+    }
+
+    /// In a [`plan`], the view keeps its place across whatever is in view: the name of a lane
+    /// that stays at the plan's left edge while the hours move. Its place and its length across
+    /// are then effective pixels from that edge.
+    #[must_use]
+    fn pinned_across(mut self) -> Self {
+        self.attrs().set().pinned.0 = true;
+        self
+    }
+
+    /// In a [`plan`], the view keeps its place down whatever is in view: an axis of hours that
+    /// stays at the plan's top edge while the lanes move. Its place and its length down are then
+    /// effective pixels from that edge.
+    #[must_use]
+    fn pinned_down(mut self) -> Self {
+        self.attrs().set().pinned.1 = true;
         self
     }
 
