@@ -818,10 +818,10 @@ where
                 for typed in typing::take() {
                     match typed {
                         Typed::Ended(outcome) => self.typed(outcome, context),
-                        Typed::Untaken => self.tell(Told::Lost(Unarrived {
+                        Typed::Untaken(keys) => self.tell(Told::Lost(Unarrived {
                             place: "a field".to_owned(),
                             lost: Lost {
-                                keys: 1,
+                                keys,
                                 taking: false,
                             },
                         })),
