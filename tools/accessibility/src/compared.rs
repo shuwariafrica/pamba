@@ -19,7 +19,7 @@ pub(crate) struct Thing {
 }
 
 /// What is held one for one: what a person acts on, and what tells her a figure or a fault.
-const HELD: [Role; 10] = [
+const HELD: [Role; 11] = [
     Role::Button,
     Role::Link,
     Role::TextField,
@@ -30,6 +30,7 @@ const HELD: [Role; 10] = [
     Role::Progress,
     Role::Notice,
     Role::Expander,
+    Role::Row,
 ];
 
 /// Where what is `read` of a window is not what is `said` of it, a line for each place; none where they agree.

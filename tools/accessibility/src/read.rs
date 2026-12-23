@@ -17,10 +17,11 @@ use self::bindings::{
     IUIAutomationValuePattern, ToggleState_On, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
     UIA_ComboBoxControlTypeId, UIA_EditControlTypeId, UIA_ExpandCollapsePatternId,
     UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
-    UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId,
-    UIA_RangeValuePatternId, UIA_SelectionItemPatternId, UIA_SelectionPatternId,
-    UIA_SliderControlTypeId, UIA_StatusBarControlTypeId, UIA_TextControlTypeId,
-    UIA_TitleBarControlTypeId, UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_PaneControlTypeId,
+    UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId, UIA_RangeValuePatternId,
+    UIA_SelectionItemPatternId, UIA_SelectionPatternId, UIA_SliderControlTypeId,
+    UIA_StatusBarControlTypeId, UIA_TextControlTypeId, UIA_TitleBarControlTypeId,
+    UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use crate::compared::Thing;
 
@@ -147,6 +148,8 @@ impl Reader {
             UIA_TextControlTypeId => (heading(element)?.map_or(Role::Text, Role::Heading), None),
             UIA_HyperlinkControlTypeId => (Role::Link, None),
             UIA_ImageControlTypeId => (Role::Picture, None),
+            UIA_ListControlTypeId => (Role::List, None),
+            UIA_ListItemControlTypeId => (Role::Row, picked(element).then(|| "chosen".to_owned())),
             UIA_CheckBoxControlTypeId => (Role::Checkbox, turned(element)),
             // Windows makes a button of a switch and of what opens, and tells them by what they do.
             UIA_ButtonControlTypeId => match (turned(element), opened(element)) {

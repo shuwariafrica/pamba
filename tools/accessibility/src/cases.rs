@@ -1,9 +1,10 @@
 //! What is drawn and read: each kind of view, in each state that changes what is said of it.
 
 use pamba_windows::view::{
-    ButtonStyle, Element as _, Menu, Path, Severity, Sign, TextStyle, ThemeColor, Track, View,
-    button, card, checkbox, choice, column, divider, expander, grid, icon, layers, notice, picker,
-    plan, progress, row, scroll, secret_field, shape, slider, spacer, switch, text, text_field,
+    ButtonStyle, Element as _, Menu, Path, Selection, Severity, Sign, TextStyle, ThemeColor, Track,
+    View, button, card, checkbox, choice, column, divider, expander, grid, icon, layers, list,
+    notice, picker, plan, progress, row, scroll, secret_field, shape, slider, spacer, switch, text,
+    text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -179,6 +180,29 @@ pub(crate) const ALL: &[Case] = &[
                 button("Help").style(ButtonStyle::Link).on_press(()),
                 button("Acts").menu(Menu::new().item("Print", ())),
                 text("Goma").menu(Menu::new().item("Move", ())),
+            ))
+            .into()
+        },
+    },
+    Case {
+        name: "rows, chosen from and pressed",
+        view: || {
+            let person = |at: usize| text(format!("Person {at}")).into();
+            column((
+                list(4, person)
+                    .selected(&Selection::one(1))
+                    .on_select(|_| ())
+                    .name("People")
+                    .height(200.0),
+                list(3, person)
+                    .on_press(|_| ())
+                    .name("Places")
+                    .height(160.0),
+                list(1, |_| {
+                    row((text("Bread"), button("Take off").on_press(()))).into()
+                })
+                .name("Sold")
+                .height(60.0),
             ))
             .into()
         },
