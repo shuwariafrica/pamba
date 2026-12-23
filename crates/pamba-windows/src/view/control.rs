@@ -207,16 +207,84 @@ impl<M> TextField<M> {
         self
     }
 
-    /// The field hides what is typed in it, as for a password. Its text is never offered for
-    /// copying and is not written in any log of this crate's.
-    pub fn secret(mut self) -> Self {
-        self.spec.secret = true;
-        self
-    }
-
     /// The text can be selected and copied and not changed.
     pub fn read_only(mut self) -> Self {
         self.spec.read_only = true;
         self
+    }
+}
+
+/// A field that hides what is typed in it, as [`secret_field`] gives it.
+#[must_use = "a view is drawn only where it is given to a window or to another view"]
+pub struct SecretField<M>(TextField<M>);
+
+impl<M> super::Element<M> for SecretField<M> {
+    fn attrs(&mut self) -> &mut Attrs<M> {
+        &mut self.0.attrs
+    }
+}
+
+impl<M> From<SecretField<M>> for View<M> {
+    fn from(field: SecretField<M>) -> Self {
+        field.0.into()
+    }
+}
+
+/// A field that hides what is typed in it, as for a password, showing `value` as dots. Its text
+/// is never offered for copying, is read by a screen reader only as dots, and is written in no
+/// log of this crate's. It holds one line and is always hers to change.
+///
+/// ```
+/// use pamba_windows::view::{View, secret_field};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Secret(String),
+///     SignIn,
+/// }
+///
+/// fn secret(held: &str) -> View<Message> {
+///     secret_field(held)
+///         .label("Password")
+///         .on_change(Message::Secret)
+///         .on_submit(Message::SignIn)
+///         .into()
+/// }
+/// # let _ = secret("");
+/// ```
+pub fn secret_field<M>(value: impl Into<Box<str>>) -> SecretField<M> {
+    let mut field = text_field(value);
+    field.spec.secret = true;
+    SecretField(field)
+}
+
+impl<M> SecretField<M> {
+    /// What the program is sent whenever the text changes: what `message` makes of the text as
+    /// it then stands.
+    pub fn on_change(self, message: impl Fn(String) -> M + 'static) -> Self {
+        Self(self.0.on_change(message))
+    }
+
+    /// What the program is sent when she presses Enter in the field.
+    pub fn on_submit(self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        Self(self.0.on_submit(message))
+    }
+
+    /// What the field is for, shown above it and said by a screen reader as its name.
+    pub fn label(self, label: impl Into<Box<str>>) -> Self {
+        Self(self.0.label(label))
+    }
+
+    /// Words shown in the field while it is empty.
+    pub fn placeholder(self, words: impl Into<Box<str>>) -> Self {
+        Self(self.0.placeholder(words))
+    }
+
+    /// What is wrong with what the field holds: see [`TextField::error`].
+    pub fn error<W: Into<Box<str>>>(self, wrong: Option<W>) -> Self {
+        Self(self.0.error(wrong))
     }
 }

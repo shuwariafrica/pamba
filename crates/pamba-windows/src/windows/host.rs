@@ -117,6 +117,26 @@ impl<M: 'static> Messages<M> {
         })
     }
 
+    /// What takes the message of her Enter in the field `control`, struck before the keyboard
+    /// had come there: a key's press on that field, made now.
+    pub(crate) fn entered(&self) -> Rc<dyn Fn(M, Option<Control>)> {
+        let sender = self.sender.clone();
+        let news = self.news;
+        Rc::new(move |message, control| {
+            if let Some(sender) = &sender {
+                let paired = control.map_or(Paired::Invoke, |control| Paired::Key {
+                    key: Key {
+                        made: clock::now(),
+                        control,
+                        code: Code(ENTER),
+                    },
+                    between: false,
+                });
+                pressing(sender, Event::Pressed(message, paired, clock::now(), news));
+            }
+        })
+    }
+
     /// What is told how Windows draws: the theme's colours are resolved for it from then, and
     /// the window is drawn again.
     pub(crate) fn appeared(&self) -> Callback<crate::windows::appearance::Appearance> {
@@ -502,7 +522,11 @@ where
     /// A press's ask has ended with her Enter to hand on or keys of hers to tell of: the window's
     /// log is told of what did not arrive.
     fn typed(&mut self, outcome: Outcome) {
-        let Outcome { asked, ended, .. } = outcome;
+        let Outcome {
+            asked,
+            ended,
+            control,
+        } = outcome;
         let written = || format!("{asked:?}");
         let Ended {
             taking,
@@ -515,14 +539,28 @@ where
                 lost,
             }));
         }
-        if taking.is_some() {
-            self.tell(Told::Lost(Unarrived {
-                place: written(),
-                lost: Lost {
-                    keys: after.len().saturating_add(1),
-                    taking: true,
-                },
-            }));
+        // Her Enter, struck after what she typed and before the keyboard had come: where what
+        // she typed now stands in a field that says what Enter means in it, that is done, once
+        // the frame that shows the field is drawn. Enter alone, struck before what she opened
+        // stood, presses nothing.
+        if let Some(taking) = taking {
+            let enter = asked
+                .name::<crate::view::Id>()
+                .filter(|_| taking.typed > 0)
+                .and_then(crate::windows::lower::entered_at);
+            match enter {
+                Some(enter) => {
+                    typing::carry(taking.made, after);
+                    xaml::after_frame(move || enter(control));
+                }
+                None => self.tell(Told::Lost(Unarrived {
+                    place: written(),
+                    lost: Lost {
+                        keys: after.len().saturating_add(1),
+                        taking: true,
+                    },
+                })),
+            }
         }
     }
 
