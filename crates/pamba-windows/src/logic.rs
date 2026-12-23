@@ -5,6 +5,7 @@
 mod attach;
 pub mod chart;
 mod child;
+pub mod drag;
 mod files;
 mod flow;
 mod fold;

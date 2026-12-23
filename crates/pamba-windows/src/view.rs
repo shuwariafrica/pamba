@@ -1089,3 +1089,7 @@ pub(crate) type Sends<M> = Rc<dyn Fn() -> M>;
 
 /// What a control sends of a value it reports.
 pub(crate) type SendsOf<T, M> = Rc<dyn Fn(T) -> M>;
+
+/// What a control sends when she takes one of several by its place among them: nothing for a
+/// place it does not have.
+pub(crate) type SendsAt<M> = Rc<dyn Fn(usize) -> Option<M>>;
