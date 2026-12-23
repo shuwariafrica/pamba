@@ -54,6 +54,8 @@ struct Shared {
     within: Cell<(f64, f64)>,
     /// Her hold on the view, from the first move after the pointer went down until she lets go.
     hold: Cell<Option<Hold>>,
+    /// What a drawing made while she holds the view asks to be told of the next drag.
+    next: RefCell<Option<Drags>>,
 }
 
 /// What a view keeps while it is moved by hand.
@@ -134,6 +136,10 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
             }
             let total = args.Cumulative().ok().map(|total| come(&total));
             tell(shared, hold.ended(total, true));
+            // From here the newest drawing is what is told.
+            if let Some(next) = shared.next.take() {
+                shared.asked.borrow_mut().told = next;
+            }
         }
     })?;
     let mut heard = vec![delta, completed];
@@ -197,6 +203,7 @@ impl Setting for Dragged {
             ended: Cell::new(false),
             within: Cell::new((0.0, 0.0)),
             hold: Cell::new(None),
+            next: RefCell::new(None),
         });
         let told = |refused: &windows_core::Error| {
             crate::windows::told::refused("a view's hearing of a drag", refused);
@@ -213,13 +220,20 @@ impl Setting for Dragged {
         })
     }
 
-    // The view goes on hearing her: only what is told is given anew, so a drag under way goes on
-    // through the drawings it causes.
+    // The view goes on hearing her through the drawings a drag causes. A drag under way is told
+    // to what the drawing she took hold in carried, so that what it reckons from, such as where
+    // an edge stood, is what stood as she took hold; the newest drawing is told the next one.
     fn change(&self, native: &IInspectable, held: Self::Held) -> Self::Held {
         let Some(hearing) = held else {
             return self.apply(native);
         };
-        hearing.shared.asked.replace(self.clone());
+        let shared = &hearing.shared;
+        shared.asked.borrow_mut().press.clone_from(&self.press);
+        if shared.hold.get().is_some() {
+            shared.next.replace(Some(Rc::clone(&self.told)));
+        } else {
+            shared.asked.borrow_mut().told = Rc::clone(&self.told);
+        }
         Some(hearing)
     }
 }
