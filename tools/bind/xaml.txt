@@ -157,7 +157,7 @@ Microsoft.UI.Xaml.Controls.Control::ApplyTemplate
 // field's text selected as the keyboard comes.
 Microsoft.UI.Xaml.UIElement::put_UseSystemFocusVisuals
 Microsoft.UI.Xaml.FrameworkElement::{get_FocusVisualMargin, put_FocusVisualMargin}
-Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn}
+Microsoft.UI.Xaml.Controls.TextBox::{SelectAll, get_AcceptsReturn, get_IsReadOnly}
 Microsoft.UI.Xaml.Controls.PasswordBox::SelectAll
 
 // Where the pointer rests and what stands there once a drawing is shown: its moves at the root, with their place and
