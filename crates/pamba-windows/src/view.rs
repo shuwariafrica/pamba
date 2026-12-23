@@ -219,12 +219,9 @@ pub(crate) trait Mapped<M> {
     fn words(&self, into: &mut String);
 
     /// Each thing a person meets in the part, as a thing of the whole's.
-    fn walk<'a>(
-        &'a self,
-        at: &crate::outline::At,
-        each: &mut dyn FnMut(crate::outline::Thing<'a, M>),
-    ) where
-        M: 'a;
+    fn walk(&self, at: &crate::outline::At, each: &mut dyn FnMut(crate::outline::Thing<M>))
+    where
+        M: 'static;
 
     /// The part's view made the engine's, its messages wrapped on their way to `sink`.
     #[cfg(windows)]
@@ -244,12 +241,9 @@ impl<N: 'static, M: 'static> Mapped<M> for Map<N, M> {
         crate::outline::words_of(&self.view, into);
     }
 
-    fn walk<'a>(
-        &'a self,
-        at: &crate::outline::At,
-        each: &mut dyn FnMut(crate::outline::Thing<'a, M>),
-    ) where
-        M: 'a,
+    fn walk(&self, at: &crate::outline::At, each: &mut dyn FnMut(crate::outline::Thing<M>))
+    where
+        M: 'static,
     {
         crate::outline::walk(&self.view, at, &mut |thing| {
             each(crate::outline::wrapped(thing, &self.wrap));

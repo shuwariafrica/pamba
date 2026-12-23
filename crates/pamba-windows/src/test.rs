@@ -68,11 +68,6 @@
 //! # Ok::<(), pamba_windows::test::Missed>(())
 //! ```
 
-#![allow(
-    clippy::redundant_closure_for_method_calls,
-    reason = "a method's own path is of one lifetime, where the tester asks for a reading of any"
-)]
-
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
@@ -191,6 +186,7 @@ enum Keyboard {
 impl<P> Tester<P>
 where
     P: Program,
+    P::Message: 'static,
     (): Performer<P>,
 {
     /// A program that asks for no effect, begun, with the function that draws its window.
@@ -202,6 +198,7 @@ where
 impl<P, W> Tester<P, W>
 where
     P: Program,
+    P::Message: 'static,
     W: Performer<P>,
 {
     /// A program begun with the effects its making asked for and what performs them, with the
@@ -237,25 +234,24 @@ where
         self.running.program()
     }
 
-    /// The window as the program now draws it, read by `read`.
-    pub fn outline<T>(&self, read: impl FnOnce(&Outline<'_, P::Message>) -> T) -> T {
-        let window = (self.view)(self.running.program());
-        read(&Outline::of(&window))
+    /// The window as the program now draws it, as a person meets it.
+    pub fn outline(&self) -> Outline<P::Message> {
+        Outline::of(&(self.view)(self.running.program()))
     }
 
     /// The window as the program now draws it, printed as its outline.
     pub fn stands(&self) -> String {
-        self.outline(|outline| outline.to_string())
+        self.outline().to_string()
     }
 
     /// Whether any words in the window contain `words`.
     pub fn says(&self, words: &str) -> bool {
-        self.outline(|outline| outline.says(words))
+        self.outline().says(words)
     }
 
     /// What in the window a person could not use.
     pub fn problems(&self) -> Vec<Problem> {
-        self.outline(|outline| outline.problems())
+        self.outline().problems()
     }
 
     /// Steps `message` as something that happened to the program from outside, such as what a
@@ -284,7 +280,7 @@ where
         }
         // An ask is for the drawing that follows it: one the drawing gives to nothing is lost.
         if let Keyboard::Asked { id, .. } = &self.keyboard {
-            let drawn = self.outline(|outline| outline.keyboard_at(id).is_some());
+            let drawn = self.outline().keyboard_at(id).is_some();
             if !drawn {
                 self.keyboard = Keyboard::Unreached(format!("{id:?}"));
             }
@@ -306,18 +302,14 @@ where
     /// The name of the thing the keyboard stands on, where it stands on anything the window
     /// draws.
     pub fn focused(&self) -> Option<String> {
-        let keyboard = self.keyboard.clone();
-        self.outline(|outline| Self::held(outline, &keyboard).map(|thing| thing.name.clone()))
+        Self::held(&self.outline(), &self.keyboard).map(|thing| thing.name.clone())
     }
 
     /// The thing of `outline` the keyboard stands on.
-    fn held<'o, 'a>(
-        outline: &'o Outline<'a, P::Message>,
+    fn held<'o>(
+        outline: &'o Outline<P::Message>,
         keyboard: &Keyboard,
-    ) -> Option<&'o Thing<'a, P::Message>>
-    where
-        P::Message: 'a,
-    {
+    ) -> Option<&'o Thing<P::Message>> {
         match keyboard {
             Keyboard::Nowhere | Keyboard::Unreached(_) => None,
             Keyboard::Asked { id, .. } | Keyboard::Pressed { id: Some(id), .. } => {
@@ -338,10 +330,9 @@ where
     /// that comes of it.
     fn at_keyboard(
         &mut self,
-        act: impl FnOnce(&Thing<'_, P::Message>, bool) -> Option<P::Message>,
+        act: impl FnOnce(&Thing<P::Message>, bool) -> Option<P::Message>,
     ) -> Result<(), Missed> {
-        let window = (self.view)(self.running.program());
-        let outline = Outline::of(&window);
+        let outline = self.outline();
         let selected = matches!(self.keyboard, Keyboard::Asked { selected: true, .. });
         let sent = Self::held(&outline, &self.keyboard)
             .and_then(|thing| act(thing, selected))
@@ -353,7 +344,6 @@ where
                 stands: outline.to_string(),
             });
         drop(outline);
-        drop(window);
         let sent = sent?;
         // What she typed stands in the field: what she types next follows it.
         if let Keyboard::Asked { selected, .. } = &mut self.keyboard {
@@ -500,10 +490,9 @@ where
     fn act(
         &mut self,
         name: &str,
-        act: impl FnOnce(&Thing<'_, P::Message>) -> Option<P::Message>,
+        act: impl FnOnce(&Thing<P::Message>) -> Option<P::Message>,
     ) -> Result<(), Missed> {
-        let window = (self.view)(self.running.program());
-        let outline = Outline::of(&window);
+        let outline = self.outline();
         let sent = match outline.find(name) {
             None => Err(Missed::NotThere {
                 name: name.to_owned(),
@@ -524,7 +513,6 @@ where
                 name: thing.name.clone(),
             });
         drop(outline);
-        drop(window);
         let sent = sent?;
         if let Some(pressed) = pressed {
             self.keyboard = pressed;
@@ -541,7 +529,7 @@ where
     /// [`Missed`] where nothing is called so, where it cannot be pressed now, or where the
     /// program does not settle after it.
     pub fn press(&mut self, name: &str) -> Result<(), Missed> {
-        self.act(name, |thing| thing.press())
+        self.act(name, Thing::press)
     }
 
     /// Presses the field called `name` and makes its text be `text`, as a pointer's press on it
@@ -595,7 +583,7 @@ where
     /// [`Missed`] where no field is called so, where Enter does nothing in it, or where the
     /// program does not settle after it.
     pub fn submit(&mut self, name: &str) -> Result<(), Missed> {
-        self.act(name, |thing| thing.submit())
+        self.act(name, Thing::submit)
     }
 }
 
