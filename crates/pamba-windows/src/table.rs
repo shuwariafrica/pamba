@@ -74,7 +74,7 @@ impl Component for Shown {
             "pamba-windows: a table",
             (Rc::clone(&self.tag), input.clone()),
             move || {
-                table::draw(&tag, &given);
+                table::draw(&tag, given);
                 None
             },
         );

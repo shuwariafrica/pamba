@@ -11,7 +11,7 @@ use super::agile::boxed;
 use super::bindings::{
     PointerEventHandler, PointerRoutedEventArgs, RoutedEvent, UIElement, VirtualKeyModifiers,
 };
-use super::{tagged, when_reached};
+use super::once_in_tree;
 use crate::wheel::Wheel;
 
 /// An element heard: where its wheel is told, and the handler XAML holds for it.
@@ -33,16 +33,16 @@ thread_local! {
     static HEARD: RefCell<HashMap<Rc<str>, Heard>> = RefCell::new(HashMap::new());
 }
 
-/// Hears the wheel over the element tagged `tag`, telling `told`: once the window's root is known,
-/// and the element drawn by then. A tag heard already has only its callback changed.
-pub(crate) fn hear(tag: Rc<str>, told: Callback<Wheel>) {
+/// Hears the wheel over the element tagged `tag`, telling `told`: once the element stands in the
+/// window's tree. A tag heard already has only its callback changed.
+pub(crate) fn hear(tag: &Rc<str>, told: Callback<Wheel>) {
     let fresh = HEARD.with_borrow_mut(|heard| {
-        if let Some(standing) = heard.get_mut(&tag) {
+        if let Some(standing) = heard.get_mut(tag) {
             standing.told = told;
             return false;
         }
         heard.insert(
-            Rc::clone(&tag),
+            Rc::clone(tag),
             Heard {
                 told,
                 hearing: None,
@@ -51,7 +51,7 @@ pub(crate) fn hear(tag: Rc<str>, told: Callback<Wheel>) {
         true
     });
     if fresh {
-        when_reached(move || attach(&tag));
+        once_in_tree(tag, attach);
     }
 }
 
@@ -62,10 +62,7 @@ pub(crate) fn forget(tag: &str) {
     drop(gone);
 }
 
-fn attach(tag: &Rc<str>) {
-    let Some(element) = tagged(tag) else {
-        return;
-    };
+fn attach(tag: &Rc<str>, element: UIElement) {
     // Held as text: XAML asks a handler that may be sent between threads.
     let heard = tag.to_string();
     let Ok(handler) = boxed(PointerEventHandler::new(move |_, args| {

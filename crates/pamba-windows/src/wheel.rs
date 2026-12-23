@@ -83,7 +83,7 @@ impl Component for Heard {
             "pamba-windows: a wheel heard",
             input.heard.clone(),
             move || {
-                xaml::wheel::hear(tag, heard);
+                xaml::wheel::hear(&tag, heard);
                 None
             },
         );

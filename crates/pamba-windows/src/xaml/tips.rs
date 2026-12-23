@@ -17,7 +17,7 @@ use super::bindings::{
     Border, ContentControl, ContentPresenter, DependencyObject, FrameworkElement, Size,
     TeachingTip, UIElement, VisualTreeHelper,
 };
-use super::{after_frame, open_popups, root, tagged, walk_from, when_reached};
+use super::{after_frame, once_in_tree, open_popups, walk_from};
 
 /// The name Windows' template gives the presenter of the tip's content.
 const PRESENTER: &str = "MainContentPresenter";
@@ -41,16 +41,16 @@ thread_local! {
 }
 
 /// Writes its window's room into the tip drawn in the border tagged `tag`, and hears its window's
-/// changes from then on: once the window's root is known, since the border is found from it. Does
-/// nothing where the tip is not in the window's content by then.
-pub(crate) fn widen(tag: Rc<str>) {
-    if root().is_none() {
-        when_reached(move || widen(tag));
-        return;
-    }
+/// changes from then on: once the border stands in the window's tree.
+pub(crate) fn widen(tag: &Rc<str>) {
+    once_in_tree(tag, |tag, border| widen_in(Rc::clone(tag), &border));
+}
+
+fn widen_in(tag: Rc<str>, border: &UIElement) {
     if TIPS.with_borrow(|tips| !tips.contains_key(&tag)) {
-        let Some(tip) = tagged(&tag)
-            .and_then(|border| border.cast::<Border>().ok())
+        let Some(tip) = border
+            .cast::<Border>()
+            .ok()
             .and_then(|border| border.Child().ok())
             .and_then(|child| child.cast::<TeachingTip>().ok())
         else {
