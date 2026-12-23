@@ -673,6 +673,31 @@ where
         self.settle()
     }
 
+    /// Takes hold of the thing called `from`, carries it onto the thing called `onto` and lets
+    /// go.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called by either name, where `from` is not carried or
+    /// `onto` does not take what it carries, or where the program does not settle.
+    pub fn carry(&mut self, from: &str, onto: &str) -> Result<(), Missed> {
+        let outline = self.outline();
+        let missing = |name: &str| Missed::NotThere {
+            name: name.to_owned(),
+            stands: outline.to_string(),
+        };
+        let carried = outline.find(from).ok_or_else(|| missing(from))?;
+        let target = outline.find(onto).ok_or_else(|| missing(onto))?;
+        let sent = carried.carry_onto(target).ok_or_else(|| Missed::Unable {
+            name: format!("{from} onto {onto}"),
+            stands: outline.to_string(),
+        })?;
+        drop(outline);
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
     /// Strikes `shortcut` with the keyboard on the thing called `name`.
     ///
     /// # Errors
