@@ -150,8 +150,25 @@ assert_eq!(till.problems(), []); // nothing she reaches is without a name
 
 `Outline` is the same reading as a value: each thing in the window in the order it is read,
 with its name, what it holds and what can be done to it. It is what a test presses, what a
-screen reader is held against, and what a program hands a model that acts for somebody: each
-act comes to the message her own press would send.
+screen reader is held against, and what a program hands a model that acts for somebody:
+`Outline::to_json` writes what stands and what each thing takes, `Act::from_json` reads what
+the model answers, and `Outline::perform` makes of it the messages her own hand would send.
+There is one way into a program.
+
+The same `app(..)` that `main` runs is what a case tests, with `app(..).test()`.
+
+## Beyond the window, and when something goes wrong
+
+What a program asks of its window is a value `update` returns: `focus`, `scroll_to`,
+`announce`, `copy`, and `hide`, `show`, `quit` and `notify` for a program that stays beside
+the clock when its window is shut and tells her of something while she works elsewhere. What
+has an outcome is a call from what performs the program's effects, and the outcome comes back
+as a message: `print`, `open_file`, `save_file`.
+
+What a window meets as it runs and deals with (an id asked for that the drawing gave to no
+view, a value Windows refuses, keys that reached no field) is handed to the program as a
+`Trouble` through `app(..).log(..)`, in the words of what the program wrote and with the line
+of its source where that is known. The window stands.
 
 ## Crates
 
