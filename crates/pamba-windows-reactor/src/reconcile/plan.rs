@@ -207,6 +207,18 @@ impl Planner<'_> {
         declaration: &Declaration,
     ) -> ObjectId {
         debug_assert_eq!(self.retained.get(object).unwrap().kind, declaration.kind);
+        // Pamba: what the program has not been handed yet is no part of what it asks.
+        let held = self.retained.as_reported(object, declaration);
+        let declaration = held.as_ref().unwrap_or(declaration);
+        let kept = self
+            .retained
+            .get(object)
+            .unwrap()
+            .baselines
+            .iter()
+            .filter(|baseline| self.retained.is_unheard(object, baseline.property.id))
+            .cloned()
+            .collect::<Vec<_>>();
         if self.retained.get(object).unwrap().reference != declaration.reference {
             if let Some(reference) = self.retained.get_mut(object).reference.take() {
                 self.references
@@ -262,6 +274,10 @@ impl Planner<'_> {
                             .iter()
                             .any(|property| property.id == baseline.property.id)
                 });
+            }
+            for baseline in kept {
+                baselines.retain(|current| current.property.id != baseline.property.id);
+                baselines.push(baseline);
             }
         }
         let properties = declaration.properties.as_slice();
