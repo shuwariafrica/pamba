@@ -1,9 +1,10 @@
-//! A delivery counted in with a scanner: each code and Enter counts one; what is short or was never ordered is said.
+//! A delivery counted in with a scanner: each code and Enter counts one; what is short or was never ordered is said,
+//! and what was never ordered is heard as it is scanned, since she is looking at the boxes and not at the screen.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 use std::collections::BTreeMap;
 
 use pamba_windows::view::{Element as _, TextStyle, button, column, each, row, text, text_field};
-use pamba_windows::{App, Fault, Program, Request, Window, app, focus};
+use pamba_windows::{App, Fault, Program, Request, Sound, Window, app, focus, sound};
 
 struct Delivery {
     ordered: BTreeMap<&'static str, u32>,
@@ -47,8 +48,12 @@ impl Program for Delivery {
             Message::Scanned => {
                 let code = std::mem::take(&mut self.code);
                 if !code.is_empty() {
+                    let ordered = self.ordered.contains_key(code.as_str());
                     *self.came.entry(code).or_default() += 1;
                     self.scans += 1;
+                    if !ordered {
+                        return vec![sound(Sound::Error)];
+                    }
                 }
             }
             Message::Undo(code) => {
@@ -130,6 +135,8 @@ mod tests {
         at.type_text("6003")?;
         at.enter()?;
         assert!(at.says("1 of 3") && at.says("1 of 1"));
+        // The one code that was never ordered was heard, and no other.
+        assert_eq!(at.sounds(), [Sound::Error]);
         assert_eq!(at.problems(), []);
         Ok(())
     }

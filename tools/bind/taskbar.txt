@@ -104,3 +104,6 @@ TPM_NONOTIFY
 
 // The identity a program's windows, its pin and its notifications go by, said before its window is made.
 SetCurrentProcessExplicitAppUserModelID
+
+// A sound of Windows' own scheme, as she has set it, for what a program tells her without her looking.
+MessageBeep

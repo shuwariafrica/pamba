@@ -7,10 +7,14 @@
 //!
 //! `what` is one of:
 //!
-//! - `pages`: two pages of a hundred views each, of every kind, shown in turn;
+//! - `pages`: two pages of a hundred views each, of every kind, shown in turn, the second written
+//!   over the first where their kinds are the same;
+//! - `swap`: the same two pages, each made anew and the other taken away at every turn;
 //! - `one`: three hundred buttons of two lines each, of which one changes at each turn;
 //! - `all`: the same, of which every one changes;
-//! - `plan`: a plan of a hundred lanes and twelve hundred bars, of which one moves.
+//! - `plan`: a plan of a hundred lanes and twelve hundred bars, of which one moves;
+//! - `texts`, `plain`, `bare`, `cards`: three hundred of one kind standing still, for what each
+//!   kind holds: words alone, a button of words, a bare button of words, a card of words.
 //!
 //! Each line of the file is one drawing: how long the program's own drawing took, the making of
 //! what is compared, the comparing and the writing to Windows, in microseconds; how many
@@ -71,9 +75,21 @@ static MEMORY: Counted = Counted;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum What {
     Pages,
+    Swap,
     One,
     All,
     Plan,
+    /// Three hundred of one kind, standing still.
+    Still(Kind),
+}
+
+/// A kind of view whose standing cost is measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Texts,
+    Plain,
+    Bare,
+    Cards,
 }
 
 struct Measured {
@@ -225,6 +241,23 @@ fn buttons(turn: usize, all: bool) -> View<Message> {
         .into()
 }
 
+/// Three hundred of one kind, the same at every turn.
+fn still(kind: Kind) -> View<Message> {
+    let cells = (0..300_usize).map(|at| -> View<Message> {
+        let words = format!("Thing {at}");
+        match kind {
+            Kind::Texts => text(words).into(),
+            Kind::Plain => button(words).on_press(Message::Nothing).into(),
+            Kind::Bare => button(words).bare().on_press(Message::Nothing).into(),
+            Kind::Cards => card(text(words)).into(),
+        }
+    });
+    grid(std::iter::repeat_n(Track::Fill(1.0), 15), each(cells))
+        .spacing(4.0, 4.0)
+        .padding(8.0)
+        .into()
+}
+
 /// A hundred lanes and twelve hundred bars, of which the one `turn` names moves a day.
 fn bars(turn: usize) -> View<Message> {
     let lanes = (0..100_u32).map(|lane| {
@@ -256,9 +289,12 @@ fn bars(turn: usize) -> View<Message> {
 fn view(measured: &Measured) -> Window<Message> {
     let content = match measured.what {
         What::Pages => page(measured.turn % 2 == 1),
+        // A key that changes has the whole page taken away and the other made.
+        What::Swap => column(page(measured.turn % 2 == 1).key(measured.turn % 2)).into(),
         What::One => buttons(measured.turn, false),
         What::All => buttons(measured.turn, true),
         What::Plan => bars(measured.turn),
+        What::Still(kind) => still(kind),
     };
     Window::new(format!("Measure, turn {}", measured.turn), content).size(1280.0, 860.0)
 }
@@ -397,9 +433,14 @@ fn measured(what: What, turns: usize, every: Duration, file: String) -> App<Meas
 fn main() -> Result<(), Fault> {
     let mut given = std::env::args().skip(1);
     let what = match given.next().as_deref() {
+        Some("swap") => What::Swap,
         Some("one") => What::One,
         Some("all") => What::All,
         Some("plan") => What::Plan,
+        Some("texts") => What::Still(Kind::Texts),
+        Some("plain") => What::Still(Kind::Plain),
+        Some("bare") => What::Still(Kind::Bare),
+        Some("cards") => What::Still(Kind::Cards),
         _ => What::Pages,
     };
     let turns = given
@@ -418,11 +459,36 @@ fn main() -> Result<(), Fault> {
 mod tests {
     use super::{What, measured};
 
+    /// What the program's own drawing asks of memory, which any system can count: printed for
+    /// whoever runs the cases with `--nocapture`.
+    #[test]
+    fn the_programs_own_drawing_is_counted() {
+        use std::sync::atomic::Ordering;
+        for what in [What::Pages, What::All, What::Plan] {
+            let state = super::Measured {
+                what,
+                turn: 1,
+                turns: 3,
+            };
+            let (asked, bytes) = (
+                super::ASKED.load(Ordering::Relaxed),
+                super::BYTES.load(Ordering::Relaxed),
+            );
+            let drawn = super::view(&state);
+            let (asked, bytes) = (
+                super::ASKED.load(Ordering::Relaxed) - asked,
+                super::BYTES.load(Ordering::Relaxed) - bytes,
+            );
+            drop(drawn);
+            println!("{what:?}: the drawing asked {asked} times for {bytes} bytes");
+        }
+    }
+
     /// Each thing measured draws with nothing a person could not use, so that what is
     /// measured is a window as one would be written.
     #[test]
     fn each_thing_measured_is_a_window_a_person_could_use() {
-        for what in [What::Pages, What::One, What::All, What::Plan] {
+        for what in [What::Pages, What::Swap, What::One, What::All, What::Plan] {
             let window = measured(what, 3, std::time::Duration::ZERO, String::new()).test();
             assert_eq!(window.problems(), [], "{what:?}");
         }

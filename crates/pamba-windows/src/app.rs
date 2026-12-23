@@ -131,6 +131,42 @@ impl Identity {
     }
 }
 
+/// The folder of the program's own under her account, for what it keeps from one run to the
+/// next: made where it is not yet, and kept to her alone. `id` is the identifier the program
+/// is [known by](App::identity). On Windows it is a folder of that name among her local
+/// application data, where Pamba also keeps where the program's window stood; elsewhere, one
+/// among her data as her system names that place. None where `id` is no identifier, or her
+/// account gives no such place.
+///
+/// What a program writes there, and how, is its own.
+///
+/// ```no_run
+/// let kept = pamba_windows::folder("africa.example.till").map(|folder| folder.join("left.txt"));
+/// # let _ = kept;
+/// ```
+#[must_use]
+pub fn folder(id: impl AsRef<str>) -> Option<std::path::PathBuf> {
+    let id = id.as_ref();
+    if !Identity::takes(id) {
+        return None;
+    }
+    #[cfg(windows)]
+    let among = pamba_host::places::local_data().ok()?;
+    #[cfg(not(windows))]
+    let among = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .filter(|named| named.is_absolute())
+        .or_else(|| {
+            let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
+            Some(home.join(".local").join("share"))
+        })?;
+    let folder = among.join(id);
+    std::fs::create_dir_all(&folder).ok()?;
+    #[cfg(windows)]
+    pamba_host::files::keep_to_her(&folder).ok()?;
+    Some(folder)
+}
+
 /// What draws a program's window.
 type Draws<P> = Box<dyn Fn(&P) -> Window<<P as Program>::Message>>;
 
@@ -323,6 +359,8 @@ impl<P: Program, W> App<P, W> {
     ///   starts the program again where she presses it after the program has ended.
     /// - **Its windows, its pin on the taskbar and its entry in Start are one button**, with
     ///   the [tasks](Window::tasks) the window gives in its list.
+    /// - **Its window opens where she left it**, at the place and the size it last stood,
+    ///   unless the window says where itself with [`placement`](Window::placement).
     ///
     /// Nothing has to be installed for it: what Windows needs is written under her own
     /// account as the program starts. An identifier Windows does not take is told by
@@ -503,4 +541,32 @@ where
     ByWindow: Performer<P>,
 {
     app(program, view).run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Identity;
+
+    #[test]
+    fn an_identifier_is_letters_digits_dots_and_hyphens_from_a_letter_to_a_letter_or_digit() {
+        for taken in ["africa.example.till", "a", "Till-2", "x.y-z.9"] {
+            assert!(Identity::takes(taken), "{taken}");
+        }
+        let long = "a".repeat(101);
+        for refused in [
+            "",
+            "9lives",
+            ".till",
+            "till.",
+            "till-",
+            "my till",
+            "till/one",
+            r"till\one",
+            "till:one",
+            "tíll",
+            long.as_str(),
+        ] {
+            assert!(!Identity::takes(refused), "{refused}");
+        }
+    }
 }

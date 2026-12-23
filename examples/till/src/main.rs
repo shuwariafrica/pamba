@@ -1,20 +1,137 @@
 //! A till: "Pay" opens the amount and sends the keyboard to it, and she types the figure and
 //! Enter without looking. A second "Pay" while a payment is open does nothing, by the program's
-//! own rule.
+//! own rule. It speaks English and Kiswahili: it begins in the one she has set Windows to, and
+//! she changes it as she works.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use pamba_windows::view::{
-    Element as _, TextStyle, button, card, column, each, row, text, text_field,
+    Element as _, TextStyle, button, card, column, each, picker, row, text, text_field,
 };
-use pamba_windows::{Fault, Program, Request, Window, focus, run};
+use pamba_windows::{Fault, Program, Request, Window, focus, languages, run};
+
+/// The words the till draws, in each language it speaks. Every language gives every one: a
+/// word added here is missing in each until it is written, and the compiler says so.
+trait Words {
+    /// The language's own tag, which the window says its words are in.
+    fn tag(&self) -> &'static str;
+    fn title(&self) -> &'static str;
+    fn language(&self) -> &'static str;
+    fn pay(&self) -> &'static str;
+    fn amount(&self) -> &'static str;
+    fn take(&self) -> &'static str;
+    fn cancel(&self) -> &'static str;
+    fn not_whole(&self) -> &'static str;
+    fn taken_today(&self, total: u32) -> String;
+    fn payment(&self, number: usize, amount: u32) -> String;
+}
+
+struct English;
+struct Kiswahili;
+
+impl Words for English {
+    fn tag(&self) -> &'static str {
+        "en"
+    }
+    fn title(&self) -> &'static str {
+        "Till"
+    }
+    fn language(&self) -> &'static str {
+        "Language"
+    }
+    fn pay(&self) -> &'static str {
+        "Pay"
+    }
+    fn amount(&self) -> &'static str {
+        "Amount"
+    }
+    fn take(&self) -> &'static str {
+        "Take"
+    }
+    fn cancel(&self) -> &'static str {
+        "Cancel"
+    }
+    fn not_whole(&self) -> &'static str {
+        "Enter the amount in whole shillings"
+    }
+    fn taken_today(&self, total: u32) -> String {
+        format!("Taken today: {total}")
+    }
+    fn payment(&self, number: usize, amount: u32) -> String {
+        format!("Payment {number}: {amount}")
+    }
+}
+
+impl Words for Kiswahili {
+    fn tag(&self) -> &'static str {
+        "sw"
+    }
+    fn title(&self) -> &'static str {
+        "Kaunta ya malipo"
+    }
+    fn language(&self) -> &'static str {
+        "Lugha"
+    }
+    fn pay(&self) -> &'static str {
+        "Lipa"
+    }
+    fn amount(&self) -> &'static str {
+        "Kiasi"
+    }
+    fn take(&self) -> &'static str {
+        "Pokea"
+    }
+    fn cancel(&self) -> &'static str {
+        "Ghairi"
+    }
+    fn not_whole(&self) -> &'static str {
+        "Weka kiasi kwa shilingi kamili"
+    }
+    fn taken_today(&self, total: u32) -> String {
+        format!("Imepokelewa leo: {total}")
+    }
+    fn payment(&self, number: usize, amount: u32) -> String {
+        format!("Malipo {number}: {amount}")
+    }
+}
+
+/// The languages the till speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Speaks {
+    #[default]
+    English,
+    Kiswahili,
+}
+
+impl Speaks {
+    fn words(self) -> &'static dyn Words {
+        match self {
+            Self::English => &English,
+            Self::Kiswahili => &Kiswahili,
+        }
+    }
+
+    /// The first of the languages she asked for that the till speaks, or else English.
+    fn of(asked: &[String]) -> Self {
+        asked
+            .iter()
+            .find_map(|tag| match tag.split('-').next() {
+                Some("sw") => Some(Self::Kiswahili),
+                Some("en") => Some(Self::English),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+}
 
 #[derive(Default)]
 struct Till {
+    speaks: Speaks,
     /// The amount being entered, while a payment is open.
     paying: Option<String>,
     taken: Vec<u32>,
-    wrong: Option<&'static str>,
+    /// Whether what she entered is no whole sum.
+    wrong: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +140,7 @@ enum Message {
     Amount(String),
     Take,
     Cancel,
+    Speak(Speaks),
 }
 
 /// What the program calls the views it sends the keyboard to.
@@ -43,12 +161,12 @@ impl Program for Till {
             Message::Pay if self.paying.is_some() => Vec::new(),
             Message::Pay => {
                 self.paying = Some(String::new());
-                self.wrong = None;
+                self.wrong = false;
                 vec![focus(Place::Amount)]
             }
             Message::Amount(amount) => {
                 self.paying = self.paying.as_ref().map(|_| amount);
-                self.wrong = None;
+                self.wrong = false;
                 Vec::new()
             }
             Message::Take => match self.paying.as_deref().map(str::parse::<u32>) {
@@ -58,58 +176,78 @@ impl Program for Till {
                     vec![focus(Place::Pay)]
                 }
                 Some(_) => {
-                    self.wrong = Some("Enter the amount in whole shillings");
+                    self.wrong = true;
                     Vec::new()
                 }
                 None => Vec::new(),
             },
             Message::Cancel => {
                 self.paying = None;
-                self.wrong = None;
+                self.wrong = false;
                 vec![focus(Place::Pay)]
+            }
+            Message::Speak(speaks) => {
+                self.speaks = speaks;
+                Vec::new()
             }
         }
     }
 }
 
 fn view(till: &Till) -> Window<Message> {
+    let words = till.speaks.words();
     let total: u32 = till.taken.iter().sum();
     let paying = till.paying.as_deref().map(|amount| {
         card(column((
             text_field(amount)
-                .label("Amount")
+                .label(words.amount())
                 .on_change(Message::Amount)
                 .on_submit(Message::Take)
-                .error(till.wrong)
+                .error(till.wrong.then(|| words.not_whole()))
                 .id(Place::Amount)
                 .max_width(240.0),
             row((
-                button("Take").accent().on_press(Message::Take),
-                button("Cancel").on_press(Message::Cancel),
+                button(words.take()).accent().on_press(Message::Take),
+                button(words.cancel()).on_press(Message::Cancel),
             )),
         )))
     });
     Window::new(
-        "Till",
+        words.title(),
         column((
-            text(format!("Taken today: {total}")).style(TextStyle::Subtitle),
-            button("Pay").on_press(Message::Pay).id(Place::Pay),
+            text(words.taken_today(total)).style(TextStyle::Subtitle),
+            button(words.pay()).on_press(Message::Pay).id(Place::Pay),
             paying,
             each(
                 till.taken
                     .iter()
                     .enumerate()
-                    .map(|(at, amount)| text(format!("Payment {}: {amount}", at + 1))),
+                    .map(|(at, amount)| text(words.payment(at + 1, *amount))),
             ),
+            // Each language is called by its own name, whichever is spoken.
+            picker(
+                [
+                    (Speaks::English, "English"),
+                    (Speaks::Kiswahili, "Kiswahili"),
+                ],
+                Some(&till.speaks),
+            )
+            .label(words.language())
+            .on_choose(Message::Speak),
         ))
         .spacing(12.0)
         .padding(24.0),
     )
-    .size(420.0, 460.0)
+    .size(420.0, 520.0)
+    .language(words.tag())
 }
 
 fn main() -> Result<(), Fault> {
-    run(Till::default(), view)
+    let till = Till {
+        speaks: Speaks::of(&languages()),
+        ..Till::default()
+    };
+    run(till, view)
 }
 
 #[cfg(test)]
@@ -119,6 +257,33 @@ mod tests {
 
     use super::{Message, Place, Till, view};
     use pamba_windows::{Program as _, focus};
+
+    #[test]
+    fn it_speaks_the_first_language_she_asked_for_that_it_knows_and_is_paid_in_it()
+    -> Result<(), Missed> {
+        use super::Speaks;
+        let asked = |tags: &[&str]| -> Vec<String> { tags.iter().map(|&tag| tag.into()).collect() };
+        assert_eq!(
+            Speaks::of(&asked(&["fr-FR", "sw-TZ", "en-GB"])),
+            Speaks::Kiswahili
+        );
+        assert_eq!(Speaks::of(&asked(&["fr-FR"])), Speaks::English);
+
+        let mut till = Tester::new(Till::default(), view);
+        till.choose("Language", "Kiswahili")?;
+        assert_eq!(till.outline().language(), Some("sw"));
+        till.press("Lipa")?;
+        till.type_text("abc")?;
+        till.enter()?;
+        assert!(till.says("Weka kiasi kwa shilingi kamili"));
+        till.type_into("Kiasi", "500")?;
+        till.enter()?;
+        assert!(till.says("Imepokelewa leo: 500") && till.says("Malipo 1: 500"));
+        till.choose("Lugha", "English")?;
+        assert!(till.says("Taken today: 500"));
+        assert_eq!(till.problems(), []);
+        Ok(())
+    }
 
     #[test]
     fn pay_sends_the_keyboard_to_the_amount() {

@@ -208,6 +208,7 @@ pub(crate) fn gone() {
     // A held-back move holds a native element strongly: it goes before the window does.
     drop(HELD_BACK.take());
     BEGIN.set(None);
+    SPOKEN.set(Spoken::Never);
     CONTENT_MOVED.set(false);
     drop(LATER.take());
     ASK_COMING.set(false);
@@ -1194,6 +1195,51 @@ fn text_reached(element: Option<IInspectable>) {
 
 fn root() -> Option<XamlRoot> {
     HELD.with_borrow(|held| held.as_ref()?.root.clone())
+}
+
+/// What was last said of the language of the window's content.
+#[derive(PartialEq, Eq)]
+enum Spoken {
+    /// Nothing yet.
+    Never,
+    /// This language, or that the drawing names none.
+    Said(Option<Box<str>>),
+}
+
+thread_local! {
+    /// What was last said of the window's content, so that it is said once.
+    static SPOKEN: RefCell<Spoken> = const { RefCell::new(Spoken::Never) };
+}
+
+/// Says of the window's content the language its words are in, where the drawing says one: a
+/// screen reader reads them by it, and where it is written from the right the whole content is
+/// laid out from the right. Said again only where it changed.
+pub(crate) fn speaks(language: Option<&str>) {
+    let said = Spoken::Said(language.map(Box::from));
+    if SPOKEN.with_borrow(|spoken| *spoken == said) {
+        return;
+    }
+    let language = language.map(str::to_owned);
+    when_reached(move || {
+        let Some(content) =
+            root().and_then(|root| root.Content().ok()?.cast::<FrameworkElement>().ok())
+        else {
+            return;
+        };
+        let from_right = language
+            .as_deref()
+            .is_some_and(crate::logic::language::reads_from_right);
+        let _ = content.SetFlowDirection(if from_right {
+            bindings::FlowDirection::RightToLeft
+        } else {
+            bindings::FlowDirection::LeftToRight
+        });
+        if let Some(language) = &language {
+            // A tag Windows does not know is refused, and the words are read as before.
+            let _ = content.SetLanguage(&windows_core::HSTRING::from(language.as_str()));
+        }
+        SPOKEN.set(Spoken::Said(language.map(Box::from)));
+    });
 }
 
 /// Walks the window's content and everything under it, in the tree's order, until `found` gives
