@@ -23,7 +23,6 @@
 
 use std::any::TypeId;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::thread::LocalKey;
 
@@ -1333,32 +1332,14 @@ fn once_in_tree<W: FnOnce(&Rc<str>, UIElement) + 'static>(tag: &Rc<str>, work: W
     });
 }
 
-/// The window's content has been laid out: what waits for an element looks for it again, all in one
-/// walk of the tree.
+/// The window's content has been laid out: what waits for an element looks for it again.
 fn find_awaited() {
-    if AWAITED.with_borrow(Vec::is_empty) {
-        return;
-    }
-    let mut wanted: HashMap<String, Option<UIElement>> = AWAITED.with_borrow_mut(|waiting| {
-        waiting.retain(|awaited| awaited.tag.strong_count() > 0);
-        let tags = waiting.iter().filter_map(|awaited| awaited.tag.upgrade());
-        tags.map(|tag| (tag.to_string(), None)).collect()
-    });
-    walk(|element| {
-        if let Ok(id) = AutomationProperties::GetAutomationId(element)
-            && !id.is_empty()
-            && let Some(found) = wanted.get_mut(&id.to_string_lossy())
-            && found.is_none()
-        {
-            *found = element.cast().ok();
-        }
-        None::<()>
-    });
+    // Not borrowed while the work runs: it changes the tree.
     for awaited in AWAITED.take() {
         let Some(tag) = awaited.tag.upgrade() else {
             continue;
         };
-        if let Some(element) = wanted.get(&*tag).cloned().flatten() {
+        if let Some(element) = tagged(&tag) {
             (awaited.work)(&tag, element);
         } else {
             AWAITED.with_borrow_mut(|waiting| waiting.push(awaited));
@@ -1366,9 +1347,20 @@ fn find_awaited() {
     }
 }
 
-/// The element of the window's content that holds the automation identifier `tag`.
+/// The element of the window's content that holds the automation identifier `tag`, which its drawing
+/// gives it: the first in the tree's order, where several do. Costs the tree's depth there, and a
+/// walk of the tree only where several stand.
 fn tagged(tag: &str) -> Option<UIElement> {
-    walk(|element| {
+    let content = root()?.Content().ok()?.cast::<DependencyObject>().ok()?;
+    let mut standing = windows_reactor::identified(tag)
+        .into_iter()
+        .filter_map(|element| element.cast::<DependencyObject>().ok())
+        .filter(|element| deck::within(element, &content));
+    let only = standing.next()?;
+    if standing.next().is_none() {
+        return only.cast().ok();
+    }
+    walk_from(content, |element| {
         if AutomationProperties::GetAutomationId(element).is_ok_and(|id| id == tag) {
             element.cast::<UIElement>().ok()
         } else {

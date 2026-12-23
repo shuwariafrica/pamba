@@ -483,6 +483,7 @@ fn find_presses() {
         None::<()>
     });
     FOUND.with_borrow_mut(|kept| *kept = found);
+    HOOKED.with_borrow_mut(|hooked| hooked.retain(|_, held| held.control.upgrade().is_some()));
 }
 
 /// Keeps where each control the last drawing's walk found stands: one that is new, or stands
@@ -762,7 +763,6 @@ fn hook(control: Control, element: &UIElement) {
     };
     if added {
         HOOKED.with_borrow_mut(|hooked| {
-            hooked.retain(|_, hooked| hooked.control.upgrade().is_some());
             hooked.insert(
                 control,
                 Hooked {
