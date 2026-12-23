@@ -186,31 +186,28 @@ impl Setting for Posed {
 
     fn apply(&self, native: &IInspectable, held: Option<Self::Held>) -> Self::Held {
         let element = element(native)?;
-        let stood = match held.flatten() {
-            Some(stood) => {
-                stood.origin.set(self.0.origin);
-                stood
-            }
-            None => {
-                let origin = Rc::new(Cell::new(self.0.origin));
-                // The origin is a share of the element's size, which layout gives later and may
-                // change.
-                let heard = Ui::new((element.clone(), Rc::clone(&origin)));
-                let sized = native
-                    .cast::<bindings::FrameworkElement>()
-                    .and_then(|framework| {
-                        framework.SizeChanged(move |_, _| {
-                            if let Some((element, origin)) = heard.get() {
-                                let _ = centre(element, origin.get());
-                            }
-                        })
+        let stood = if let Some(stood) = held.flatten() {
+            stood.origin.set(self.0.origin);
+            stood
+        } else {
+            let origin = Rc::new(Cell::new(self.0.origin));
+            // The origin is a share of the element's size, which layout gives later and may
+            // change.
+            let heard = Ui::new((element.clone(), Rc::clone(&origin)));
+            let sized = native
+                .cast::<bindings::FrameworkElement>()
+                .and_then(|framework| {
+                    framework.SizeChanged(move |_, _| {
+                        if let Some((element, origin)) = heard.get() {
+                            let _ = centre(element, origin.get());
+                        }
                     })
-                    .ok();
-                Stood {
-                    element: element.clone(),
-                    origin,
-                    _sized: sized,
-                }
+                })
+                .ok();
+            Stood {
+                element: element.clone(),
+                origin,
+                _sized: sized,
             }
         };
         if let Err(refused) = self.0.write(&element) {
@@ -240,7 +237,9 @@ impl Drop for Seen {
 impl Setting for Perspective {
     type Held = Option<Seen>;
 
-    fn apply(&self, native: &IInspectable, _held: Option<Self::Held>) -> Self::Held {
+    fn apply(&self, native: &IInspectable, held: Option<Self::Held>) -> Self::Held {
+        // Taken off first: dropped after the write, it would take off what was written.
+        drop(held);
         let element = element(native)?;
         let written = bindings::PerspectiveTransform3D::new().and_then(|perspective| {
             perspective.SetDepth(if self.eye.is_finite() {
@@ -480,7 +479,9 @@ struct Travelling(Motion);
 impl Setting for Travelling {
     type Held = Option<Moving>;
 
-    fn apply(&self, native: &IInspectable, _held: Option<Self::Held>) -> Self::Held {
+    fn apply(&self, native: &IInspectable, held: Option<Self::Held>) -> Self::Held {
+        // Taken off first: dropped after the write, it would take off what was written.
+        drop(held);
         let element = element(native)?;
         if let Err(refused) = self.0.write(&element, crate::windows::motion::shown()) {
             crate::windows::told::refused("an element's movement", &refused);
