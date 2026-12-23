@@ -1,7 +1,7 @@
 //! A table of rows she reads across, orders by a column's head and widens, which Windows reads as
 //! one table: its rows are a list Windows builds only as it shows them, its heads above them.
 
-use std::cell::Cell as Counter;
+use std::cell::{Cell as Counter, RefCell};
 use std::rc::Rc;
 
 use pamba::table::{Columns, Direction, Kind, Measure, Order, Width, Wording, ordered};
@@ -186,6 +186,9 @@ impl Rows for Vec<Row> {
 }
 
 /// A table of `columns` over `rows`, in the program's words given by its [`Wording`].
+///
+/// Put in another order, it goes to its first row. Rows that news moves leave those in sight where
+/// they stand, and the row she chose stays chosen through both.
 #[derive(Clone)]
 pub struct Table {
     columns: Rc<[Column]>,
@@ -304,24 +307,67 @@ thread_local! {
     static REVISIONS: Counter<u64> = const { Counter::new(0) };
 }
 
+/// Her order of a table's rows as its last drawing had it, and how often she has changed it since
+/// the table was first drawn.
+#[derive(Default)]
+struct Ordered {
+    order: Option<(Rc<str>, Direction)>,
+    changes: u64,
+}
+
+impl Ordered {
+    /// The table drawn anew as `kept` orders it: how often her order has changed. Rows that come to
+    /// stand elsewhere by the same order are news, and count for nothing.
+    fn drawn(&mut self, kept: &Columns) -> u64 {
+        let order = kept.order();
+        if order != self.order.as_ref().map(|(key, by)| (&**key, *by)) {
+            self.order = order.map(|(key, by)| (Rc::from(key), by));
+            self.changes = self.changes.wrapping_add(1);
+        }
+        self.changes
+    }
+}
+
 /// A table drawn, named by its tag.
 struct Drawn {
     tag: Rc<str>,
+    ordered: RefCell<Ordered>,
 }
 
 impl Component for Drawn {
     type Input = Table;
     type Message = ();
 
-    fn create(_input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
+    fn create(input: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
         let table = TABLES.get();
         TABLES.set(table.wrapping_add(1));
+        let mut ordered = Ordered::default();
+        ordered.drawn(&input.kept);
         Self {
             tag: Rc::from(format!("pamba-windows-table-{table}")),
+            ordered: RefCell::new(ordered),
         }
     }
 
-    fn view(&self, table: &Self::Input, _context: &mut ViewContext<Self>) -> View {
+    fn view(&self, table: &Self::Input, context: &mut ViewContext<Self>) -> View {
+        let revision = REVISIONS.get();
+        REVISIONS.set(revision.wrapping_add(1));
+        // Before the drawing is applied, while the row she chose is still the list's.
+        let chosen = peers::chosen(&self.tag);
+        let tag = Rc::clone(&self.tag);
+        context.use_effect("pamba-windows: a table's choice", revision, move || {
+            if let Some(row) = &chosen {
+                peers::choose_again(&tag, row);
+            }
+            None
+        });
+        let changes = self.ordered.borrow_mut().drawn(&table.kept);
+        let tag = Rc::clone(&self.tag);
+        // Once the rows stand in their new order: she ordered them to see what comes first.
+        context.use_effect("pamba-windows: a table ordered", changes, move || {
+            peers::to_top(&tag);
+            None
+        });
         let count = table.rows.count();
         let columns = Rc::clone(&table.columns);
         peers::name_list_table(
@@ -341,8 +387,6 @@ impl Component for Drawn {
             )
             .collect();
         let places: Rc<[usize]> = places(table, &columns);
-        let revision = REVISIONS.get();
-        REVISIONS.set(revision.wrapping_add(1));
         let (pressed_rows, pressed_places) = (Rc::clone(&table.rows), Rc::clone(&places));
         let pressed = move |row: ItemInvokedInfo| {
             let row = pressed_places.get(row.index).copied();
@@ -617,6 +661,33 @@ mod tests {
 
     fn cell(words: &str) -> Cell {
         Cell::new(TextBlock::new().text("drawn"), words)
+    }
+
+    #[test]
+    fn a_table_goes_to_its_top_as_she_orders_it_and_stays_as_news_moves_its_rows() {
+        let mut kept = Columns::new();
+        let mut ordered = Ordered::default();
+        let mut goes = |kept: &Columns| {
+            let before = ordered.changes;
+            ordered.drawn(kept) != before
+        };
+        assert!(!goes(&kept), "first drawn");
+        kept.pressed("owed");
+        assert!(goes(&kept), "smallest first");
+        assert!(!goes(&kept), "drawn again over other rows");
+        kept.widened(
+            &[Measure::new("owed", Width::Share(1), 48.0)],
+            &[100.0],
+            "owed",
+            16.0,
+        );
+        assert!(!goes(&kept), "a column made wider");
+        kept.pressed("owed");
+        assert!(goes(&kept), "largest first");
+        kept.pressed("client");
+        assert!(goes(&kept), "by another column");
+        kept.set_order("client", None);
+        assert!(goes(&kept), "back in the program's order");
     }
 
     #[test]
