@@ -161,6 +161,9 @@ pub struct Tester<P: Program, W: Performer<P> = ByWindow> {
     shown: Vec<String>,
     clipboard: Option<String>,
     printed: Vec<String>,
+    hidden: bool,
+    ended: bool,
+    notices: Vec<(String, String)>,
 }
 
 /// What draws a program's window.
@@ -227,6 +230,9 @@ where
             shown: Vec::new(),
             clipboard: None,
             printed: Vec::new(),
+            hidden: false,
+            ended: false,
+            notices: Vec::new(),
         };
         tester.heard(asked);
         // A program that never settles at its start is found at the first act.
@@ -282,6 +288,10 @@ where
                 Request::ScrollTo(id) => self.shown.push(format!("{id:?}")),
                 Request::Announce(words) => self.announced.push(words),
                 Request::Copy { text, .. } => self.clipboard = Some(text),
+                Request::Hide => self.hidden = true,
+                Request::Show => self.hidden = false,
+                Request::Quit => self.ended = true,
+                Request::Notify { title, words } => self.notices.push((title, words)),
             }
         }
         self.printed.append(&mut ask::printed());
@@ -298,6 +308,114 @@ where
     /// program began.
     pub fn announced(&self) -> &[String] {
         &self.announced
+    }
+
+    /// Whether the program has taken its window from the screen with [`hide`](crate::hide) and
+    /// not shown it again.
+    pub const fn hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Whether the program has ended, by [`quit`](crate::quit) or by her closing a window that
+    /// takes no closing.
+    pub const fn ended(&self) -> bool {
+        self.ended
+    }
+
+    /// The notices the program has had Windows show through [`notify`](crate::notify), each
+    /// with its title and its words, in order.
+    pub fn notices(&self) -> &[(String, String)] {
+        &self.notices
+    }
+
+    /// Does what the window draws for something around it, and steps the message of it.
+    fn around(
+        &mut self,
+        what: &str,
+        of: impl FnOnce(&Window<P::Message>) -> Option<P::Message>,
+    ) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        let sent = of(&window).ok_or_else(|| Missed::Unable {
+            name: what.to_owned(),
+            stands: Outline::of(&window).to_string(),
+        })?;
+        drop(window);
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
+    /// Asks the window to close, as its cross, Alt+F4 and the taskbar do. A window that takes
+    /// no closing ends the program.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unsettled`] where the program does not settle after it.
+    pub fn close_window(&mut self) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        if window.close.is_none() {
+            self.ended = true;
+            return Ok(());
+        }
+        drop(window);
+        self.around("the window's closing", |window| {
+            window.close.as_ref().map(|close| close())
+        })
+    }
+
+    /// Presses the program's icon beside the clock. An icon with nothing said of its press
+    /// shows the window.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unable`] where the window gives no icon, and [`Missed::Unsettled`].
+    pub fn press_tray(&mut self) -> Result<(), Missed> {
+        let window = (self.view)(self.running.program());
+        if window
+            .tray
+            .as_ref()
+            .is_some_and(|tray| tray.press.is_none())
+        {
+            self.hidden = false;
+            return Ok(());
+        }
+        drop(window);
+        self.around("the icon beside the clock", |window| {
+            window
+                .tray
+                .as_ref()
+                .and_then(|tray| tray.press.as_ref().map(|press| press()))
+        })
+    }
+
+    /// Takes the act called `act` from the menu of the program's icon beside the clock.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unable`] where the window gives no icon or its menu does not offer `act` now,
+    /// and [`Missed::Unsettled`].
+    pub fn take_from_tray(&mut self, act: &str) -> Result<(), Missed> {
+        self.around(act, |window| {
+            window.tray.as_ref().and_then(|tray| tray.menu.taken(act))
+        })
+    }
+
+    /// Presses the notice Windows last showed for the program.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed::Unable`] where no notice was shown or the window takes no press of one, and
+    /// [`Missed::Unsettled`].
+    pub fn press_notice(&mut self) -> Result<(), Missed> {
+        if self.notices.is_empty() {
+            return Err(Missed::Unable {
+                name: "a notice".to_owned(),
+                stands: self.stands(),
+            });
+        }
+        self.around("a notice", |window| {
+            window.notice.as_ref().map(|notice| notice())
+        })
     }
 
     /// The documents the program has asked to be printed through [`print`](crate::print), each

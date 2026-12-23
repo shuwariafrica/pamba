@@ -143,6 +143,7 @@ pub use pamba::{
     Unsettled,
 };
 pub use request::{
-    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, print, scroll_to,
+    ByWindow, Request, WindowEffect, announce, copy, copy_private, focus, hide, notify, print,
+    quit, scroll_to, show,
 };
-pub use window::{Backdrop, Dialog, Placement, Window};
+pub use window::{Backdrop, Dialog, Placement, Tray, Window};

@@ -19,6 +19,10 @@ pub trait Performer<P: Program> {
     /// Starts `subscription`, which sends through `messages` until the [`Running`] returned is
     /// dropped. A send after that is refused with [`Unsent::Stopped`](crate::Unsent::Stopped),
     /// which tells its source to end.
+    ///
+    /// A source that goes on, as a connection or a clock does, runs on a thread of the
+    /// performer's own making. [`Sender::spawn`] is for work that ends: a case that runs the
+    /// program under [`Manual`](crate::Manual) runs such work to its end on the calling thread.
     fn subscribe(
         &mut self,
         subscription: &P::Subscription,
