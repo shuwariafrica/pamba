@@ -57,6 +57,11 @@ pub(crate) fn appears(appearance: Appearance) {
     APPEARANCE.set(appearance);
 }
 
+/// How Windows draws now, as a drawing resolves the theme's colours.
+pub(crate) fn appearance() -> Appearance {
+    APPEARANCE.get()
+}
+
 /// Where the messages of what is being lowered go.
 pub(crate) struct Lowering<M> {
     /// Takes the message of a control whose every activation counts.
