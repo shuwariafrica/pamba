@@ -947,9 +947,7 @@ pub(crate) fn walk<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thi
         }
         Kind::Progress(progress) => {
             let mut met = thing(Role::Progress, name.unwrap_or_default().to_owned());
-            met.value = progress
-                .done
-                .map(|done| format!("{:.0}%", done.clamp(0.0, 1.0) * 100.0));
+            met.value = progress.share().map(|done| format!("{:.0}%", done * 100.0));
             each(met);
         }
         Kind::Notice(notice) => {
