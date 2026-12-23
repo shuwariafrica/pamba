@@ -12,16 +12,18 @@ use self::bindings::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CUIAutomation8, CoCreateInstance, CoInitializeEx,
     ExpandCollapseState_Expanded, FindWindowW, HeadingLevel_None, IUIAutomation,
     IUIAutomationElement, IUIAutomationElement8, IUIAutomationExpandCollapsePattern,
-    IUIAutomationRangeValuePattern, IUIAutomationSelectionItemPattern,
+    IUIAutomationGridPattern, IUIAutomationRangeValuePattern, IUIAutomationSelectionItemPattern,
     IUIAutomationSelectionPattern, IUIAutomationTogglePattern, IUIAutomationTreeWalker,
     IUIAutomationValuePattern, ToggleState_On, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
-    UIA_ComboBoxControlTypeId, UIA_EditControlTypeId, UIA_ExpandCollapsePatternId,
-    UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
-    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_PaneControlTypeId,
-    UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId, UIA_RangeValuePatternId,
-    UIA_SelectionItemPatternId, UIA_SelectionPatternId, UIA_SliderControlTypeId,
-    UIA_StatusBarControlTypeId, UIA_TextControlTypeId, UIA_TitleBarControlTypeId,
-    UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_ComboBoxControlTypeId, UIA_DataGridControlTypeId, UIA_EditControlTypeId,
+    UIA_ExpandCollapsePatternId, UIA_GridPatternId, UIA_GroupControlTypeId,
+    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
+    UIA_ListItemControlTypeId, UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_RangeValuePatternId, UIA_SelectionItemPatternId,
+    UIA_SelectionPatternId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+    UIA_StatusBarControlTypeId, UIA_TabControlTypeId, UIA_TabItemControlTypeId,
+    UIA_TableControlTypeId, UIA_TextControlTypeId, UIA_TitleBarControlTypeId, UIA_TogglePatternId,
+    UIA_ValuePatternId,
 };
 use crate::compared::Thing;
 
@@ -88,10 +90,14 @@ impl Reader {
                 continue;
             }
             let thing = self.thing(&child)?;
-            // The options of a choice, and the words and the close of a notice, are its own.
-            let whole = thing
-                .as_ref()
-                .is_some_and(|thing| matches!(thing.role, Role::Choice | Role::Notice));
+            // The options of a choice, the words and the close of a notice, and the box and the marks of a number are
+            // its own.
+            let whole = thing.as_ref().is_some_and(|thing| {
+                matches!(
+                    thing.role,
+                    Role::Choice | Role::Notice | Role::Tabs | Role::NumberField
+                )
+            });
             things.extend(thing);
             if !whole {
                 self.inside(&child, things)?;
@@ -151,12 +157,38 @@ impl Reader {
             UIA_ListControlTypeId => (Role::List, None),
             UIA_ListItemControlTypeId => (Role::Row, picked(element).then(|| "chosen".to_owned())),
             UIA_CheckBoxControlTypeId => (Role::Checkbox, turned(element)),
-            // Windows makes a button of a switch and of what opens, and tells them by what they do.
-            UIA_ButtonControlTypeId => match (turned(element), opened(element)) {
-                (Some(turned), _) => (Role::Switch, Some(turned)),
-                (None, Some(opened)) => (Role::Expander, Some(opened)),
-                (None, None) => (Role::Button, None),
-            },
+            // Windows makes a button of a switch, of what stays pressed, of what opens and of a day, and tells them by
+            // what they do and what they are.
+            UIA_ButtonControlTypeId => {
+                // SAFETY: a call on a live interface.
+                let class = words(&unsafe { element.CurrentClassName() }?);
+                match (class.as_str(), turned(element), opened(element)) {
+                    ("CalendarDatePicker", ..) => {
+                        (Role::DateField, Some(typed(element)?.0.unwrap_or_default()))
+                    }
+                    ("ToggleSwitch", turned @ Some(_), _) => (Role::Switch, turned),
+                    (_, turned @ Some(_), _) => (Role::ToggleButton, turned),
+                    (_, None, opened @ Some(_)) => (Role::Expander, opened),
+                    (_, None, None) => (Role::Button, None),
+                }
+            }
+            UIA_SpinnerControlTypeId => {
+                let held = figure(element)
+                    .map(|(at, _)| at)
+                    .filter(|at| at.is_finite());
+                (
+                    Role::NumberField,
+                    Some(held.map_or_default(|at| at.to_string())),
+                )
+            }
+            UIA_TabControlTypeId => {
+                let tabs = self.named(element, UIA_TabItemControlTypeId)?;
+                let front = tabs.iter().find(|(_, tab)| picked(tab));
+                let front = front.map(|(words, _)| words.clone());
+                options = Some(tabs.into_iter().map(|(words, _)| words).collect());
+                (Role::Tabs, front)
+            }
+            UIA_TableControlTypeId | UIA_DataGridControlTypeId => (Role::Table, grid(element)),
             UIA_EditControlTypeId => {
                 let (text, fixed) = typed(element)?;
                 usable &= !fixed;
@@ -232,6 +264,19 @@ fn figure(element: &IUIAutomationElement) -> Option<(f64, f64)> {
     let range: IUIAutomationRangeValuePattern = pattern(element, UIA_RangeValuePatternId)?;
     // SAFETY: calls on a live interface.
     unsafe { Some((range.CurrentValue().ok()?, range.CurrentMaximum().ok()?)) }
+}
+
+/// How many rows and columns a table says it has, as an outline says it.
+fn grid(element: &IUIAutomationElement) -> Option<String> {
+    let grid: IUIAutomationGridPattern = pattern(element, UIA_GridPatternId)?;
+    // SAFETY: calls on a live interface.
+    let (rows, columns) = unsafe {
+        (
+            grid.CurrentRowCount().ok()?,
+            grid.CurrentColumnCount().ok()?,
+        )
+    };
+    Some(format!("{rows} rows, {columns} columns"))
 }
 
 /// Whether an option is the one chosen.
