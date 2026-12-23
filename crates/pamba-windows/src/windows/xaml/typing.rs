@@ -460,11 +460,8 @@ pub(super) fn down(args: &KeyRoutedEventArgs) -> bool {
         .as_ref()
         .and_then(fields::field_of)
         .is_some();
-    TYPING.with_borrow_mut(|typing| {
-        typing.down(code, in_field, made, || {
-            super::seen::key(code, in_field, made)
-        })
-    })
+    // No key is taken for having come soon after a drawing: every press of hers is hers.
+    TYPING.with_borrow_mut(|typing| typing.down(code, in_field, made, || false))
 }
 
 /// Whether the key `code` presses what holds the keyboard: Enter, and Space where no field holds
