@@ -2,7 +2,7 @@
 
 use pamba_windows::view::{
     Element as _, Path, TextStyle, ThemeColor, Track, View, button, card, column, grid, layers,
-    row, scroll, shape, spacer, text, text_field,
+    plan, row, scroll, shape, spacer, text, text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -97,6 +97,25 @@ pub(crate) const ALL: &[Case] = &[
                 ring().width(40.0).height(40.0).name("Two thirds done"),
                 ring().width(40.0).height(40.0),
             ))
+            .into()
+        },
+    },
+    Case {
+        name: "a plan, its things in sight and beyond it",
+        view: || {
+            plan((
+                text("Room 1").at(0.0, 0.0).pinned_across(),
+                button("A")
+                    .bare()
+                    .on_press(())
+                    .name("Asha, 9:00")
+                    .frame(1.0, 0.0, 1.0, 1.0),
+                button("Baraka").on_press(()).frame(40.0, 0.0, 1.0, 1.0),
+                text("Noon").at(3.0, 0.0),
+            ))
+            .scale(80.0, 48.0)
+            .height(120.0)
+            .name("Tuesday")
             .into()
         },
     },
