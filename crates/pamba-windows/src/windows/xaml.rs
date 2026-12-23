@@ -1842,6 +1842,22 @@ pub(crate) fn on_a_control_within(
     false
 }
 
+/// The one of `panel`'s own children that is `inside`, or holds it.
+pub(crate) fn child_holding(
+    inside: &impl windows_core::Interface,
+    panel: &impl windows_core::Interface,
+) -> Option<IUnknown> {
+    let panel = panel.cast::<IUnknown>().ok()?;
+    let mut child = inside.cast::<DependencyObject>().ok()?;
+    loop {
+        let parent = VisualTreeHelper::GetParent(&child).ok()?;
+        if parent.cast::<IUnknown>().ok()? == panel {
+            return child.cast().ok();
+        }
+        child = parent;
+    }
+}
+
 thread_local! {
     /// What the root has heard that a click may be the press of.
     static PAIRING: RefCell<Pairing<Control>> = RefCell::new(Pairing::default());

@@ -95,6 +95,10 @@ element! {
 /// children anew at each move with no drawing made, and when the gesture ends it tells the
 /// program what is now in view, once, through [`on_view`](Plan::on_view). The program keeps what
 /// it is told and draws with it.
+///
+/// **The keyboard.** A child that takes the keyboard by Tab or by the program's asking is brought
+/// into sight, whole and clear of what is pinned over it, by the least move of the ways
+/// [`pan`](Plan::pan) allows, and the program is told as it is of a move of her hand.
 pub fn plan<M>(children: impl Views<M>) -> Plan<M> {
     Plan {
         attrs: Attrs::default(),

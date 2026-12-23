@@ -148,6 +148,9 @@ fn hear(
     };
     let tapped = held();
     let double = element.DoubleTapped(move |_, tap| {
+        if !tap.as_ref().is_some_and(on_a_row) {
+            return;
+        }
         if let Some(open) = opened(&tapped) {
             if let Some(tap) = tap.as_ref() {
                 let _ = tap.SetHandled(true);
@@ -156,8 +159,10 @@ fn hear(
         }
     })?;
     let keyed = held();
-    let key = element.KeyDown(move |_, key| {
-        let Some(key) = key.as_ref() else {
+    // Heard on its way down to the row: a row takes Enter as a press of its own, which would leave
+    // it alone chosen, and no key it takes comes back up.
+    let key = element.PreviewKeyDown(move |_, key| {
+        let Some(key) = key.as_ref().filter(|key| on_a_row(*key)) else {
             return;
         };
         let Ok(code) = key.Key().map(|key| key.0) else {
@@ -188,6 +193,30 @@ fn hear(
         }
     })?;
     Ok(vec![selection, double, key])
+}
+
+/// Whether what `event` tells of fell on a row itself, and not on a control the row holds, which
+/// answers its own keys and presses.
+fn on_a_row(event: &impl windows_core::Interface) -> bool {
+    let Ok(source) = event
+        .cast::<bindings::RoutedEventArgs>()
+        .and_then(|event| event.OriginalSource())
+    else {
+        return false;
+    };
+    let mut at = source.cast::<bindings::DependencyObject>().ok();
+    while let Some(element) = at {
+        // The engine stands each row in a plain content control, which answers nothing itself.
+        let shell = element
+            .cast::<IInspectable>()
+            .and_then(|element| element.GetRuntimeClassName())
+            .is_ok_and(|class| class == "Microsoft.UI.Xaml.Controls.ContentControl");
+        if !shell && element.cast::<bindings::Control>().is_ok() {
+            return element.cast::<bindings::ListViewItem>().is_ok();
+        }
+        at = bindings::VisualTreeHelper::GetParent(&element).ok();
+    }
+    false
 }
 
 /// Whether Ctrl is held now.

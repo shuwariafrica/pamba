@@ -71,7 +71,7 @@ Microsoft.UI.Xaml.FrameworkElement::{get_ActualWidth, get_ActualHeight, put_Widt
 Microsoft.UI.Xaml.SizeChangedEventHandler
 Microsoft.UI.Xaml.SizeChangedEventArgs::{get_NewSize}
 Microsoft.UI.Xaml.RoutedEventHandler
-Microsoft.UI.Xaml.RoutedEventArgs::{}
+Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
 Windows.Foundation.Size
 
 // A pointer followed: a mouse, a finger and a pen alike, pressed, moved, let go and lost, with where it stands in
@@ -133,6 +133,17 @@ Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
 Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs::{put_Handled}
 Windows.Foundation.Collections.IVectorView
 
+// A key heard on a list's row before the row takes it, and the row told from what stands in it.
+Microsoft.UI.Xaml.UIElement::{add_PreviewKeyDown, remove_PreviewKeyDown}
+Microsoft.UI.Xaml.Controls.Control::{}
+Microsoft.UI.Xaml.Controls.ListViewItem::{}
+Microsoft.UI.Xaml.Media.VisualTreeHelper::GetParent
+
 // Whether Ctrl is held as a key goes down in a list, for Ctrl+C.
 Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
 Windows.UI.Core.CoreVirtualKeyStates
+
+// What takes the keyboard in a plan, and by what, for a plan to bring it into sight.
+Microsoft.UI.Xaml.UIElement::{get_FocusState, add_GotFocus, remove_GotFocus}
+Microsoft.UI.Xaml.FocusState
+Microsoft.UI.Xaml.RoutedEventHandler
