@@ -144,12 +144,9 @@ impl Seen {
         (behind > self.eye * 0.05).then(|| self.eye / behind)
     }
 
-    /// The matrix by which a thing is drawn whose own centre is the point it is turned and
-    /// placed about: its stance, its place, the camera's turn, and the narrowing of what is
-    /// further.
-    #[must_use]
-    pub fn matrix(&self, spot: (f64, f64, f64), stance: Stance) -> Matrix {
-        let stood = match stance {
+    /// How a thing of `stance` is turned where it stands, before the camera turns the scene.
+    fn stood(&self, stance: Stance) -> Matrix {
+        match stance {
             // Turned back by what the camera turns, so that it faces her.
             Stance::Facing => and(&about_across(self.tilt), &about_upright(self.turn)),
             // Turned back by the camera's turn alone: it stands on the ground and faces her.
@@ -157,13 +154,138 @@ impl Seen {
             // Its top away from her, its face up.
             Stance::Flat => about_across(std::f64::consts::FRAC_PI_2),
             Stance::Upright(by) => about_upright(finite(by.as_radians(), 0.0)),
-        };
+        }
+    }
+
+    /// Whether the face of a flat thing of `stance` at `spot` is turned towards her eye, so that
+    /// its front is what she sees and not its back.
+    #[must_use]
+    pub fn faces_her(&self, spot: (f64, f64, f64), stance: Stance) -> bool {
+        let turned = and(&self.stood(stance), &self.turned());
+        // The way its face looks, as the camera sees it.
+        let looks = (
+            cell(&turned, 2, 0),
+            cell(&turned, 2, 1),
+            cell(&turned, 2, 2),
+        );
+        let centre = self.centre(spot);
+        let to_eye = (-centre.0, -centre.1, self.eye - centre.2);
+        looks.0 * to_eye.0 + looks.1 * to_eye.1 + looks.2 * to_eye.2 > 0.0
+    }
+
+    /// How much of the scene's light the face of a flat thing of `stance` takes, from 0 to 1:
+    /// the light stands over her left shoulder at no turn and turns with the scene, as the sun
+    /// stays where it is while she walks round a thing. A face turned from the light still takes
+    /// what the sky gives.
+    #[must_use]
+    pub fn light(&self, stance: Stance) -> f64 {
+        /// Where the light comes from, in the screen's measure: from her left, from above and
+        /// from her side of the scene. Its length is one.
+        const FROM: (f64, f64, f64) = (-0.347, -0.794, 0.496);
+        /// What the sky gives a face the light does not reach.
+        const SKY: f64 = 0.45;
+        let stood = self.stood(stance);
+        let looks = (cell(&stood, 2, 0), cell(&stood, 2, 1), cell(&stood, 2, 2));
+        let taken = (looks.0 * FROM.0 + looks.1 * FROM.1 + looks.2 * FROM.2).clamp(0.0, 1.0);
+        SKY + (1.0 - SKY) * taken
+    }
+
+    /// The matrix by which a thing is drawn whose own centre is the point it is turned and
+    /// placed about: its stance, its place, the camera's turn, and the narrowing of what is
+    /// further.
+    #[must_use]
+    pub fn matrix(&self, spot: (f64, f64, f64), stance: Stance) -> Matrix {
+        let stood = self.stood(stance);
         let placed = and(&and(&stood, &moved(self.at(spot))), &self.turned());
         // What stands `z` towards her is drawn `eye / (eye - z)` times its size.
         let mut narrowing = IDENTITY;
         narrowing[2][3] = -1.0 / self.eye;
         and(&placed, &narrowing)
     }
+}
+
+/// One flat face of a solid: where its centre stands, how it stands there, and how large it is,
+/// in the scene's units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Face {
+    /// Where its centre stands.
+    pub spot: (f64, f64, f64),
+    /// How it stands there.
+    pub stance: Stance,
+    /// How wide and how high it is, as it stands.
+    pub size: (f64, f64),
+    /// Whether it is round: the top of a cylinder.
+    pub round: bool,
+}
+
+fn length(value: f64) -> f64 {
+    if value.is_finite() {
+        value.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// The faces of a block whose centre stands at `at`, `size` wide, high and deep: its top, then
+/// its four sides from the one towards her at no turn round by her right. Its foot is never
+/// seen, since she never looks from beneath the ground.
+#[must_use]
+pub fn block(at: (f64, f64, f64), size: (f64, f64, f64)) -> [Face; 5] {
+    use crate::view::Angle;
+    let (wide, high, deep) = (length(size.0), length(size.1), length(size.2));
+    let side = |quarter: u8, spot, size| Face {
+        spot,
+        stance: Stance::Upright(Angle::degrees(f64::from(quarter) * 90.0)),
+        size,
+        round: false,
+    };
+    [
+        Face {
+            spot: (at.0, at.1 + high / 2.0, at.2),
+            stance: Stance::Flat,
+            size: (wide, deep),
+            round: false,
+        },
+        side(0, (at.0, at.1, at.2 + deep / 2.0), (wide, high)),
+        side(1, (at.0 + wide / 2.0, at.1, at.2), (deep, high)),
+        side(2, (at.0, at.1, at.2 - deep / 2.0), (wide, high)),
+        side(3, (at.0 - wide / 2.0, at.1, at.2), (deep, high)),
+    ]
+}
+
+/// How many flat sides stand for a cylinder's round wall.
+pub const SIDES: u8 = 16;
+
+/// The faces of an upright cylinder whose centre stands at `at`, of `radius` and `height`: its
+/// round top, then the flat sides that stand for its wall, from the one towards her at no turn
+/// round by her right.
+#[must_use]
+pub fn cylinder(at: (f64, f64, f64), radius: f64, height: f64) -> Vec<Face> {
+    use crate::view::Angle;
+    let (radius, high) = (length(radius), length(height));
+    let step = std::f64::consts::TAU / f64::from(SIDES);
+    // Each side reaches from one corner of the wall's many-sided foot to the next, and stands
+    // as far from the middle as the middle of that edge does.
+    let (wide, out) = (
+        2.0 * radius * (step / 2.0).sin(),
+        radius * (step / 2.0).cos(),
+    );
+    let mut faces = vec![Face {
+        spot: (at.0, at.1 + high / 2.0, at.2),
+        stance: Stance::Flat,
+        size: (2.0 * radius, 2.0 * radius),
+        round: true,
+    }];
+    faces.extend((0..SIDES).map(|side| {
+        let turn = f64::from(side) * step;
+        Face {
+            spot: (at.0 + out * turn.sin(), at.1, at.2 + out * turn.cos()),
+            stance: Stance::Upright(Angle::radians(turn)),
+            size: (wide, high),
+            round: false,
+        }
+    }));
+    faces
 }
 
 /// `matrix`, which draws a thing about its own centre, as the matrix of a square of side
@@ -199,6 +321,96 @@ pub fn dragged(from: Camera, by: (f64, f64)) -> Camera {
         turn: Angle::degrees(from.turn.as_degrees() - finite(by.0, 0.0) * PER_PIXEL),
         tilt: Angle::degrees(tilt),
         distance: from.distance,
+    }
+}
+
+#[cfg(test)]
+mod solids {
+    use super::{Seen, block, cylinder};
+    use crate::view::{Angle, Camera, Stance};
+
+    fn seen(turn: f64, tilt: f64) -> Seen {
+        Seen::new(
+            Camera {
+                turn: Angle::degrees(turn),
+                tilt: Angle::degrees(tilt),
+                distance: 12.0,
+            },
+            48.0,
+        )
+    }
+
+    /// Which faces of a block at the scene's centre she sees: its top, then its sides from the
+    /// one towards her at no turn round by her right.
+    fn shown(seen: &Seen) -> [bool; 5] {
+        block((0.0, 0.0, 0.0), (2.0, 1.0, 2.0)).map(|face| seen.faces_her(face.spot, face.stance))
+    }
+
+    #[test]
+    fn looked_at_along_the_ground_a_block_shows_the_side_towards_her_alone() {
+        assert_eq!(shown(&seen(0.0, 0.0)), [false, true, false, false, false]);
+    }
+
+    #[test]
+    fn looked_down_on_and_turned_a_block_shows_its_top_and_two_sides() {
+        // Turned an eighth: what stood at her right has come towards her.
+        assert_eq!(shown(&seen(45.0, 30.0)), [true, true, true, false, false]);
+        assert_eq!(shown(&seen(-45.0, 30.0)), [true, true, false, false, true]);
+        // From straight above, the top alone.
+        assert_eq!(shown(&seen(0.0, 90.0)), [true, false, false, false, false]);
+    }
+
+    #[test]
+    fn the_top_takes_most_light_and_the_side_turned_from_it_only_the_skys() {
+        let seen = seen(30.0, 30.0);
+        let [top, front, right, back, left] =
+            block((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)).map(|face| seen.light(face.stance));
+        assert!(
+            top > front && front > left && left > right,
+            "{top} {front} {left} {right}"
+        );
+        assert!((right - 0.45).abs() < 1e-9 && (back - 0.45).abs() < 1e-9);
+        // The light turns with the scene: a face is as bright from wherever she looks.
+        let turned = super::Seen::new(
+            Camera {
+                turn: Angle::degrees(200.0),
+                tilt: Angle::degrees(10.0),
+                distance: 12.0,
+            },
+            48.0,
+        );
+        assert!((turned.light(Stance::Flat) - top).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_cylinder_shows_its_top_and_the_half_of_its_wall_towards_her() {
+        let seen = seen(0.0, 30.0);
+        let faces = cylinder((0.0, 0.0, 0.0), 1.0, 2.0);
+        assert_eq!(faces.len(), 17);
+        let facing = faces
+            .iter()
+            .skip(1)
+            .filter(|face| seen.faces_her(face.spot, face.stance))
+            .count();
+        // About half the wall, a side more or less for her eye standing near.
+        assert!((7..=9).contains(&facing), "{facing}");
+        assert!(
+            faces
+                .first()
+                .is_some_and(|top| top.round && seen.faces_her(top.spot, top.stance))
+        );
+        // The sides meet edge to edge: each as wide as the wall's foot is between two corners.
+        let wide = faces.get(1).map_or(0.0, |side| side.size.0);
+        assert!((wide - 2.0 * (std::f64::consts::PI / 16.0).sin()).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_size_that_is_no_number_or_below_nought_is_no_size() {
+        let faces = block((0.0, 0.0, 0.0), (f64::NAN, -3.0, 2.0));
+        assert_eq!(
+            faces.map(|face| face.size),
+            [(0.0, 2.0), (0.0, 0.0), (2.0, 0.0), (0.0, 0.0), (2.0, 0.0)]
+        );
     }
 }
 
