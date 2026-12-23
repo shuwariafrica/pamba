@@ -398,6 +398,14 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
         (Kind::TextField(_), Some(said)) => (said.name.take(), said.description.take()),
         _ => (None, None),
     };
+    // Windows puts its own word for busy before the name of a bar that moves without end, with no
+    // space between them.
+    if let (Kind::Progress(progress), Some(said)) = (&kind, attrs.as_deref_mut())
+        && progress.done.is_none()
+        && !progress.ring
+    {
+        said.name = said.name.take().map(|name| format!(" {name}").into());
+    }
     let menu = attrs.as_deref_mut().and_then(|said| said.menu.take());
     let opens = menu.is_some();
     let said = attrs.as_deref();
@@ -427,7 +435,15 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             if let Some(paint) = &icon.paint {
                 sign = sign.foreground(brush(paint));
             }
-            placed(id, sign.into())
+            let named = said.is_some_and(|said| said.name.is_some());
+            placed(
+                id,
+                if named {
+                    picture(sign.into())
+                } else {
+                    sign.into()
+                },
+            )
         }
         Kind::Divider => {
             let line = Border::new().background(brush(&Paint::Theme(ThemeColor::Divider)));
@@ -441,8 +457,10 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, stood: Stood) -> Eng
             placed(id, line.into())
         }
         Kind::Notice(notice) => {
+            // Windows gives the bar no name of its own, only its words inside it.
             let mut bar = windows_reactor::InfoBar::new()
                 .title(&*notice.title)
+                .automation_name(&*notice.title)
                 .message(&*notice.words)
                 .severity(match notice.severity {
                     crate::view::Severity::Info => windows_reactor::InfoBarSeverity::Informational,

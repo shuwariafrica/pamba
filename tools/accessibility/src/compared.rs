@@ -9,24 +9,36 @@ pub(crate) struct Thing {
     pub(crate) name: String,
     /// What it holds. A thing whose text is secret holds none.
     pub(crate) value: Option<String>,
+    /// What she chooses among, where it is one of several. Read as none where Windows shows the options only as their
+    /// list is opened.
+    pub(crate) options: Option<Vec<String>>,
     /// What is said more of it: of an outline, what is wrong with what it holds.
     pub(crate) more: String,
     /// Whether it can be used.
     pub(crate) usable: bool,
 }
 
-/// Whether a person reaches a thing of this role with the keyboard and acts on it.
-const fn reached(role: Role) -> bool {
-    matches!(role, Role::Button | Role::TextField)
-}
+/// What is held one for one: what a person acts on, and what tells her a figure or a fault.
+const HELD: [Role; 10] = [
+    Role::Button,
+    Role::Link,
+    Role::TextField,
+    Role::Checkbox,
+    Role::Switch,
+    Role::Choice,
+    Role::Slider,
+    Role::Progress,
+    Role::Notice,
+    Role::Expander,
+];
 
 /// Where what is `read` of a window is not what is `said` of it, a line for each place; none where they agree.
 ///
-/// What a person acts on is held one for one, in order. Of the rest, each thing said must be read, in order; Windows
+/// Each of the [`HELD`] kinds is held one for one, in order. Of the rest, each thing said must be read, in order; Windows
 /// may read more, such as the words inside a button.
 pub(crate) fn differences(said: &[Thing], read: &[Thing]) -> Vec<String> {
     let mut found = Vec::new();
-    for role in [Role::Button, Role::TextField] {
+    for role in HELD {
         let of = |things: &[Thing]| -> Vec<Thing> {
             things
                 .iter()
@@ -45,8 +57,8 @@ pub(crate) fn differences(said: &[Thing], read: &[Thing]) -> Vec<String> {
             found.push(format!("{role:?} {:?} is read and not said", more.name));
         }
     }
-    let mut rest = read.iter().filter(|thing| !reached(thing.role));
-    for thing in said.iter().filter(|thing| !reached(thing.role)) {
+    let mut rest = read.iter().filter(|thing| !HELD.contains(&thing.role));
+    for thing in said.iter().filter(|thing| !HELD.contains(&thing.role)) {
         let mut ahead = rest.clone();
         if ahead.any(|read| read.role == thing.role && read.name == thing.name) {
             rest = ahead;
@@ -66,7 +78,11 @@ fn differ(said: &Thing, read: &Thing, found: &mut Vec<String>) {
             said.name
         ));
     };
-    if said.name != read.name {
+    // Windows says its own word for busy before the name of what moves without end.
+    let busy = role == Role::Progress
+        && said.value.is_none()
+        && read.name.ends_with(&format!(" {}", said.name));
+    if said.name != read.name && !busy {
         add(
             "name",
             format!("{:?}", said.name),
@@ -78,6 +94,13 @@ fn differ(said: &Thing, read: &Thing, found: &mut Vec<String>) {
             "value",
             format!("{:?}", said.value),
             format!("{:?}", read.value),
+        );
+    }
+    if read.options.is_some() && said.options != read.options {
+        add(
+            "options",
+            format!("{:?}", said.options),
+            format!("{:?}", read.options),
         );
     }
     if !read.more.contains(&said.more) {
@@ -103,6 +126,7 @@ mod tests {
             role,
             name: name.to_owned(),
             value: None,
+            options: None,
             more: String::new(),
             usable: true,
         }

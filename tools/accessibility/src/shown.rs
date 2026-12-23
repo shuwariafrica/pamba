@@ -110,6 +110,7 @@ fn said<M>(outline: &Outline<'_, M>) -> Vec<Thing> {
             role: thing.role,
             name: thing.name.clone(),
             value: thing.value.clone(),
+            options: (!thing.options.is_empty()).then(|| thing.options.clone()),
             more: thing.wrong.clone().unwrap_or_default(),
             usable: thing.enabled,
         })
