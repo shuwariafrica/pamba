@@ -179,11 +179,13 @@ impl Paint {
     }
 }
 
+/// The theme resources a shape is filled and stroked from.
+type Resources = (Option<&'static str>, Option<&'static str>);
+
 thread_local! {
     /// The style that gives a shape its theme brushes, by the resources it names: a style is the
     /// same for every shape that names them.
-    static THEMED: RefCell<HashMap<(Option<&'static str>, Option<&'static str>), bindings::Style>> =
-        RefCell::new(HashMap::new());
+    static THEMED: RefCell<HashMap<Resources, bindings::Style>> = RefCell::new(HashMap::new());
 }
 
 /// The style by which a path takes `fill` and `stroke` from Windows' theme, so that each follows
