@@ -204,7 +204,8 @@ fn shown(desk: &Desk) -> View<Message> {
     .spacing(12.0)
     .padding(20.0)
     .on_focus_in(Message::Works(Pane::Detail))
-    .name("Details")
+    // Named apart from the tab called "Details", so that each is found by what it is called.
+    .name("The client shown")
     .into()
 }
 
@@ -327,7 +328,7 @@ mod tests {
     fn the_program_is_told_which_pane_the_keyboard_came_into() -> Result<(), Missed> {
         let mut desk = desk().test();
         assert_eq!(desk.program().works, None);
-        desk.focus_in("Details")?;
+        desk.focus_in("The client shown")?;
         assert_eq!(desk.program().works, Some(super::Pane::Detail));
         desk.focus_in("Clients")?;
         assert_eq!(desk.program().works, Some(super::Pane::List));
