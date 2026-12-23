@@ -14,7 +14,7 @@ pub(crate) struct LineSpec<M> {
 }
 
 element! {
-    /// Views one after another, as [`row`] and [`column`] give them.
+    /// Views one after another, as [`row`] and [`column`](fn@column) give them.
     Line<M>(LineSpec<M>) => Line
 }
 
@@ -267,7 +267,7 @@ impl<M> From<Spacer<M>> for View<M> {
     }
 }
 
-/// Empty room in a [`row`] or a [`column`]: all the room the others leave, which puts what
+/// Empty room in a [`row`] or a [`column`](fn@column): all the room the others leave, which puts what
 /// follows it at the line's end.
 ///
 /// ```
