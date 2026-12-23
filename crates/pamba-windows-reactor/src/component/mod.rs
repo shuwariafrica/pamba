@@ -207,9 +207,15 @@ pub(crate) fn drive_host<S>(
             let Some(host) = host(&mut state) else {
                 return;
             };
+            // Pamba: what the program's step, its drawing and the planning of its changes cost
+            // together is told to whoever asks.
+            let began = PLANNED.get().map(|told| (told, Instant::now()));
             let Some(batch) = step(host) else {
                 return;
             };
+            if let Some((told, began)) = began {
+                told(batch.mutations().len(), began.elapsed());
+            }
             (batch, host.runtime.adapter().clone())
         };
         // Pamba: what a drawing cost Windows is told to whoever asks.
@@ -232,6 +238,18 @@ thread_local! {
     /// Pamba's addition: what is told how many changes each drawing wrote to Windows and how long
     /// writing them took.
     static APPLIED: Cell<Option<fn(usize, Duration)>> = const { Cell::new(None) };
+}
+
+thread_local! {
+    /// Pamba's addition: what is told how long each step took from the message it took to the
+    /// changes planned for Windows, the program's own step and drawing among it.
+    static PLANNED: Cell<Option<fn(usize, Duration)>> = const { Cell::new(None) };
+}
+
+/// Pamba's addition: has `told` called on this thread with how many changes each step planned
+/// and how long the step took, from the message it took to the changes planned.
+pub fn on_planned(told: fn(usize, Duration)) {
+    PLANNED.set(Some(told));
 }
 
 /// Pamba's addition: has `told` called on this thread with how many changes each drawing wrote

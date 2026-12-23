@@ -31,6 +31,7 @@ pub(crate) fn asked() -> bool {
             *file = match opened {
                 Some(opened) => {
                     windows_reactor::on_applied(|changes, took| note("written", took, changes));
+                    windows_reactor::on_planned(|changes, took| note("stepped", took, changes));
                     Kept::To(opened)
                 }
                 None => Kept::Nowhere,
