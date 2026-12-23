@@ -113,15 +113,20 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | | |
 | --- | --- |
 | Words | `text`, with Windows' own steps of type |
-| What she presses | `button` (standard, accent, subtle, bare), `link`, `Menu` |
-| What she types | `text_field` (label, placeholder, what is wrong beneath it), `secret_field` |
+| What she presses | `button` (standard, accent, subtle, bare), `toggle_button`, `link`, `Menu`, a flyout |
+| What she types | `text_field` (label, placeholder, what is wrong beneath it, what it offers), `secret_field`, `number_field`, `date_field` |
 | What she sets | `checkbox`, `switch`, `choice`, `picker`, `slider` |
-| What she reads at a glance | `progress`, `icon`, `notice`, `divider`, `expander` |
-| Where things stand | `row`, `column`, `grid`, `layers`, `spacer`, `scroll`, `surface`, `card` |
-| Many rows | `list`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
+| What she reads at a glance | `progress`, `icon`, `badge`, `picture`, `notice`, `divider` |
+| Where things stand | `row`, `column`, `grid`, `layers`, `spacer`, `scroll`, `surface`, `card`, `expander`, `tabs`, `split` with an edge she moves |
+| Many rows | `list` and `table`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
 | What you draw | `shape` over a `Path` (lines, curves, arcs, rings), filled or stroked with a colour, a colour of Windows' theme or a `Gradient` |
 | Things placed by measure | `plan`: hours across and lanes down, a room in metres; she moves and scales it by wheel, touchpad and finger |
-| Things placed in depth | `scene`: each thing at a place in three dimensions under a camera she turns, drawn the same where Windows draws in software |
+| Things placed in depth | `scene`: each thing at a place in three dimensions under a camera she turns, solids among them, drawn the same where Windows draws in software |
+| A document | `document`: shown as its author wrote it, able to do nothing, and printed |
+
+Any view can be taken hold of and moved (`on_drag`), or carried onto another (`carries`,
+`accepts`). Around the content, `Window` has a title bar of its own, keys, a dialog, a mark on
+the taskbar, an icon beside the clock, and a place to stand again where she left it.
 
 What you draw yourself is pressed, reached by Tab and read aloud like anything else, because
 each thing in a plan or a scene is a view. Colours of Windows' theme follow light, dark and a
@@ -159,8 +164,11 @@ act comes to the message her own press would send.
 
 The examples under `examples/` are whole programs: `counter` (a first window), `form`
 (questions that depend on her answers), `till` (the keyboard sent where the next thing goes),
-`rows` (a hundred thousand rows found in, ordered, chosen and copied), `day` (a day drawn as
-time), `drawn` (shapes, depth and movement) and `floor` (a scene in depth with live figures).
+`rows` (a hundred thousand rows found in, ordered, chosen and copied), `desk` (a working window
+whole: a list beside what it shows, tabs, a dialog), `board` (jobs carried from lane to lane),
+`day` (a day drawn as time), `drawn` (shapes, depth and movement), `floor` (a scene in depth with
+live figures) and `inbox` (a program that is there when its window is shut, and tells her when
+something comes).
 
 ## Verifying a release
 
