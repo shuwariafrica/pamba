@@ -47,7 +47,7 @@ use crate::windows::clock;
 use crate::windows::copies::{Around, Struck};
 use crate::windows::keep::{self, Moved, Place};
 use crate::windows::press::Put;
-use crate::windows::press::{Asking, At, Code, Counts, Key, Paired, Pairing, Shown};
+use crate::windows::press::{Asking, At, Code, Key, Paired, Pairing, Shown};
 
 #[allow(
     clippy::all,
@@ -2281,20 +2281,6 @@ pub(crate) fn news() {
     let asking = asking();
     Wait::News.set(Shown::Awaiting(asking));
     Wait::News.ask(asking);
-}
-
-/// From when a press counts: always before the first press is taken, and after one from the first
-/// frame drawn after the frame asked for once the program was answered, or from the mark put when
-/// that frame came where it ran first.
-pub(crate) fn counts() -> Counts {
-    Wait::Press.get().counts()
-}
-
-/// From when a press counts by the news: always before news first comes, and after it from the
-/// first frame drawn after the frame asked for, or from the mark put when that frame came where it
-/// ran first.
-pub(crate) fn news_counts() -> Counts {
-    Wait::News.get().counts()
 }
 
 #[cfg(test)]

@@ -638,13 +638,6 @@ pub(crate) fn component<K: Hash + Eq + Debug + 'static>(
     holder.map_or_else(ElementRef::new, |holder| holder.reference)
 }
 
-/// The reference a place's border carries for the place this drawing calls `name`; one that
-/// stands for nothing while no window of the program is being drawn.
-#[track_caller]
-pub(crate) fn place<K: Hash + Eq + Debug + 'static>(name: K) -> ElementRef {
-    place_at(name, Location::caller())
-}
-
 /// As [`place`], named where the program's code says `at`.
 pub(crate) fn place_at<K: Hash + Eq + Debug + 'static>(
     name: K,

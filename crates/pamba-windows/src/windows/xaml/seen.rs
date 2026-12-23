@@ -1170,108 +1170,15 @@ pub(super) fn typed() {
     SEEN.with_borrow_mut(|seen| seen.typed = true);
 }
 
-/// Whether a key's press on `control` follows her typing into it: the step of an input of hers
-/// brought the keyboard to it, and a key of hers typed into it since.
-pub(crate) fn typed_into(control: Control) -> bool {
-    SEEN.with_borrow(|seen| {
-        seen.typed
-            && seen.holding == Some(control)
-            && seen.keyboard.is_some_and(|came| came.by == Put::Step)
-    })
-}
-
-/// A key going down, `code`, made at `made`, with a field holding the keyboard or not: whether it
-/// is taken from what holds the keyboard as a press on what she cannot have seen.
-pub(super) fn key(code: i32, in_field: bool, made: crate::windows::press::At) -> bool {
-    if !super::typing::presses(code, in_field) {
-        return false;
-    }
-    SEEN.with_borrow(|seen| {
-        seen.keyboard.is_some_and(|came| {
-            unseen(
-                came,
-                made,
-                clock::KEY_GRAIN,
-                clock::double_press(),
-                Since::Keys { typed: seen.typed },
-            )
-        })
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::typing::{ENTER, given};
     use windows_core::HSTRING;
 
     use super::{
-        Behind, Came, Control, FocusInputDeviceKind, FocusState, Left, Placed, Put, Rect, SEEN,
-        asking, behind, drawing, key, making, moved_unheard, put, renamed, shown, since,
-        typed_into,
+        Behind, Control, FocusInputDeviceKind, FocusState, Left, Placed, Put, Rect, SEEN, asking,
+        behind, drawing, making, moved_unheard, put, renamed, since,
     };
-    use crate::windows::ahead::{Arrival, Struck, Window};
-    use crate::windows::clock;
     use crate::windows::press::At;
-
-    const CAME: At = At(1_000_000);
-
-    /// The keyboard came to a field at `CAME` by the layer's ask in a step, and what she typed
-    /// ahead, "1234", is set there, reading back as `read_back` says.
-    fn typed_ahead_given(read_back: bool) {
-        SEEN.with_borrow_mut(|seen| {
-            seen.keyboard = Some(Came {
-                at: CAME,
-                by: Put::Step,
-            });
-            seen.typed = false;
-        });
-        let mut window = Window::opened(CAME, []);
-        "1234"
-            .chars()
-            .for_each(|typed| window.struck(CAME, Struck::Typed(typed)));
-        let Arrival::Give(giving) = window.arrived(true) else {
-            panic!("a window holding only typing is given");
-        };
-        given(giving, read_back);
-    }
-
-    #[test]
-    fn an_enter_after_her_typing_given_in_a_field_presses_what_she_has_seen() {
-        typed_ahead_given(true);
-        assert!(!key(ENTER, true, At(CAME.0 + 1)));
-    }
-
-    #[test]
-    fn typing_that_did_not_stand_in_the_field_leaves_the_door_shut_to_an_enter() {
-        typed_ahead_given(false);
-        assert!(key(ENTER, true, At(CAME.0 + 1)));
-    }
-
-    /// The keyboard came to `HELD` at `CAME`, put there as `by` says, with a key of hers typed into
-    /// it since or not.
-    fn came_to_held(by: Put, typed: bool) {
-        SEEN.with_borrow_mut(|seen| {
-            seen.keyboard = Some(Came { at: CAME, by });
-            seen.holding = Some(HELD);
-            seen.typed = typed;
-        });
-    }
-
-    #[test]
-    fn a_key_follows_her_typing_only_in_the_field_her_own_step_brought_the_keyboard_to() {
-        came_to_held(Put::Step, true);
-        assert!(typed_into(HELD));
-        assert!(
-            !typed_into(Control(8)),
-            "another control than the one typed into"
-        );
-        came_to_held(Put::Step, false);
-        assert!(!typed_into(HELD), "nothing typed");
-        came_to_held(Put::News, true);
-        assert!(!typed_into(HELD), "news brought the keyboard");
-        came_to_held(Put::Her, true);
-        assert!(!typed_into(HELD), "her own move brought the keyboard");
-    }
 
     fn now(left: Left) -> Behind {
         SEEN.with_borrow(|seen| behind(seen, left))
@@ -1387,74 +1294,6 @@ mod tests {
     }
 
     const HELD: Control = Control(7);
-
-    /// Her own move brought the keyboard at `CAME` to `HELD`, named `name`; then a drawing that
-    /// `maker` made is shown at `CAME` plus `after`, the keyboard still at `HELD`, named `then`.
-    /// Says whether an Enter half her double-press time after that drawing is taken from `HELD`.
-    fn shown_then_entered(maker: Put, name: &str, then: &str, after: u64) -> bool {
-        SEEN.with_borrow_mut(|seen| {
-            seen.keyboard = Some(Came {
-                at: CAME,
-                by: Put::Her,
-            });
-            seen.holding = Some(HELD);
-            seen.named = Some(HSTRING::from(name));
-            seen.typed = false;
-        });
-        making(maker);
-        let drawn = At(CAME.0 + after);
-        SEEN.with_borrow_mut(|seen| shown(seen, Some(HELD), Some(HSTRING::from(then)), drawn));
-        key(ENTER, false, At(drawn.0 + clock::double_press() / 2))
-    }
-
-    #[test]
-    fn a_press_her_step_gives_the_control_she_pressed_is_another_she_has_not_seen() {
-        assert!(shown_then_entered(
-            Put::Step,
-            "Gone on press",
-            "Unable on press",
-            1
-        ));
-    }
-
-    #[test]
-    fn news_that_lays_another_press_under_her_keyboard_is_unseen_however_she_came() {
-        assert!(shown_then_entered(
-            Put::News,
-            "Remove, Consultation",
-            "Remove, Massage",
-            1
-        ));
-    }
-
-    #[test]
-    fn a_drawing_that_leaves_her_press_as_it_was_takes_nothing_from_her_enter() {
-        assert!(!shown_then_entered(Put::Step, "Pay", "Pay", 1));
-        assert!(!shown_then_entered(Put::News, "Pay", "Pay", 1));
-    }
-
-    #[test]
-    fn the_press_under_her_keyboard_is_known_by_its_new_name_once_shown() {
-        let double = clock::double_press();
-        assert!(shown_then_entered(
-            Put::News,
-            "Gone on press",
-            "Unable on press",
-            1
-        ));
-        // Past her double-press time the press is hers to have seen; a later drawing that leaves
-        // it as shown holds nothing.
-        let later = At(CAME.0 + 2 * double);
-        SEEN.with_borrow_mut(|seen| {
-            shown(
-                seen,
-                Some(HELD),
-                Some(HSTRING::from("Unable on press")),
-                later,
-            );
-        });
-        assert!(!key(ENTER, false, At(later.0 + double / 2)));
-    }
 
     #[test]
     fn a_name_that_could_not_be_read_moves_nothing() {
