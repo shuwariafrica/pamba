@@ -43,6 +43,7 @@ mod contrast;
 mod copies;
 mod days;
 mod deck;
+mod depth;
 mod document;
 mod dropping;
 mod ended;

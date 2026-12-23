@@ -34,6 +34,7 @@ pub use crate::content::content;
 pub use crate::contrast::{Contrast, Page, Pair};
 pub use crate::days::{CalendarDay, Dated, DayPicker, Days, NoDay, NotOffered};
 pub use crate::deck::{Deck, Part, deck};
+pub use crate::depth::{Depth, raised};
 pub use crate::flow::{Flow, FlowPart, flow};
 pub use crate::keys::{Keyed, keyed};
 pub use crate::landmark::{Landmark, landmark};
