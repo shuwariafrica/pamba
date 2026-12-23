@@ -121,6 +121,9 @@ pub(crate) struct TextFieldSpec<M> {
     pub(crate) lines: bool,
     pub(crate) secret: bool,
     pub(crate) read_only: bool,
+    /// What the field offers beneath itself as she types, where it offers anything.
+    pub(crate) offers: Option<Rc<[Box<str>]>>,
+    pub(crate) pick: Option<SendsOf<usize, M>>,
 }
 
 element! {
@@ -167,6 +170,8 @@ pub fn text_field<M>(value: impl Into<Box<str>>) -> TextField<M> {
             lines: false,
             secret: false,
             read_only: false,
+            offers: None,
+            pick: None,
         },
     }
 }
@@ -207,6 +212,44 @@ impl<M> TextField<M> {
     /// appears and with the field. `None` where nothing is wrong.
     pub fn error<W: Into<Box<str>>>(mut self, wrong: Option<W>) -> Self {
         self.spec.error = wrong.map(Into::into);
+        self
+    }
+
+    /// What the field offers beneath itself as she types: each a line she takes by a press, or
+    /// by the arrows and Enter. The program reckons them from the text it was last sent and
+    /// gives them at each drawing; none are shown while the list is empty. A field that offers
+    /// is one line, and is the box that finds: its Enter takes the offer the arrows stand on,
+    /// or is the field's own where they stand on none.
+    ///
+    /// ```
+    /// use pamba_windows::view::{View, text_field};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Sought(String),
+    ///     Took(usize),
+    /// }
+    ///
+    /// fn find(sought: &str, found: &[String]) -> View<Message> {
+    ///     text_field(sought)
+    ///         .placeholder("Find, or do")
+    ///         .name("Find")
+    ///         .on_change(Message::Sought)
+    ///         .offers(found.iter().map(String::as_str))
+    ///         .on_pick(Message::Took)
+    ///         .into()
+    /// }
+    /// # let _ = find("", &[]);
+    /// ```
+    pub fn offers<W: Into<Box<str>>>(mut self, offers: impl IntoIterator<Item = W>) -> Self {
+        self.spec.offers = Some(offers.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// What the program is sent when she takes an offer: what `message` makes of its place
+    /// among those offered, the first being 0.
+    pub fn on_pick(mut self, message: impl Fn(usize) -> M + 'static) -> Self {
+        self.spec.pick = Some(Rc::new(message));
         self
     }
 
