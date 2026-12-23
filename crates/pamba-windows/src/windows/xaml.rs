@@ -1816,6 +1816,32 @@ fn control_of(element: Option<IInspectable>) -> Option<Control> {
     None
 }
 
+/// Whether what `event` tells of fell on a control inside `around`, which has taken it as its own:
+/// a tap on a button goes on, untaken, to all that holds the button.
+pub(crate) fn on_a_control_within(
+    event: &impl windows_core::Interface,
+    around: &impl windows_core::Interface,
+) -> bool {
+    let Ok(source) = event
+        .cast::<RoutedEventArgs>()
+        .and_then(|event| event.OriginalSource())
+    else {
+        return false;
+    };
+    let around = around.cast::<IUnknown>().ok();
+    let mut at = source.cast::<DependencyObject>().ok();
+    while let Some(element) = at {
+        if element.cast::<IUnknown>().ok() == around {
+            return false;
+        }
+        if element.cast::<XamlControl>().is_ok() {
+            return true;
+        }
+        at = VisualTreeHelper::GetParent(&element).ok();
+    }
+    false
+}
+
 thread_local! {
     /// What the root has heard that a click may be the press of.
     static PAIRING: RefCell<Pairing<Control>> = RefCell::new(Pairing::default());

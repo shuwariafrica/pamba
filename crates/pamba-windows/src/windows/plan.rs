@@ -482,6 +482,9 @@ fn hear(
         let (Some((state, panel)), Some(tap)) = (tapped.get(), tap.as_ref()) else {
             return;
         };
+        if crate::windows::xaml::on_a_control_within(tap, panel) {
+            return;
+        }
         let Ok(at) = tap.GetPosition(panel) else {
             return;
         };
