@@ -1,14 +1,13 @@
 //! A row of acts as Windows' own command bar, built and written to by the layer inside the border
 //! its drawing gives, once the drawing stands. The reactor makes no toggle press, no press in
 //! Windows' accent standing in a command bar, and no act with a menu of its own, which a row holds.
-//! The bar is found again by its border's tag at each write.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use windows_core::{HSTRING, IInspectable, IUnknown, Interface as _};
+use windows_core::{HSTRING, IInspectable, IUnknown, Interface as _, Weak};
 use windows_reactor::{Brush, Callback, ElementRef};
 
 use super::bindings::{
@@ -19,7 +18,7 @@ use super::bindings::{
     MenuFlyoutItemBase, Panel, ToggleButton, ToolTipService, UIElement, VerticalAlignment,
     Visibility, VisualTreeHelper, XamlReader,
 };
-use super::{kept, lay_out, once_in_tree, onward, root, seen, tagged};
+use super::{kept, lay_out, once_in_tree, onward, root, seen};
 use crate::acts::{Act, Given, Item, Sign, SignValue, Submenu, Target};
 
 const PRESENTATION: &str = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -90,6 +89,8 @@ impl Shape {
 /// the presses and open states its acts hand back and show, by their words, and the orders written.
 #[derive(Default)]
 struct Held {
+    /// The row's bar, which its border keeps.
+    bar: Option<Weak<CommandBar>>,
     acts: Vec<Shape>,
     /// The name each act was given, by the reference it stands for.
     names: Vec<Option<ElementRef>>,
@@ -225,6 +226,7 @@ pub(crate) fn draw(tag: &Rc<str>, given: Given) {
             return;
         };
         if given.compact {
+            ROWS.with_borrow_mut(|rows| rows.remove(tag));
             super::compact::draw(tag, &border, &given);
         } else {
             draw_in(tag, &border, &given);
@@ -329,8 +331,13 @@ fn bar_in(tag: &Rc<str>, border: &Border) -> Option<CommandBar> {
         return Some(bar);
     }
     super::compact::gone(tag);
-    ROWS.with_borrow_mut(|rows| rows.remove(tag));
-    made_bar(tag, border).ok()
+    let bar = made_bar(tag, border).ok()?;
+    let held = Held {
+        bar: bar.downgrade().ok(),
+        ..Held::default()
+    };
+    ROWS.with_borrow_mut(|rows| rows.insert(Rc::clone(tag), held));
+    Some(bar)
 }
 
 /// The act at `index` that held the keyboard was made anew by the drawing `given`, which drew
@@ -429,12 +436,9 @@ fn tip_as_named(tag: &str, bar: &CommandBar) {
     }
 }
 
-/// The bar of the row tagged `tag`.
+/// The bar of the row tagged `tag`, where the row stands drawn full.
 fn bar_of(tag: &str) -> Option<CommandBar> {
-    tagged(tag)
-        .and_then(|border| border.cast::<Border>().ok())
-        .and_then(|border| border.Child().ok())
-        .and_then(|child| child.cast::<CommandBar>().ok())
+    ROWS.with_borrow(|rows| rows.get(tag)?.bar.as_ref()?.upgrade())
 }
 
 /// Windows begins to fold the acts of the row tagged `tag` or to put them back, which takes each
@@ -849,11 +853,7 @@ pub(crate) fn focus(tag: &str, target: &Target) -> bool {
     if let Some(taken) = super::compact::focus(tag, target) {
         return taken;
     }
-    let Some(bar) = tagged(tag)
-        .and_then(|border| border.cast::<Border>().ok())
-        .and_then(|border| border.Child().ok())
-        .and_then(|child| child.cast::<CommandBar>().ok())
-    else {
+    let Some(bar) = bar_of(tag) else {
         return false;
     };
     if let Target::Act(words) = target {
