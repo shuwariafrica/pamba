@@ -44,6 +44,10 @@ it is drawn.
   `src/native/winui/objects.rs` records each element made, released and given an access key, and
   writes the access key to no member. `src/nameless.rs` lends the read its rules for what is in
   sight.
+- `src/reconcile/unheard.rs` is added: a property whose newest value a control has reported, and
+  whose message still waits behind others, is left as the control holds it by every drawing made
+  before the program is handed that message. The release wrote the program's older value over it.
+  `src/reconcile/plan.rs`, `feedback.rs` and `runtime.rs` and `src/component/mod.rs` call it.
 - `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
   element reference names can take the keyboard as declared. `src/lib.rs` declares it.
 - `Flyout` tells its program it opened and closed: `src/declaration.rs` declares

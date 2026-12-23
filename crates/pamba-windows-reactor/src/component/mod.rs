@@ -387,21 +387,22 @@ impl ComponentHost {
                         _ => false,
                     };
                     if take_local {
-                        local_queue
-                            .pop_front()
-                            .map(|message| (message.component, None, message.value))
+                        local_queue.pop_front().map(|message| {
+                            (message.sequence, message.component, None, message.value)
+                        })
                     } else {
                         queue.messages.pop_front().map(|message| {
                             let value = match message.value {
                                 MessageValue::Send(value) => LocalMessageValue::Message(value),
                                 MessageValue::Local(factory) => LocalMessageValue::Factory(factory),
                             };
-                            (message.component, message.control, value)
+                            (message.sequence, message.component, message.control, value)
                         })
                     }
                 })
                 .flatten();
-            if let Some((component, control, value)) = message {
+            if let Some((sequence, component, control, value)) = message {
+                self.runtime.handed(sequence);
                 if state.active_event.is_none() {
                     state.processed += 1;
                 }
@@ -448,7 +449,15 @@ impl ComponentHost {
             match self.runtime.next_native_work() {
                 Some(NativeWork::Event(mut event)) => {
                     state.processed += 1;
+                    let sent = || self.queue.lock().unwrap().next_sequence;
+                    let before = sent();
                     event.invoke();
+                    let next = sent();
+                    if next != before
+                        && let Some(reports) = event.reports()
+                    {
+                        self.runtime.reported(reports, next);
+                    }
                     state.active_event = Some(event);
                 }
                 Some(NativeWork::Virtual(work)) => {
