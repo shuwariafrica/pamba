@@ -1,10 +1,10 @@
 //! What is drawn and read: each kind of view, in each state that changes what is said of it.
 
 use pamba_windows::view::{
-    ButtonStyle, Element as _, Menu, Path, Selection, Severity, Sign, TextStyle, ThemeColor, Track,
-    View, button, card, checkbox, choice, column, divider, expander, grid, icon, layers, list,
-    notice, picker, plan, progress, row, scroll, secret_field, shape, slider, spacer, switch, text,
-    text_field,
+    ButtonStyle, Element as _, Menu, Path, Selection, Severity, Sign, Surface, TextStyle,
+    ThemeColor, Track, View, button, card, checkbox, choice, column, divider, expander, grid, icon,
+    layers, list, notice, picker, plan, progress, row, scene, scroll, secret_field, shape, slider,
+    spacer, surface, switch, text, text_field,
 };
 
 /// One thing drawn, by what it is.
@@ -117,6 +117,22 @@ pub(crate) const ALL: &[Case] = &[
             .scale(80.0, 48.0)
             .height(120.0)
             .name("Tuesday")
+            .into()
+        },
+    },
+    Case {
+        name: "a scene, its things pressed and read",
+        view: || {
+            scene((
+                surface(Surface::CARD, text("The floor"))
+                    .place(0.0, 0.0, 0.0)
+                    .width(200.0)
+                    .height(200.0),
+                button("Table 4").on_press(()).place(1.0, 0.0, 1.0),
+                text("Waiting 12 minutes").place(-1.0, 1.0, 0.0),
+            ))
+            .name("The room")
+            .height(300.0)
             .into()
         },
     },
