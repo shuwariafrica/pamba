@@ -1,6 +1,89 @@
 //! A Windows program, written as what stands in its window and what it does.
 //!
-//! *This front page is rewritten as the redesign stands: the vocabulary of `old` is being replaced.*
+//! A program is three things you write. Its **state** is any type of yours. [`Program::update`]
+//! says how the state answers a message, which is something a person did or something that
+//! arrived, and returns the side effects it wants as values. A **view** function says what
+//! stands in the window for a state, as a [`Window`] of [`view`]s. [`run`] opens the window and
+//! keeps the three together: after every step the view is made again, and only what differs is
+//! changed on the screen.
+//!
+//! ```no_run
+//! use pamba_windows::view::{button, column, text};
+//! use pamba_windows::{Fault, Program, Window, run};
+//!
+//! struct Counter {
+//!     count: u32,
+//! }
+//!
+//! #[derive(Clone)]
+//! enum Message {
+//!     Add,
+//! }
+//!
+//! impl Program for Counter {
+//!     type Message = Message;
+//!     type Effect = !;
+//!     type Subscription = !;
+//!
+//!     fn update(&mut self, message: Message) -> Vec<!> {
+//!         match message {
+//!             Message::Add => self.count += 1,
+//!         }
+//!         Vec::new()
+//!     }
+//! }
+//!
+//! fn view(counter: &Counter) -> Window<Message> {
+//!     Window::new(
+//!         "Counter",
+//!         column((
+//!             text(format!("Pressed {} times", counter.count)),
+//!             button("Press").on_press(Message::Add),
+//!         ))
+//!         .padding(24.0),
+//!     )
+//! }
+//!
+//! fn main() -> Result<(), Fault> {
+//!     run(Counter { count: 0 }, view)
+//! }
+//! ```
+//!
+//! # Where to look
+//!
+//! - [`view`]: everything that stands in a window. Words, what she presses, types in and sets,
+//!   rows and columns, a list of any length, shapes you draw, things placed by measure
+//!   ([`view::plan`]) and in depth ([`view::scene`]). A view carries the messages it sends, and
+//!   what every view takes is said once, in [`view::Element`].
+//! - [`Window`]: what the window is called, how large it first is, where she left it.
+//! - [`app`]: a program that asks for effects is given the [`Performer`] that carries them out,
+//!   the effects its making asked for, and where to write what the window finds wrong.
+//! - [`focus`], [`scroll_to`], [`announce`]: what a performer asks of the window for an effect.
+//!   The keyboard goes to the view the drawing gave an [id](view::Element::id).
+//! - [`test`](mod@test): the program and its window run with no window and used as a hand uses them:
+//!   find a thing by the name a screen reader says, press it, type where the keyboard stands.
+//! - [`Outline`]: a window as a person meets it, as a value. What a test reads, what a screen
+//!   reader is held against, and what a program hands a model that acts for somebody.
+//!
+//! # What holds
+//!
+//! - **Every press and every letter reaches the program, in the order she made them.** What a
+//!   press means while an earlier one is still on its way is a rule of the program's state,
+//!   written in `update` and tested by a call. What she types straight after a press that
+//!   sends the keyboard to a field is given to that field, and an Enter that ends it is the
+//!   field's own.
+//! - **What she typed is never written over by an older text of the program's.** While a
+//!   change she made has not reached `update`, the field stands as she left it.
+//! - **What is drawn is everybody's.** A view is named for a screen reader by its words or by
+//!   [`name`](view::Element::name); [`Outline::problems`] finds what she reaches that has no
+//!   name. Colours of Windows' theme follow light, dark and a contrast theme. Nothing moves for
+//!   somebody who has turned Windows' animations off.
+//! - **A value Windows refuses leaves the window standing.** It is left as it stood and told
+//!   through [`App::log`].
+//!
+//! The crate builds on every system, so a program's rules, its drawing and its tests are
+//! checked where they are written. It draws on Windows alone: elsewhere [`run`] answers
+//! [`Fault::NotWindows`].
 
 #![deny(unsafe_code)]
 #![cfg_attr(
@@ -22,8 +105,12 @@ mod window;
 #[cfg(windows)]
 mod windows;
 
-/// The drawing vocabulary this crate had before its own: Microsoft's `windows-reactor`, given
-/// again whole. It goes once every program has moved to the crate's own.
+/// The drawing vocabulary this crate had before [`view`]: Microsoft's `windows-reactor`, given
+/// again whole, with what the crate built on it. It stays while programs move to `view`, and
+/// goes once they have. What it alone still reaches (a document shown and printed, a picture
+/// and a voice note from bytes that came from outside, a file chosen, the clipboard, a thing
+/// carried by hand from one place to another) is used through it until each has its own face
+/// in `view`: [`in_view`](old::in_view) stands such a drawing in a view.
 #[cfg(windows)]
 pub mod old {
     pub use crate::windows::*;
@@ -51,4 +138,4 @@ pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
 pub use pamba::{
     Dispatcher, Loop, Manual, Performer, Program, ROOM, Running, Sender, Turn, Unsent, Unsettled,
 };
-pub use window::{Backdrop, Window};
+pub use window::{Backdrop, Placement, Window};

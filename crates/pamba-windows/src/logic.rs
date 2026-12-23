@@ -13,6 +13,7 @@ mod picture;
 mod places;
 pub mod plan;
 mod received;
+pub mod scene;
 pub mod table;
 mod voice;
 
