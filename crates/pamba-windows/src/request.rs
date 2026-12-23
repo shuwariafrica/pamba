@@ -58,6 +58,19 @@ pub enum Request {
         /// Whether they are kept out of Windows' clipboard history and off her other devices.
         private: bool,
     },
+    /// The window is taken from the screen and the taskbar: see [`hide`].
+    Hide,
+    /// The window is shown again: see [`show`].
+    Show,
+    /// The program ends: see [`quit`].
+    Quit,
+    /// Windows shows a notice: see [`notify`].
+    Notify {
+        /// What the notice is about, in a few words.
+        title: String,
+        /// What it says.
+        words: String,
+    },
 }
 
 thread_local! {
@@ -179,6 +192,10 @@ impl Request {
             Some(Self::ScrollTo(id)) => crate::windows::arrive::bring_into_view(id),
             Some(Self::Announce(words)) => crate::windows::arrive::announce(&words),
             Some(Self::Copy { text, private }) => crate::windows::run::copy(text, private),
+            Some(Self::Hide) => crate::windows::around::hide(),
+            Some(Self::Show) => crate::windows::around::show(),
+            Some(Self::Quit) => crate::windows::around::quit(),
+            Some(Self::Notify { title, words }) => crate::windows::around::notify(&title, &words),
             None => {}
         }
         #[cfg(not(windows))]
@@ -228,6 +245,40 @@ pub fn copy_private(text: impl Into<String>) -> Request {
     Request::Copy {
         text: text.into(),
         private: true,
+    }
+}
+
+/// Takes the window from the screen and from the taskbar, and the program goes on: what a
+/// program answers her closing its window with, where it stays beside the clock. Give the
+/// window a [`Tray`](crate::Tray), or she has no way back to it.
+pub const fn hide() -> Request {
+    Request::Hide
+}
+
+/// Shows the window again as it stood, in front of the others where Windows allows: what a
+/// press of the program's icon beside the clock, or of a notice, most often comes to.
+pub const fn show() -> Request {
+    Request::Show
+}
+
+/// Ends the program: its window closes, whatever the program takes of her closing it.
+pub const fn quit() -> Request {
+    Request::Quit
+}
+
+/// Has Windows show a notice by the program's icon beside the clock, with a `title` and the
+/// `words` under it: what tells her something while she works in another program. Windows shows
+/// it as it shows every program's, keeps it in its notification centre, and holds it back
+/// while she has asked not to be disturbed. Her press on it is sent as the window's
+/// [`on_notice`](crate::Window::on_notice) says.
+///
+/// A notice is for what she would want to be interrupted by. What only needs showing when she
+/// next looks stands in the window, with a count on the taskbar by
+/// [`waiting`](crate::Window::waiting).
+pub fn notify(title: impl Into<String>, words: impl Into<String>) -> Request {
+    Request::Notify {
+        title: title.into(),
+        words: words.into(),
     }
 }
 

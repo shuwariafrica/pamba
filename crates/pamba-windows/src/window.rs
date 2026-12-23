@@ -78,6 +78,70 @@ pub struct Window<M> {
     pub(crate) shortcuts: Vec<(Shortcut, Sends<M>)>,
     pub(crate) bar: Option<(View<M>, View<M>)>,
     pub(crate) dialog: Option<Dialog<M>>,
+    pub(crate) close: Option<Sends<M>>,
+    pub(crate) tray: Option<Tray<M>>,
+    pub(crate) notice: Option<Sends<M>>,
+}
+
+/// The program's icon beside the clock, which stands there while a window's drawing gives it:
+/// what lets a program be found, and told to do something, while its window is shut or behind.
+/// Given to a window with [`tray`](Window::tray).
+///
+/// ```
+/// use pamba_windows::view::Menu;
+/// use pamba_windows::{Tray, Window};
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     Open,
+///     Quit,
+/// }
+///
+/// fn view(waiting: usize) -> Window<Message> {
+///     Window::new("Messages", "").tray(
+///         Tray::new(format!("Messages: {waiting} waiting"))
+///             .on_press(Message::Open)
+///             .menu(Menu::new().item("Open", Message::Open).item("Quit", Message::Quit)),
+///     )
+/// }
+/// # let _ = view(2);
+/// ```
+#[must_use = "an icon stands beside the clock only where a window is given it"]
+pub struct Tray<M> {
+    pub(crate) tooltip: Box<str>,
+    pub(crate) press: Option<Sends<M>>,
+    pub(crate) menu: crate::view::Menu<M>,
+}
+
+impl<M> Tray<M> {
+    /// The program's icon, with the `tooltip` shown while a pointer rests on it and said by a
+    /// screen reader: what the program is and, in a few words, how it stands. The icon is the
+    /// program's own, as its window's title bar shows it.
+    pub fn new(tooltip: impl Into<Box<str>>) -> Self {
+        Self {
+            tooltip: tooltip.into(),
+            press: None,
+            menu: crate::view::Menu::new(),
+        }
+    }
+
+    /// What the program is sent when she presses the icon, or Enter with the keyboard on it.
+    /// With none, a press shows the window.
+    pub fn on_press(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// What can be done from the icon, in the list its right button and the menu key open.
+    /// Acts that open beside another are listed after it.
+    pub fn menu(mut self, menu: crate::view::Menu<M>) -> Self {
+        self.menu = menu;
+        self
+    }
 }
 
 /// A question the window asks over its content, which waits for her answer: while it stands,
@@ -199,6 +263,9 @@ impl<M> Window<M> {
             shortcuts: Vec::new(),
             bar: None,
             dialog: None,
+            close: None,
+            tray: None,
+            notice: None,
         }
     }
 
@@ -288,6 +355,73 @@ impl<M> Window<M> {
     /// window by the bar's free room.
     pub fn title_bar(mut self, middle: impl Into<View<M>>, end: impl Into<View<M>>) -> Self {
         self.bar = Some((middle.into(), end.into()));
+        self
+    }
+
+    /// What the program is sent when she asks the window to close, by its cross, Alt+F4 or the
+    /// taskbar: the window then stays, and the program says what becomes of it. It answers
+    /// with [`hide`](crate::hide) to go on beside the clock, or with [`quit`](crate::quit) to
+    /// end, perhaps after a [dialog](Self::dialog) about work not kept. With none, closing the
+    /// window ends the program.
+    ///
+    /// ```
+    /// use pamba_windows::{Program, Request, Tray, Window, hide, quit, show};
+    ///
+    /// struct Messages;
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Closed,
+    ///     Open,
+    ///     Quit,
+    /// }
+    ///
+    /// impl Program for Messages {
+    ///     type Message = Message;
+    ///     type Effect = Request;
+    ///     type Subscription = !;
+    ///
+    ///     fn update(&mut self, message: Message) -> Vec<Request> {
+    ///         match message {
+    ///             // Shut, the program stays beside the clock.
+    ///             Message::Closed => vec![hide()],
+    ///             Message::Open => vec![show()],
+    ///             Message::Quit => vec![quit()],
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// fn view(_: &Messages) -> Window<Message> {
+    ///     Window::new("Messages", "")
+    ///         .on_close(Message::Closed)
+    ///         .tray(Tray::new("Messages").on_press(Message::Open))
+    /// }
+    /// # let _ = view(&Messages);
+    /// ```
+    pub fn on_close(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.close = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// The program's icon beside the clock: see [`Tray`].
+    pub fn tray(mut self, tray: Tray<M>) -> Self {
+        self.tray = Some(tray);
+        self
+    }
+
+    /// What the program is sent when she presses a notice it had Windows show with
+    /// [`notify`](crate::notify): most often what shows the window and what the notice was
+    /// about.
+    pub fn on_notice(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.notice = Some(Rc::new(move || message.clone()));
         self
     }
 

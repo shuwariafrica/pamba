@@ -914,6 +914,7 @@ impl<P: Program, W: Performer<P>, V> Drop for Host<P, W, V> {
         copies::gone();
         crate::windows::clipboard::gone();
         crate::windows::taskbar::gone();
+        crate::windows::around::gone();
         crate::windows::front::gone();
         keys::gone();
         window_thread::gone();
