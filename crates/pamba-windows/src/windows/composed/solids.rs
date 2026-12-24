@@ -1690,7 +1690,14 @@ impl Solids {
         }
         let moves = crate::windows::motion::shown() && self.stood && !contrast;
         for lamp in wanted.values() {
-            let reach = (lamp.reach.0 * self.unit, lamp.reach.1 * self.unit);
+            // A light fades to nothing at its rim and is seen as far as some three fifths of
+            // the way out. The ring it is under a contrast theme stands there, so that it goes
+            // round what calls and not round its neighbours.
+            let seen = if contrast { 0.62 } else { 1.0 };
+            let reach = (
+                lamp.reach.0 * self.unit * seen,
+                lamp.reach.1 * self.unit * seen,
+            );
             let at = [lamp.at.0 * self.unit, 0.4, lamp.at.1 * self.unit];
             let colour = lamp.colour;
             let made_of = [
