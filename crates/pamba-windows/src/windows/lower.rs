@@ -834,6 +834,9 @@ fn words(text: &crate::view::text::TextSpec) -> Engine {
             .text_trimming(TextTrimming::CharacterEllipsis)
             .max_lines(i32::try_from(lines).unwrap_or(i32::MAX)),
     };
+    if let Some(typeface) = &text.typeface {
+        block = block.font_family(&**typeface);
+    }
     if let Some(paint) = &text.paint {
         block = block.foreground(brush(paint));
     }
