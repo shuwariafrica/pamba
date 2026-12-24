@@ -716,6 +716,12 @@ pub trait Element<M>: Sized {
     }
 
     /// The program's own name for this view: see [`Id`].
+    ///
+    /// A view with an id is the same view wherever a drawing stands it. So it keeps the
+    /// keyboard when the program moves it: a job she moves to another lane by a key still
+    /// holds the keyboard there, and her next key is for the same job. A view with no id that
+    /// is drawn under another parent is another view to Windows, and the keyboard goes to the
+    /// window's first thing: give an id to whatever she moves by keys.
     #[must_use]
     #[track_caller]
     fn id(mut self, id: impl Hash + Eq + Debug + 'static) -> Self {
