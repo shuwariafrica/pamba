@@ -2368,8 +2368,9 @@ fn plan_of<M: 'static>(
     }
     let did = Rc::clone(&lowering.did);
     let press = plan.press.map(|press| -> crate::windows::plan::Pressed {
-        let did = Rc::clone(&did);
-        Rc::new(move |at| did(press(at)))
+        // A press on the plan's own ground is a press of hers as any other is.
+        let pressed = Rc::clone(&lowering.pressed);
+        Rc::new(move |at| pressed(press(at)))
     });
     let viewed = plan
         .viewed

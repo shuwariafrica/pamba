@@ -2126,11 +2126,46 @@ fn made(args: &PointerRoutedEventArgs) -> At {
         .map_or_else(|_| clock::now(), At)
 }
 
+/// A room of the window: its left, top, width and height, in effective pixels.
+type Room = (f64, f64, f64, f64);
+
+/// A pointer's going down: when it was made, where in the window, and the room the control it
+/// fell on stood in.
+type Down = (At, (f64, f64), Option<Room>);
+
+thread_local! {
+    /// Where each of the last pointers went down in the window, by when it was made, with the
+    /// room the control it fell on stood in then: what the press after it is judged against.
+    static DOWNS: RefCell<Vec<Down>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Where the pointer that went down at `made` did so, and the room the control it fell on stood
+/// in then; none where no such going down is kept.
+pub(crate) fn went_down_at(made: At) -> Option<((f64, f64), Option<Room>)> {
+    DOWNS.with_borrow(|downs| {
+        downs
+            .iter()
+            .rev()
+            .find(|(at, ..)| *at == made)
+            .map(|(_, at, stood)| (*at, *stood))
+    })
+}
+
 /// A pointer went down, as the root hears it: what it fell on is judged, and its press kept for the
 /// click it may raise.
 fn went_down(args: &PointerRoutedEventArgs) {
     let point = args.GetCurrentPoint(None::<&UIElement>).ok();
     let made = made(args);
+    if let Some(at) = point.as_ref().and_then(|point| point.Position().ok()) {
+        let stood = seen::room_of(source(args));
+        DOWNS.with_borrow_mut(|downs| {
+            // A handful is kept: a press is judged against the one before it alone.
+            if downs.len() >= 8 {
+                downs.remove(0);
+            }
+            downs.push((made, (f64::from(at.X), f64::from(at.Y)), stood));
+        });
+    }
     typing::moved(made);
     let (down, rested) = seen::pressed(args, made);
     let stopped = args
@@ -2350,8 +2385,50 @@ pub(crate) fn unseen_click() -> bool {
     PAIRING.with_borrow(Pairing::unseen_click)
 }
 
+thread_local! {
+    /// A press of a pointer on a thing that is drawn and is no control, as a solid of a scene
+    /// or a plan's own ground, told just before its message is sent: what the click that runs
+    /// next is the press of.
+    static DRAWN: Cell<Option<(At, Control)>> = const { Cell::new(None) };
+}
+
+/// Her pointer pressed a thing that is drawn and is no control, at `at` in the window: the
+/// thing is told apart from every other by `thing`. `press` sends the press's message, which
+/// is judged as any pointer's press is, against the press before it and for the one after.
+pub(crate) fn pressed_drawn(thing: u64, at: (f64, f64), press: impl FnOnce()) {
+    let made = clock::now();
+    // No object of Windows' stands at an odd address: a thing drawn is taken for no control.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "what tells a drawn thing apart, cut to a pointer's width"
+    )]
+    let control = Control(thing as usize | 1);
+    // It stood about where she pressed: what comes there by this press stands in its place.
+    let about = crate::logic::arrived::NEAR;
+    let stood = (at.0 - about, at.1 - about, 2.0 * about, 2.0 * about);
+    DOWNS.with_borrow_mut(|downs| {
+        if downs.len() >= 8 {
+            downs.remove(0);
+        }
+        downs.push((made, at, Some(stood)));
+    });
+    DRAWN.set(Some((made, control)));
+    press();
+    // A press that sent nothing by the way presses go leaves nothing for the next click.
+    DRAWN.set(None);
+}
+
 /// What a click that runs now is the press of.
 pub(crate) fn clicked() -> Paired<Control> {
+    if let Some((made, control)) = DRAWN.take() {
+        return Paired::Pointer {
+            made,
+            control: Some(control),
+            between: false,
+            unseen: false,
+            rested: None,
+        };
+    }
     let holding = root()
         .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
         .and_then(|element| control_of(Some(element)));

@@ -932,20 +932,27 @@ impl Stage {
         self.rank();
     }
 
-    fn released(self: &Rc<Self>, pointer: u32, at: (f64, f64)) {
+    /// Her pointer was let go at `at` of the ground, which is `in_window` of the window.
+    fn released(self: &Rc<Self>, pointer: u32, at: (f64, f64), in_window: Option<(f64, f64)>) {
         let hand = self.state.borrow_mut().hand.take();
         match hand {
             Some(Hand::Down { pointer: held, .. }) if held == pointer => {
                 // It never moved far: a press on what stands there.
                 let press = self.under(self.centred(at)).and_then(|number| {
                     let state = self.state.borrow();
-                    state
-                        .solids
-                        .as_ref()
-                        .and_then(|solids| solids.press_of(number))
+                    let solids = state.solids.as_ref()?;
+                    Some((solids.press_of(number)?, solids.thing_of(number)))
                 });
-                if let Some(press) = press {
-                    press();
+                if let Some((press, thing)) = press {
+                    // A solid is a thing she pressed, as a control is: its press is judged
+                    // against the one before it, and what it brings where she pressed takes
+                    // no press of hers before she can have seen it.
+                    match in_window {
+                        Some(in_window) => {
+                            crate::windows::xaml::pressed_drawn(thing, in_window, || press());
+                        }
+                        None => press(),
+                    }
                 }
             }
             Some(Hand::Turning {
@@ -1362,9 +1369,14 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
         let (Some(stage), Some((pointer, now, _))) = (stage.upgrade(), at(ground, args)) else {
             return;
         };
+        let in_window = args
+            .GetCurrentPoint(None::<&b::UIElement>)
+            .and_then(|point| point.Position())
+            .ok()
+            .map(|at| (f64::from(at.X), f64::from(at.Y)));
         // What her letting go means is read before the pointer is let go, since letting it go
         // tells the ground that it lost the pointer.
-        alone(&stage, |stage| stage.released(pointer, now));
+        alone(&stage, |stage| stage.released(pointer, now, in_window));
         if let Ok(pointer) = args.Pointer() {
             let _ = ground.ReleasePointerCapture(&pointer);
         }

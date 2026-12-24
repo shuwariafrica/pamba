@@ -598,7 +598,18 @@ fn hear(
         };
         if let Some(press) = press {
             let _ = tap.SetHandled(true);
-            press(sight.unit_at((f64::from(at.X), f64::from(at.Y))));
+            // The plan's own ground is a thing she pressed, as a control is: what the press
+            // brings where she pressed takes no press of hers before she can have seen it.
+            let known = panel.cast::<IInspectable>().map(|panel| identity(&panel));
+            let unit = sight.unit_at((f64::from(at.X), f64::from(at.Y)));
+            match (tap.GetPosition(None::<&bindings::UIElement>), known) {
+                (Ok(in_window), Ok(known)) => crate::windows::xaml::pressed_drawn(
+                    known as u64,
+                    (f64::from(in_window.X), f64::from(in_window.Y)),
+                    || press(unit),
+                ),
+                _ => press(unit),
+            }
         }
     })?;
     Ok(vec![wheeled, dragged, pressed, followed(panel, state)?])

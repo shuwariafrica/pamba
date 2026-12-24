@@ -614,6 +614,20 @@ fn bounds(element: &DependencyObject, content: &UIElement) -> Option<Rect> {
         .ok()
 }
 
+/// The room the control that `source` stands in takes in the window now: its left, top, width
+/// and height.
+pub(super) fn room_of(source: Option<windows_core::IInspectable>) -> Option<(f64, f64, f64, f64)> {
+    let control = control_element(source)?;
+    let content = root().and_then(|root| root.Content().ok())?;
+    let stands = bounds(&control.cast().ok()?, &content)?;
+    Some((
+        f64::from(stands.X),
+        f64::from(stands.Y),
+        f64::from(stands.Width),
+        f64::from(stands.Height),
+    ))
+}
+
 /// Whether two places are one, to the pixel: a layout pass may move a control by less.
 fn same(one: &Rect, other: &Rect) -> bool {
     (one.X - other.X).abs() < 1.0
