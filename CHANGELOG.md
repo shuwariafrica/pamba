@@ -108,6 +108,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   once, and moves again a second after the drawings have thinned out. A `Motion` given to a
   view is done whatever the rate. A board of two hundred figures with twenty readings a
   second, drawn in software, took two thirds of one processor before and takes a tenth now.
+- `SceneView` tells a scene's program how large she reads letters (`letters`), and reckons
+  two things for it: `lying(wide, deep, camera)`, the room on the glass of a rectangle that
+  lies on the ground however the camera is turned and tipped, and `fitted(size, room)`, the
+  size at which words stand within a room at her size of letters. `SceneView` has a third
+  field, so one written out by hand names it.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's

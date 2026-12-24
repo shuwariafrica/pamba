@@ -409,6 +409,7 @@ impl Stage {
             let now = crate::view::SceneView {
                 size: state.room,
                 unit: state.unit * state.fit,
+                letters: crate::windows::text::text_scale(),
             };
             let news = state.room.0 > 0.0 && state.room.1 > 0.0 && state.told_view != Some(now);
             match (&state.viewed, news) {

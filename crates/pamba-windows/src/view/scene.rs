@@ -133,11 +133,23 @@ pub(crate) struct SceneSpec<M> {
 /// `wide * unit * 12.0 / distance` effective pixels wide where the camera looks.
 ///
 /// ```
-/// use pamba_windows::view::SceneView;
+/// use pamba_windows::view::{Angle, Camera, SceneView};
 ///
 /// // A room four units wide in a scene that fits a large screen, seen from 6 units off.
-/// let view = SceneView { size: (2560.0, 1300.0), unit: 96.0 };
+/// let view = SceneView { size: (2560.0, 1300.0), unit: 96.0, letters: 1.0 };
 /// assert_eq!(view.on_glass(4.0, 6.0), 768.0);
+///
+/// // A table top two units wide and one deep, seen from 12 units off, tipped a third of a
+/// // quarter turn: the room its face has on the glass.
+/// let eye = Camera::FIRST.turned(Angle::ZERO).tilted(Angle::degrees(30.0));
+/// let (wide, high) = view.lying(2.0, 1.0, eye);
+/// assert_eq!(wide, 192.0);
+/// assert!((high - 48.0).abs() < 1e-9);
+///
+/// // Its number at 30, or as large as stands in that room where she reads large letters.
+/// assert_eq!(view.fitted(30.0, high), 30.0);
+/// let large = SceneView { letters: 2.0, ..view };
+/// assert!(large.fitted(30.0, high) < 20.0);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneView {
@@ -146,6 +158,10 @@ pub struct SceneView {
     /// How many effective pixels one unit is where the camera looks, from 12 units off: what
     /// the scene's own [`unit`](Scene::unit) says, or what fits the scene to its room.
     pub unit: f64,
+    /// How many times their size Windows draws letters, as she has set the size of its text:
+    /// from 1 to 2.25. A thing of a scene has the room the scene gives it, which her setting
+    /// does not make larger, so what is written on it is reckoned with this.
+    pub letters: f64,
 }
 
 impl SceneView {
@@ -158,6 +174,35 @@ impl SceneView {
         } else {
             0.0
         }
+    }
+
+    /// The upright room on the glass, in effective pixels, of a rectangle that lies on the
+    /// ground where `camera` looks: `wide` units to her right and `deep` units towards her at
+    /// no turn. It is what a face laid over a table top, a rug or a bay is sized by, so that
+    /// it stays within the thing however the camera is turned and tipped. How much further
+    /// things narrow under a wide [lens](Scene::lens) is left out.
+    #[must_use]
+    pub fn lying(&self, wide: f64, deep: f64, camera: Camera) -> (f64, f64) {
+        let (turn, tilt) = (camera.turn.as_radians(), camera.tilt.as_radians());
+        let by = self.on_glass(1.0, camera.distance);
+        let across = (wide * turn.cos()).abs() + (deep * turn.sin()).abs();
+        let away = (wide * turn.sin()).abs() + (deep * turn.cos()).abs();
+        (across * by, away * tilt.sin().abs() * by)
+    }
+
+    /// The size to give words that should stand `size` high and must stand within `room`
+    /// effective pixels of height: `size`, which Windows draws as large as she has set its
+    /// text, or less where that would not stand in the room. So letters grow as she asks as
+    /// far as the thing they are written on lets them, and are never cut.
+    #[must_use]
+    pub fn fitted(&self, size: f64, room: f64) -> f64 {
+        // A line of words is a third higher than the size of its letters.
+        let letters = if self.letters.is_finite() {
+            self.letters.max(1.0)
+        } else {
+            1.0
+        };
+        size.min(room / (1.33 * letters)).max(1.0)
     }
 }
 
