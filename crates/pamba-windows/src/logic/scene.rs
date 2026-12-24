@@ -685,6 +685,47 @@ impl Glide {
     }
 }
 
+/// A way on the glass, as an arrow key points.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Way {
+    /// To her left.
+    Left,
+    /// To her right.
+    Right,
+    /// Up the glass.
+    Up,
+    /// Down the glass.
+    Down,
+}
+
+/// Of `things`, each by its number and where it is drawn on the glass, so far to the right and
+/// so far down, those that lie `way` of `from`, the one an arrow should go to first.
+///
+/// A thing lies that way where it is further along the way than it is aside of it by half:
+/// what stands straight ahead is preferred to what stands nearer and aside, so that an arrow
+/// held down runs along a row and does not wander between two.
+#[must_use]
+pub fn towards(from: (f64, f64), things: &[(u64, (f64, f64))], way: Way) -> Vec<u64> {
+    let ahead = match way {
+        Way::Left => (-1.0, 0.0),
+        Way::Right => (1.0, 0.0),
+        Way::Up => (0.0, -1.0),
+        Way::Down => (0.0, 1.0),
+    };
+    let mut lying: Vec<(f64, u64)> = things
+        .iter()
+        .filter_map(|(number, at)| {
+            let off = (at.0 - from.0, at.1 - from.1);
+            let along = off.0 * ahead.0 + off.1 * ahead.1;
+            let aside = (off.0 * ahead.1 - off.1 * ahead.0).abs();
+            (along > 0.5 && aside <= 2.0 * along && along.is_finite() && aside.is_finite())
+                .then(|| (along.hypot(aside) + aside, *number))
+        })
+        .collect();
+    lying.sort_by(|one, other| one.0.total_cmp(&other.0).then(one.1.cmp(&other.1)));
+    lying.into_iter().map(|(_, number)| number).collect()
+}
+
 #[cfg(test)]
 mod sight {
     use super::{
@@ -941,5 +982,26 @@ mod sight {
         assert!(close(brought.to.turn.as_degrees(), 370.0));
         assert!(brought.moves());
         assert!(!Glide::brought(Camera::FIRST, Camera::FIRST).moves());
+    }
+
+    #[test]
+    fn an_arrow_goes_to_what_stands_straight_ahead_before_what_is_nearer_and_aside() {
+        use super::{Way, towards};
+        let things = [
+            (1, (100.0, 0.0)),
+            (2, (60.0, 50.0)),
+            (3, (-80.0, 0.0)),
+            (4, (10.0, -200.0)),
+            (5, (200.0, 10.0)),
+        ];
+        assert_eq!(towards((0.0, 0.0), &things, Way::Right), [1, 2, 5]);
+        assert_eq!(towards((0.0, 0.0), &things, Way::Left), [3]);
+        assert_eq!(towards((0.0, 0.0), &things, Way::Up), [4]);
+        // What lies more aside than twice as far as it lies ahead is not that way.
+        assert_eq!(towards((0.0, 0.0), &things, Way::Down), [2]);
+        assert_eq!(
+            towards((0.0, 0.0), &[(9, (0.0, 0.0))], Way::Down),
+            [0_u64; 0]
+        );
     }
 }

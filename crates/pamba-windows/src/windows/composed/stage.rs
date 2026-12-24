@@ -214,6 +214,8 @@ struct State {
     told_view: Option<crate::view::SceneView>,
     /// How the scene is brought to another camera, where the program says.
     brought: Option<super::moving::Travel>,
+    /// What the scene is called, which is said as the keyboard comes to its ground.
+    name: Option<Rc<str>>,
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -321,6 +323,7 @@ impl Stage {
                 viewed: None,
                 told_view: None,
                 brought: None,
+                name: None,
             }),
             busy: Cell::new(false),
         }))
@@ -1229,6 +1232,101 @@ impl Stage {
         });
     }
 
+    /// The flat thing of this stage that `source` is, or stands in: its number.
+    fn holds(self: &Rc<Self>, source: &IInspectable) -> Option<u64> {
+        let ground = self.state.borrow().ground.as_ref().map(identity);
+        let mut at = source.cast::<b::DependencyObject>().ok();
+        while let Some(here) = at {
+            let own = identity(&here);
+            if Some(own) == ground {
+                return None;
+            }
+            let stood = STANDING.with_borrow(|standing| standing.get(&own).cloned());
+            if let Some((stage, number)) = stood {
+                return stage
+                    .upgrade()
+                    .is_some_and(|stage| Rc::ptr_eq(&stage, self))
+                    .then_some(number);
+            }
+            at = b::VisualTreeHelper::GetParent(&here).ok();
+        }
+        None
+    }
+
+    /// An arrow struck while the keyboard stands on the thing `from`: the keyboard goes to the
+    /// nearest thing that way on the glass which takes it, and the eye follows where that
+    /// thing stands out of sight. Whether there was such a thing.
+    fn step(self: &Rc<Self>, from: u64, way: crate::logic::scene::Way) -> bool {
+        let seen = self.seen();
+        let (here, things, half) = {
+            let state = self.state.borrow();
+            let drawn = |flat: &Flat| seen.drawn(flat.place);
+            let Some(here) = state.flats.get(&from).and_then(drawn) else {
+                return false;
+            };
+            let things: Vec<(u64, (f64, f64))> = state
+                .flats
+                .iter()
+                .filter(|(number, _)| **number != from)
+                .filter_map(|(number, flat)| Some((*number, drawn(flat)?)))
+                .collect();
+            let (left, top, right, bottom) = state.clear;
+            let half = (
+                (state.room.0 - left - right) / 2.0,
+                (state.room.1 - top - bottom) / 2.0,
+            );
+            (here, things, half)
+        };
+        for number in crate::logic::scene::towards(here, &things, way) {
+            let Some((element, place)) = self
+                .state
+                .borrow()
+                .flats
+                .get(&number)
+                .map(|flat| (flat.element.clone(), flat.place))
+            else {
+                continue;
+            };
+            // Most things of a scene take no keyboard: a name, a figure, a plate.
+            let took = b::FocusManager::FindFirstFocusableElement(&element)
+                .and_then(|found| found.cast::<b::UIElement>())
+                .and_then(|found| found.Focus(b::FocusState::Keyboard))
+                .unwrap_or(false);
+            if !took {
+                continue;
+            }
+            // Where it stands out of sight, or at the very edge, the eye goes to it.
+            let at = things
+                .iter()
+                .find(|(other, _)| *other == number)
+                .map_or((0.0, 0.0), |(_, at)| *at);
+            let out = at.0.abs() > half.0 - 24.0 || at.1.abs() > half.1 - 24.0;
+            if out && !self.state.borrow().still {
+                let now = self.now();
+                let to = Camera {
+                    looks_at: place,
+                    ..self.state.borrow().rest
+                };
+                self.state.borrow_mut().hers = true;
+                self.send(Glide {
+                    lasts: 0.24,
+                    ..Glide::brought(now, held(to))
+                });
+            }
+            return true;
+        }
+        false
+    }
+
+    /// The keyboard has come to the scene's ground: its name is said, which Windows does not
+    /// say by itself of a ground that is no control.
+    fn arrived(&self) {
+        let name = self.state.borrow().name.clone();
+        if let Some(name) = name {
+            crate::windows::xaml::announce(&name);
+        }
+    }
+
     /// A key struck while the keyboard stands on the scene's ground; whether it was the
     /// scene's.
     fn key(self: &Rc<Self>, key: i32, ctrl: bool) -> bool {
@@ -1481,6 +1579,27 @@ impl Setting for Bodies {
     }
 }
 
+/// The things of a scene are one stop of the Tab key: the keyboard comes to the first of them,
+/// the arrows go on from thing to thing, and Tab leaves the scene.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct OneStop;
+
+impl Setting for OneStop {
+    type Held = ();
+
+    fn apply(&self, native_element: &IInspectable) -> Self::Held {
+        let set = native_element
+            .cast::<b::UIElement>()
+            .and_then(|things| things.SetTabFocusNavigation(b::KeyboardNavigationMode::Once));
+        if let Err(refused) = set {
+            crate::windows::told::refused("a scene's one stop of the Tab key", &refused);
+        }
+    }
+
+    // It stands as it was set: nothing of it changes from one drawing to the next.
+    fn change(&self, _native_element: &IInspectable, (): Self::Held) -> Self::Held {}
+}
+
 /// What a scene's ground is asked: the camera the program gives, what is told the camera she
 /// makes, and whether she may turn it at all.
 #[derive(Clone)]
@@ -1501,6 +1620,8 @@ pub(crate) struct Ground {
     /// How long the scene takes to be brought to another camera, and how it goes, where the
     /// program says.
     pub(crate) brought: Option<super::moving::Travel>,
+    /// What the scene is called.
+    pub(crate) name: Option<Rc<str>>,
 }
 
 impl PartialEq for Ground {
@@ -1674,14 +1795,52 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
         };
         let ctrl = b::InputKeyboardSource::GetKeyStateForCurrentThread(b::VirtualKey(17))
             .is_ok_and(|state| state.0 & b::CoreVirtualKeyStates::Down.0 != 0);
+        // On a thing of the scene the arrows go from thing to thing, the way they point on
+        // the glass, and Ctrl with an arrow turns the scene; on its ground the arrows turn it.
+        let on = key
+            .cast::<b::RoutedEventArgs>()
+            .and_then(|args| args.OriginalSource())
+            .ok()
+            .and_then(|source| stage.holds(&source));
+        let way = match struck.0 {
+            37 => Some(crate::logic::scene::Way::Left),
+            38 => Some(crate::logic::scene::Way::Up),
+            39 => Some(crate::logic::scene::Way::Right),
+            40 => Some(crate::logic::scene::Way::Down),
+            _ => None,
+        };
         let mut taken = false;
-        alone(&stage, |stage| taken = stage.key(struck.0, ctrl));
+        match (on, way) {
+            (Some(from), Some(way)) if !ctrl => {
+                // An arrow on a thing is the scene's whether or not anything lies that way:
+                // it never turns the scene under her.
+                alone(&stage, |stage| {
+                    stage.step(from, way);
+                });
+                taken = true;
+            }
+            _ => alone(&stage, |stage| taken = stage.key(struck.0, ctrl)),
+        }
         if taken {
             let _ = key.SetHandled(true);
         }
     })?;
+    let came = held();
+    let focused = ground.GotFocus(move |_, args| {
+        let (Some((ground, stage)), Some(args)) = (came.get(), args.as_ref()) else {
+            return;
+        };
+        let on_ground = args
+            .OriginalSource()
+            .is_ok_and(|source| identity(&source) == identity(ground));
+        if let (true, Some(stage)) = (on_ground, stage.upgrade()) {
+            stage.arrived();
+        }
+    })?;
     let sized = cut_at_its_edge(ground, stage)?;
-    Ok(vec![pressed, moved, released, let_go, wheel, key, sized])
+    Ok(vec![
+        pressed, moved, released, let_go, wheel, key, focused, sized,
+    ])
 }
 
 /// Has what is drawn past the ground's own edge cut there, whatever size the ground is given,
@@ -1719,7 +1878,11 @@ impl Setting for Ground {
 
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let ground = native_element.cast::<b::UIElement>().ok()?;
-        self.stage.state.borrow_mut().ground = Some(ground.clone());
+        {
+            let mut state = self.stage.state.borrow_mut();
+            state.ground = Some(ground.clone());
+            state.name.clone_from(&self.name);
+        }
         self.stage.asked(self);
         let readied = (|| -> Result<Vec<windows_core::EventRevoker>> {
             // A ground with nothing drawn on it takes no pointer.
@@ -1752,6 +1915,7 @@ impl Setting for Ground {
     fn change(&self, native_element: &IInspectable, held: Self::Held) -> Self::Held {
         match held {
             Some(heard) if Rc::ptr_eq(&heard.stage, &self.stage) => {
+                self.stage.state.borrow_mut().name.clone_from(&self.name);
                 self.stage.asked(self);
                 if let Ok(ground) = native_element.cast::<b::UIElement>() {
                     let _ = ground.SetIsTabStop(!self.still);
