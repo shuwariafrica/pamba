@@ -25,10 +25,7 @@ const LINE: f32 = 2.0;
 /// How many times its size it opens to.
 const OPENS: f32 = 1.6;
 /// How it opens and goes.
-const GOES: Travel = Travel {
-    lasts: Duration::from_millis(400),
-    gait: Gait::SETTLES,
-};
+const GOES: Travel = Travel::of(Duration::from_millis(400), Gait::SETTLES);
 
 thread_local! {
     /// The hearing of each ring's end, by its number: kept until the ring has gone, since a

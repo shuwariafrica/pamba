@@ -981,7 +981,7 @@ impl Solids {
         let now = Instant::now();
         // When a thing that travels as `how` says has come to rest.
         let rest = |how: Option<Travel>| {
-            now + how.map_or(Duration::ZERO, |how| how.lasts) + Duration::from_millis(40)
+            now + how.map_or(Duration::ZERO, Travel::whole) + Duration::from_millis(40)
         };
         for body in given {
             if !body.look.seen() || body.look.floor {
@@ -1279,7 +1279,14 @@ impl Solids {
         };
         let transform: b::CompositionObject = node.Transform()?.cast()?;
         let c = &self.compositor;
-        moving::vector3(c, &transform, "Translation", place, how)?;
+        // A way that rises lifts the solid by so many units at its middle, and its shadow
+        // with it, which is then seen to fall further from it.
+        let up = b::Vector3 {
+            X: 0.0,
+            Y: float(self.unit),
+            Z: 0.0,
+        };
+        moving::vector3_over(c, &transform, "Translation", place, how, up)?;
         moving::vector3(c, &transform, "Scale", size, how)?;
         moving::quaternion(c, &transform, "Orientation", turn, how)
     }

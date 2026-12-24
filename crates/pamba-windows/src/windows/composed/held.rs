@@ -28,15 +28,9 @@ const LEFT_BEHIND: f64 = 0.32;
 /// How many times its size a thing in her hand is drawn.
 const LIFTED: f32 = 1.03;
 /// How a thing comes into her hand and leaves it.
-const TAKES: Travel = Travel {
-    lasts: std::time::Duration::from_millis(160),
-    gait: Gait::SETTLES,
-};
+const TAKES: Travel = Travel::of(std::time::Duration::from_millis(160), Gait::SETTLES);
 /// How a thing let go travels to where it lands, or back.
-const LANDS: Travel = Travel {
-    lasts: std::time::Duration::from_millis(260),
-    gait: Gait::Spring(0.82),
-};
+const LANDS: Travel = Travel::of(std::time::Duration::from_millis(260), Gait::Spring(0.82));
 
 thread_local! {
     /// What a window's root holds for things in her hand, by the root's identity: made the
@@ -94,10 +88,7 @@ pub(crate) enum Fate {
 /// How far beneath the thing in her hand the words beside it stand.
 const BENEATH: f64 = 8.0;
 /// How an outline goes from one place the thing may stand to the next.
-const SNAPS: Travel = Travel {
-    lasts: std::time::Duration::from_millis(140),
-    gait: Gait::SETTLES,
-};
+const SNAPS: Travel = Travel::of(std::time::Duration::from_millis(140), Gait::SETTLES);
 
 fn colour(of: [f64; 4], solid: f64) -> b::Color {
     #[allow(

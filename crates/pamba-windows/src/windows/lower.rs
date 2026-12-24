@@ -969,6 +969,8 @@ fn travels(
             let how = Travel {
                 lasts: motion.travel?,
                 gait: motion.ease.0,
+                after: motion.after,
+                over: motion.over,
             };
             crate::windows::motion::shown().then_some(how)
         }
@@ -2298,9 +2300,11 @@ fn scene_of<M: 'static>(
         rise,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
-        brought: motion.map(|motion| crate::windows::composed::moving::Travel {
-            lasts: motion.travel.unwrap_or_default(),
-            gait: motion.ease.0,
+        brought: motion.map(|motion| {
+            crate::windows::composed::moving::Travel::of(
+                motion.travel.unwrap_or_default(),
+                motion.ease.0,
+            )
         }),
     })
 }

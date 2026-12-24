@@ -13,20 +13,33 @@ use crate::logic::moment::Gait;
 pub(crate) struct Travel {
     pub(crate) lasts: Duration,
     pub(crate) gait: Gait,
+    /// How long after it is asked the movement begins.
+    pub(crate) after: Duration,
+    /// How high the way of a place rises at its middle, in the measure of whoever sends it.
+    pub(crate) over: f64,
 }
 
 impl Travel {
     /// How what changes gets there where a program says nothing: quick to begin, gentle to
     /// rest, over before she has looked away.
-    pub(crate) const USUAL: Self = Self {
-        lasts: Duration::from_millis(280),
-        gait: Gait::SETTLES,
-    };
+    pub(crate) const USUAL: Self = Self::of(Duration::from_millis(280), Gait::SETTLES);
     /// How a level, a ring and a figure get there: a little longer, so that the way is read.
-    pub(crate) const READ: Self = Self {
-        lasts: Duration::from_millis(480),
-        gait: Gait::SETTLES,
-    };
+    pub(crate) const READ: Self = Self::of(Duration::from_millis(480), Gait::SETTLES);
+
+    /// A movement that takes `lasts` and goes as `gait` says, begun at once, straight there.
+    pub(crate) const fn of(lasts: Duration, gait: Gait) -> Self {
+        Self {
+            lasts,
+            gait,
+            after: Duration::ZERO,
+            over: 0.0,
+        }
+    }
+
+    /// How long it is from when the movement is asked until it has come to rest.
+    pub(crate) fn whole(self) -> Duration {
+        self.lasts.saturating_add(self.after)
+    }
 
     fn span(self) -> b::TimeSpan {
         b::TimeSpan {
@@ -35,6 +48,39 @@ impl Travel {
                 .unwrap_or(i64::MAX)
                 .max(10_000),
         }
+    }
+
+    /// Gives `frames` how long the movement takes and how long it waits before it begins.
+    /// Until it begins the value stands as it stood, which is the compositor's own way.
+    fn timed(self, frames: &b::KeyFrameAnimation) -> Result<()> {
+        frames.SetDuration(self.span())?;
+        if self.after.is_zero() {
+            return Ok(());
+        }
+        frames.SetDelayTime(b::TimeSpan {
+            Duration: i64::try_from(self.after.as_nanos() / 100).unwrap_or(i64::MAX),
+        })
+    }
+
+    /// For a way whose first frame is stated: how long the whole takes with its wait, and at
+    /// which share of that the movement begins. The compositor shows a stated first frame
+    /// only once its own wait is over, and what the value holds until then, which is where
+    /// the way ends; so the wait is made part of the way, as a first frame held.
+    fn held(self) -> (b::TimeSpan, f32) {
+        let whole = self.whole();
+        let begins = if whole.is_zero() {
+            0.0
+        } else {
+            float(self.after.as_secs_f64() / whole.as_secs_f64())
+        };
+        (
+            b::TimeSpan {
+                Duration: i64::try_from(whole.as_nanos() / 100)
+                    .unwrap_or(i64::MAX)
+                    .max(10_000),
+            },
+            begins.clamp(0.0, 0.999),
+        )
     }
 
     /// The gait as the compositor's own curve, where it is one.
@@ -99,7 +145,7 @@ pub(crate) fn scalar(
         Some(ease) => travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?,
         None => spring(c, &frames, &format!("{to:.6}"), how)?,
     }
-    frames.SetDuration(how.span())?;
+    how.timed(&frames)?;
     object.StartAnimation(&HSTRING::from(what), &travel)
 }
 
@@ -131,8 +177,48 @@ pub(crate) fn vector3_to(
             how,
         )?,
     }
-    frames.SetDuration(how.span())?;
+    how.timed(&frames)?;
     Ok(travel)
+}
+
+/// Has the place `what` of `object` travel to `to` by a way that rises: `up` is how far a
+/// rise of one lifts it, in the place's own measure, and the way is as high at its middle as
+/// `how` says. Where it says no height, the way is straight.
+pub(crate) fn vector3_over(
+    c: &b::Compositor,
+    object: &b::CompositionObject,
+    what: &str,
+    to: b::Vector3,
+    how: Travel,
+    up: b::Vector3,
+) -> Result<()> {
+    if how.over == 0.0 || !how.over.is_finite() {
+        return vector3(c, object, what, to, how);
+    }
+    let travel = c.CreateVector3KeyFrameAnimation()?;
+    let frames: b::KeyFrameAnimation = travel.cast()?;
+    let even: b::CompositionEasingFunction = c.CreateLinearEasingFunction()?.cast()?;
+    for step in 1..=STEPS {
+        let through = f64::from(step) / f64::from(STEPS);
+        let share = how.gait.share(through);
+        let lift = how.over * crate::logic::moment::risen(share);
+        frames.InsertExpressionKeyFrameWithEasingFunction(
+            float(through),
+            &HSTRING::from(format!(
+                "this.StartingValue + (Vector3({:.4}, {:.4}, {:.4}) - this.StartingValue) * {share:.5} \
+                 + Vector3({:.4}, {:.4}, {:.4})",
+                to.X,
+                to.Y,
+                to.Z,
+                f64::from(up.X) * lift,
+                f64::from(up.Y) * lift,
+                f64::from(up.Z) * lift,
+            )),
+            &even,
+        )?;
+    }
+    how.timed(&frames)?;
+    object.StartAnimation(&HSTRING::from(what), &travel)
 }
 
 /// Has the size `what` of `object` travel to `to`.
@@ -154,7 +240,7 @@ pub(crate) fn vector2(
             how,
         )?,
     }
-    frames.SetDuration(how.span())?;
+    how.timed(&frames)?;
     object.StartAnimation(&HSTRING::from(what), &travel)
 }
 
@@ -178,9 +264,7 @@ pub(crate) fn quaternion(
     if let Some(ease) = settles.curve(c)? {
         travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
     }
-    travel
-        .cast::<b::KeyFrameAnimation>()?
-        .SetDuration(settles.span())?;
+    settles.timed(&travel.cast::<b::KeyFrameAnimation>()?)?;
     object.StartAnimation(&HSTRING::from(what), &travel)
 }
 
@@ -203,9 +287,7 @@ pub(crate) fn vector4(
     if let Some(ease) = settles.curve(c)? {
         travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
     }
-    travel
-        .cast::<b::KeyFrameAnimation>()?
-        .SetDuration(settles.span())?;
+    settles.timed(&travel.cast::<b::KeyFrameAnimation>()?)?;
     object.StartAnimation(&HSTRING::from(what), &travel)
 }
 
@@ -226,41 +308,53 @@ pub(crate) fn colour(
     if let Some(ease) = how.curve(c)? {
         travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
     }
-    travel
-        .cast::<b::KeyFrameAnimation>()?
-        .SetDuration(how.span())?;
+    how.timed(&travel.cast::<b::KeyFrameAnimation>()?)?;
     object.StartAnimation(&HSTRING::from("Color"), &travel)
 }
 
 /// The way of a place or a size from `from` to `to`, both stated: for a value of an element's
-/// own, which holds `to` already and is only seen on its way there.
+/// own, which holds `to` already and is only seen on its way there. `up` is how far a rise of
+/// one lifts it, where the way is a place's and may rise as `how` says; none for a size.
 pub(crate) fn vector3_between(
     c: &b::Compositor,
     from: b::Vector3,
     to: b::Vector3,
     how: Travel,
+    up: Option<b::Vector3>,
 ) -> Result<b::Vector3KeyFrameAnimation> {
     let travel = c.CreateVector3KeyFrameAnimation()?;
+    let (span, begins) = how.held();
     travel.InsertKeyFrame(0.0, from)?;
-    if let Some(ease) = how.curve(c)? {
-        travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
-    } else {
-        let even: b::CompositionEasingFunction = c.CreateLinearEasingFunction()?.cast()?;
-        for step in 1..=STEPS {
-            let through = f64::from(step) / f64::from(STEPS);
-            let share = float(how.gait.share(through));
-            let mix = |from: f32, to: f32| from + (to - from) * share;
-            let at = b::Vector3 {
-                X: mix(from.X, to.X),
-                Y: mix(from.Y, to.Y),
-                Z: mix(from.Z, to.Z),
-            };
-            travel.InsertKeyFrameWithEasingFunction(float(through), at, &even)?;
+    if begins > 0.0 {
+        travel.InsertKeyFrame(begins, from)?;
+    }
+    let rises = up.filter(|_| how.over != 0.0 && how.over.is_finite());
+    match (how.curve(c)?, rises) {
+        (Some(ease), None) => travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?,
+        (_, rises) => {
+            let even: b::CompositionEasingFunction = c.CreateLinearEasingFunction()?.cast()?;
+            for step in 1..=STEPS {
+                let through = f64::from(step) / f64::from(STEPS);
+                let made = how.gait.share(through);
+                let share = float(made);
+                let lift = float(how.over * crate::logic::moment::risen(made));
+                let up = rises.unwrap_or(b::Vector3 {
+                    X: 0.0,
+                    Y: 0.0,
+                    Z: 0.0,
+                });
+                let mix = |from: f32, to: f32, up: f32| from + (to - from) * share + up * lift;
+                let at = b::Vector3 {
+                    X: mix(from.X, to.X, up.X),
+                    Y: mix(from.Y, to.Y, up.Y),
+                    Z: mix(from.Z, to.Z, up.Z),
+                };
+                let when = begins + (1.0 - begins) * float(through);
+                travel.InsertKeyFrameWithEasingFunction(when, at, &even)?;
+            }
         }
     }
-    travel
-        .cast::<b::KeyFrameAnimation>()?
-        .SetDuration(how.span())?;
+    travel.cast::<b::KeyFrameAnimation>()?.SetDuration(span)?;
     Ok(travel)
 }
 
@@ -272,7 +366,11 @@ pub(crate) fn scalar_between(
     how: Travel,
 ) -> Result<b::ScalarKeyFrameAnimation> {
     let travel = c.CreateScalarKeyFrameAnimation()?;
+    let (span, begins) = how.held();
     travel.InsertKeyFrame(0.0, from)?;
+    if begins > 0.0 {
+        travel.InsertKeyFrame(begins, from)?;
+    }
     if let Some(ease) = how.curve(c)? {
         travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
     } else {
@@ -280,12 +378,11 @@ pub(crate) fn scalar_between(
         for step in 1..=STEPS {
             let through = f64::from(step) / f64::from(STEPS);
             let at = from + (to - from) * float(how.gait.share(through));
-            travel.InsertKeyFrameWithEasingFunction(float(through), at, &even)?;
+            let when = begins + (1.0 - begins) * float(through);
+            travel.InsertKeyFrameWithEasingFunction(when, at, &even)?;
         }
     }
-    travel
-        .cast::<b::KeyFrameAnimation>()?
-        .SetDuration(how.span())?;
+    travel.cast::<b::KeyFrameAnimation>()?.SetDuration(span)?;
     Ok(travel)
 }
 

@@ -178,6 +178,30 @@ impl Gait {
     }
 }
 
+/// How much of its rise a way that rises has at `share` of the way: none where it sets out and
+/// none where it lands, all of it half way, and as much on the way down as on the way up. It
+/// is reckoned by how far along the way the thing is, and not by the time, so that a thing
+/// which goes quickly at first is also quickly up.
+///
+/// ```
+/// use pamba_windows::logic::moment::risen;
+///
+/// assert_eq!(risen(0.0), 0.0);
+/// assert_eq!(risen(0.5), 1.0);
+/// assert_eq!(risen(1.0), 0.0);
+/// assert_eq!(risen(0.25), risen(0.75));
+/// // A spring that goes past its place does not dip beneath the ground it lands on.
+/// assert_eq!(risen(1.1), 0.0);
+/// ```
+#[must_use]
+pub fn risen(share: f64) -> f64 {
+    if share.is_nan() {
+        return 0.0;
+    }
+    let share = share.clamp(0.0, 1.0);
+    4.0 * share * (1.0 - share)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Gait, behind, between, now, say, set, since, until};

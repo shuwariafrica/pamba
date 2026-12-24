@@ -125,6 +125,17 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- `Motion::over(height)` is a way that rises: what travels goes up as it sets out and comes
+  down where it lands, so high above the straight way at its middle. A plate that travels from
+  the pass to a seat goes over the guests and not through them, and its shadow falls further
+  from it while it is up. For a solid of a scene the height is in the scene's units; for any
+  other view that travels it is in effective pixels up the glass.
+- `Motion::after(delay)` has a movement begin so long after the drawing that asks it, the thing
+  standing as it stood until then: six plates sent in one drawing, each 70 milliseconds after
+  the one before, are seen to go one by one. It holds for whatever a `Motion` moves: a place,
+  a size, a turn, a paint, a solid that rises where it is new.
+- `examples/tables` has a pass: a table's plates stand on it while they are up, and are brought
+  to the seats when the table is seen to, over the guests' heads, one after another.
 - A scene that `frames` a part of itself tells its true measure through `on_view`: what
   `SceneView::on_glass` gives for the distance of the program's own camera is what stands on
   the glass. Until now it told the measure before the frame, so that a face sized by it stood
