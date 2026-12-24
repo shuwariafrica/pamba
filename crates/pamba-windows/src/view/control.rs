@@ -109,11 +109,11 @@ impl<M> Button<M> {
     ///
     /// It is said once, here, and the rest follows. The button is drawn with a warning sign, and
     /// the sign and the words in Windows' colour for what is wrong, but for a
-    /// [bare](ButtonStyle::Bare) one, which the program draws itself. A screen reader says the words after its name, and they
-    /// stand in what a model is told of the window. The keyboard is never brought to it as a
-    /// window or a flyout opens, or as what held the keyboard goes: Enter alone does not press
-    /// what she has not gone to. She goes to it by Tab, by a pointer, or where the program
-    /// itself asks the keyboard there.
+    /// [bare](ButtonStyle::Bare) one, which the program draws itself. A screen reader says the
+    /// words after its name, and they stand in what a model is told of the window. The keyboard is
+    /// never brought to it as a window or a flyout opens, or as what held the keyboard goes: Enter
+    /// alone does not press what she has not gone to. She goes to it by Tab, by a pointer, or where
+    /// the program itself asks the keyboard there.
     ///
     /// The same is said of an act in a menu with [`Menu::irreversible`](super::Menu::irreversible)
     /// and of a dialog's with [`Dialog::irreversible`](crate::Dialog::irreversible). A button
