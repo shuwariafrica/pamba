@@ -312,12 +312,15 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
         .seen
         .map_or(figure, |seen| seen.fitted(figure, high * 0.62));
     let both = (figure + 12.0) * 1.33 * letters <= high + 4.0;
-    let state = (across >= 40.0 && both).then(|| match (table.guests, table.seated) {
-        (0, _) | (_, None) => text("free").caption().secondary(),
-        (_, Some(seated)) => elapsed(seated, |sat| format!("{} min", sat.as_secs() / 60))
-            .caption()
-            .secondary(),
-    });
+    // Plates that are up lie along the top's near edge, where this second line would stand
+    // on the glass, and the tag over the table says how long they have waited.
+    let state =
+        (across >= 40.0 && both && table.up == 0).then(|| match (table.guests, table.seated) {
+            (0, _) | (_, None) => text("free").caption().secondary(),
+            (_, Some(seated)) => elapsed(seated, |sat| format!("{} min", sat.as_secs() / 60))
+                .caption()
+                .secondary(),
+        });
     let waits = table
         .waits
         .map_or(String::new(), |waits| format!(", waits {}", waits.what));
@@ -595,11 +598,11 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
             (
                 reach(|room| room.corner.0, false),
                 0.0,
-                reach(|room| room.corner.1, false) - 1.3,
+                reach(|room| room.corner.1, false) - 0.9,
             ),
             (
                 reach(|room| room.corner.0 + room.size.0, true),
-                TOP,
+                0.0,
                 reach(|room| room.corner.1 + room.size.1, true),
             ),
             28.0,
