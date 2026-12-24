@@ -462,6 +462,8 @@ struct GeneratedContentDialog {
     value: native::ContentDialog,
     closed: Rc<RefCell<NativeContentDialogResultEvent>>,
     _closed: GeneratedRevoker,
+    // Pamba's addition: see `WinUiAdapter::content_dialog_answered`.
+    _answered: GeneratedRevoker,
 }
 struct GeneratedCalendarView {
     value: native::CalendarView,
@@ -2174,6 +2176,8 @@ impl GeneratedHandle {
             ObjectType::ContentDialog => {
                 let value = native::ContentDialog::new()?;
                 let closed = Rc::new(RefCell::new(NativeContentDialogResultEvent::default()));
+                let answered =
+                    WinUiAdapter::content_dialog_answered(&value, &closed, event_queue, object)?;
                 let event_for_callback = Rc::clone(&closed);
                 let event_queue_closed = Rc::clone(event_queue);
                 let revoker =
@@ -2207,6 +2211,7 @@ impl GeneratedHandle {
                     value,
                     closed,
                     _closed,
+                    _answered: GeneratedRevoker::Event(answered),
                 }))
             }
             ObjectType::CalendarView => {
