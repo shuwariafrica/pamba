@@ -54,7 +54,7 @@ fn view(counter: &Counter) -> Window<Message> {
                 button("Press").accent().on_press(Message::Add),
                 button("Reset").on_press(Message::Reset),
                 spacer(),
-                text("Every press reaches the program")
+                text("Every press on it counts, however fast")
                     .caption()
                     .secondary(),
             )),

@@ -61,8 +61,9 @@ fn at(point: (f64, f64)) -> b::Vector3 {
     }
 }
 
-/// The layer over all of `root`.
-fn layer(root: &b::UIElement, compositor: &b::Compositor) -> Result<b::ContainerVisual> {
+/// The layer over all of `root`: what is in her hand, and what is shown where her pointer
+/// stands, is drawn in it. A window has one, since its root holds one such visual.
+pub(crate) fn layer(root: &b::UIElement, compositor: &b::Compositor) -> Result<b::ContainerVisual> {
     let known = root
         .cast::<windows_core::IUnknown>()
         .map_or(0, |unknown| unknown.as_raw() as usize);

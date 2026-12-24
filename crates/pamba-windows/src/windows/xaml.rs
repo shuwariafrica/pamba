@@ -1932,7 +1932,6 @@ pub(crate) fn bring_into_view(tag: &str) {
     };
     if let Ok(options) = BringIntoViewOptions::new() {
         // Where Windows refuses, nothing moves, and there is nothing the program could do.
-        seen::scrolling();
         let _ = options
             .SetTargetRect(Some(shown))
             .and_then(|()| arrival::bringing(|| place.StartBringIntoViewWithOptions(&options)));
@@ -2201,7 +2200,6 @@ impl Hearing {
                 if let Some(args) = args.as_ref()
                     && let Ok(pointer) = args.Pointer().and_then(|pointer| pointer.PointerId())
                 {
-                    seen::ended(pointer);
                     carry::ended(pointer, let_go);
                     typing::pointer_ended(pointer);
                 }
@@ -2356,10 +2354,16 @@ impl Hearing {
             }
             Ok(())
         });
+        // Heard taken too: what scrolls takes its wheel.
+        let wheeled = PointerEventHandler::new(|_, _| {
+            seen::wheeled();
+            Ok(())
+        });
         Ok(vec![
             (UIElement::PreviewKeyUpEvent()?, boxed(up)?),
             (UIElement::CharacterReceivedEvent()?, boxed(character)?),
             (UIElement::PointerMovedEvent()?, boxed(resting)?),
+            (UIElement::PointerWheelChangedEvent()?, boxed(wheeled)?),
         ])
     }
 }

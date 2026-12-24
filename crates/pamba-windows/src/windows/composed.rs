@@ -22,5 +22,6 @@ pub(crate) mod colour;
 pub(crate) mod held;
 pub(crate) mod level;
 pub(crate) mod moving;
+pub(crate) mod refused;
 pub(crate) mod solids;
 pub(crate) mod stage;

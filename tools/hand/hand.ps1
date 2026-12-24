@@ -58,6 +58,8 @@
       told NAME > WORDS   as SEES, for what a screen reader says after the name of what is called NAME and can be pressed
       copied TEXT         as SEES, for the clipboard's text, where \t is a tab and \n the end of a line
       tap NAME            a finger put down and lifted where ON would press
+      taps X Y N MS       a finger put down and lifted at a place N times, MS apart: two of them 120 apart are a
+                          double tap
       rest MS NAME        a finger put down there and kept still so long before it is lifted
       slide NAME RIGHT DOWN  as PULL, by a finger
       take NAME RIGHT DOWN  as SLIDE, once the finger has rested there for half a second
@@ -650,6 +652,13 @@ try {
             'tap' {
                 $at = Get-Middle -Name $rest
                 Send-Touch -From $at -To $at -Moves 1
+            }
+            'taps' {
+                $given = $rest -split '\s+' | ForEach-Object { [int] $_ }
+                foreach ($tap in 1..$given[2]) {
+                    Send-Touch -From $given[0, 1] -To $given[0, 1] -Moves 1
+                    if ($tap -lt $given[2]) { Start-Sleep -Milliseconds $given[3] }
+                }
             }
             'rest' {
                 $for, $name = $rest -split '\s+', 2

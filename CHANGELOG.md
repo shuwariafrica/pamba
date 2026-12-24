@@ -175,17 +175,28 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   reaches the program, in the order she made them: a program that wants a second press to do
   nothing while the first is being answered says so in `update`.
 - No key is taken away for coming soon after a drawing, and no press but one: a pointer's
-  press that falls on what its press before had just brought under her hand. She taps a table,
-  a dish arrives where the table stood, and the second tap of her double tap would order it;
-  "Begin" becomes "Finished" under a finger that taps twice. Such a press, of a mouse, a pen or
-  a finger, is not taken where it comes within seven tenths of her double-press time (350
-  milliseconds unless she has changed it in Windows), with no key between, within 12 effective
-  pixels of the first and where the first's view stood, and falls on another thing than the
-  first did: another view, or the same view sending another kind of message. A press on the
-  same thing is always hers, however fast: a button that counts takes every press, a card whose
-  figures change takes every press, and a key beside the one before is never slowed. It holds
-  for a control, for a solid of a `scene`, for a `plan`'s own ground and for a view she can
-  carry alike, and a program needs no deafness of its own.
+  press on what has only just come under her hand. She taps a table, a dish arrives where the
+  table stood, and the second tap of her double tap would order it; she takes a row away, the
+  next slides into its place, and the tap meant for the first takes the second. A thing that
+  has come to stand under a mouse, a pen or a finger which has not moved 12 effective pixels
+  since takes no press of it until it has stood there six tenths of her double-press time (300
+  milliseconds unless she has changed it in Windows). The time runs from when the thing has
+  come to stand, which for a thing that travels to its place is the end of its travel, and not
+  from the press that brought it. A press that is not taken is seen not to be: a ring opens
+  where it fell and is gone in less than half a second (it stands still for that time where she
+  has turned animations off), and the program's log is told (`Trouble::PressTooSoon`). What is
+  hers is never slowed: the same thing pressed again, however fast and whatever a drawing wrote
+  in it, as a button that counts; a pointer that moved on to the thing; what her own wheel
+  brought under her pointer; a key beside the one before. The same view sending another kind
+  of message, as "Begin" turned "Finished", waits that time too. It holds for a control, for a
+  solid of a `scene`, for a `plan`'s own ground, for a menu Windows opens and for a view she
+  can carry alike, and a program needs no deafness of its own. A list whose members come and
+  go gives each a `key`, by which the row that comes into another's place is known for
+  another.
+- A view that layout moves travels there from where it stood, where its `motion` gives a
+  travel: a row that moves up into the place of one taken away, a card that goes to another
+  cell of a grid. Until now only a change of its `transform` was travelled to, and a view that
+  layout moved stood in its new place at once whatever its `motion` said.
 - What comes, goes or grows in a drawing leaves the views written after it as they stand: a view with
   no key is known by where the drawing writes it, and an absent `Option` or a longer list moves none
   of the rest. The things of a `scene` are known by their keys too.

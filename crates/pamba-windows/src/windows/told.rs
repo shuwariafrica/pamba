@@ -68,6 +68,32 @@ pub enum Told {
     Waiting(Waiting),
     /// Something of a drawing Windows refused as the layer wrote it, left as it stood.
     Unwritten(Unwritten),
+    /// A pointer's press that was not taken, since what it fell on had only just come under
+    /// the pointer.
+    TooSoon(TooSoon),
+}
+
+/// A pointer's press that was not taken: what it fell on had come under her pointer, by no
+/// move of hers, too lately for the press to have been aimed at it. She was shown so by a ring
+/// where the press fell. The rule is that of [`arrived`](crate::logic::arrived).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TooSoon {
+    /// What a screen reader calls the thing it fell on, where that is known.
+    pub on: Option<String>,
+    /// For how long the thing had stood under her pointer: nought where it was still on its
+    /// way there.
+    pub stood: std::time::Duration,
+}
+
+impl fmt::Display for TooSoon {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let on = self.on.as_deref().unwrap_or("something");
+        write!(
+            formatter,
+            "a press on \"{on}\" was not taken: it had stood under her pointer for {} ms",
+            self.stood.as_millis()
+        )
+    }
 }
 
 /// Something of a drawing Windows refused as the layer wrote it: what was being written is left
@@ -170,6 +196,7 @@ impl fmt::Display for Told {
             Self::Unreached(unreached) => unreached.fmt(formatter),
             Self::Waiting(waiting) => waiting.fmt(formatter),
             Self::Unwritten(unwritten) => unwritten.fmt(formatter),
+            Self::TooSoon(soon) => soon.fmt(formatter),
         }
     }
 }
