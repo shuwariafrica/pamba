@@ -74,6 +74,15 @@ fn finite(value: f64, otherwise: f64) -> f64 {
 /// From how many units off one unit of a scene is as many effective pixels as the scene says.
 pub const FOCAL: f64 = 12.0;
 
+/// How far her eye stands from the glass, in the scene's units, where the scene does not say:
+/// far enough that uprights stay upright and a thing's far side is only a little smaller, as a
+/// place is drawn and not as a wide lens sees it.
+pub const EYE: f64 = 40.0;
+
+/// The flattest her hand tips a scene, in degrees above the ground: flatter, the ground closes
+/// to a line and nothing on it can be told from what stands behind it.
+pub const FLATTEST: f64 = 15.0;
+
 /// The nearest and the furthest her eye may stand, in the scene's units.
 const NEAREST: f64 = 1.0;
 const FURTHEST: f64 = 240.0;
@@ -109,7 +118,7 @@ impl Seen {
             turn: camera.turn.as_radians(),
             tilt: camera.tilt.as_radians(),
             zoom: FOCAL / camera.distance,
-            eye: FOCAL * unit,
+            eye: EYE * unit,
             unit,
             at: (
                 camera.looks_at.0 * unit,
@@ -125,10 +134,30 @@ impl Seen {
         self.eye
     }
 
+    /// The same sight from an eye `eye` effective pixels from the screen, where the scene
+    /// says how far its eye stands; as it was where it says nothing, or no length.
+    #[must_use]
+    pub fn seen_from(mut self, eye: Option<f64>) -> Self {
+        if let Some(eye) = eye.filter(|eye| eye.is_finite() && *eye >= 1.0) {
+            self.eye = eye;
+        }
+        self
+    }
+
     /// How many effective pixels a unit is from [`FOCAL`] units off.
     #[must_use]
     pub const fn unit(&self) -> f64 {
         self.unit
+    }
+
+    /// The same sight with everything drawn `by` times its size: what [`fit`] gives for the
+    /// room a scene stands in.
+    #[must_use]
+    pub fn fitted(mut self, by: f64) -> Self {
+        if by.is_finite() && by > 0.0 {
+            self.zoom *= by;
+        }
+        self
     }
 
     /// How far the scene is turned and tipped, in radians, how many times its size it is
@@ -256,6 +285,16 @@ impl Seen {
         and(&placed, &narrowing)
     }
 
+    /// The matrix by which a thing that is of the glass is drawn over `spot`: at its own size,
+    /// its centre on the whole pixel nearest to where the place is drawn, so that its words
+    /// are as sharp as any others. What stands at her eye or behind it is drawn far out of
+    /// sight.
+    #[must_use]
+    pub fn pinned(&self, spot: (f64, f64, f64)) -> Matrix {
+        let at = self.drawn(spot).unwrap_or((1e7, 1e7));
+        moved((at.0.round(), at.1.round(), 0.0))
+    }
+
     /// The line of sight through the point of the screen `at` effective pixels to the right of
     /// the scene's centre and down from it, in the scene's own units and measure: its second
     /// axis up. What it meets first is what stands under a pointer there.
@@ -315,6 +354,48 @@ pub fn drawn_at(matrix: &Matrix, at: (f64, f64)) -> (f64, f64) {
     (cell(&row, 3, 0) / depth, cell(&row, 3, 1) / depth)
 }
 
+/// How many times its size a scene is drawn so that everything that stands in it, between the
+/// corners `least` and `most` in the scene's units, is in sight in a room `room` effective
+/// pixels wide and high, seen as `camera` turns and tips it from [`FOCAL`] units off: a scene
+/// that says no measure of its own fills the room it is given, on a small screen and on a
+/// large one. One where nothing stands, or with no room, is drawn at its own size.
+#[must_use]
+pub fn fit(camera: Camera, unit: f64, least: [f64; 3], most: [f64; 3], room: (f64, f64)) -> f64 {
+    /// How much of the room what stands may take: a margin is left about it.
+    const TAKES: f64 = 0.9;
+    let whole = Seen::new(
+        Camera {
+            distance: FOCAL,
+            ..camera
+        },
+        unit,
+    );
+    let (mut across, mut down) = (0.0_f64, 0.0_f64);
+    for corner in 0..8_u8 {
+        let pick = |axis: usize| {
+            let (least, most) = (
+                least.get(axis).copied().unwrap_or(0.0),
+                most.get(axis).copied().unwrap_or(0.0),
+            );
+            if corner >> axis & 1 == 0 { least } else { most }
+        };
+        let spot = (pick(0), pick(1), pick(2));
+        if !(spot.0.is_finite() && spot.1.is_finite() && spot.2.is_finite()) {
+            return 1.0;
+        }
+        // What is nearer is drawn larger: its reach from the middle grows with it.
+        let at = whole.centre(spot);
+        let nearer = whole.eye / (whole.eye - at.2).max(whole.eye * 0.25);
+        across = across.max(at.0.abs() * nearer);
+        down = down.max(at.1.abs() * nearer);
+    }
+    let (wide, high) = (finite(room.0, 0.0), finite(room.1, 0.0));
+    if wide <= 0.0 || high <= 0.0 || across <= 0.0 || down <= 0.0 {
+        return 1.0;
+    }
+    (TAKES * (wide / (2.0 * across)).min(high / (2.0 * down))).clamp(0.02, 50.0)
+}
+
 /// `camera` as a scene can be seen: tipped between looking along the ground and straight down
 /// on it, her eye no nearer than a unit and no further than 240, and every number a number.
 #[must_use]
@@ -342,16 +423,30 @@ pub fn held(camera: Camera) -> Camera {
 /// How far a drag of one effective pixel turns a scene, in degrees.
 pub const PER_PIXEL: f64 = 0.4;
 
-/// The camera `from`, turned by a drag of `by` effective pixels to the right and down: across
-/// turns the scene about its upright axis, and down tips it towards her, between looking along
-/// the ground and straight down on it.
+/// The camera `from`, turned and tipped by so many degrees by her hand: tipped no flatter than
+/// [`FLATTEST`], or than it stood where the program gave it flatter, and no further than
+/// straight down.
 #[must_use]
-pub fn dragged(from: Camera, by: (f64, f64)) -> Camera {
+pub fn turned_by(from: Camera, turn: f64, tilt: f64) -> Camera {
+    let from = held(from);
+    let flattest = from.tilt.as_degrees().min(FLATTEST);
     held(Camera {
-        turn: Angle::degrees(from.turn.as_degrees() - finite(by.0, 0.0) * PER_PIXEL),
-        tilt: Angle::degrees(from.tilt.as_degrees() + finite(by.1, 0.0) * PER_PIXEL),
+        turn: Angle::degrees(from.turn.as_degrees() + finite(turn, 0.0)),
+        tilt: Angle::degrees((from.tilt.as_degrees() + finite(tilt, 0.0)).clamp(flattest, 90.0)),
         ..from
     })
+}
+
+/// The camera `from`, turned by a drag of `by` effective pixels to the right and down: across
+/// turns the scene about its upright axis, and down tips it towards her, between
+/// [`FLATTEST`] and straight down on it.
+#[must_use]
+pub fn dragged(from: Camera, by: (f64, f64)) -> Camera {
+    turned_by(
+        from,
+        -finite(by.0, 0.0) * PER_PIXEL,
+        finite(by.1, 0.0) * PER_PIXEL,
+    )
 }
 
 /// The camera `from`, moved across the ground by a drag of `by` effective pixels to the right
@@ -447,11 +542,7 @@ impl Glide {
         let from = held(from);
         Self {
             from,
-            to: held(Camera {
-                turn: Angle::degrees(from.turn.as_degrees() + speed.0 * SLOWS),
-                tilt: Angle::degrees(from.tilt.as_degrees() + speed.1 * SLOWS),
-                ..from
-            }),
+            to: turned_by(from, speed.0 * SLOWS, speed.1 * SLOWS),
             pace: Pace::Coast,
             lasts: SLOWS * 4.0,
         }
@@ -533,7 +624,9 @@ impl Glide {
 
 #[cfg(test)]
 mod sight {
-    use super::{FOCAL, Glide, STEPS, Seen, dragged, drawn_near, held, moved_across};
+    use super::{
+        FLATTEST, FOCAL, Glide, STEPS, Seen, dragged, drawn_near, fit, held, moved_across,
+    };
     use crate::view::{Angle, Camera};
 
     fn seen(turn: f64, tilt: f64) -> Seen {
@@ -619,7 +712,7 @@ mod sight {
     }
 
     #[test]
-    fn a_drag_turns_and_tips_and_never_tips_past_the_ground_or_the_sky() {
+    fn a_drag_turns_and_tips_and_never_tips_flatter_than_can_be_read_or_past_the_sky() {
         let turned = dragged(Camera::FIRST, (100.0, 0.0));
         assert!(close(turned.turn.as_degrees(), -10.0));
         assert!(close(
@@ -628,8 +721,59 @@ mod sight {
         ));
         assert!(close(
             dragged(Camera::FIRST, (0.0, -1e6)).tilt.as_degrees(),
-            0.0
+            FLATTEST
         ));
+        // A sight the program gave flatter than that is not tipped up by a hand that turns it.
+        let flat = Camera::FIRST.tilted(Angle::degrees(5.0));
+        assert!(close(dragged(flat, (30.0, -1e6)).tilt.as_degrees(), 5.0));
+    }
+
+    #[test]
+    fn a_scene_that_fits_is_drawn_as_large_as_its_room_allows() {
+        let (least, most) = ([-4.0, 0.0, -2.0], [4.0, 1.0, 2.0]);
+        let small = fit(Camera::FIRST, 48.0, least, most, (683.0, 384.0));
+        let large = fit(Camera::FIRST, 48.0, least, most, (1366.0, 768.0));
+        // Twice the room, twice as large; twice as much standing, half as large.
+        assert!(close(large, 2.0 * small));
+        let more = fit(
+            Camera::FIRST,
+            48.0,
+            least.map(|at| at * 2.0),
+            most.map(|at| at * 2.0),
+            (1366.0, 768.0),
+        );
+        assert!(more < large * 0.56 && more > large * 0.44);
+        // Every corner of what stands is drawn inside the room.
+        let seen = Seen::new(Camera::FIRST, 48.0).fitted(large);
+        for corner in [
+            (least[0], least[1], least[2]),
+            (most[0], most[1], most[2]),
+            (least[0], most[1], most[2]),
+            (most[0], least[1], least[2]),
+        ] {
+            let at = seen.drawn(corner).unwrap();
+            assert!(at.0.abs() <= 683.0 && at.1.abs() <= 384.0, "{at:?}");
+        }
+        // Nothing standing, or no room, and the scene is drawn at its own size.
+        assert!(close(
+            fit(Camera::FIRST, 48.0, [0.0; 3], [0.0; 3], (800.0, 600.0)),
+            1.0
+        ));
+        assert!(close(
+            fit(Camera::FIRST, 48.0, least, most, (0.0, 600.0)),
+            1.0
+        ));
+    }
+
+    #[test]
+    fn what_faces_her_stands_at_its_own_size_on_a_whole_pixel_over_its_place() {
+        let seen = Seen::new(Camera::FIRST.from(5.0), 48.0);
+        let spot = (1.3, 0.7, -2.1);
+        let pinned = seen.pinned(spot);
+        let drawn = seen.drawn(spot).unwrap();
+        // It is moved and neither sized nor turned.
+        assert!(close(pinned[0][0], 1.0) && close(pinned[1][1], 1.0) && close(pinned[0][1], 0.0));
+        assert!(close(pinned[3][0], drawn.0.round()) && close(pinned[3][1], drawn.1.round()));
     }
 
     #[test]

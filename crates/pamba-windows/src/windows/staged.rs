@@ -10,7 +10,8 @@ use windows_reactor::{
 
 use crate::logic::scene::Seen;
 use crate::view::{Camera, Stance};
-use crate::windows::composed::stage::{AROUND, Bodies, Body, Ground, Stage, Stood, Told};
+use crate::windows::composed::solids::{Around, Body, Lamp};
+use crate::windows::composed::stage::{AROUND, Bodies, Ground, Stage, Stood, Told};
 
 /// One flat thing of a scene, as a drawing gives it.
 #[derive(Clone, PartialEq)]
@@ -26,6 +27,8 @@ pub(crate) struct Flat {
     pub(crate) under: bool,
     /// Whether her pointer passes through it to what stands behind.
     pub(crate) passes: bool,
+    /// Whether one that faces her is drawn as large as the scene is, and not at its own size.
+    pub(crate) scaled: bool,
 }
 
 /// What a drawing gives a scene.
@@ -33,12 +36,22 @@ pub(crate) struct Flat {
 pub(crate) struct Given {
     pub(crate) flats: Vec<Flat>,
     pub(crate) bodies: Rc<[Body]>,
+    /// The lights on the ground about what calls.
+    pub(crate) lamps: Rc<[Lamp]>,
     pub(crate) camera: Camera,
     pub(crate) unit: f64,
     pub(crate) told: Option<Told>,
     pub(crate) still: bool,
     /// The room at the scene's sides that other things stand over: left, top, right, bottom.
     pub(crate) clear: (f64, f64, f64, f64),
+    /// What lies beneath and about the solids.
+    pub(crate) around: Around,
+    /// How far her eye stands from the glass, where the scene says.
+    pub(crate) eye: Option<f64>,
+    /// How many equal parts of a turn the scene comes to rest on, where it says.
+    pub(crate) rests: Option<u32>,
+    /// The corners between which everything stands, where the scene fits its room.
+    pub(crate) reach: Option<([f64; 3], [f64; 3])>,
 }
 
 impl PartialEq for Given {
@@ -62,13 +75,13 @@ impl Component for Staged {
 
     fn create(given: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
         Self {
-            stage: Stage::new(given.camera, given.unit),
+            stage: Stage::new(given.camera, given.unit, given.eye),
         }
     }
 
     fn view(&self, given: &Self::Input, _context: &mut ViewContext<Self>) -> View {
         let half = AROUND / 2.0;
-        let seen = Seen::new(given.camera, given.unit);
+        let seen = Seen::new(given.camera, given.unit).seen_from(given.eye);
         let (mut under, mut over) = (Vec::new(), Vec::new());
         for flat in &given.flats {
             // A canvas alone lets a thing be larger than its room uncut.
@@ -84,6 +97,7 @@ impl Component for Staged {
                     place: flat.place,
                     stance: flat.stance,
                     size: flat.size,
+                    scaled: flat.scaled,
                     seen,
                 });
             let keyed = KeyedView::new(flat.key.clone(), thing);
@@ -114,7 +128,9 @@ impl Component for Staged {
                     .is_hit_test_visible(false)
                     .setting(Bodies {
                         stage: Rc::clone(stage),
-                        bodies: Rc::clone(&given.bodies),
+                        given: Rc::clone(&given.bodies),
+                        lamps: Rc::clone(&given.lamps),
+                        around: given.around,
                     }),
             ));
         }
@@ -127,6 +143,8 @@ impl Component for Staged {
                 told: given.told.clone(),
                 still: given.still,
                 clear: given.clear,
+                rests: given.rests,
+                reach: given.reach,
             }),
             None => ground.into(),
         }

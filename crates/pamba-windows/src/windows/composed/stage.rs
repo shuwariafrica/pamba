@@ -18,15 +18,13 @@ use std::rc::{Rc, Weak};
 use std::time::Instant;
 
 use windows_core::{HSTRING, IInspectable, Interface as _, Result};
-use windows_reactor::{Key, Setting};
+use windows_reactor::Setting;
 
 use super::bindings as b;
-use super::colour::light;
+use super::solids::{Around, Body, Lamp, Solids};
 use crate::logic::scene::{
-    FOCAL, Glide, Matrix, STEPS, Seen, dragged, drawn_near, held, moved_across,
+    Glide, Matrix, STEPS, Seen, dragged, drawn_near, held, moved_across, turned_by,
 };
-use crate::logic::solid::{self, Mesh};
-use crate::view::scene::Form;
 use crate::view::{Angle, Camera, Stance};
 use crate::windows::drawn::Ui;
 
@@ -36,11 +34,6 @@ pub(crate) const AROUND: f64 = 4096.0;
 
 /// How far a pointer moves, in effective pixels, before it is taken to drag and not to press.
 const SLACK: f64 = 4.0;
-
-/// How much lighter the face of a rough metal that looks up is drawn than its colour says,
-/// measured on Windows' scene renderer: a solid's colour is divided by it, so that the face
-/// that looks up is the colour the program gave.
-const UP_TAKES: f64 = 1.7;
 
 fn text(words: &str) -> HSTRING {
     HSTRING::from(words)
@@ -107,194 +100,6 @@ fn moves() -> bool {
 /// What takes the camera she has made of a scene.
 pub(crate) type Told = Rc<dyn Fn(Camera)>;
 
-/// How one solid is drawn, in the scene's units, its colour resolved for how Windows draws
-/// now.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Look {
-    pub(crate) form: Form,
-    /// Where its centre stands: to her right, up, and towards her.
-    pub(crate) place: (f64, f64, f64),
-    /// How far it is turned about its own upright axis, in radians.
-    pub(crate) turn: f64,
-    /// Its colour as a screen holds it, and how solid it is.
-    pub(crate) colour: [f64; 4],
-    pub(crate) polish: f64,
-    pub(crate) casts: bool,
-}
-
-/// One solid as a drawing gives it.
-#[derive(Clone)]
-pub(crate) struct Body {
-    pub(crate) key: Key,
-    pub(crate) look: Look,
-    /// What her press on it does.
-    pub(crate) press: Option<Rc<dyn Fn()>>,
-}
-
-/// The meshes a scene has made, each once.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum Shape {
-    Block,
-    Cylinder,
-    Ball,
-    Cone,
-    /// By how many thousandths of its radius it is hollow.
-    Ring(u16),
-    /// By the bits of its outline's numbers.
-    Prism(Vec<(u64, u64)>),
-    /// A shade, by the bits of its outline's numbers and of how soft its rim is.
-    Shade(Vec<(u64, u64)>, u64),
-}
-
-/// How round a round solid is drawn: how many flat parts its wall is made of.
-const ROUND: u32 = 40;
-
-impl Shape {
-    fn of(form: &Form) -> Self {
-        match form {
-            Form::Block(..) => Self::Block,
-            Form::Cylinder(..) => Self::Cylinder,
-            Form::Ball(_) => Self::Ball,
-            Form::Cone(..) => Self::Cone,
-            Form::Ring(outer, inner, _) => {
-                let share = if *outer > 0.0 { inner / outer } else { 0.0 };
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "held between nought and a thousand"
-                )]
-                Self::Ring((share.clamp(0.0, 0.999) * 1000.0) as u16)
-            }
-            Form::Prism(outline, _) => Self::Prism(bits(outline)),
-        }
-    }
-
-    fn mesh(&self, outline: &[(f64, f64)], soft: f64) -> Mesh {
-        match self {
-            Self::Block => solid::block(),
-            Self::Cylinder => solid::cylinder(ROUND),
-            Self::Ball => solid::ball(ROUND),
-            Self::Cone => solid::cone(ROUND),
-            Self::Ring(share) => solid::ring(f64::from(*share) / 1000.0, ROUND),
-            Self::Prism(_) => solid::prism(outline),
-            Self::Shade(..) => solid::shade(outline, soft),
-        }
-    }
-}
-
-fn bits(outline: &[(f64, f64)]) -> Vec<(u64, u64)> {
-    outline
-        .iter()
-        .map(|(x, z)| (x.to_bits(), z.to_bits()))
-        .collect()
-}
-
-/// The numbers of `mesh` as Windows' scene renderer takes them.
-#[allow(
-    unsafe_code,
-    reason = "a buffer of Windows' is filled through the pointer it gives, within the length it gives"
-)]
-fn buffer(bytes: &[u8]) -> Result<b::MemoryBuffer> {
-    let held = b::MemoryBuffer::Create(u32::try_from(bytes.len()).unwrap_or(u32::MAX))?;
-    let access: b::IMemoryBufferByteAccess = held.CreateReference()?.cast()?;
-    let (mut at, mut room) = (std::ptr::null_mut(), 0);
-    // SAFETY: `GetBuffer` gives the buffer's start and its length, which stand while `held`
-    // does; no more than that length is written, from a slice that does not overlap it.
-    unsafe {
-        access.GetBuffer(&raw mut at, &raw mut room).ok()?;
-        if !at.is_null() {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), at, bytes.len().min(room as usize));
-        }
-    }
-    Ok(held)
-}
-
-fn floats(of: &[[f64; 3]]) -> Vec<u8> {
-    of.iter()
-        .flat_map(|point| point.iter().flat_map(|part| float(*part).to_le_bytes()))
-        .collect()
-}
-
-fn scene_mesh(compositor: &b::Compositor, mesh: &Mesh) -> Result<b::SceneMesh> {
-    let made = b::SceneMesh::Create(compositor)?;
-    made.SetPrimitiveTopology(b::DirectXPrimitiveTopology::TriangleList)?;
-    made.FillMeshAttribute(
-        b::SceneAttributeSemantic::Vertex,
-        b::DirectXPixelFormat::R32G32B32Float,
-        &buffer(&floats(&mesh.points))?,
-    )?;
-    made.FillMeshAttribute(
-        b::SceneAttributeSemantic::Normal,
-        b::DirectXPixelFormat::R32G32B32Float,
-        &buffer(&floats(&mesh.normals))?,
-    )?;
-    if !mesh.tints.is_empty() {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "each part is held between nought and one before it is made a byte"
-        )]
-        let packed: Vec<u8> = mesh
-            .tints
-            .iter()
-            .flat_map(|tint| tint.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8))
-            .collect();
-        made.FillMeshAttribute(
-            b::SceneAttributeSemantic::Color,
-            b::DirectXPixelFormat::R32UInt,
-            &buffer(&packed)?,
-        )?;
-    }
-    if u16::try_from(mesh.points.len()).is_ok() {
-        let order: Vec<u8> = mesh
-            .order
-            .iter()
-            .flat_map(|corner| u16::try_from(*corner).unwrap_or(0).to_le_bytes())
-            .collect();
-        made.FillMeshAttribute(
-            b::SceneAttributeSemantic::Index,
-            b::DirectXPixelFormat::R16UInt,
-            &buffer(&order)?,
-        )?;
-    } else {
-        let order: Vec<u8> = mesh
-            .order
-            .iter()
-            .flat_map(|corner| corner.to_le_bytes())
-            .collect();
-        made.FillMeshAttribute(
-            b::SceneAttributeSemantic::Index,
-            b::DirectXPixelFormat::R32UInt,
-            &buffer(&order)?,
-        )?;
-    }
-    Ok(made)
-}
-
-/// The outline of a shade about its own middle, how soft its rim is, and how dark it is at its
-/// darkest.
-type Cast = (Vec<(f64, f64)>, f64, f64);
-
-/// One solid as it stands in the scene.
-struct Standing {
-    body: Body,
-    node: b::SceneNode,
-    material: b::SceneMetallicRoughnessMaterial,
-    shade: Option<(b::SceneNode, b::SceneMetallicRoughnessMaterial)>,
-}
-
-/// What Windows' scene renderer holds of a scene.
-struct Solids {
-    /// Kept so that the scene stands while the stage does.
-    _visual: b::SceneVisual,
-    bodies: b::SceneNode,
-    shades: b::SceneNode,
-    meshes: HashMap<Shape, b::SceneMesh>,
-    standing: Vec<Standing>,
-    /// The solid her pointer stands on, where it takes a press.
-    under: Option<Key>,
-}
-
 /// One flat thing as it stands in the scene.
 struct Flat {
     element: b::UIElement,
@@ -303,6 +108,8 @@ struct Flat {
     place: (f64, f64, f64),
     stance: Stance,
     size: (f64, f64),
+    /// Whether one that faces her is drawn as large as the scene is, and not at its own size.
+    scaled: bool,
     rank: i32,
 }
 
@@ -345,8 +152,22 @@ struct State {
     hand: Option<Hand>,
     ground: Option<b::UIElement>,
     timer: Option<(b::DispatcherQueueTimer, windows_core::EventRevoker)>,
+    /// What gathers in the solids that have come to rest, while any travels.
+    settling: Option<(b::DispatcherQueueTimer, windows_core::EventRevoker)>,
     /// Whether she has moved the camera since the program was last told of it.
     hers: bool,
+    /// How far her eye stands from the glass, where the scene says.
+    eye: Option<f64>,
+    /// How many equal parts of a turn the scene comes to rest on, where it says.
+    rests: Option<u32>,
+    /// The sight the scene was first given: what it is fitted to its room by.
+    first: Camera,
+    /// The corners between which everything stands, where the scene fits its room.
+    reach: Option<([f64; 3], [f64; 3])>,
+    /// How wide and high the ground is, in effective pixels.
+    room: (f64, f64),
+    /// How many times its size everything is drawn so that it fits the room.
+    fit: f64,
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -366,8 +187,8 @@ fn written(value: f64) -> String {
 impl Stage {
     /// A stage seen from `camera`, `unit` effective pixels to the unit; nothing where Windows
     /// gives no compositor.
-    pub(crate) fn new(camera: Camera, unit: f64) -> Option<Rc<Self>> {
-        match Self::made(camera, unit) {
+    pub(crate) fn new(camera: Camera, unit: f64, eye: Option<f64>) -> Option<Rc<Self>> {
+        match Self::made(camera, unit, eye) {
             Ok(stage) => Some(stage),
             Err(refused) => {
                 crate::windows::told::refused("a scene's camera", &refused);
@@ -376,17 +197,17 @@ impl Stage {
         }
     }
 
-    fn made(camera: Camera, unit: f64) -> Result<Rc<Self>> {
+    fn made(camera: Camera, unit: f64, eye: Option<f64>) -> Result<Rc<Self>> {
         let compositor = b::CompositionTarget::GetCompositorForCurrentThread()?;
         let set = compositor.CreatePropertySet()?;
         let camera = held(camera);
-        let seen = Seen::new(camera, unit);
+        let seen = Seen::new(camera, unit).seen_from(eye);
         let (turn, tilt, zoom, at) = seen.drawn_by();
         set.InsertScalar(&text("turn"), float(turn))?;
         set.InsertScalar(&text("tilt"), float(tilt))?;
         set.InsertScalar(&text("zoom"), float(zoom))?;
         set.InsertVector3(&text("at"), vector(at))?;
-        for name in ["view", "face", "stand"] {
+        for name in ["world", "view", "face", "stand"] {
             set.InsertMatrix4x4(&text(name), native(&IDENTITY))?;
         }
         let half = AROUND / 2.0;
@@ -395,11 +216,11 @@ impl Stage {
         // eye is near, narrowed as it recedes, and brought to the middle of the square each
         // flat thing stands in: `logic::scene::Seen::matrix` and `about_middle`, as the
         // compositor reckons them.
-        let view = format!(
-            "Matrix4x4(Cos(c.turn),0,Sin(c.turn),0, 0,1,0,0, -Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1) \
+        let world = "Matrix4x4(Cos(c.turn),0,Sin(c.turn),0, 0,1,0,0, -Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1) \
              * Matrix4x4(1,0,0,0, 0,Cos(c.tilt),-Sin(c.tilt),0, 0,Sin(c.tilt),Cos(c.tilt),0, 0,0,0,1) \
-             * Matrix4x4(c.zoom,0,0,0, 0,c.zoom,0,0, 0,0,c.zoom,0, 0,0,0,1) \
-             * Matrix4x4(1,0,0,0, 0,1,0,0, {lean},{lean},1,{narrows}, {half},{half},0,1)",
+             * Matrix4x4(c.zoom,0,0,0, 0,c.zoom,0,0, 0,0,c.zoom,0, 0,0,0,1)";
+        let view = format!(
+            "c.world * Matrix4x4(1,0,0,0, 0,1,0,0, {lean},{lean},1,{narrows}, {half},{half},0,1)",
             lean = written(narrows * half),
             narrows = written(narrows),
             half = written(half),
@@ -409,7 +230,12 @@ impl Stage {
                     * Matrix4x4(Cos(c.turn),0,-Sin(c.turn),0, 0,1,0,0, Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1)";
         let stand = "Matrix4x4(Cos(c.turn),0,-Sin(c.turn),0, 0,1,0,0, Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1)";
         let object: b::CompositionObject = set.cast()?;
-        for (name, expression) in [("view", view.as_str()), ("face", face), ("stand", stand)] {
+        for (name, expression) in [
+            ("world", world),
+            ("view", view.as_str()),
+            ("face", face),
+            ("stand", stand),
+        ] {
             let follows = compositor.CreateExpressionAnimationWithExpression(&text(expression))?;
             follows
                 .cast::<b::CompositionAnimation>()?
@@ -433,7 +259,14 @@ impl Stage {
                 hand: None,
                 ground: None,
                 timer: None,
+                settling: None,
                 hers: false,
+                eye,
+                rests: None,
+                first: camera,
+                reach: None,
+                room: (0.0, 0.0),
+                fit: 1.0,
             }),
             busy: Cell::new(false),
         }))
@@ -449,20 +282,59 @@ impl Stage {
     }
 
     fn seen(&self) -> Seen {
-        Seen::new(self.now(), self.state.borrow().unit)
+        self.sight(self.now())
+    }
+
+    /// The scene as it is seen from `camera`, in the room it stands in.
+    fn sight(&self, camera: Camera) -> Seen {
+        let state = self.state.borrow();
+        Seen::new(camera, state.unit)
+            .seen_from(state.eye)
+            .fitted(state.fit)
+    }
+
+    /// The ground has another size, or other things stand on it: a scene that fits its room
+    /// is drawn as large as has everything in sight, from where its first sight looks.
+    fn refit(&self) {
+        let (fit, to) = {
+            let state = self.state.borrow();
+            let (left, top, right, bottom) = state.clear;
+            let room = (state.room.0 - left - right, state.room.1 - top - bottom);
+            let fit = state.reach.map_or(1.0, |(least, most)| {
+                crate::logic::scene::fit(state.first, state.unit, least, most, room)
+            });
+            if (fit - state.fit).abs() <= 1e-6 * state.fit.max(1.0) {
+                return;
+            }
+            (fit, state.rest)
+        };
+        self.state.borrow_mut().fit = fit;
+        // The camera stands where it stood, or where it was on its way to, drawn by the new
+        // measure.
+        let timer = self.state.borrow_mut().timer.take();
+        if let Some((timer, _)) = &timer {
+            let _ = timer.Stop();
+        }
+        self.stand_at(to);
+        self.rank();
+    }
+
+    /// The ground is `wide` and `high`, in effective pixels.
+    fn sized(&self, wide: f64, high: f64) {
+        self.state.borrow_mut().room = (wide, high);
+        self.refit();
     }
 
     /// Writes `camera` to the compositor as where the camera stands, in place of any way it
     /// was on.
     fn stand_at(&self, camera: Camera) {
         let camera = held(camera);
-        let unit = {
+        {
             let mut state = self.state.borrow_mut();
             state.rest = camera;
             state.glide = None;
-            state.unit
-        };
-        let (turn, tilt, zoom, at) = Seen::new(camera, unit).drawn_by();
+        }
+        let (turn, tilt, zoom, at) = self.sight(camera).drawn_by();
         let written = (|| -> Result<()> {
             let object: b::CompositionObject = self.camera.cast()?;
             for name in ["turn", "tilt", "zoom", "at"] {
@@ -486,7 +358,6 @@ impl Stage {
             self.rested();
             return;
         }
-        let unit = self.state.borrow().unit;
         let started = (|| -> Result<()> {
             let linear = self.compositor.CreateLinearEasingFunction()?;
             let easing: b::CompositionEasingFunction = linear.cast()?;
@@ -507,7 +378,7 @@ impl Stage {
             for step in 0..=STEPS {
                 let progress = f32::from(step) / f32::from(STEPS);
                 let (turn, tilt, zoom, at) =
-                    Seen::new(glide.between(glide.share(step)), unit).drawn_by();
+                    self.sight(glide.between(glide.share(step))).drawn_by();
                 for (frames, value) in scalars.iter().zip([turn, tilt, zoom]) {
                     frames.InsertKeyFrameWithEasingFunction(progress, float(value), &easing)?;
                 }
@@ -619,23 +490,20 @@ impl Stage {
     }
 
     /// What the program asks of the scene at a drawing.
-    pub(crate) fn asked(
-        self: &Rc<Self>,
-        camera: Camera,
-        told: Option<Told>,
-        still: bool,
-        clear: (f64, f64, f64, f64),
-    ) {
-        let camera = held(camera);
+    pub(crate) fn asked(self: &Rc<Self>, asked: &Ground) {
+        let camera = held(asked.camera);
         let bring = {
             let mut state = self.state.borrow_mut();
-            state.told = told;
-            state.still = still;
-            state.clear = clear;
+            state.told.clone_from(&asked.told);
+            state.still = asked.still;
+            state.clear = asked.clear;
+            state.rests = asked.rests.filter(|parts| *parts > 0);
+            state.reach = asked.reach;
             let changed = state.given != camera;
             state.given = camera;
             changed
         };
+        self.refit();
         // Another camera than the drawing before gave: the scene is brought there.
         if bring {
             let from = self.now();
@@ -703,13 +571,18 @@ impl Stage {
         }
     }
 
-    /// Has `element` drawn by the camera at `place` in `stance`.
+    /// Has `element` drawn by the camera at `place` in `stance`. One that faces her is drawn at
+    /// its own size over its place unless it is `scaled` with the scene.
     fn follow(
         &self,
         element: &b::UIElement,
         spot: &b::CompositionPropertySet,
         stance: Stance,
+        scaled: bool,
     ) -> Result<()> {
+        if matches!(stance, Stance::Facing) && !scaled {
+            return self.pin(element, spot);
+        }
         let (corner, facing) = Self::stood(stance);
         let expression = match facing {
             Some(facing) => {
@@ -728,6 +601,46 @@ impl Stage {
         element.StartAnimation(&follows.cast::<b::ICompositionAnimationBase>()?)
     }
 
+    /// Has `element` drawn at its own size with its centre over where the place `spot` holds
+    /// is drawn, on a whole pixel: the compositor reckons where that is at every frame.
+    fn pin(&self, element: &b::UIElement, spot: &b::CompositionPropertySet) -> Result<()> {
+        let narrows = written(-1.0 / self.seen().eye());
+        // The place as the camera has turned, tipped and sized it, from what it looks at.
+        let along = |column: u8| {
+            format!(
+                "((k.p.X - c.at.X) * c.world._1{column} + (k.p.Y - c.at.Y) * c.world._2{column} \
+                 + (k.p.Z - c.at.Z) * c.world._3{column})"
+            )
+        };
+        let turned = self
+            .compositor
+            .CreateExpressionAnimationWithExpression(&text(&format!(
+                "Vector3({}, {}, {})",
+                along(1),
+                along(2),
+                along(3)
+            )))?;
+        let animation: b::CompositionAnimation = turned.cast()?;
+        animation.SetReferenceParameter(&text("k"), spot)?;
+        animation.SetReferenceParameter(&text("c"), &self.camera)?;
+        spot.cast::<b::CompositionObject>()?
+            .StartAnimation(&text("s"), &turned)?;
+        // What stands nearer is drawn further from the middle; what stands at her eye or
+        // behind it is held far from it.
+        let drawn = format!(
+            "Matrix4x4.CreateTranslation(Vector3(\
+             Round(k.s.X / Max(1 + k.s.Z * {narrows}, 0.05)), \
+             Round(k.s.Y / Max(1 + k.s.Z * {narrows}, 0.05)), 0))"
+        );
+        let follows = self
+            .compositor
+            .CreateExpressionAnimationWithExpression(&text(&drawn))?;
+        let animation: b::CompositionAnimation = follows.cast()?;
+        animation.SetReferenceParameter(&text("k"), spot)?;
+        animation.SetTarget(&text("TransformMatrix"))?;
+        element.StartAnimation(&follows.cast::<b::ICompositionAnimationBase>()?)
+    }
+
     /// Stands a flat thing in the scene: `element` is drawn at `place` in `stance` from now
     /// on, and is told by the number given back.
     fn stand(
@@ -736,6 +649,7 @@ impl Stage {
         place: (f64, f64, f64),
         stance: Stance,
         size: (f64, f64),
+        scaled: bool,
     ) -> Result<u64> {
         let spot = self.compositor.CreatePropertySet()?;
         let unit = self.state.borrow().unit;
@@ -743,7 +657,8 @@ impl Stage {
             &text("p"),
             vector(Seen::new(Camera::FIRST, unit).pixels(place)),
         )?;
-        self.follow(element, &spot, stance)?;
+        spot.InsertVector3(&text("s"), vector((0.0, 0.0, 0.0)))?;
+        self.follow(element, &spot, stance, scaled)?;
         let mut state = self.state.borrow_mut();
         state.next += 1;
         let number = state.next;
@@ -755,6 +670,7 @@ impl Stage {
                 place,
                 stance,
                 size,
+                scaled,
                 rank: i32::MIN,
             },
         );
@@ -781,7 +697,7 @@ impl Stage {
         };
         let written = (|| -> Result<()> {
             if turned {
-                self.follow(&flat.element, &flat.spot, stance)?;
+                self.follow(&flat.element, &flat.spot, stance, flat.scaled)?;
             }
             if moved {
                 let to = vector(Seen::new(Camera::FIRST, unit).pixels(place));
@@ -835,476 +751,77 @@ impl Stage {
 
     // ----- Solids.
 
-    /// Hangs Windows' scene renderer on `host`, with nothing standing in it yet.
-    fn raise(&self, host: &b::UIElement) -> Result<Solids> {
-        let c = &self.compositor;
-        let visual = b::SceneVisual::Create(c)?;
-        let as_visual: b::Visual = visual.cast()?;
-        as_visual.SetSize(b::Vector2 { X: 1.0, Y: 1.0 })?;
-        as_visual.SetRelativeOffsetAdjustment(b::Vector3 {
-            X: 0.5,
-            Y: 0.5,
-            Z: 0.0,
-        })?;
-        let unit = self.state.borrow().unit;
-        let mut narrowing = IDENTITY;
-        narrowing[2][3] = -1.0 / (FOCAL * unit);
-        as_visual.SetTransformMatrix(native(&narrowing))?;
-        // Tipped and sized, then turned, then moved from what the camera looks at: each a node
-        // of its own, drawn by the camera's values.
-        let follows = |transform: &b::SceneModelTransform, what: &str, expression: &str| {
-            let follows = c.CreateExpressionAnimationWithExpression(&text(expression))?;
-            follows
-                .cast::<b::CompositionAnimation>()?
-                .SetReferenceParameter(&text("c"), &self.camera)?;
-            transform
-                .cast::<b::CompositionObject>()?
-                .StartAnimation(&text(what), &follows)
+    /// The solids a drawing gives, with what lies about them.
+    fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, around: Around) {
+        let tilt = self.now().tilt.as_radians();
+        let wait = {
+            let mut state = self.state.borrow_mut();
+            state
+                .solids
+                .as_mut()
+                .and_then(|solids| solids.set(given, lamps, around, tilt))
         };
-        let tipped = b::SceneNode::Create(c)?;
-        let transform = tipped.Transform()?;
-        transform.SetRotationAxis(b::Vector3 {
-            X: 1.0,
-            Y: 0.0,
-            Z: 0.0,
-        })?;
-        follows(&transform, "RotationAngle", "c.tilt")?;
-        follows(&transform, "Scale", "Vector3(c.zoom, c.zoom, c.zoom)")?;
-        let turned = b::SceneNode::Create(c)?;
-        let transform = turned.Transform()?;
-        transform.SetRotationAxis(b::Vector3 {
-            X: 0.0,
-            Y: 1.0,
-            Z: 0.0,
-        })?;
-        follows(&transform, "RotationAngle", "-c.turn")?;
-        let moved = b::SceneNode::Create(c)?;
-        follows(
-            &moved.Transform()?,
-            "Translation",
-            "Vector3(-c.at.X, c.at.Y, -c.at.Z)",
-        )?;
-        let (shades, bodies) = (b::SceneNode::Create(c)?, b::SceneNode::Create(c)?);
-        visual.SetRoot(&tipped)?;
-        tipped.Children()?.Append(&turned)?;
-        turned.Children()?.Append(&moved)?;
-        // Shades first: what is seen through is drawn over what stands behind it.
-        moved.Children()?.Append(&bodies)?;
-        moved.Children()?.Append(&shades)?;
-        b::ElementCompositionPreview::SetElementChildVisual(host, &as_visual)?;
-        Ok(Solids {
-            _visual: visual,
-            bodies,
-            shades,
-            meshes: HashMap::new(),
-            standing: Vec::new(),
-            under: None,
-        })
+        self.settle_in(wait);
     }
 
-    fn mesh(
-        &self,
-        meshes: &mut HashMap<Shape, b::SceneMesh>,
-        shape: Shape,
-        outline: &[(f64, f64)],
-        soft: f64,
-    ) -> Result<b::SceneMesh> {
-        if let Some(mesh) = meshes.get(&shape) {
-            return Ok(mesh.clone());
-        }
-        let made = scene_mesh(&self.compositor, &shape.mesh(outline, soft))?;
-        meshes.insert(shape, made.clone());
-        Ok(made)
-    }
-
-    /// How a body's mesh, made at a size of one, is scaled to the body's own.
-    fn scale(form: &Form, unit: f64) -> (f64, f64, f64) {
-        let (wide, high, deep) = form.room();
-        match form {
-            Form::Block(..) => (wide * unit, high * unit, deep * unit),
-            Form::Cylinder(..) | Form::Cone(..) | Form::Ring(..) | Form::Ball(_) => (
-                wide / 2.0 * unit,
-                if matches!(form, Form::Ball(_)) {
-                    high / 2.0
-                } else {
-                    high
-                } * unit,
-                deep / 2.0 * unit,
-            ),
-            Form::Prism(..) => (unit, high * unit, unit),
-        }
-    }
-
-    /// The colour a material is given so that the face that looks up is drawn in `colour`.
-    fn base(colour: [f64; 4], lighter: f64) -> b::Vector4 {
-        let part = |part: f64| float((light(part) * lighter / UP_TAKES).clamp(0.0, 1.0));
-        b::Vector4 {
-            X: part(colour[0]),
-            Y: part(colour[1]),
-            Z: part(colour[2]),
-            W: float(colour[3].clamp(0.0, 1.0)),
-        }
-    }
-
-    fn material(&self, body: &Body) -> Result<b::SceneMetallicRoughnessMaterial> {
-        let material = b::SceneMetallicRoughnessMaterial::Create(&self.compositor)?;
-        Self::paint(&material, body, 1.0)?;
-        Ok(material)
-    }
-
-    fn paint(
-        material: &b::SceneMetallicRoughnessMaterial,
-        body: &Body,
-        lighter: f64,
-    ) -> Result<()> {
-        let polish = if body.look.polish.is_finite() {
-            body.look.polish.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        material.SetBaseColorFactor(Self::base(body.look.colour, lighter))?;
-        // A rough metal takes no gleam and is drawn in its own colour: see `UP_TAKES`.
-        material.SetMetallicFactor(1.0)?;
-        material.SetRoughnessFactor(float(1.0 - 0.85 * polish))?;
-        let seen_through = body.look.colour[3] < 1.0;
-        material
-            .cast::<b::ScenePbrMaterial>()?
-            .SetAlphaMode(if seen_through {
-                b::SceneAlphaMode::Blend
-            } else {
-                b::SceneAlphaMode::Opaque
-            })
-    }
-
-    /// The outline of what a body covers of the ground, about its own middle and in effective
-    /// pixels, how soft the rim of its shade is, and how dark the shade is at its darkest.
-    fn cast(body: &Body, unit: f64) -> Option<Cast> {
-        if !body.look.casts {
-            return None;
-        }
-        let (wide, high, deep) = body.look.form.room();
-        // How far its foot stands above the ground.
-        let rise = (body.look.place.1 - high / 2.0).max(0.0);
-        let stands = high + rise;
-        if stands < 0.01 || wide <= 0.0 || deep <= 0.0 {
-            return None;
-        }
-        let soft = (0.08 + 0.2 * high.min(3.0) + 0.8 * rise).min(1.8) * unit;
-        // Darkest where it stands on the ground, fainter the higher it hangs, and none for
-        // what lies flush.
-        let dark = 0.34 / (1.0 + 1.6 * rise) * (stands / 0.2).min(1.0);
-        let outline: Vec<(f64, f64)> = match &body.look.form {
-            Form::Block(..) => {
-                let (x, z) = (wide / 2.0 * unit, deep / 2.0 * unit);
-                vec![(-x, -z), (x, -z), (x, z), (-x, z)]
-            }
-            Form::Prism(outline, _) => {
-                let bulges =
-                    solid::filled(outline).len() + 2 == outline.len() && bulges_everywhere(outline);
-                if bulges {
-                    outline.iter().map(|(x, z)| (x * unit, z * unit)).collect()
-                } else {
-                    let (x, z) = (wide / 2.0 * unit, deep / 2.0 * unit);
-                    vec![(-x, -z), (x, -z), (x, z), (-x, z)]
-                }
-            }
-            Form::Cylinder(..) | Form::Ball(_) | Form::Cone(..) | Form::Ring(..) => {
-                let radius = wide / 2.0 * unit;
-                (0..28)
-                    .map(|side| {
-                        let turn = std::f64::consts::TAU * f64::from(side) / 28.0;
-                        (radius * turn.cos(), radius * turn.sin())
-                    })
-                    .collect()
-            }
-        };
-        Some((outline, soft, dark))
-    }
-
-    fn stand_body(&self, solids: &mut Solids, body: Body, unit: f64) -> Result<Standing> {
-        let c = &self.compositor;
-        let outline: Vec<(f64, f64)> = match &body.look.form {
-            Form::Prism(outline, _) => outline.to_vec(),
-            _ => Vec::new(),
-        };
-        let mesh = self.mesh(
-            &mut solids.meshes,
-            Shape::of(&body.look.form),
-            &outline,
-            0.0,
-        )?;
-        let material = self.material(&body)?;
-        let drawn = b::SceneMeshRendererComponent::Create(c)?;
-        drawn.SetMesh(&mesh)?;
-        drawn.SetMaterial(&material)?;
-        let node = b::SceneNode::Create(c)?;
-        node.Components()?.Append(&drawn)?;
-        let transform = node.Transform()?;
-        transform.SetRotationAxis(b::Vector3 {
-            X: 0.0,
-            Y: 1.0,
-            Z: 0.0,
-        })?;
-        transform.SetRotationAngle(float(body.look.turn))?;
-        transform.SetTranslation(vector((
-            body.look.place.0 * unit,
-            body.look.place.1 * unit,
-            body.look.place.2 * unit,
-        )))?;
-        transform.SetScale(vector(Self::scale(&body.look.form, unit)))?;
-        solids.bodies.Children()?.Append(&node)?;
-        let shade = self.shade(solids, &body, unit)?;
-        Ok(Standing {
-            body,
-            node,
-            material,
-            shade,
-        })
-    }
-
-    /// The shade `body` casts on the ground, standing beneath it.
-    fn shade(
-        &self,
-        solids: &mut Solids,
-        body: &Body,
-        unit: f64,
-    ) -> Result<Option<(b::SceneNode, b::SceneMetallicRoughnessMaterial)>> {
-        let Some((outline, soft, dark)) = Self::cast(body, unit) else {
-            return Ok(None);
-        };
-        let c = &self.compositor;
-        let shape = Shape::Shade(bits(&outline), soft.to_bits());
-        let mesh = self.mesh(&mut solids.meshes, shape, &outline, soft)?;
-        let material = b::SceneMetallicRoughnessMaterial::Create(c)?;
-        material.SetBaseColorFactor(b::Vector4 {
-            X: 0.0,
-            Y: 0.0,
-            Z: 0.0,
-            W: float(dark),
-        })?;
-        material.SetMetallicFactor(1.0)?;
-        material.SetRoughnessFactor(1.0)?;
-        material
-            .cast::<b::ScenePbrMaterial>()?
-            .SetAlphaMode(b::SceneAlphaMode::Blend)?;
-        let drawn = b::SceneMeshRendererComponent::Create(c)?;
-        drawn.SetMesh(&mesh)?;
-        drawn.SetMaterial(&material)?;
-        let node = b::SceneNode::Create(c)?;
-        node.Components()?.Append(&drawn)?;
-        let transform = node.Transform()?;
-        transform.SetRotationAxis(b::Vector3 {
-            X: 0.0,
-            Y: 1.0,
-            Z: 0.0,
-        })?;
-        transform.SetRotationAngle(float(body.look.turn))?;
-        transform.SetTranslation(vector(Self::shade_at(body, unit)))?;
-        solids.shades.Children()?.Append(&node)?;
-        Ok(Some((node, material)))
-    }
-
-    /// Where a body's shade lies: beneath it, a little above the ground so that it lies over a
-    /// floor that stands there, and a little away from the light the higher the body hangs.
-    fn shade_at(body: &Body, unit: f64) -> (f64, f64, f64) {
-        let (_, high, _) = body.look.form.room();
-        let rise = (body.look.place.1 - high / 2.0).max(0.0);
-        let away = 0.12 * rise * unit;
-        (
-            body.look.place.0 * unit + away,
-            0.004 * unit,
-            body.look.place.2 * unit + away,
-        )
-    }
-
-    /// Takes a node out of what holds it: before it is let go, since a node let go while it
-    /// still stands under another ends the program (`WindowsAppSDK`, issue 13440).
-    fn take_out(from: &b::SceneNode, node: &b::SceneNode) {
-        let taken = (|| -> Result<()> {
-            let children = from.Children()?;
-            let mut at = 0;
-            if children.IndexOf(node, &mut at)? {
-                children.RemoveAt(at)?;
-            }
-            Ok(())
-        })();
-        if let Err(refused) = taken {
-            crate::windows::told::refused("a solid taken from a scene", &refused);
-        }
-    }
-
-    /// The solids a drawing gives: those that stood and are given again are moved, sized and
-    /// painted to what the drawing says, those not given are taken away, and new ones stand.
-    fn set_bodies(&self, given: &[Body]) {
-        let unit = self.state.borrow().unit;
-        let mut state = self.state.borrow_mut();
-        let Some(solids) = state.solids.as_mut() else {
+    /// Has what travels gathered in with the rest once it has come to rest, `wait` from now.
+    fn settle_in(self: &Rc<Self>, wait: Option<std::time::Duration>) {
+        let Some(wait) = wait else {
             return;
         };
-        let mut before: HashMap<Key, Standing> = std::mem::take(&mut solids.standing)
-            .into_iter()
-            .map(|standing| (standing.body.key.clone(), standing))
-            .collect();
-        let mut standing = Vec::with_capacity(given.len());
-        for body in given {
-            match before.remove(&body.key) {
-                Some(mut stood) => {
-                    if stood.body.look != body.look
-                        && let Err(refused) = self.change_body(solids, &mut stood, body, unit)
-                    {
-                        crate::windows::told::refused("a solid of a scene", &refused);
-                    }
-                    stood.body.press.clone_from(&body.press);
-                    standing.push(stood);
+        let started = (|| -> Result<(b::DispatcherQueueTimer, windows_core::EventRevoker)> {
+            let timer = b::DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
+            timer.SetInterval(b::TimeSpan {
+                Duration: i64::try_from(wait.as_nanos() / 100)
+                    .unwrap_or(i64::MAX)
+                    .max(10_000),
+            })?;
+            timer.SetIsRepeating(false)?;
+            let held = Ui::new(Rc::downgrade(self));
+            let ticked = timer.Tick(move |_, _| {
+                if let Some(stage) = held.get().and_then(Weak::upgrade) {
+                    let wait = {
+                        let mut standing = stage.state.borrow_mut();
+                        standing.settling = None;
+                        standing.solids.as_mut().and_then(Solids::settle)
+                    };
+                    stage.settle_in(wait);
                 }
-                None => match self.stand_body(solids, body.clone(), unit) {
-                    Ok(stood) => standing.push(stood),
-                    Err(refused) => {
-                        crate::windows::told::refused("a solid of a scene", &refused);
-                    }
-                },
+            })?;
+            timer.Start()?;
+            Ok((timer, ticked))
+        })();
+        match started {
+            // The one before it, where there was one, is let go with its hearing.
+            Ok(timer) => {
+                let before = self.state.borrow_mut().settling.replace(timer);
+                if let Some((timer, _)) = before {
+                    let _ = timer.Stop();
+                }
+            }
+            Err(refused) => {
+                crate::windows::told::refused(
+                    "a scene's gathering of what has come to rest",
+                    &refused,
+                );
             }
         }
-        for (_, gone) in before {
-            Self::take_out(&solids.bodies, &gone.node);
-            if let Some((shade, _)) = &gone.shade {
-                Self::take_out(&solids.shades, shade);
-            }
-        }
-        solids.standing = standing;
-    }
-
-    #[allow(
-        clippy::float_cmp,
-        reason = "what a drawing gives is held against what the drawing before gave: the same number is the same"
-    )]
-    fn change_body(
-        &self,
-        solids: &mut Solids,
-        stood: &mut Standing,
-        body: &Body,
-        unit: f64,
-    ) -> Result<()> {
-        let was = std::mem::replace(&mut stood.body, body.clone());
-        let transform = stood.node.Transform()?;
-        // Another form, or another outline of one, is another mesh: the solid is made again.
-        if Shape::of(&was.look.form) != Shape::of(&body.look.form) {
-            Self::take_out(&solids.bodies, &stood.node);
-            if let Some((shade, _)) = &stood.shade {
-                Self::take_out(&solids.shades, shade);
-            }
-            *stood = self.stand_body(solids, body.clone(), unit)?;
-            return Ok(());
-        }
-        let place = vector((
-            body.look.place.0 * unit,
-            body.look.place.1 * unit,
-            body.look.place.2 * unit,
-        ));
-        let scale = vector(Self::scale(&body.look.form, unit));
-        let object: b::CompositionObject = transform.cast()?;
-        if moves() {
-            if was.look.place != body.look.place {
-                object.StartAnimation(&text("Translation"), &self.travel(place)?)?;
-            }
-            if was.look.form != body.look.form {
-                object.StartAnimation(&text("Scale"), &self.travel(scale)?)?;
-            }
-        } else {
-            transform.SetTranslation(place)?;
-            transform.SetScale(scale)?;
-        }
-        if (was.look.turn - body.look.turn).abs() > f64::EPSILON {
-            transform.SetRotationAngle(float(body.look.turn))?;
-        }
-        if was.look.colour != body.look.colour
-            || (was.look.polish - body.look.polish).abs() > f64::EPSILON
-        {
-            Self::paint(&stood.material, body, 1.0)?;
-        }
-        // Its shade is made for where it stands and how high: made again where either changed.
-        let shaded =
-            Self::cast(&was, unit) != Self::cast(body, unit) || was.look.turn != body.look.turn;
-        if shaded {
-            if let Some((shade, _)) = stood.shade.take() {
-                Self::take_out(&solids.shades, &shade);
-            }
-            stood.shade = self.shade(solids, body, unit)?;
-        } else if was.look.place != body.look.place
-            && let Some((shade, _)) = &stood.shade
-        {
-            let to = vector(Self::shade_at(body, unit));
-            let shade_transform = shade.Transform()?;
-            if moves() {
-                shade_transform
-                    .cast::<b::CompositionObject>()?
-                    .StartAnimation(&text("Translation"), &self.travel(to)?)?;
-            } else {
-                shade_transform.SetTranslation(to)?;
-            }
-        }
-        Ok(())
     }
 
     /// The solid that takes a press which stands first on the line of sight through the point
     /// `at` effective pixels right of the scene's centre and down from it: its place among
-    /// those that stand. A solid that takes none still hides what stands behind it.
+    /// those that stand.
     fn under(&self, at: (f64, f64)) -> Option<usize> {
         let ray = self.seen().ray(at);
-        let state = self.state.borrow();
-        let solids = state.solids.as_ref()?;
-        let mut nearest: Option<(usize, f64)> = None;
-        for (number, standing) in solids.standing.iter().enumerate() {
-            let body = &standing.body;
-            let place = [body.look.place.0, body.look.place.1, body.look.place.2];
-            let (wide, high, deep) = body.look.form.room();
-            let met = match &body.look.form {
-                Form::Cylinder(..) => ray.meets_cylinder(place, wide / 2.0, high),
-                Form::Ball(_) => ray.meets_ball(place, wide / 2.0),
-                Form::Block(..) | Form::Cone(..) | Form::Ring(..) | Form::Prism(..) => {
-                    ray.meets_block(place, [wide, high, deep], body.look.turn)
-                }
-            };
-            if let Some(far) = met
-                && nearest.is_none_or(|(_, held)| far < held)
-            {
-                nearest = Some((number, far));
-            }
-        }
-        let (number, _) = nearest?;
-        solids
-            .standing
-            .get(number)
-            .is_some_and(|standing| standing.body.press.is_some())
-            .then_some(number)
+        self.state.borrow_mut().solids.as_mut()?.under(&ray)
     }
 
     /// Marks the solid her pointer stands on, where it takes a press, and unmarks the one it
     /// stood on.
     fn point_at(&self, at: Option<(f64, f64)>) {
         let now = at.and_then(|at| self.under(at));
-        let mut state = self.state.borrow_mut();
-        let Some(solids) = state.solids.as_mut() else {
-            return;
-        };
-        let key = now
-            .and_then(|number| solids.standing.get(number))
-            .map(|standing| standing.body.key.clone());
-        if key == solids.under {
-            return;
-        }
-        let was = std::mem::replace(&mut solids.under, key.clone());
-        for standing in &solids.standing {
-            let lighter = if Some(&standing.body.key) == key.as_ref() {
-                1.18
-            } else if Some(&standing.body.key) == was.as_ref() {
-                1.0
-            } else {
-                continue;
-            };
-            if let Err(refused) = Self::paint(&standing.material, &standing.body, lighter) {
-                crate::windows::told::refused("a solid under her pointer", &refused);
-            }
+        if let Some(solids) = self.state.borrow_mut().solids.as_mut() {
+            solids.point_at(now);
         }
     }
 
@@ -1401,7 +918,10 @@ impl Stage {
 
     fn turn_to(&self, began: Camera, from: (f64, f64), at: (f64, f64), across: bool) {
         let by = (at.0 - from.0, at.1 - from.1);
-        let unit = self.state.borrow().unit;
+        let unit = {
+            let state = self.state.borrow();
+            state.unit * state.fit
+        };
         let camera = if across {
             moved_across(began, by, unit)
         } else {
@@ -1422,8 +942,7 @@ impl Stage {
                     state
                         .solids
                         .as_ref()
-                        .and_then(|solids| solids.standing.get(number))
-                        .and_then(|standing| standing.body.press.clone())
+                        .and_then(|solids| solids.press_of(number))
                 });
                 if let Some(press) = press {
                     press();
@@ -1439,19 +958,34 @@ impl Stage {
                 let over = last.1.duration_since(before.1).as_secs_f64();
                 let idle = Instant::now().duration_since(last.1).as_millis();
                 // A hand that rested before it let go leaves the scene where it stands.
-                if across || over <= 0.0 || idle > 90 {
-                    self.rested();
-                    return;
-                }
-                let speed = (
-                    -(last.0.0 - before.0.0) / over * crate::logic::scene::PER_PIXEL,
-                    (last.0.1 - before.0.1) / over * crate::logic::scene::PER_PIXEL,
-                );
-                if speed.0.abs() < 20.0 && speed.1.abs() < 20.0 {
-                    self.rested();
-                } else {
-                    let from = self.now();
-                    self.send(Glide::coasting(from, speed));
+                let speed = (!(across || over <= 0.0 || idle > 90))
+                    .then(|| {
+                        (
+                            -(last.0.0 - before.0.0) / over * crate::logic::scene::PER_PIXEL,
+                            (last.0.1 - before.0.1) / over * crate::logic::scene::PER_PIXEL,
+                        )
+                    })
+                    .filter(|speed| speed.0.abs() >= 20.0 || speed.1.abs() >= 20.0);
+                let from = self.now();
+                let rests = self.state.borrow().rests.filter(|_| !across);
+                match (speed, rests) {
+                    (None, None) => self.rested(),
+                    (Some(speed), None) => self.send(Glide::coasting(from, speed)),
+                    // A scene that rests on parts of a turn goes on to the part nearest where
+                    // it would have come to rest.
+                    (speed, Some(parts)) => {
+                        let to = speed.map_or(from, |speed| Glide::coasting(from, speed).to);
+                        let part = 360.0 / f64::from(parts);
+                        let turn = (to.turn.as_degrees() / part).round() * part;
+                        let to = Camera {
+                            turn: Angle::degrees(turn),
+                            ..to
+                        };
+                        self.send(Glide {
+                            lasts: 0.32,
+                            ..Glide::brought(from, to)
+                        });
+                    }
                 }
             }
             other => self.state.borrow_mut().hand = other,
@@ -1463,11 +997,8 @@ impl Stage {
             return;
         }
         let from = self.now();
-        let unit = self.state.borrow().unit;
         // Towards what her pointer stands on, on the ground.
-        let towards = Seen::new(from, unit)
-            .ray(self.centred(at))
-            .meets_ground(0.0);
+        let towards = self.sight(from).ray(self.centred(at)).meets_ground(0.0);
         self.state.borrow_mut().hers = true;
         let to = drawn_near(from, notches, towards);
         self.send(Glide {
@@ -1496,22 +1027,10 @@ impl Stage {
         }
         let from = self.state.borrow().rest;
         let to = match key {
-            LEFT => Camera {
-                turn: Angle::degrees(from.turn.as_degrees() - STEP),
-                ..from
-            },
-            RIGHT => Camera {
-                turn: Angle::degrees(from.turn.as_degrees() + STEP),
-                ..from
-            },
-            UP => Camera {
-                tilt: Angle::degrees(from.tilt.as_degrees() + STEP),
-                ..from
-            },
-            DOWN => Camera {
-                tilt: Angle::degrees(from.tilt.as_degrees() - STEP),
-                ..from
-            },
+            LEFT => turned_by(from, -STEP, 0.0),
+            RIGHT => turned_by(from, STEP, 0.0),
+            UP => turned_by(from, 0.0, STEP),
+            DOWN => turned_by(from, 0.0, -STEP),
             PLUS | ADD if ctrl => drawn_near(from, 2.0, None),
             MINUS | SUBTRACT if ctrl => drawn_near(from, -2.0, None),
             HOME => self.state.borrow().given,
@@ -1527,32 +1046,6 @@ impl Stage {
     }
 }
 
-fn bulges_everywhere(outline: &[(f64, f64)]) -> bool {
-    let many = outline.len();
-    let mut sign = 0.0_f64;
-    for at in 0..many {
-        let (Some(a), Some(b), Some(c)) = (
-            outline.get(at),
-            outline.get((at + 1) % many),
-            outline.get((at + 2) % many),
-        ) else {
-            return false;
-        };
-        let turn = (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0);
-        if turn.abs() < f64::EPSILON {
-            continue;
-        }
-        if sign == 0.0 {
-            sign = turn.signum();
-        } else if (sign > 0.0) != (turn > 0.0) {
-            return false;
-        }
-    }
-    true
-}
-
-// ----- What a drawing asks of each element of a scene.
-
 /// A flat thing of a scene: where it stands and how, which its element is drawn by.
 #[derive(Clone)]
 pub(crate) struct Stood {
@@ -1562,6 +1055,9 @@ pub(crate) struct Stood {
     pub(crate) stance: Stance,
     /// How wide and high it is as it says itself, in effective pixels.
     pub(crate) size: (f64, f64),
+    /// Whether one that faces her is drawn as large as the scene is, and not at its own size:
+    /// what stands for a solid, and is as large as the solid is seen.
+    pub(crate) scaled: bool,
     /// What draws it where there is no stage.
     pub(crate) seen: Seen,
 }
@@ -1573,7 +1069,10 @@ impl PartialEq for Stood {
             (None, None) => self.seen == other.seen,
             _ => false,
         };
-        same && self.place == other.place && self.stance == other.stance && self.size == other.size
+        same && self.place == other.place
+            && self.stance == other.stance
+            && self.size == other.size
+            && self.scaled == other.scaled
     }
 }
 
@@ -1592,10 +1091,12 @@ impl Drop for Standing2 {
 
 impl Stood {
     fn still(&self, element: &b::UIElement) {
-        let matrix = crate::logic::scene::about_middle(
-            &self.seen.matrix(self.place, self.stance),
-            AROUND / 2.0,
-        );
+        let drawn = if matches!(self.stance, Stance::Facing) && !self.scaled {
+            self.seen.pinned(self.place)
+        } else {
+            self.seen.matrix(self.place, self.stance)
+        };
+        let matrix = crate::logic::scene::about_middle(&drawn, AROUND / 2.0);
         if let Err(refused) = element.SetTransformMatrix(native(&matrix)) {
             crate::windows::told::refused("where a thing of a scene is drawn", &refused);
         }
@@ -1613,7 +1114,7 @@ impl Setting for Stood {
             self.still(&element);
             return Standing2 { stage: None };
         };
-        match stage.stand(&element, self.place, self.stance, self.size) {
+        match stage.stand(&element, self.place, self.stance, self.size, self.scaled) {
             Ok(number) => {
                 stage.rank();
                 Standing2 {
@@ -1630,7 +1131,15 @@ impl Setting for Stood {
 
     fn change(&self, native_element: &IInspectable, held: Self::Held) -> Self::Held {
         match (&held.stage, &self.stage) {
-            (Some((stage, number)), Some(asked)) if Rc::ptr_eq(stage, asked) => {
+            (Some((stage, number)), Some(asked))
+                if Rc::ptr_eq(stage, asked)
+                    && stage
+                        .state
+                        .borrow()
+                        .flats
+                        .get(number)
+                        .is_some_and(|flat| flat.scaled == self.scaled) =>
+            {
                 stage.restand(*number, self.place, self.stance, self.size);
                 stage.rank();
                 held
@@ -1647,19 +1156,24 @@ impl Setting for Stood {
 #[derive(Clone)]
 pub(crate) struct Bodies {
     pub(crate) stage: Rc<Stage>,
-    pub(crate) bodies: Rc<[Body]>,
+    pub(crate) given: Rc<[Body]>,
+    pub(crate) lamps: Rc<[Lamp]>,
+    pub(crate) around: Around,
 }
 
 impl PartialEq for Bodies {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.stage, &other.stage)
-            && self.bodies.len() == other.bodies.len()
+            && self.around == other.around
+            && self.lamps == other.lamps
+            && self.given.len() == other.given.len()
             && self
-                .bodies
+                .given
                 .iter()
-                .zip(other.bodies.iter())
+                .zip(other.given.iter())
                 .all(|(one, other)| {
                     one.key == other.key
+                        && one.thing == other.thing
                         && one.look == other.look
                         && match (&one.press, &other.press) {
                             (Some(one), Some(other)) => Rc::ptr_eq(one, other),
@@ -1676,14 +1190,15 @@ pub(crate) struct Raised(Rc<Stage>);
 impl Drop for Raised {
     fn drop(&mut self) {
         // Every node is taken out of what holds it before any is let go: see `take_out`.
-        let solids = self.0.state.borrow_mut().solids.take();
-        if let Some(solids) = solids {
-            for standing in &solids.standing {
-                Stage::take_out(&solids.bodies, &standing.node);
-                if let Some((shade, _)) = &standing.shade {
-                    Stage::take_out(&solids.shades, shade);
-                }
-            }
+        let (solids, settling) = {
+            let mut state = self.0.state.borrow_mut();
+            (state.solids.take(), state.settling.take())
+        };
+        if let Some((timer, _)) = settling {
+            let _ = timer.Stop();
+        }
+        if let Some(mut solids) = solids {
+            solids.take_down();
         }
     }
 }
@@ -1693,10 +1208,14 @@ impl Setting for Bodies {
 
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let host = native_element.cast::<b::UIElement>().ok()?;
-        match self.stage.raise(&host) {
+        let (unit, eye) = {
+            let state = self.stage.state.borrow();
+            (state.unit, self.stage.seen().eye())
+        };
+        match Solids::raise(&self.stage.compositor, &self.stage.camera, &host, unit, eye) {
             Ok(solids) => {
                 self.stage.state.borrow_mut().solids = Some(solids);
-                self.stage.set_bodies(&self.bodies);
+                self.stage.set_bodies(&self.given, &self.lamps, self.around);
                 Some(Raised(Rc::clone(&self.stage)))
             }
             Err(refused) => {
@@ -1709,7 +1228,7 @@ impl Setting for Bodies {
     fn change(&self, native_element: &IInspectable, held: Self::Held) -> Self::Held {
         match held {
             Some(raised) if Rc::ptr_eq(&raised.0, &self.stage) => {
-                self.stage.set_bodies(&self.bodies);
+                self.stage.set_bodies(&self.given, &self.lamps, self.around);
                 Some(raised)
             }
             other => {
@@ -1729,6 +1248,10 @@ pub(crate) struct Ground {
     pub(crate) told: Option<Told>,
     pub(crate) still: bool,
     pub(crate) clear: (f64, f64, f64, f64),
+    /// How many equal parts of a turn the scene comes to rest on, where it says.
+    pub(crate) rests: Option<u32>,
+    /// The corners between which everything stands, where the scene fits its room.
+    pub(crate) reach: Option<([f64; 3], [f64; 3])>,
 }
 
 impl PartialEq for Ground {
@@ -1737,6 +1260,8 @@ impl PartialEq for Ground {
             && self.camera == other.camera
             && self.still == other.still
             && self.clear == other.clear
+            && self.rests == other.rests
+            && self.reach == other.reach
             && match (&self.told, &other.told) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                 (None, None) => true,
@@ -1894,12 +1419,14 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
             let _ = key.SetHandled(true);
         }
     })?;
-    let sized = cut_at_its_edge(ground)?;
+    let sized = cut_at_its_edge(ground, stage)?;
     Ok(vec![pressed, moved, released, let_go, wheel, key, sized])
 }
 
-/// Has what is drawn past the ground's own edge cut there, whatever size the ground is given.
-fn cut_at_its_edge(ground: &b::UIElement) -> Result<windows_core::EventRevoker> {
+/// Has what is drawn past the ground's own edge cut there, whatever size the ground is given,
+/// and the stage told that size.
+fn cut_at_its_edge(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<windows_core::EventRevoker> {
+    let told = Ui::new(Rc::downgrade(stage));
     ground
         .cast::<b::FrameworkElement>()?
         .SizeChanged(move |sender, changed| {
@@ -1918,6 +1445,11 @@ fn cut_at_its_edge(ground: &b::UIElement) -> Result<windows_core::EventRevoker> 
                 })?;
                 ground.SetClip(&clip)
             });
+            if let Some(stage) = told.get().and_then(Weak::upgrade) {
+                alone(&stage, |stage| {
+                    stage.sized(f64::from(size.Width), f64::from(size.Height));
+                });
+            }
         })
 }
 
@@ -1927,8 +1459,7 @@ impl Setting for Ground {
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let ground = native_element.cast::<b::UIElement>().ok()?;
         self.stage.state.borrow_mut().ground = Some(ground.clone());
-        self.stage
-            .asked(self.camera, self.told.clone(), self.still, self.clear);
+        self.stage.asked(self);
         let readied = (|| -> Result<Vec<windows_core::EventRevoker>> {
             // A ground with nothing drawn on it takes no pointer.
             let clear = b::SolidColorBrush::new()?;
@@ -1960,8 +1491,7 @@ impl Setting for Ground {
     fn change(&self, native_element: &IInspectable, held: Self::Held) -> Self::Held {
         match held {
             Some(heard) if Rc::ptr_eq(&heard.stage, &self.stage) => {
-                self.stage
-                    .asked(self.camera, self.told.clone(), self.still, self.clear);
+                self.stage.asked(self);
                 if let Ok(ground) = native_element.cast::<b::UIElement>() {
                     let _ = ground.SetIsTabStop(!self.still);
                 }

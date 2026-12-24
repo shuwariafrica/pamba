@@ -135,6 +135,57 @@ pub(crate) fn vector3_to(
     Ok(travel)
 }
 
+/// Has the turn `what` of `object` travel to `to`, the short way round. A turn does not go past
+/// itself: a spring is drawn as a curve that settles.
+pub(crate) fn quaternion(
+    c: &b::Compositor,
+    object: &b::CompositionObject,
+    what: &str,
+    to: b::Quaternion,
+    how: Travel,
+) -> Result<()> {
+    let travel = c.CreateQuaternionKeyFrameAnimation()?;
+    let settles = Travel {
+        gait: match how.gait {
+            Gait::Spring(_) => Gait::SETTLES,
+            gait @ Gait::Curve(..) => gait,
+        },
+        ..how
+    };
+    if let Some(ease) = settles.curve(c)? {
+        travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
+    }
+    travel
+        .cast::<b::KeyFrameAnimation>()?
+        .SetDuration(settles.span())?;
+    object.StartAnimation(&HSTRING::from(what), &travel)
+}
+
+/// Has the four numbers `what` of `object`, as a colour with how solid it is, travel to `to`.
+pub(crate) fn vector4(
+    c: &b::Compositor,
+    object: &b::CompositionObject,
+    what: &str,
+    to: b::Vector4,
+    how: Travel,
+) -> Result<()> {
+    let travel = c.CreateVector4KeyFrameAnimation()?;
+    let settles = Travel {
+        gait: match how.gait {
+            Gait::Spring(_) => Gait::SETTLES,
+            gait @ Gait::Curve(..) => gait,
+        },
+        ..how
+    };
+    if let Some(ease) = settles.curve(c)? {
+        travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
+    }
+    travel
+        .cast::<b::KeyFrameAnimation>()?
+        .SetDuration(settles.span())?;
+    object.StartAnimation(&HSTRING::from(what), &travel)
+}
+
 /// Has the colour of `object` travel to `to`.
 pub(crate) fn colour(
     c: &b::Compositor,
