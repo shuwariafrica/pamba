@@ -178,18 +178,25 @@ impl Gait {
     }
 }
 
+/// How far along its way a thing that rises is highest: two fifths. A hand lifts a thing quickly
+/// and sets it down slowly, and a thing still rising as it passes over what stands between
+/// reads as thrown.
+pub const CREST: f64 = 0.4;
+
 /// How much of its rise a way that rises has at `share` of the way: none where it sets out and
-/// none where it lands, all of it half way, and as much on the way down as on the way up. It
+/// none where it lands, all of it at [`CREST`], with a longer coming down than going up. It
 /// is reckoned by how far along the way the thing is, and not by the time, so that a thing
-/// which goes quickly at first is also quickly up.
+/// which goes quickly at first is also quickly up, and one that comes gently to rest is set
+/// down gently.
 ///
 /// ```
-/// use pamba_windows::logic::moment::risen;
+/// use pamba_windows::logic::moment::{CREST, risen};
 ///
 /// assert_eq!(risen(0.0), 0.0);
-/// assert_eq!(risen(0.5), 1.0);
+/// assert_eq!(risen(CREST), 1.0);
 /// assert_eq!(risen(1.0), 0.0);
-/// assert_eq!(risen(0.25), risen(0.75));
+/// // Up sooner than down: higher a fifth of the way along than a fifth from its end.
+/// assert!(risen(0.2) > risen(0.8) && risen(0.8) > 0.5);
 /// // A spring that goes past its place does not dip beneath the ground it lands on.
 /// assert_eq!(risen(1.1), 0.0);
 /// ```
@@ -199,7 +206,13 @@ pub fn risen(share: f64) -> f64 {
         return 0.0;
     }
     let share = share.clamp(0.0, 1.0);
-    4.0 * share * (1.0 - share)
+    // From the crest, how far towards the end it is on, of that side's whole.
+    let off = if share <= CREST {
+        (CREST - share) / CREST
+    } else {
+        (share - CREST) / (1.0 - CREST)
+    };
+    1.0 - off * off
 }
 
 #[cfg(test)]
