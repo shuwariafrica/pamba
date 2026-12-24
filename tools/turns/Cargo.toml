@@ -1,0 +1,18 @@
+[package]
+name = "turns"
+description = "A window that takes away what it drew, by itself and fast, for a hand on Windows to hold that it stands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true
