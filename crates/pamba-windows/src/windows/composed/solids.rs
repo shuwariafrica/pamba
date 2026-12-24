@@ -72,6 +72,8 @@ pub(crate) struct Look {
     /// of it is drawn, and it still takes a press.
     pub(crate) colour: [f64; 4],
     pub(crate) polish: f64,
+    /// Whether it is drawn in its exact colour, with no light on it.
+    pub(crate) exact: bool,
     pub(crate) casts: bool,
     /// Whether it is part of the ground: laid flat beneath what stands, under the shadows.
     pub(crate) floor: bool,
@@ -149,9 +151,20 @@ pub(crate) struct Lamp {
     pub(crate) key: Key,
     /// Where on the ground its middle lies: to her right, and towards her.
     pub(crate) at: (f64, f64),
-    /// How far it reaches from its middle, in units.
-    pub(crate) reach: f64,
+    /// How far it reaches from its middle to her right and towards her, in units.
+    pub(crate) reach: (f64, f64),
+    /// Its colour, as solid as it is strong at its middle.
     pub(crate) colour: [f64; 4],
+    /// How it gets to what a later drawing gives; none where it stands there at once.
+    pub(crate) travel: Option<Travel>,
+}
+
+/// A light as it is drawn.
+struct Lit {
+    node: b::SceneNode,
+    material: b::SceneMetallicRoughnessMaterial,
+    /// Where it lies, how far it reaches and what it is drawn in.
+    made_of: [u64; 9],
 }
 
 /// One solid as a drawing gives it.
@@ -325,9 +338,16 @@ fn scene_mesh(compositor: &b::Compositor, mesh: &Mesh, by: f64) -> Result<b::Sce
 }
 
 /// A disc of radius one on the ground whose corners fade from its middle to nothing at its
-/// rim: a light.
+/// rim: a light. It holds its strength over its middle and still has three fifths of it half
+/// way out, so that a thing which stands in it is seen to stand in a pool and not on a spot.
 fn glow() -> Mesh {
-    let (rings, sides) = (5_u32, 36_u32);
+    let (rings, sides) = (8_u32, 36_u32);
+    // How much of the light is left so far out: all of it near the middle, then falling away
+    // evenly to nothing, with no edge anywhere.
+    let left = |share: f64| {
+        let out = ((share - 0.15) / 0.85).clamp(0.0, 1.0);
+        (1.0 - out) * (1.0 - out) * (1.0 + 2.0 * out)
+    };
     let mut mesh = Mesh::default();
     mesh.points.push([0.0, 0.0, 0.0]);
     mesh.normals.push([0.0, 1.0, 0.0]);
@@ -339,8 +359,7 @@ fn glow() -> Mesh {
             mesh.points
                 .push([share * round.cos(), 0.0, share * round.sin()]);
             mesh.normals.push([0.0, 1.0, 0.0]);
-            mesh.tints
-                .push([1.0, 1.0, 1.0, (1.0 - share) * (1.0 - share)]);
+            mesh.tints.push([1.0, 1.0, 1.0, left(share)]);
         }
     }
     for side in 0..sides {
@@ -422,7 +441,7 @@ impl Stuff {
         Self {
             colour: look.colour.map(f64::to_bits),
             polish: look.polish.to_bits(),
-            unlit: contrast,
+            unlit: contrast || look.exact,
             level: look
                 .floor
                 .then(|| levels.iter().position(|level| *level >= look.place.1))
@@ -470,7 +489,7 @@ pub(crate) struct Solids {
     shadow: Option<Drawn>,
     gathered: HashMap<Stuff, Drawn>,
     apart: HashMap<Key, Apart>,
-    lit: HashMap<Key, (b::SceneNode, [u64; 8])>,
+    lit: HashMap<Key, Lit>,
     lamps: Rc<[Lamp]>,
     mark: Option<(Key, Vec<b::SceneNode>)>,
     forms: HashMap<Shape, Rc<Mesh>>,
@@ -718,7 +737,7 @@ impl Solids {
     }
 
     fn stuff_of(&self, look: &Look) -> Result<b::SceneMetallicRoughnessMaterial> {
-        if self.around.contrast {
+        if self.around.contrast || look.exact {
             self.unlit_stuff(look.colour)
         } else {
             self.lit_stuff(look)
@@ -1128,7 +1147,7 @@ impl Solids {
                 .SetAlphaMode(b::SceneAlphaMode::Blend)?;
         }
         let how = look.travel.filter(|_| crate::windows::motion::shown());
-        if self.around.contrast {
+        if self.around.contrast || look.exact {
             let part = |part: f64| float(light(part) * solid / GLOWS);
             let to = b::Vector3 {
                 X: part(look.colour[0]),
@@ -1405,7 +1424,9 @@ impl Solids {
         Ok(())
     }
 
-    /// A light on the ground about each thing that calls.
+    /// A light on the ground for each lamp a drawing gives. One that was lit already goes to
+    /// where it now lies and to what it is now drawn in; a new one comes up from nothing, and
+    /// one that is gone goes out.
     fn light_lamps(&mut self) -> Result<()> {
         let lamps = Rc::clone(&self.lamps);
         let wanted: HashMap<&Key, &Lamp> = lamps
@@ -1420,26 +1441,61 @@ impl Solids {
             .cloned()
             .collect();
         for key in out {
-            if let Some((node, _)) = self.lit.remove(&key) {
-                Self::take_out(&self.lamps_node, &node);
+            if let Some(lit) = self.lit.remove(&key) {
+                Self::take_out(&self.lamps_node, &lit.node);
             }
         }
+        let moves = crate::windows::motion::shown() && self.stood;
         for lamp in wanted.values() {
-            let reach = lamp.reach * self.unit;
+            let reach = (lamp.reach.0 * self.unit, lamp.reach.1 * self.unit);
             let at = [lamp.at.0 * self.unit, 0.4, lamp.at.1 * self.unit];
             let colour = lamp.colour;
             let made_of = [
-                colour[0], colour[1], colour[2], colour[3], reach, at[0], at[2], 0.0,
+                colour[0], colour[1], colour[2], colour[3], reach.0, reach.1, at[0], at[2], 0.0,
             ]
             .map(f64::to_bits);
-            if self
-                .lit
-                .get(&lamp.key)
-                .is_some_and(|(_, held)| *held == made_of)
-            {
+            let full = vector([reach.0, 1.0, reach.1]);
+            let how = lamp.travel.filter(|_| moves);
+            if let Some(lit) = self.lit.get_mut(&lamp.key) {
+                if lit.made_of == made_of {
+                    continue;
+                }
+                lit.made_of = made_of;
+                // It goes to where it now lies, and to what it is now drawn in.
+                let solid = colour[3].clamp(0.0, 1.0);
+                let part = |part: f64| float(light(part) * solid / GLOWS);
+                let glows = b::Vector3 {
+                    X: part(colour[0]),
+                    Y: part(colour[1]),
+                    Z: part(colour[2]),
+                };
+                let covers = b::Vector4 {
+                    X: 0.0,
+                    Y: 0.0,
+                    Z: 0.0,
+                    W: float(solid),
+                };
+                let transform = lit.node.Transform()?;
+                let stuff: b::CompositionObject = lit.material.cast()?;
+                if let Some(how) = how {
+                    let c = &self.compositor;
+                    let placed: b::CompositionObject = transform.cast()?;
+                    moving::vector3(c, &placed, "Translation", vector(at), how)?;
+                    moving::vector3(c, &placed, "Scale", full, how)?;
+                    moving::vector3(c, &stuff, "EmissiveFactor", glows, how)?;
+                    moving::vector4(c, &stuff, "BaseColorFactor", covers, how)?;
+                } else {
+                    transform.SetTranslation(vector(at))?;
+                    transform.SetScale(full)?;
+                    stuff.StopAnimation(&text("EmissiveFactor"))?;
+                    stuff.StopAnimation(&text("BaseColorFactor"))?;
+                    lit.material
+                        .cast::<b::ScenePbrMaterial>()?
+                        .SetEmissiveFactor(glows)?;
+                    lit.material.SetBaseColorFactor(covers)?;
+                }
                 continue;
             }
-            let moved = self.lit.remove(&lamp.key);
             let mesh = if let Some(mesh) = &self.light {
                 mesh.clone()
             } else {
@@ -1456,25 +1512,21 @@ impl Solids {
             let drawn = self.drawn(&self.lamps_node, &mesh, &material, 0)?;
             let transform = drawn.node.Transform()?;
             transform.SetTranslation(vector(at))?;
-            let full = vector([reach, 1.0, reach]);
-            // One that was lit already goes to where it now lies; a new one comes up from
-            // nothing.
-            if let Some((before, _)) = &moved {
-                Self::take_out(&self.lamps_node, before);
-                transform.SetScale(full)?;
-            } else if crate::windows::motion::shown() && self.stood {
+            // A new one comes up from nothing.
+            if let Some(how) = how {
                 transform.SetScale(vector([0.0, 1.0, 0.0]))?;
-                moving::vector3(
-                    &self.compositor,
-                    &transform.cast()?,
-                    "Scale",
-                    full,
-                    Travel::READ,
-                )?;
+                moving::vector3(&self.compositor, &transform.cast()?, "Scale", full, how)?;
             } else {
                 transform.SetScale(full)?;
             }
-            self.lit.insert(lamp.key.clone(), (drawn.node, made_of));
+            self.lit.insert(
+                lamp.key.clone(),
+                Lit {
+                    node: drawn.node,
+                    material,
+                    made_of,
+                },
+            );
         }
         Ok(())
     }
@@ -1577,7 +1629,7 @@ impl Solids {
         for (_, apart) in std::mem::take(&mut self.apart) {
             self.let_go(&apart);
         }
-        for (_, (node, _)) in std::mem::take(&mut self.lit) {
+        for (_, Lit { node, .. }) in std::mem::take(&mut self.lit) {
             Self::take_out(&self.lamps_node, &node);
         }
         if let Some((_, nodes)) = self.mark.take() {

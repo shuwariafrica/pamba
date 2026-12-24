@@ -193,6 +193,19 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   can carry alike, and a program needs no deafness of its own. A list whose members come and
   go gives each a `key`, by which the row that comes into another's place is known for
   another.
+- `lamp(across, deep)` is a pool of light on a scene's ground as a thing of its own: a place,
+  how wide and how deep it reaches, a `paint` and a `strength` from 0 to 1, each of which a
+  later drawing's change is travelled to. A table that waits on somebody stands in one, a long
+  table's is as long as the table. The light that `Solid::lamp` and `Group::lamp` lay about a
+  thing is the same light, and it now holds its strength over its middle and falls away evenly
+  to its rim, where it died out a little way from its middle before.
+- `Solid::exact()` draws a solid in exactly its paint on every face, with no light on it: a
+  colour that is itself the fact, as a plate that is up.
+- A flat thing of a scene is carried by hand and takes what is carried onto it, as any view:
+  the picture in her hand is taken where the scene draws the thing, the place under her hand
+  answers before she lets go, and the thing goes back to where the scene draws it. Until now a
+  thing of a scene that `carries` dimmed where it stood and nothing came with her hand, since
+  Windows does not know where a scene's compositor draws its things.
 - A scene's eye is said as a lens: `Scene::lens(angle)` is the angle her eye takes the scene's
   room in from top to bottom, and it holds whatever room the scene is given, so the same place
   is the same picture on a small screen and at 4K. It is 13 degrees where a scene says none, a

@@ -1024,7 +1024,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
             add(name.unwrap_or(&notice.title));
             add(&notice.words);
         }
-        Kind::Icon(_) | Kind::Shape(_) | Kind::Solid(_) | Kind::Progress(_) => {
+        Kind::Icon(_) | Kind::Shape(_) | Kind::Solid(_) | Kind::Lamp(_) | Kind::Progress(_) => {
             add(name.unwrap_or_default());
         }
         // How much there is, and what stands within a ring.
@@ -1229,8 +1229,9 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
     };
     match &view.kind {
         Kind::Empty | Kind::Spacer(_) => {}
-        // A shape is met only where the program names what it tells.
-        Kind::Shape(_) => {
+        // A shape, and a light on the ground, is met only where the program names what it
+        // tells.
+        Kind::Shape(_) | Kind::Lamp(_) => {
             if let Some(name) = name {
                 each(thing(Role::Picture, name.to_owned()));
             }

@@ -382,6 +382,21 @@ fn went_down(shared: &Rc<Shared>, args: &bindings::PointerRoutedEventArgs) {
     shared.within.set((f64::from(at.X), f64::from(at.Y)));
     if let Some(at) = in_window(args) {
         shared.down.set(at);
+        // A thing of a scene is held where the scene draws it, which Windows does not know:
+        // at the same share of its own width and height as of the room it takes on the glass.
+        if let Ok(size) = shared.element.ActualSize() {
+            let own = (f64::from(size.X), f64::from(size.Y));
+            let room = crate::windows::composed::stage::on_glass(&shared.element, own);
+            if let Some((left, top, wide, high)) = room
+                && wide > 0.0
+                && high > 0.0
+            {
+                shared.within.set((
+                    ((at.0 - left) / wide).clamp(0.0, 1.0) * own.0,
+                    ((at.1 - top) / high).clamp(0.0, 1.0) * own.1,
+                ));
+            }
+        }
     }
     // A hold that never ended, as where Windows took the pointer away untold.
     shared.hold.set(None);

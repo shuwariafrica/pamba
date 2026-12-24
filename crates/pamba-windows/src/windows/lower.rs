@@ -670,7 +670,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     let mut moved_press = None;
     let made = match kind {
         // A solid is drawn by the scene it stands in, face by face: alone it is nothing.
-        Kind::Empty | Kind::Solid(_) | Kind::Group(_) => {
+        Kind::Empty | Kind::Solid(_) | Kind::Group(_) | Kind::Lamp(_) => {
             Border::new().width(0.0).height(0.0).into()
         }
         Kind::Shape(shape) => {
@@ -1875,6 +1875,7 @@ impl<M: 'static> Sorted<'_, M> {
                         turn: and_then(turn_of(solid.turn, solid.lean), frame.turn),
                         colour,
                         polish: solid.polish,
+                        exact: solid.exact,
                         casts: solid.casts,
                         floor: solid.floor,
                         travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
@@ -1886,11 +1887,16 @@ impl<M: 'static> Sorted<'_, M> {
                         self.met(&key, attrs, written, solid.press, middle, room);
                     }
                     if let Some(lamp) = &solid.lamp {
+                        let about = reach.0.hypot(reach.2) + 0.9;
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
-                            reach: reach.0.hypot(reach.2) + 0.9,
+                            reach: (about, about),
                             colour: colour::of(lamp, self.appearance),
+                            travel: travels(
+                                motion,
+                                crate::windows::composed::moving::Travel::USUAL,
+                            ),
                         });
                     }
                     let (press, thing) = match (pressed, owner) {
@@ -1961,16 +1967,42 @@ impl<M: 'static> Sorted<'_, M> {
                         (place, (0.0, 0.0, 0.0))
                     };
                     if let Some(lamp) = &group.lamp {
+                        let about = room.0.hypot(room.2) / 2.0 + 0.9;
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
-                            reach: room.0.hypot(room.2) / 2.0 + 0.9,
+                            reach: (about, about),
                             colour: colour::of(lamp, self.appearance),
+                            travel: travels(
+                                motion,
+                                crate::windows::composed::moving::Travel::USUAL,
+                            ),
                         });
                     }
                     let named = attrs.get().is_some_and(|said| said.name.is_some());
                     if mine.is_some() || named {
                         self.met(&key, attrs, written, group.press, middle, room);
+                    }
+                }
+                Kind::Lamp(lamp) => {
+                    if hidden {
+                        continue;
+                    }
+                    // A light of its own: as strong at its middle as its paint is solid and
+                    // it is said to be.
+                    let mut colour = colour::of(&lamp.paint, self.appearance);
+                    colour[3] *= lamp.strength.clamp(0.0, 1.0) * seen;
+                    self.lamps.push(Lamp {
+                        key: key.clone(),
+                        at: (place.0, place.2),
+                        reach: lamp.reach,
+                        colour,
+                        travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
+                    });
+                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    if named {
+                        let room = (2.0 * lamp.reach.0, 0.0, 2.0 * lamp.reach.1);
+                        self.met(&key, attrs, written, None, place, room);
                     }
                 }
                 kind => {

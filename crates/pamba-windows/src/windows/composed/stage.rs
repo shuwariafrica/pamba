@@ -97,6 +97,42 @@ fn moves() -> bool {
     crate::windows::motion::shown()
 }
 
+thread_local! {
+    /// Each flat thing that stands in a scene of this thread, by its element's identity: the
+    /// stage it stands on and its number there. Windows itself does not know where the scene
+    /// draws such a thing, since the compositor alone reckons that; whoever needs its place
+    /// on the window, as what carries it and what would take it, asks here.
+    static STANDING: RefCell<HashMap<usize, (Weak<Stage>, u64)>> = RefCell::new(HashMap::new());
+}
+
+fn identity(element: &impl windows_core::Interface) -> usize {
+    element
+        .cast::<windows_core::IUnknown>()
+        .map_or(0, |unknown| unknown.as_raw() as usize)
+}
+
+/// Where on the window a thing of a scene is drawn now: `element` is the thing, or stands in
+/// it, and is `own` effective pixels wide and high before the scene draws it. The upright room
+/// it takes on the glass: its left, top, width and height. None where it stands in no scene.
+pub(crate) fn on_glass(
+    element: &impl windows_core::Interface,
+    own: (f64, f64),
+) -> Option<(f64, f64, f64, f64)> {
+    use crate::windows::drawn::bindings::{DependencyObject, VisualTreeHelper};
+    if STANDING.with_borrow(HashMap::is_empty) {
+        return None;
+    }
+    let mut at = element.cast::<DependencyObject>().ok();
+    while let Some(here) = at {
+        let stood = STANDING.with_borrow(|standing| standing.get(&identity(&here)).cloned());
+        if let Some((stage, number)) = stood {
+            return stage.upgrade()?.room_on_glass(number, own);
+        }
+        at = VisualTreeHelper::GetParent(&here).ok();
+    }
+    None
+}
+
 /// What takes the camera she has made of a scene.
 pub(crate) type Told = Rc<dyn Fn(Camera)>;
 
@@ -899,6 +935,67 @@ impl Stage {
         }
     }
 
+    /// The upright room on the window that the flat thing `number` is drawn in now, where it
+    /// is `own` effective pixels wide and high before the scene draws it.
+    fn room_on_glass(&self, number: u64, own: (f64, f64)) -> Option<(f64, f64, f64, f64)> {
+        let seen = self.seen();
+        let state = self.state.borrow();
+        let flat = state.flats.get(&number)?;
+        let ground = state.ground.as_ref()?;
+        let corner = ground
+            .TransformToVisual(None::<&b::UIElement>)
+            .and_then(|to_window| to_window.TransformPoint(b::Point { X: 0.0, Y: 0.0 }))
+            .ok()?;
+        let size = ground.ActualSize().ok()?;
+        let (left, top, right, bottom) = state.clear;
+        // Where the scene's centre lies on the window.
+        let middle = (
+            f64::from(corner.X) + left + (f64::from(size.X) - left - right) / 2.0,
+            f64::from(corner.Y) + top + (f64::from(size.Y) - top - bottom) / 2.0,
+        );
+        let half = (own.0 / 2.0, own.1 / 2.0);
+        let (least, most) = if matches!(flat.stance, Stance::Facing) && !flat.scaled {
+            // Of the glass: at its own size over where its place is drawn.
+            let at = seen.drawn(flat.place)?;
+            (
+                (at.0 - half.0, at.1 - half.1),
+                (at.0 + half.0, at.1 + half.1),
+            )
+        } else {
+            // Of the scene: the room about its four corners as the camera sees them.
+            let reach = (half.0 / state.unit, half.1 / state.unit);
+            let place = flat.place;
+            let lies = matches!(flat.stance, Stance::Flat);
+            let mut least = (f64::INFINITY, f64::INFINITY);
+            let mut most = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for (across, down) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                let spot = if lies {
+                    (
+                        place.0 + across * reach.0,
+                        place.1,
+                        place.2 + down * reach.1,
+                    )
+                } else {
+                    (
+                        place.0 + across * reach.0,
+                        place.1 - down * reach.1,
+                        place.2,
+                    )
+                };
+                let at = seen.drawn(spot)?;
+                least = (least.0.min(at.0), least.1.min(at.1));
+                most = (most.0.max(at.0), most.1.max(at.1));
+            }
+            (least, most)
+        };
+        Some((
+            middle.0 + least.0,
+            middle.1 + least.1,
+            most.0 - least.0,
+            most.1 - least.1,
+        ))
+    }
+
     // ----- Her hand.
 
     /// Where a pointer stands from the scene's centre, in effective pixels to the right and
@@ -1166,6 +1263,15 @@ impl Drop for Standing2 {
     fn drop(&mut self) {
         if let Some((stage, number)) = &self.stage {
             stage.leave(*number);
+            // The thread's own record may be going with the thread.
+            let _ = STANDING.try_with(|standing| {
+                if let Ok(mut standing) = standing.try_borrow_mut() {
+                    standing.retain(|_, (held, stood)| {
+                        !(stood == number
+                            && held.upgrade().is_some_and(|held| Rc::ptr_eq(&held, stage)))
+                    });
+                }
+            });
         }
     }
 }
@@ -1197,6 +1303,9 @@ impl Setting for Stood {
         };
         match stage.stand(&element, self.place, self.stance, self.size, self.scaled) {
             Ok(number) => {
+                STANDING.with_borrow_mut(|standing| {
+                    standing.insert(identity(&element), (Rc::downgrade(stage), number));
+                });
                 stage.rank();
                 Standing2 {
                     stage: Some((Rc::clone(stage), number)),

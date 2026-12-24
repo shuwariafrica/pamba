@@ -549,6 +549,8 @@ pub(crate) struct SolidSpec<M> {
     pub(crate) floor: bool,
     /// The light it stands over, where it calls.
     pub(crate) lamp: Option<Paint>,
+    /// Whether it is drawn in its exact colour, with no light on it.
+    pub(crate) exact: bool,
     pub(crate) press: Option<Sends<M>>,
 }
 
@@ -571,6 +573,7 @@ fn of_form<M>(form: Form) -> Solid<M> {
             casts: true,
             floor: false,
             lamp: None,
+            exact: false,
             press: None,
         },
     }
@@ -711,6 +714,16 @@ impl<M> Solid<M> {
         self
     }
 
+    /// The solid is drawn in exactly its paint on every face, with no light on it and no side
+    /// darker than another: a colour that is itself the fact. A plate that is up is the
+    /// theme's caution yellow from every side, a drink that is poured is its own colour, and
+    /// neither goes dull where the light does not reach. What should read as a body, with a
+    /// top and sides, is left lit.
+    pub fn exact(mut self) -> Self {
+        self.spec.exact = true;
+        self
+    }
+
     /// The solid casts no shade on the ground: a thing that hangs, a mark, a light.
     pub fn no_shade(mut self) -> Self {
         self.spec.casts = false;
@@ -749,6 +762,80 @@ impl<M> Solid<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+}
+
+/// What a [`Lamp`] holds.
+pub(crate) struct LampSpec {
+    /// How far it reaches from its middle to her right and towards her, in the scene's units.
+    pub(crate) reach: (f64, f64),
+    pub(crate) paint: Paint,
+    /// How strong it is, from 0 to 1.
+    pub(crate) strength: f64,
+}
+
+element! {
+    /// A pool of light on the ground of a scene, as [`lamp`] gives it.
+    Lamp<M>(LampSpec) => Lamp
+}
+
+/// A pool of light on the ground of a [`scene`], `across` units wide and `deep` units from back
+/// to front, its middle at the [place](super::Element::place) it is given: what waits on
+/// somebody stands in one, a door has one, a free table that would take the party she is
+/// seating lies in one. A long table's pool is as long as the table.
+///
+/// It is as strong at its middle as its [`strength`](Lamp::strength) says and fades to nothing
+/// at its rim. It is laid over the ground and the floors, beneath whatever stands: on a dark
+/// floor it reads as light, on a pale one as a warm stain. Where a later drawing gives it
+/// another place, size, paint or strength it travels there, as its
+/// [`motion`](super::Element::motion) says where it gives one; a new one comes up and one that
+/// is gone goes out. Under a contrast theme no lamp is drawn, so what one says is also said in
+/// a [name](super::Element::name) or in words.
+///
+/// ```
+/// use pamba_windows::view::{Element as _, ThemeColor, View, cylinder, lamp, scene};
+///
+/// // A table that has waited longest stands in a pool, the stronger the longer it has waited.
+/// fn table(waited: f64) -> View<()> {
+///     scene((
+///         lamp(2.4, 2.4)
+///             .paint(ThemeColor::Caution)
+///             .strength((waited / 10.0).min(1.0))
+///             .place(0.0, 0.0, 0.0),
+///         cylinder(0.6, 0.75).place(0.0, 0.375, 0.0).name("Table 4"),
+///     ))
+///     .ground(ThemeColor::GroundSecondary)
+///     .into()
+/// }
+/// # let _ = table(4.0);
+/// ```
+pub fn lamp<M>(across: f64, deep: f64) -> Lamp<M> {
+    Lamp {
+        attrs: Attrs::default(),
+        spec: LampSpec {
+            reach: (length(across) / 2.0, length(deep) / 2.0),
+            paint: Paint::Theme(ThemeColor::Accent),
+            strength: 1.0,
+        },
+    }
+}
+
+impl<M> Lamp<M> {
+    /// What the light is drawn in: the accent unless this says otherwise.
+    pub fn paint(mut self, paint: impl Into<Paint>) -> Self {
+        self.spec.paint = paint.into();
+        self
+    }
+
+    /// How strong the light is, from 0, which is none, to 1: how solid its paint is at its
+    /// middle.
+    pub fn strength(mut self, strength: f64) -> Self {
+        self.spec.strength = if strength.is_finite() {
+            strength.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         self
     }
 }

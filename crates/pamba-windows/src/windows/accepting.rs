@@ -88,12 +88,17 @@ thread_local! {
 impl Target {
     /// Where the view stands in the window: its left, top, width and height.
     fn stands(&self) -> Option<(f64, f64, f64, f64)> {
+        let size = self.element.ActualSize().ok()?;
+        // A thing of a scene stands where the scene draws it, which Windows does not know.
+        let own = (f64::from(size.X), f64::from(size.Y));
+        if let Some(room) = crate::windows::composed::stage::on_glass(&self.element, own) {
+            return Some(room);
+        }
         let corner = self
             .element
             .TransformToVisual(None)
             .and_then(|to_window| to_window.TransformPoint(bindings::Point { X: 0.0, Y: 0.0 }))
             .ok()?;
-        let size = self.element.ActualSize().ok()?;
         Some((
             f64::from(corner.X),
             f64::from(corner.Y),
