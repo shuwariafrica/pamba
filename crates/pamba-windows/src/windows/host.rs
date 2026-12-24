@@ -708,6 +708,17 @@ where
                 if self.running.turn(TURN).stepped > 0 {
                     self.news = self.news.saturating_add(1);
                     xaml::news();
+                    if self.threads.drawn() {
+                        let (paints, rests) =
+                            (Arc::clone(&self.threads), Arc::clone(&self.threads));
+                        // Behind all the frame leaves to do, so that the window has rested too:
+                        // what a drawing took out is let go only then.
+                        xaml::after_frame(move || {
+                            let painted = Arc::clone(&paints);
+                            xaml::put_last(move || painted.painted());
+                        });
+                        xaml::put_last(move || rests.rests());
+                    }
                 }
                 xaml::answered();
                 Self::wait(&self.threads, context);

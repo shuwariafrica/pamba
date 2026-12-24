@@ -12,6 +12,7 @@ mod fold;
 pub mod known;
 pub mod language;
 pub mod letters;
+pub mod painted;
 pub mod paper;
 mod picture;
 mod places;

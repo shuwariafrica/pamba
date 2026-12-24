@@ -2,7 +2,7 @@
 //! ends. Windows' queue gives the window her next key ahead of work the engine puts behind it, so
 //! a step that must be taken before that key is taken inside the event of the key before it.
 //!
-//! What a drawing takes out is let go a second later ([`keep`]).
+//! What a drawing takes out is let go later, once Windows has no more to say of it ([`keep`]).
 
 use super::*;
 
@@ -31,43 +31,44 @@ thread_local! {
     };
 }
 
-/// How long an element a drawing has taken out is kept: far longer than an event or a movement
-/// that still names it.
+/// How long an element a drawing has taken out is kept at the least: far longer than an event or a
+/// movement that still names it.
 const REST: Duration = Duration::from_secs(1);
 
-/// The elements taken out in the last second, in the order taken, and the timer that lets them go.
+/// The elements taken out and not let go, in the order taken, and the timer that has them let go.
 struct Resting {
     elements: VecDeque<(Instant, IInspectable)>,
     timer: Option<(DispatcherQueueTimer, windows_core::EventRevoker)>,
-    /// Whether the timer has been started and has not ticked since.
+    /// Whether the timer has been started, and what it asks for has not had its turn since.
     runs: bool,
 }
 
-/// `element` is being taken out of the window: it is kept for [`REST`] and then let go.
+/// `element` is being taken out of the window: it is kept for [`REST`], and then until the window
+/// has taken everything Windows had sent it.
 ///
 /// Windows still speaks of an element after it has left the tree, and ends the program where its
 /// last reference went first. XAML holds the element an event is at by a bare pointer and reads it
 /// after the handler (`eventmgr.cpp`, `CEventManager::RaiseRoutedEventBubbling`, at
-/// `microsoft-ui-xaml` ce8220b). Its composition sends a visual news of its own movement, and
-/// takes news that finds none for a broken protocol: pages of check boxes turned while their ticks
-/// were drawn ended so nine times in ten. A garbage-collected program lets elements go late by
-/// itself.
+/// `microsoft-ui-xaml` ce8220b). Its composition posts the window news of a visual that moves, and
+/// takes news that finds no visual for a broken protocol: pages of check boxes turned while their
+/// ticks were drawn ended so nine times in ten. The news waits in the window's queue behind
+/// whatever else does, so no time by the clock is long enough on a computer that has fallen
+/// behind: what has rested is let go at the queue's lowest priority, which has its turn only once
+/// the queue holds nothing else.
 pub(crate) fn keep(element: IInspectable) {
-    let let_go = RESTING.with_borrow_mut(|resting| {
+    RESTING.with_borrow_mut(|resting| {
         resting.elements.push_back((Instant::now(), element));
-        resting.rested()
     });
-    drop(let_go);
     start();
 }
 
 impl Resting {
-    /// The elements that have rested, taken from those that rest.
-    fn rested(&mut self) -> Vec<IInspectable> {
+    /// The elements that had rested at `now`, taken from those that rest.
+    fn rested(&mut self, now: Instant) -> Vec<IInspectable> {
         let rested = self
             .elements
             .iter()
-            .take_while(|(since, _)| since.elapsed() >= REST)
+            .take_while(|(since, _)| now.duration_since(*since) >= REST)
             .count();
         self.elements
             .drain(..rested)
@@ -96,14 +97,24 @@ fn start() {
     _ = started;
 }
 
+/// Asks for the turn at which what has rested until now is let go.
 fn tick() {
-    let (let_go, more) = RESTING.with_borrow_mut(|resting| {
+    let now = Instant::now();
+    let turn = DispatcherQueueHandler::new(local::task(move || let_go(now)));
+    let asked = DispatcherQueue::GetForCurrentThread()
+        .and_then(|queue| queue.TryEnqueueWithPriority(DispatcherQueuePriority::Low, &turn));
+    // The dispatcher refuses a turn only once it is shutting down.
+    _ = asked;
+}
+
+fn let_go(now: Instant) {
+    let (rested, more) = RESTING.with_borrow_mut(|resting| {
         resting.runs = false;
-        let rested = resting.rested();
+        let rested = resting.rested(now);
         (rested, !resting.elements.is_empty())
     });
     // Dropped outside the borrow: an element's going calls into XAML.
-    drop(let_go);
+    drop(rested);
     if more {
         start();
     }
