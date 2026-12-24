@@ -302,7 +302,17 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
     // more from forty across.
     let from = if floor.open.is_some() { NEAR } else { WHOLE };
     let across = floor.seen.map_or(40.0, |seen| seen.on_glass(wide, from));
-    let state = (across >= 40.0).then(|| match (table.guests, table.seated) {
+    // The room its face has on the glass, and its number as large as stands in it at the
+    // size she reads letters in: the number is never cut, and how long the table has sat is
+    // said where there is room for both.
+    let high = (across * deep / wide * 0.8).max(34.0);
+    let letters = floor.seen.map_or(1.0, |seen| seen.letters);
+    let figure = (across / 3.0).clamp(15.0, 60.0);
+    let figure = floor
+        .seen
+        .map_or(figure, |seen| seen.fitted(figure, high * 0.62));
+    let both = (figure + 12.0) * 1.33 * letters <= high + 4.0;
+    let state = (across >= 40.0 && both).then(|| match (table.guests, table.seated) {
         (0, _) | (_, None) => text("free").caption().secondary(),
         (_, Some(seated)) => elapsed(seated, |sat| format!("{} min", sat.as_secs() / 60))
             .caption()
@@ -325,7 +335,7 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
         column((
             text(called(table))
                 .strong()
-                .size((across / 3.0).clamp(15.0, 60.0))
+                .size(figure)
                 .centered_lines(),
             state.map(pamba_windows::view::Text::centered_lines),
         ))
@@ -368,7 +378,7 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
     .id(number)
     // As large as the top stands on the glass, seen from above and before her.
     .width(across.max(40.0))
-    .height((across * deep / wide * 0.8).max(34.0))
+    .height(high)
     .place(table.at.0, TOP + 0.01, table.at.1)
     .key(number)
     .into()

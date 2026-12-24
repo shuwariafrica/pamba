@@ -601,6 +601,7 @@ mod tests {
             SceneView {
                 size: (1366.0, 600.0),
                 unit: 60.0,
+                letters: 1.0,
             },
         )?;
         assert!(house.says("4 here"));
@@ -621,6 +622,7 @@ mod tests {
         let _ = house.update(Message::Viewed(SceneView {
             size: (1366.0, 600.0),
             unit: 60.0,
+            letters: 1.0,
         }));
         let _ = house.update(Message::Lens(Lens::Money));
         let outline = pamba_windows::Outline::of(&view(&house));
