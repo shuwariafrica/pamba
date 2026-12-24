@@ -12,9 +12,52 @@ use windows_reactor::Setting;
 
 use crate::windows::drawn::{bindings, element};
 
-/// What a view that accepts makes of a thing dropped on it at a place of it: what is done
-/// where it takes it.
-pub(crate) type Takes = Rc<dyn Fn(&dyn Any, crate::view::Landed) -> Option<Box<dyn FnOnce()>>>;
+/// What a view that accepts answers of a thing carried over it at a place of it.
+pub(crate) struct Offered {
+    /// What is done where she lets go there; none where the thing cannot stand there.
+    pub(crate) does: Option<Box<dyn FnOnce()>>,
+    /// Where in the view the thing would stand, in the view's own measure.
+    pub(crate) stands: Option<(f64, f64, f64, f64)>,
+    /// What is said beside her hand.
+    pub(crate) says: Option<Box<str>>,
+    /// Whether the view says that the thing cannot stand there.
+    pub(crate) refused: bool,
+}
+
+/// What a view that accepts makes of a thing carried over it or dropped on it at a place of
+/// it; nothing where the thing is none of its business.
+pub(crate) type Takes = Rc<dyn Fn(&dyn Any, crate::view::Landed) -> Option<Offered>>;
+
+/// A room of the window: its left, top, width and height, in effective pixels.
+type Room = (f64, f64, f64, f64);
+
+/// What the place under her hand answers of what she carries.
+pub(crate) struct Over {
+    /// The room the thing would stand in, in the window: its left, top, width and height.
+    pub(crate) room: (f64, f64, f64, f64),
+    /// What is said beside her hand.
+    pub(crate) says: Option<Box<str>>,
+    /// Whether the place says that the thing cannot stand there.
+    pub(crate) refused: bool,
+    /// Whether the place said where in it the thing would stand, and the room is that.
+    pub(crate) placed: bool,
+    /// What is done where she lets go there.
+    does: Option<Box<dyn FnOnce()>>,
+}
+
+impl Over {
+    /// She has let go there: what the place makes of the thing is done. Says whether the
+    /// place took it.
+    pub(crate) fn taken(self) -> bool {
+        match self.does {
+            Some(does) => {
+                does();
+                true
+            }
+            None => false,
+        }
+    }
+}
 
 /// What a view she may drop a thing on asks of its element.
 #[derive(Clone)]
@@ -75,39 +118,72 @@ impl Target {
     }
 }
 
-/// She let go of `carried` with her pointer at `at` in the window and the carried view's own
-/// top left corner at `corner`: the smallest accepting view under the pointer that takes it
-/// does what it makes of it. Says whether any took it.
-pub(crate) fn dropped(carried: &dyn Any, at: (f64, f64), corner: (f64, f64)) -> bool {
+impl Target {
+    /// The room `stands` of the view, given in the view's own measure, as it lies in the
+    /// window, where the view's own corner stands at `corner` and it is `size` large: no
+    /// further than the view itself reaches.
+    fn room(
+        &self,
+        corner: (f64, f64),
+        size: (f64, f64),
+        stands: (f64, f64, f64, f64),
+    ) -> (f64, f64, f64, f64) {
+        let within = if self.plan {
+            windows_core::Interface::cast::<IInspectable>(&self.element)
+                .ok()
+                .and_then(|panel| crate::windows::plan::room_of(&panel, stands))
+                .unwrap_or(stands)
+        } else {
+            stands
+        };
+        let left = within.0.clamp(0.0, size.0);
+        let top = within.1.clamp(0.0, size.1);
+        let right = (within.0 + within.2).clamp(left, size.0);
+        let bottom = (within.1 + within.3).clamp(top, size.1);
+        (corner.0 + left, corner.1 + top, right - left, bottom - top)
+    }
+}
+
+/// She carries `carried` with her pointer at `at` in the window and the carried view's own top
+/// left corner at `corner`: what the smallest accepting view under the pointer answers that
+/// has an answer. A view for which the thing is none of its business leaves it to the next
+/// larger one.
+pub(crate) fn over(carried: &dyn Any, at: (f64, f64), corner: (f64, f64)) -> Option<Over> {
     let targets: Vec<Rc<Target>> = TARGETS.with_borrow_mut(|targets| {
         targets.retain(|target| target.strong_count() > 0);
         targets.iter().filter_map(Weak::upgrade).collect()
     });
-    let mut under: Vec<(f64, Box<dyn FnOnce()>)> = targets
+    let mut under: Vec<(Room, &Rc<Target>)> = targets
         .iter()
         .filter_map(|target| {
-            let (left, top, width, height) = target.stands()?;
+            let stands = target.stands()?;
+            let (left, top, width, height) = stands;
             let inside = at.0 >= left && at.0 < left + width && at.1 >= top && at.1 < top + height;
-            if !inside {
-                return None;
-            }
-            let takes = Rc::clone(&target.takes.borrow());
-            let landed = crate::view::Landed {
-                corner: target.measure((left, top), corner),
-                pointer: target.measure((left, top), at),
-            };
-            takes(carried, landed).map(|taken| (width * height, taken))
+            inside.then_some((stands, target))
         })
         .collect();
     // A view inside another is the smaller, and is what she aimed at.
-    under.sort_by(|one, other| one.0.total_cmp(&other.0));
-    match under.into_iter().next() {
-        Some((_, taken)) => {
-            taken();
-            true
-        }
-        None => false,
-    }
+    under.sort_by(|(one, _), (other, _)| (one.2 * one.3).total_cmp(&(other.2 * other.3)));
+    under.into_iter().find_map(|(stands, target)| {
+        let (left, top, width, height) = stands;
+        let takes = Rc::clone(&target.takes.borrow());
+        let landed = crate::view::Landed {
+            corner: target.measure((left, top), corner),
+            pointer: target.measure((left, top), at),
+        };
+        let offered = takes(carried, landed)?;
+        let room = match offered.stands {
+            Some(room) => target.room((left, top), (width, height), room),
+            None => stands,
+        };
+        Some(Over {
+            room,
+            says: offered.says,
+            refused: offered.refused,
+            placed: offered.stands.is_some(),
+            does: offered.does,
+        })
+    })
 }
 
 impl Setting for Accepting {

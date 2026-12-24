@@ -188,7 +188,9 @@ column((
 ```
 
 Any view can be taken hold of and moved (`on_drag`), or carried onto another (`carries`,
-`accepts`, and `accepts_at` where it matters where on the other she let go). Any view takes files and words from outside the program, dropped on it or pasted
+`accepts`, and `accepts_at` where it matters where on the other she let go). The place answers
+before she lets go: where the thing would stand is outlined and follows her hand, what that
+means is said beside it ("10:45 with Rama"), and a place that cannot take it says why. Any view takes files and words from outside the program, dropped on it or pasted
 with the keyboard in it (`accepts_files`, `accepts_text`), and has a small panel stood beside it
 while the program's state says so (`flyout`). Around the content, `Window` has a title bar of its own, keys, a dialog, a mark on
 the taskbar, an icon beside the clock, and a place to stand again where she left it.

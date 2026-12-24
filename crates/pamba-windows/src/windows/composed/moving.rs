@@ -135,6 +135,29 @@ pub(crate) fn vector3_to(
     Ok(travel)
 }
 
+/// Has the size `what` of `object` travel to `to`.
+pub(crate) fn vector2(
+    c: &b::Compositor,
+    object: &b::CompositionObject,
+    what: &str,
+    to: b::Vector2,
+    how: Travel,
+) -> Result<()> {
+    let travel = c.CreateVector2KeyFrameAnimation()?;
+    let frames: b::KeyFrameAnimation = travel.cast()?;
+    match how.curve(c)? {
+        Some(ease) => travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?,
+        None => spring(
+            c,
+            &frames,
+            &format!("Vector2({:.4}, {:.4})", to.X, to.Y),
+            how,
+        )?,
+    }
+    frames.SetDuration(how.span())?;
+    object.StartAnimation(&HSTRING::from(what), &travel)
+}
+
 /// Has the turn `what` of `object` travel to `to`, the short way round. A turn does not go past
 /// itself: a spring is drawn as a curve that settles.
 pub(crate) fn quaternion(

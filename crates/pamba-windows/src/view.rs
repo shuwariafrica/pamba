@@ -502,6 +502,151 @@ impl Landed {
     }
 }
 
+/// What a place answers of a thing she carries over it, and again as she lets go of it there.
+///
+/// A view that [accepts](Element::accepts_at) is asked at every move of her hand while she
+/// carries something over it, so that she sees what letting go would do before she does it:
+/// where the thing would stand, what that means in the program's own words, or that it
+/// cannot stand here and why. The same function is asked once more as she lets go, and only
+/// then is the message sent. So it only reckons: it changes nothing and reads no clock.
+///
+/// `Some(message)` is the plain answer that the place takes the thing, and `None` that the
+/// thing is none of its business, which leaves it to whatever accepting view stands around.
+///
+/// ```
+/// use pamba_windows::view::{Answer, Landed};
+///
+/// #[derive(Clone, Debug, PartialEq)]
+/// enum Message {
+///     Move { visit: usize, hour: f64, lane: usize },
+/// }
+///
+/// // A day: a visit stands on the quarter of an hour nearest to where its corner is, in the
+/// // lane it is over, unless whoever works that lane is away then.
+/// fn day(visit: usize, landed: Landed, away: &[(usize, f64, f64)]) -> Answer<Message> {
+///     let hour = (landed.corner.0 * 4.0).round() / 4.0;
+///     let lane = landed.corner.1.max(0.0) as usize;
+///     if away.iter().any(|(who, from, to)| *who == lane && hour >= *from && hour < *to) {
+///         return Answer::not_here("Rama is away until 14:00");
+///     }
+///     Answer::takes(Message::Move { visit, hour, lane })
+///         .stands(hour, lane as f64, 1.0, 1.0)
+///         .says(format!("{:02}:{:02} with Rama", hour as u32, (hour.fract() * 60.0) as u32))
+/// }
+///
+/// let answer = day(3, Landed::at(10.8, 0.2), &[(0, 12.0, 14.0)]);
+/// assert_eq!(answer.said(), Some("10:45 with Rama"));
+/// assert_eq!(answer.message(), Some(&Message::Move { visit: 3, hour: 10.75, lane: 0 }));
+/// assert!(day(3, Landed::at(12.4, 0.0), &[(0, 12.0, 14.0)]).refuses());
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct Answer<M> {
+    pub(crate) message: Option<M>,
+    pub(crate) stands: Option<(f64, f64, f64, f64)>,
+    pub(crate) says: Option<Box<str>>,
+    pub(crate) refused: bool,
+}
+
+impl<M> Answer<M> {
+    /// The place takes the thing: where she lets go, the program is sent `message`. While she
+    /// carries, the place is outlined; say [where in it](Self::stands) the thing would stand
+    /// to outline that instead.
+    #[must_use]
+    pub const fn takes(message: M) -> Self {
+        Self {
+            message: Some(message),
+            stands: None,
+            says: None,
+            refused: false,
+        }
+    }
+
+    /// The thing cannot stand here, and `why`, in words she reads beside her hand: "Rama is
+    /// away until 14:00", "The table seats four". Let go here, it goes back where it came
+    /// from, and nothing is sent. No accepting view around this one is asked: it is this
+    /// place's to say.
+    #[must_use]
+    pub fn not_here(why: impl AsRef<str>) -> Self {
+        Self {
+            message: None,
+            stands: None,
+            says: Some(why.as_ref().into()),
+            refused: true,
+        }
+    }
+
+    /// The thing is none of this place's business: whatever accepting view stands around it
+    /// is asked instead. It is what `None` answers.
+    #[must_use]
+    pub const fn passes() -> Self {
+        Self {
+            message: None,
+            stands: None,
+            says: None,
+            refused: false,
+        }
+    }
+
+    /// Where in the place the thing would stand, in the place's own measure as
+    /// [`Landed`] tells it: its top left corner so far across and down, and how wide and high.
+    /// That room is outlined while she carries the thing over the place, and the thing
+    /// travels into it as she lets go.
+    #[must_use]
+    pub const fn stands(mut self, across: f64, down: f64, width: f64, height: f64) -> Self {
+        self.stands = Some((across, down, width, height));
+        self
+    }
+
+    /// What letting go here would mean, in words she reads beside her hand: the hour and
+    /// with whom, the lane's name, the price it would have.
+    #[must_use]
+    pub fn says(mut self, words: impl AsRef<str>) -> Self {
+        self.says = Some(words.as_ref().into());
+        self
+    }
+
+    /// The message she would send by letting go here, where the place takes the thing.
+    #[must_use]
+    pub const fn message(&self) -> Option<&M> {
+        self.message.as_ref()
+    }
+
+    /// What is said beside her hand: what letting go would mean, or why not here.
+    #[must_use]
+    pub fn said(&self) -> Option<&str> {
+        self.says.as_deref()
+    }
+
+    /// Whether the place says that the thing cannot stand here.
+    #[must_use]
+    pub const fn refuses(&self) -> bool {
+        self.refused
+    }
+
+    /// Where in the place the thing would stand, where the answer says.
+    #[must_use]
+    pub const fn room(&self) -> Option<(f64, f64, f64, f64)> {
+        self.stands
+    }
+
+    /// This answer, with the message it sends made a message of a larger program by `wrap`.
+    #[must_use]
+    pub fn map<N>(self, wrap: impl FnOnce(M) -> N) -> Answer<N> {
+        Answer {
+            message: self.message.map(wrap),
+            stands: self.stands,
+            says: self.says,
+            refused: self.refused,
+        }
+    }
+}
+
+impl<M> From<Option<M>> for Answer<M> {
+    fn from(message: Option<M>) -> Self {
+        message.map_or_else(Self::passes, Self::takes)
+    }
+}
+
 /// Where a view stands along one direction of the room it is given.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -1122,11 +1267,22 @@ pub trait Element<M>: Sized {
     /// [carries](Self::carries) a `T` over this one, the program is sent what `message` makes
     /// of it, or nothing where `message` gives none, as for a thing dropped on itself. What is
     /// carried as another type is not taken. Of two accepting views one inside the other, the
-    /// inner is asked.
+    /// inner is asked first.
+    ///
+    /// **The place answers before she lets go.** `message` is asked at every move of her hand
+    /// while she carries a `T` over the view, and the view is outlined in her accent where it
+    /// would take the thing, so she sees which place has it. An [`Answer`] says more: what
+    /// letting go would mean, in words beside her hand, or that the thing cannot stand here
+    /// and why. So `message` only reckons, and is sent nothing until she lets go.
     #[must_use]
-    fn accepts<T: 'static>(mut self, message: impl Fn(&T) -> Option<M> + 'static) -> Self {
+    fn accepts<T: 'static, A: Into<Answer<M>>>(
+        mut self,
+        message: impl Fn(&T) -> A + 'static,
+    ) -> Self {
         self.attrs().set().accepts = Some(Rc::new(move |carried: &dyn Any, _: Landed| {
-            carried.downcast_ref::<T>().and_then(&message)
+            carried
+                .downcast_ref::<T>()
+                .map_or_else(Answer::passes, |carried| message(carried).into())
         }));
         self
     }
@@ -1135,6 +1291,13 @@ pub trait Element<M>: Sized {
     /// [`accepts`](Self::accepts), with the [place](Landed) in the view's own measure. It is how
     /// a visit is carried to another hour of a day, a table to another place on a floor, a
     /// line to another place in a list.
+    ///
+    /// As she carries the thing over the view, `message` is asked at every move with where
+    /// the thing stands now, and its [`Answer`] is shown: the room the thing
+    /// [would stand in](Answer::stands) is outlined and follows her from one place it may
+    /// stand to the next, and what the answer [says](Answer::says) stands beside her hand. A
+    /// place that answers [`not_here`](Answer::not_here) says why, and the thing goes back if
+    /// she lets go there.
     ///
     /// ```
     /// use pamba_windows::test::Tester;
@@ -1187,14 +1350,14 @@ pub trait Element<M>: Sized {
     /// # Ok::<(), pamba_windows::test::Missed>(())
     /// ```
     #[must_use]
-    fn accepts_at<T: 'static>(
+    fn accepts_at<T: 'static, A: Into<Answer<M>>>(
         mut self,
-        message: impl Fn(&T, Landed) -> Option<M> + 'static,
+        message: impl Fn(&T, Landed) -> A + 'static,
     ) -> Self {
         self.attrs().set().accepts = Some(Rc::new(move |carried: &dyn Any, landed: Landed| {
             carried
                 .downcast_ref::<T>()
-                .and_then(|carried| message(carried, landed))
+                .map_or_else(Answer::passes, |carried| message(carried, landed).into())
         }));
         self
     }
@@ -1563,8 +1726,8 @@ pub(crate) type Sends<M> = Rc<dyn Fn() -> M>;
 /// What a control sends of a value it reports.
 pub(crate) type SendsOf<T, M> = Rc<dyn Fn(T) -> M>;
 
-/// What a view sends of a thing dropped on it at a place of it, where it takes it.
-pub(crate) type Accepts<M> = Rc<dyn Fn(&dyn Any, Landed) -> Option<M>>;
+/// What a view answers of a thing carried over it, or dropped on it, at a place of it.
+pub(crate) type Accepts<M> = Rc<dyn Fn(&dyn Any, Landed) -> Answer<M>>;
 
 /// What a control sends when she takes one of several by its place among them: nothing for a
 /// place it does not have.

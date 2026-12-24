@@ -424,9 +424,20 @@ fn accepting<M: 'static>(
     crate::windows::accepting::Accepting {
         takes: Rc::new(
             move |carried: &dyn std::any::Any, landed: crate::view::Landed| {
+                let answer = accepts(carried, landed);
+                // The thing is none of this view's business.
+                if answer.message.is_none() && !answer.refused {
+                    return None;
+                }
                 let did = Rc::clone(&did);
-                accepts(carried, landed)
-                    .map(|message| -> Box<dyn FnOnce()> { Box::new(move || did(message)) })
+                Some(crate::windows::accepting::Offered {
+                    does: answer
+                        .message
+                        .map(|message| -> Box<dyn FnOnce()> { Box::new(move || did(message)) }),
+                    stands: answer.stands,
+                    says: answer.says,
+                    refused: answer.refused,
+                })
             },
         ),
         plan,
