@@ -52,6 +52,10 @@ pub(crate) struct Given {
     pub(crate) rests: Option<u32>,
     /// The corners between which everything stands, where the scene fits its room.
     pub(crate) reach: Option<([f64; 3], [f64; 3])>,
+    /// What is told the room the scene stands in and its measure there.
+    pub(crate) viewed: Option<crate::windows::composed::stage::Viewed>,
+    /// How the scene is brought to another camera, where the program says.
+    pub(crate) brought: Option<crate::windows::composed::moving::Travel>,
 }
 
 impl PartialEq for Given {
@@ -145,6 +149,8 @@ impl Component for Staged {
                 clear: given.clear,
                 rests: given.rests,
                 reach: given.reach,
+                viewed: given.viewed.clone(),
+                brought: given.brought,
             }),
             None => ground.into(),
         }

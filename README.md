@@ -298,7 +298,9 @@ rows found in, ordered, chosen and copied), `desk` (a working window whole: a li
 shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day drawn as time),
 `drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures), `store` (two
 hundred bays as a place: found in, turned, drawn near and pressed), `model` (a form another
-program modelled, brought as it is, each part pressed and named), `kitchen` (an
+program modelled, brought as it is, each part pressed and named), `house` (rooms as one lit
+place: people walk to where the hour has them, and a room says more the larger it stands),
+`kitchen` (an
 evening's orders, each with how long it has waited and how far it has got) and `inbox` (a
 program that is there when its window is shut, and tells her when something comes).
 

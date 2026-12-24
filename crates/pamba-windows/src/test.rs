@@ -1080,6 +1080,18 @@ where
         self.act(name, |thing| thing.slide(value))
     }
 
+    /// Stands the scene called `name` in the room `view`, as its window does when it first
+    /// stands and whenever it changes size: the scene is told its room and its measure there.
+    /// A case of a scene whose things say more the larger they stand gives it a room first.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where no scene is called so or it does not ask to be told, or where the
+    /// program does not settle after it.
+    pub fn stand_in(&mut self, name: &str, view: crate::view::SceneView) -> Result<(), Missed> {
+        self.act(name, |thing| thing.stands_in(view))
+    }
+
     /// Takes the act called `act` from the menu of the thing called `name`, as a right press on
     /// it and a press on the act does. An act inside another's list is called by both with
     /// ` > ` between.

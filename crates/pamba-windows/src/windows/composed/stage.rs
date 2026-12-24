@@ -100,6 +100,9 @@ fn moves() -> bool {
 /// What takes the camera she has made of a scene.
 pub(crate) type Told = Rc<dyn Fn(Camera)>;
 
+/// What takes the room a scene stands in and its measure there.
+pub(crate) type Viewed = Rc<dyn Fn(crate::view::SceneView)>;
+
 /// One flat thing as it stands in the scene.
 struct Flat {
     element: b::UIElement,
@@ -168,6 +171,11 @@ struct State {
     room: (f64, f64),
     /// How many times its size everything is drawn so that it fits the room.
     fit: f64,
+    /// What is told the room and its measure, and what it was last told.
+    viewed: Option<Viewed>,
+    told_view: Option<crate::view::SceneView>,
+    /// How the scene is brought to another camera, where the program says.
+    brought: Option<super::moving::Travel>,
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -267,6 +275,9 @@ impl Stage {
                 reach: None,
                 room: (0.0, 0.0),
                 fit: 1.0,
+                viewed: None,
+                told_view: None,
+                brought: None,
             }),
             busy: Cell::new(false),
         }))
@@ -323,6 +334,31 @@ impl Stage {
     fn sized(&self, wide: f64, high: f64) {
         self.state.borrow_mut().room = (wide, high);
         self.refit();
+        self.tell_view();
+    }
+
+    /// Tells the program the room the scene stands in and its measure there, where either is
+    /// another than it was last told.
+    fn tell_view(&self) {
+        let tell = {
+            let mut state = self.state.borrow_mut();
+            let now = crate::view::SceneView {
+                size: state.room,
+                unit: state.unit * state.fit,
+            };
+            let news = state.room.0 > 0.0 && state.room.1 > 0.0 && state.told_view != Some(now);
+            match (&state.viewed, news) {
+                (Some(viewed), true) => {
+                    let viewed = Rc::clone(viewed);
+                    state.told_view = Some(now);
+                    Some((viewed, now))
+                }
+                _ => None,
+            }
+        };
+        if let Some((viewed, now)) = tell {
+            viewed(now);
+        }
     }
 
     /// Writes `camera` to the compositor as where the camera stands, in place of any way it
@@ -499,16 +535,32 @@ impl Stage {
             state.clear = asked.clear;
             state.rests = asked.rests.filter(|parts| *parts > 0);
             state.reach = asked.reach;
+            state.viewed.clone_from(&asked.viewed);
+            state.brought = asked.brought;
             let changed = state.given != camera;
             state.given = camera;
             changed
         };
         self.refit();
-        // Another camera than the drawing before gave: the scene is brought there.
+        self.tell_view();
+        // Another camera than the drawing before gave: the scene is brought there, as the
+        // program says where it says.
         if bring {
             let from = self.now();
-            self.state.borrow_mut().hers = false;
-            self.send(Glide::brought(from, camera));
+            let brought = {
+                let mut state = self.state.borrow_mut();
+                state.hers = false;
+                state.brought
+            };
+            let glide = Glide::brought(from, camera);
+            self.send(match brought {
+                Some(how) => Glide {
+                    lasts: how.lasts.as_secs_f64(),
+                    pace: crate::logic::scene::Pace::By(how.gait),
+                    ..glide
+                },
+                None => glide,
+            });
         }
     }
 
@@ -1259,6 +1311,11 @@ pub(crate) struct Ground {
     pub(crate) rests: Option<u32>,
     /// The corners between which everything stands, where the scene fits its room.
     pub(crate) reach: Option<([f64; 3], [f64; 3])>,
+    /// What is told the room the scene stands in and its measure there.
+    pub(crate) viewed: Option<Viewed>,
+    /// How long the scene takes to be brought to another camera, and how it goes, where the
+    /// program says.
+    pub(crate) brought: Option<super::moving::Travel>,
 }
 
 impl PartialEq for Ground {
@@ -1269,6 +1326,12 @@ impl PartialEq for Ground {
             && self.clear == other.clear
             && self.rests == other.rests
             && self.reach == other.reach
+            && self.brought == other.brought
+            && match (&self.viewed, &other.viewed) {
+                (Some(one), Some(other)) => Rc::ptr_eq(one, other),
+                (None, None) => true,
+                _ => false,
+            }
             && match (&self.told, &other.told) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                 (None, None) => true,

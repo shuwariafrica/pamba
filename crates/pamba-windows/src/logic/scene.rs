@@ -500,12 +500,14 @@ pub fn drawn_near(from: Camera, steps: f64, towards: Option<(f64, f64)>) -> Came
 }
 
 /// How a camera comes from one sight to another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pace {
     /// Let go while it turned: fast at first, then slower, as a thing that coasts to rest.
     Coast,
     /// Brought there: it starts gently, and comes gently to rest.
     Brought,
+    /// Brought there as a program says.
+    By(super::moment::Gait),
 }
 
 /// A camera on its way from one sight to another.
@@ -580,6 +582,7 @@ impl Glide {
             // What is left of its speed falls away evenly: most of the way is made early.
             Pace::Coast => (1.0 - (-4.0 * through).exp()) / (1.0 - (-4.0_f64).exp()),
             Pace::Brought => through * through * (3.0 - 2.0 * through),
+            Pace::By(gait) => gait.share(through),
         }
     }
 

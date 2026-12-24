@@ -44,6 +44,10 @@ const GLOWS: f64 = 3.2;
 /// laid on it is drawn over it and not through it.
 const BENEATH: f64 = 1.5;
 
+/// How far one floor lies beneath the next, and the highest beneath where solids stand, in
+/// effective pixels.
+const BETWEEN: f64 = 0.75;
+
 /// How far a shadow falls from a thing for each unit the thing is high.
 const REACH: f64 = 0.55;
 
@@ -65,6 +69,10 @@ pub(crate) struct Look {
     pub(crate) colour: [f64; 4],
     pub(crate) polish: f64,
     pub(crate) casts: bool,
+    /// Whether it is part of the ground: laid flat beneath what stands, under the shadows.
+    pub(crate) floor: bool,
+    /// How it gets to what a later drawing gives; none where it stands there at once.
+    pub(crate) travel: Option<Travel>,
 }
 
 impl Look {
@@ -424,14 +432,20 @@ struct Stuff {
     polish: u64,
     /// Drawn in its exact colour with no light on it.
     unlit: bool,
+    /// For a floor, which of the floors' heights it lies at, the lowest first.
+    level: Option<usize>,
 }
 
 impl Stuff {
-    fn of(look: &Look, contrast: bool) -> Self {
+    fn of(look: &Look, contrast: bool, levels: &[f64]) -> Self {
         Self {
             colour: look.colour.map(f64::to_bits),
             polish: look.polish.to_bits(),
             unlit: contrast,
+            level: look
+                .floor
+                .then(|| levels.iter().position(|level| *level >= look.place.1))
+                .flatten(),
         }
     }
 }
@@ -484,6 +498,8 @@ pub(crate) struct Solids {
     shade: Option<(b::SceneMetallicRoughnessMaterial, [u64; 4])>,
     standing: Vec<Body>,
     around: Around,
+    /// How many heights the floors lie at.
+    levels: usize,
     /// Whether a drawing has stood here before: the first stands at once.
     stood: bool,
     /// How far the camera was tipped at the last drawing, in radians.
@@ -585,6 +601,7 @@ impl Solids {
                 shade: [0.0, 0.0, 0.0, 0.16],
                 contrast: false,
             },
+            levels: 0,
             stood: false,
             tilt: 0.5,
         })
@@ -833,31 +850,37 @@ impl Solids {
             .map(|body| (body.key, body.look))
             .collect();
         let now = Instant::now();
-        let lasts = Travel::USUAL.lasts + Duration::from_millis(40);
+        // When a thing that travels as `how` says has come to rest.
+        let rest = |how: Option<Travel>| {
+            now + how.map_or(Duration::ZERO, |how| how.lasts) + Duration::from_millis(40)
+        };
         for body in given {
-            if !body.look.seen() {
-                // Nothing of it is drawn: it only takes a press.
+            if !body.look.seen() || body.look.floor {
+                // Nothing of it is drawn, and it only takes a press; or it is part of the
+                // ground, which is laid anew where it changes.
                 if let Some(apart) = self.apart.remove(&body.key) {
                     self.let_go(&apart);
                 }
                 continue;
             }
             let was = before.get(&body.key).filter(|was| was.seen());
-            let seen_through = body.look.colour[3] < 1.0;
+            let pale = body.look.colour[3] < 1.0;
             let apart = self.apart.get(&body.key).map(|apart| apart.going);
             let changed = was.is_some_and(|was| *was != body.look);
             let new = was.is_none();
             let same_form =
                 was.is_none_or(|was| Shape::of(&was.form) == Shape::of(&body.look.form));
-            let travels = moves && same_form && !seen_through && (changed || new);
-            let until = if seen_through {
-                // It stays apart for as long as it is seen through.
+            let travels =
+                moves && same_form && body.look.travel.is_some() && (changed || (new && !pale));
+            // What is seen through stays apart for as long as it is; what is solid is gathered
+            // in once it has come to rest.
+            let until = if pale {
                 if apart == Some(false) && !changed {
                     continue;
                 }
                 None
             } else if travels || apart == Some(true) {
-                Some(now + lasts)
+                Some(rest(body.look.travel))
             } else if apart == Some(false) && !changed {
                 // On its way already, to where it is still sent.
                 continue;
@@ -868,7 +891,7 @@ impl Solids {
                 }
                 continue;
             };
-            let from = was.filter(|_| moves);
+            let from = was.filter(|_| travels);
             if let Err(refused) = self.stand_apart(body, from, until, tilt, new && travels) {
                 crate::windows::told::refused("a solid of a scene", &refused);
             }
@@ -881,12 +904,12 @@ impl Solids {
             .filter(|(key, _)| !given_keys.contains(key))
             .collect();
         for (key, look) in gone {
-            if !look.seen() {
+            if !look.seen() || look.floor {
                 continue;
             }
-            let sinks = moves && look.colour[3] >= 1.0;
+            let sinks = moves && look.colour[3] >= 1.0 && look.travel.is_some();
             if sinks {
-                if let Err(refused) = self.sink(&key, &look, now + lasts, tilt) {
+                if let Err(refused) = self.sink(&key, &look, rest(look.travel), tilt) {
                     crate::windows::told::refused("a solid that goes from a scene", &refused);
                 }
             } else if let Some(apart) = self.apart.remove(&key) {
@@ -971,7 +994,7 @@ impl Solids {
                 apart.material.clone(),
             );
             for node in std::iter::once(&node).chain(shadow.as_ref()) {
-                self.send(node, place, size, turn)?;
+                self.send(node, place, size, turn, look.travel)?;
             }
             if was.colour != look.colour {
                 self.paint(&material, look, tilt)?;
@@ -981,6 +1004,13 @@ impl Solids {
         let stands = from.unwrap_or(look);
         let mesh = self.form_mesh(look)?;
         let material = self.stuff_of(stands)?;
+        // What is seen through at either end of its way is laid over what stands behind it
+        // all the way.
+        if look.colour[3] < 1.0 || stands.colour[3] < 1.0 {
+            material
+                .cast::<b::ScenePbrMaterial>()?
+                .SetAlphaMode(b::SceneAlphaMode::Blend)?;
+        }
         let made = self.drawn(&self.bodies, &mesh, &material, 0)?;
         let casts = look.casts && look.colour[3] >= 1.0 && !self.around.contrast;
         let shadow = if casts {
@@ -1009,9 +1039,10 @@ impl Solids {
             transform.SetScale(begins_size)?;
             transform.SetOrientation(quaternion(turn_of(stands)))?;
         }
-        if until.is_some() {
+        // Where it stood otherwise, or rises, it travels from there to how it now stands.
+        if from.is_some() || rises {
             for node in std::iter::once(&made.node).chain(shadow.as_ref()) {
-                self.send(node, place, size, turn)?;
+                self.send(node, place, size, turn, look.travel)?;
             }
             if stands.colour != look.colour {
                 self.paint(&material, look, tilt)?;
@@ -1054,33 +1085,41 @@ impl Solids {
         apart.going = true;
         let (node, shadow) = (apart.node.clone(), apart.shadow.clone());
         for node in std::iter::once(&node).chain(shadow.as_ref()) {
-            self.send(node, vector(at), vector(size), quaternion(turn_of(look)))?;
+            self.send(
+                node,
+                vector(at),
+                vector(size),
+                quaternion(turn_of(look)),
+                look.travel,
+            )?;
         }
         Ok(())
     }
 
-    /// Sends a node to a place, a size and a turn, by the compositor.
+    /// Sends a node to a place, a size and a turn, by the compositor, as `how` says; at once
+    /// where it says nothing or she has turned movement off.
     fn send(
         &self,
         node: &b::SceneNode,
         place: b::Vector3,
         size: b::Vector3,
         turn: b::Quaternion,
+        how: Option<Travel>,
     ) -> Result<()> {
-        if !crate::windows::motion::shown() {
+        let Some(how) = how.filter(|_| crate::windows::motion::shown()) else {
             let transform = node.Transform()?;
             transform.SetTranslation(place)?;
             transform.SetScale(size)?;
             return transform.SetOrientation(turn);
-        }
+        };
         let transform: b::CompositionObject = node.Transform()?.cast()?;
         let c = &self.compositor;
-        moving::vector3(c, &transform, "Translation", place, Travel::USUAL)?;
-        moving::vector3(c, &transform, "Scale", size, Travel::USUAL)?;
-        moving::quaternion(c, &transform, "Orientation", turn, Travel::USUAL)
+        moving::vector3(c, &transform, "Translation", place, how)?;
+        moving::vector3(c, &transform, "Scale", size, how)?;
+        moving::quaternion(c, &transform, "Orientation", turn, how)
     }
 
-    /// Has a material's colour travel to that of `look`.
+    /// Has a material's colour, and how much of it is seen, travel to that of `look`.
     fn paint(
         &self,
         material: &b::SceneMetallicRoughnessMaterial,
@@ -1089,6 +1128,12 @@ impl Solids {
     ) -> Result<()> {
         let object: b::CompositionObject = material.cast()?;
         let solid = look.colour[3].clamp(0.0, 1.0);
+        if solid < 1.0 {
+            material
+                .cast::<b::ScenePbrMaterial>()?
+                .SetAlphaMode(b::SceneAlphaMode::Blend)?;
+        }
+        let how = look.travel.filter(|_| crate::windows::motion::shown());
         if self.around.contrast {
             let part = |part: f64| float(light(part) * solid / GLOWS);
             let to = b::Vector3 {
@@ -1096,13 +1141,12 @@ impl Solids {
                 Y: part(look.colour[1]),
                 Z: part(look.colour[2]),
             };
-            return moving::vector3(
-                &self.compositor,
-                &object,
-                "EmissiveFactor",
-                to,
-                Travel::USUAL,
-            );
+            return match how {
+                Some(how) => moving::vector3(&self.compositor, &object, "EmissiveFactor", to, how),
+                None => material
+                    .cast::<b::ScenePbrMaterial>()?
+                    .SetEmissiveFactor(to),
+            };
         }
         // While it travels the colour is reckoned for the tilt the camera has now; gathered in
         // at rest, it follows the tilt again.
@@ -1113,13 +1157,11 @@ impl Solids {
             Z: part(look.colour[2]),
             W: float(solid),
         };
-        moving::vector4(
-            &self.compositor,
-            &object,
-            "BaseColorFactor",
-            to,
-            Travel::USUAL,
-        )
+        if let Some(how) = how {
+            return moving::vector4(&self.compositor, &object, "BaseColorFactor", to, how);
+        }
+        object.StopAnimation(&text("BaseColorFactor"))?;
+        material.SetBaseColorFactor(to)
     }
 
     /// One solid where it stands, in effective pixels.
@@ -1133,8 +1175,9 @@ impl Solids {
     }
 
     fn forget_gathered(&mut self) {
-        for (_, drawn) in self.gathered.drain() {
-            Self::take_out(&self.bodies, &drawn.node);
+        let gathered: Vec<(Stuff, Drawn)> = self.gathered.drain().collect();
+        for (stuff, drawn) in gathered {
+            Self::take_out(self.holds(stuff), &drawn.node);
         }
         if let Some(drawn) = self.shadow.take() {
             Self::take_out(&self.flat, &drawn.node);
@@ -1152,10 +1195,20 @@ impl Solids {
             .map(|body| body.look.clone())
             .collect();
         let contrast = self.around.contrast;
+        // The heights the floors lie at, the lowest first: each is laid a step above the one
+        // beneath it, and the highest a step beneath where solids stand.
+        let mut levels: Vec<f64> = resting
+            .iter()
+            .filter(|look| look.floor)
+            .map(|look| look.place.1)
+            .collect();
+        levels.sort_by(f64::total_cmp);
+        levels.dedup();
+        self.levels = levels.len();
         let mut by_stuff: HashMap<Stuff, Vec<&Look>> = HashMap::new();
         for look in &resting {
             by_stuff
-                .entry(Stuff::of(look, contrast))
+                .entry(Stuff::of(look, contrast, &levels))
                 .or_default()
                 .push(look);
         }
@@ -1167,7 +1220,7 @@ impl Solids {
             .collect();
         for stuff in gone {
             if let Some(drawn) = self.gathered.remove(&stuff) {
-                Self::take_out(&self.bodies, &drawn.node);
+                Self::take_out(self.holds(stuff), &drawn.node);
             }
         }
         for (stuff, looks) in &by_stuff {
@@ -1177,7 +1230,7 @@ impl Solids {
         }
         let casters: Vec<&Look> = resting
             .iter()
-            .filter(|look| look.casts && !contrast)
+            .filter(|look| look.casts && !look.floor && !contrast)
             .collect();
         if let Err(refused) = self.gather_shadow(&casters) {
             crate::windows::told::refused("the shadows of a scene", &refused);
@@ -1208,18 +1261,51 @@ impl Solids {
         hasher.finish() | 1
     }
 
-    fn gathering(&mut self, looks: &[&Look]) -> Mesh {
+    /// The solids of `looks` as one mesh. Where `flat` gives a height, in effective pixels,
+    /// each is laid flat at it: a floor.
+    fn gathering(&mut self, looks: &[&Look], flat: Option<f64>) -> Mesh {
         let forms: Vec<Rc<Mesh>> = looks.iter().map(|look| self.form(look).1).collect();
         let stood: Vec<Stood<'_>> = looks
             .iter()
             .zip(&forms)
-            .map(|(look, mesh)| self.stood_in(look, mesh))
+            .map(|(look, mesh)| {
+                let mut stood = self.stood_in(look, mesh);
+                if let Some(height) = flat {
+                    stood.scale[1] = 0.0;
+                    stood.place[1] = height;
+                }
+                stood
+            })
             .collect();
         gathered::gathered(&stood)
     }
 
+    /// What holds the things of `stuff`: the ground's node for a floor, the bodies' for what
+    /// stands.
+    const fn holds(&self, stuff: Stuff) -> &b::SceneNode {
+        if stuff.level.is_some() {
+            &self.grounds
+        } else {
+            &self.bodies
+        }
+    }
+
+    /// How far beneath where solids stand the floors of the level `level` lie, in effective
+    /// pixels.
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a scene has a handful of floors one over the other"
+    )]
+    fn floor_at(&self, level: usize) -> f64 {
+        -BETWEEN * self.levels.saturating_sub(level) as f64
+    }
+
     fn gather_one(&mut self, stuff: Stuff, looks: &[&Look]) -> Result<()> {
-        let made_of = Self::made_of(looks);
+        // A floor is made again where the height it is laid at is another.
+        let laid = stuff
+            .level
+            .map_or(0, |level| self.floor_at(level).to_bits());
+        let made_of = Self::made_of(looks) ^ laid;
         if self
             .gathered
             .get(&stuff)
@@ -1227,7 +1313,7 @@ impl Solids {
         {
             return Ok(());
         }
-        let whole = self.gathering(looks);
+        let whole = self.gathering(looks, stuff.level.map(|level| self.floor_at(level)));
         let mesh = scene_mesh(&self.compositor, &whole, 1.0)?;
         if let Some(drawn) = self.gathered.get_mut(&stuff) {
             // A mesh filled a second time draws nothing: a new one takes its place.
@@ -1239,7 +1325,7 @@ impl Solids {
             return Ok(());
         };
         let material = self.stuff_of(first)?;
-        let drawn = self.drawn(&self.bodies, &mesh, &material, made_of)?;
+        let drawn = self.drawn(self.holds(stuff), &mesh, &material, made_of)?;
         self.gathered.insert(stuff, drawn);
         Ok(())
     }
@@ -1259,7 +1345,7 @@ impl Solids {
                 return Ok(());
             }
         }
-        let whole = self.gathering(casters);
+        let whole = self.gathering(casters, None);
         let mesh = scene_mesh(&self.compositor, &whole, 1.0)?;
         if let Some(drawn) = self.shadow.as_mut() {
             drawn.part.SetMesh(&mesh)?;
@@ -1294,9 +1380,11 @@ impl Solids {
                 most.1.max(middle.2 + towards + 1.0),
             );
         }
+        // Beneath the lowest floor.
+        let beneath = BENEATH - self.floor_at(0);
         let mut hasher = DefaultHasher::new();
         for part in [
-            least.0, least.1, most.0, most.1, colour[0], colour[1], colour[2],
+            least.0, least.1, most.0, most.1, colour[0], colour[1], colour[2], beneath,
         ] {
             part.to_bits().hash(&mut hasher);
         }
@@ -1316,7 +1404,7 @@ impl Solids {
         let drawn = self.drawn(&self.grounds, &mesh, &material, made_of)?;
         drawn.node.Transform()?.SetTranslation(b::Vector3 {
             X: 0.0,
-            Y: float(-BENEATH),
+            Y: float(-beneath),
             Z: 0.0,
         })?;
         self.ground = Some(drawn);

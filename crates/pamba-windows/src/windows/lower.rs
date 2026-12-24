@@ -679,7 +679,10 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
             placed(id, if named { picture(drawn) } else { drawn })
         }
         Kind::Plan(plan) => placed(id, plan_of(*plan, plan_takes.as_ref(), lowering)),
-        Kind::Scene(scene) => placed(id, scene_of(*scene, lowering)),
+        Kind::Scene(scene) => {
+            let moves = said.and_then(|said| said.motion);
+            placed(id, scene_of(*scene, moves, lowering))
+        }
         Kind::Text(text) => {
             let moves = said.and_then(|said| said.motion);
             placed(id, words(&text, moves))
@@ -1700,6 +1703,8 @@ struct Sorted<'a, M> {
 struct Frame {
     place: [f64; 3],
     turn: crate::logic::gathered::Turn,
+    /// How what stands in it travels, where the group says and the thing itself does not.
+    motion: Option<crate::view::Motion>,
 }
 
 impl Frame {
@@ -1830,6 +1835,12 @@ impl<M: 'static> Sorted<'_, M> {
                     )
                 },
             );
+            // How it travels: as it says itself, else as the group it stands in says.
+            let motion = child
+                .attrs
+                .get()
+                .and_then(|said| said.motion)
+                .or(frame.motion);
             let place = frame.at(spot);
             let View {
                 attrs,
@@ -1861,6 +1872,8 @@ impl<M: 'static> Sorted<'_, M> {
                         colour,
                         polish: solid.polish,
                         casts: solid.casts,
+                        floor: solid.floor,
+                        travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
                     };
                     // Where the room it takes stands, and how far it reaches from there.
                     let (middle, reach) = (look.middle(), look.reach());
@@ -1902,6 +1915,7 @@ impl<M: 'static> Sorted<'_, M> {
                     let inner = Frame {
                         place: [place.0, place.1, place.2],
                         turn: and_then(turn_of(group.turn, group.lean), frame.turn),
+                        motion,
                     };
                     let mine = pressed.map(|press| Owner {
                         key: key.clone(),
@@ -1984,9 +1998,51 @@ impl<M: 'static> Sorted<'_, M> {
     }
 }
 
+/// The corners between which a scene's solids and its flat things stand: what a scene that
+/// says no measure of its own is fitted to its room by. None where nothing stands.
+fn reach_of(
+    bodies: &[crate::windows::composed::solids::Body],
+    flats: &[crate::windows::staged::Flat],
+) -> Option<([f64; 3], [f64; 3])> {
+    let (mut least, mut most) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let mut takes = |at: (f64, f64, f64), reach: (f64, f64, f64)| {
+        for (axis, (at, reach)) in [(at.0, reach.0), (at.1, reach.1), (at.2, reach.2)]
+            .into_iter()
+            .enumerate()
+        {
+            if let (Some(least), Some(most)) = (least.get_mut(axis), most.get_mut(axis))
+                && at.is_finite()
+                && reach.is_finite()
+            {
+                *least = least.min(at - reach);
+                *most = most.max(at + reach);
+            }
+        }
+    };
+    for body in bodies {
+        takes(body.look.middle(), body.look.reach());
+    }
+    // Where solids stand, they alone say how large the place is: a name that comes over one
+    // and goes does not make the whole place larger and smaller. A scene of flat things alone
+    // is as large as where they stand.
+    if bodies.is_empty() {
+        for flat in flats.iter().filter(|flat| !flat.scaled) {
+            takes(flat.place, (0.0, 0.0, 0.0));
+        }
+    }
+    least
+        .iter()
+        .all(|least| least.is_finite())
+        .then_some((least, most))
+}
+
 /// Things placed in depth: solids, which Windows' scene renderer draws, and flat things among
 /// them, each a view in a square of its own that the scene's camera draws.
-fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowering<M>) -> Engine {
+fn scene_of<M: 'static>(
+    scene: crate::view::scene::SceneSpec<M>,
+    motion: Option<crate::view::Motion>,
+    lowering: &Lowering<M>,
+) -> Engine {
     use crate::windows::composed::colour;
     use crate::windows::composed::solids::Around;
     use crate::windows::staged::{Given, Staged};
@@ -2004,6 +2060,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     let whole = Frame {
         place: [0.0; 3],
         turn: crate::logic::gathered::UNTURNED,
+        motion: None,
     };
     sorted.stand_in(scene.children, whole, None, None);
     let Sorted {
@@ -2012,33 +2069,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
         lamps,
         ..
     } = sorted;
-    // A scene that says no measure of its own is drawn as large as has everything in sight:
-    // the corners between which its solids and its flat things stand.
-    let reach = said.is_none().then(|| {
-        let (mut least, mut most) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
-        let mut takes = |at: (f64, f64, f64), reach: (f64, f64, f64)| {
-            for (axis, (at, reach)) in [(at.0, reach.0), (at.1, reach.1), (at.2, reach.2)]
-                .into_iter()
-                .enumerate()
-            {
-                if let (Some(least), Some(most)) = (least.get_mut(axis), most.get_mut(axis))
-                    && at.is_finite()
-                    && reach.is_finite()
-                {
-                    *least = least.min(at - reach);
-                    *most = most.max(at + reach);
-                }
-            }
-        };
-        for body in &bodies {
-            takes(body.look.middle(), body.look.reach());
-        }
-        for flat in flats.iter().filter(|flat| !flat.scaled) {
-            takes(flat.place, (0.0, 0.0, 0.0));
-        }
-        (least, most)
-    });
-    let reach = reach.filter(|(least, _)| least.iter().all(|least| least.is_finite()));
+    let reach = said.is_none().then(|| reach_of(&bodies, &flats)).flatten();
     // A shadow on a ground is that ground's own colour a step darker, which covers; on no
     // ground it is a darkening that lets the page through.
     let dark = appearance == Appearance::Dark;
@@ -2064,6 +2095,12 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
         .map(|turned| -> crate::windows::composed::stage::Told {
             Rc::new(move |camera| did(turned(camera)))
         });
+    let did = Rc::clone(&lowering.did);
+    let viewed = scene
+        .viewed
+        .map(|viewed| -> crate::windows::composed::stage::Viewed {
+            Rc::new(move |view| did(viewed(view)))
+        });
     Engine::component::<Staged>(Given {
         flats,
         bodies: bodies.into(),
@@ -2082,6 +2119,13 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
         eye: scene.eye,
         rests: scene.rests,
         reach,
+        viewed,
+        // How the scene is brought to another camera, where it says: a motion that travels
+        // nothing brings it there at once.
+        brought: motion.map(|motion| crate::windows::composed::moving::Travel {
+            lasts: motion.travel.unwrap_or_default(),
+            gait: motion.ease.0,
+        }),
     })
 }
 
