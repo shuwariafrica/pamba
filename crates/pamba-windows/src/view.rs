@@ -74,7 +74,7 @@ pub use motion::{Axis, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
-pub use scene::{Camera, Scene, Solid, Stance, block, cylinder, scene};
+pub use scene::{Camera, Scene, Solid, Stance, ball, block, cone, cylinder, prism, ring, scene};
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
     Badge, Divider, Document, Expander, Icon, Notice, Picture, Progress, Severity, Sign, badge,
@@ -128,7 +128,7 @@ pub(crate) enum Kind<M> {
     Spacer(layout::SpacerSpec),
     Plan(Box<plan::PlanSpec<M>>),
     Scene(Box<scene::SceneSpec<M>>),
-    Solid(Box<scene::SolidSpec>),
+    Solid(Box<scene::SolidSpec<M>>),
     Shape(Box<shape::ShapeSpec>),
     Surface(Box<surface::SurfaceSpec<M>>),
     /// A view of a part's own messages, each made a message of the whole's.

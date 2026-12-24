@@ -25,6 +25,7 @@
 //! cargo run -p bind -- accessibility <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- table <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- drawn <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- composed <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.Graphics.winmd
 //! ```
 //!
 //! The sets:
@@ -76,6 +77,10 @@
 //! - `drawn`: shapes and their brushes, an element turned, scaled and stood in depth, movement between two
 //!   drawings, and a pointer followed, for what a program draws itself. Its metadata is the `xaml` set's, and it
 //!   moves with it.
+//! - `composed`: Windows' composition, for what stands in depth and what moves: visuals of the layer's own on
+//!   an element, a shadow that is cast, springs, expressions and key frames the compositor runs by itself, a
+//!   hand the compositor follows, and solids drawn by its scene renderer. Its metadata is the `xaml` set's
+//!   with `Microsoft.Graphics.winmd` from the same folder, and it moves with it.
 //! - `table`: a table Windows reads as one, an element of Pamba's own whose peer gives the grid
 //!   and table patterns, each composed over XAML's own class and implemented here. Its metadata
 //!   is the `xaml` set's, and it moves with it.
@@ -394,6 +399,32 @@ const SETS: &[Set] = &[
         filter: "drawn.txt",
         output: "crates/pamba-windows/src/windows/drawn/bindings.rs",
         implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "composed",
+        // The `xaml` set's metadata.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+            (
+                "Microsoft.Graphics.winmd",
+                "1c03e7417160d5cced840295da2b9b47e80079aee5ccdfd8f04d85665d36bf3f",
+            ),
+        ],
+        filter: "composed.txt",
+        output: "crates/pamba-windows/src/windows/composed/bindings.rs",
+        implement: &["Microsoft.UI.Composition.Interactions.IInteractionTrackerOwner"],
         compose: &[],
     },
     Set {
