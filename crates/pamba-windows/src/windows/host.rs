@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::logic::arrived::{Fell, arrived_under};
 use crate::logic::{Dispatcher, Loop, Lost, Performer, Program, Slip};
 use windows_reactor::{
     App, Border, Callback, Component, ComponentContext, ComponentTimer, CompositionHostEvent,
@@ -380,6 +381,15 @@ fn pressing<M: 'static>(sender: &LocalSender<Event<M>>, event: Event<M>) -> bool
     held || sent.get()
 }
 
+/// What tells one kind of message of a program's from another: for an enum, which of its
+/// variants it is, whatever the variant holds.
+fn kind_of<M>(message: &M) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    std::mem::discriminant(message).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// An instant of the layer's clock as the rule of the hold reads it.
 fn on_the_clock(at: At) -> Duration {
     Duration::from_micros(at.0)
@@ -477,6 +487,8 @@ struct Host<P: Program, W: Performer<P>, V> {
     slipped: Cell<u64>,
     /// The control of the last press taken, where it is known.
     pressed: Option<Control>,
+    /// The last press of her hand that was taken, as the next is judged against it.
+    fell: Option<Fell<Control>>,
     /// How many turns have taken news from the loop's mailbox: each turn that stepped anything.
     news: u64,
 }
@@ -491,6 +503,42 @@ where
     /// Takes a press: its message is stepped, and what her hand types from the instant she made
     /// it is kept until the keyboard has come where the press's step asks it.
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At) {
+        // A press that fell on what the press before it had just brought under her hand is not
+        // hers, and is not taken: the second tap of two on a table does not order the dish that
+        // came where the table stood. The press before it stays the one the next is held
+        // against, so that a third tap is judged from the first.
+        // A pointer's press alone is judged so. A key is never held back: what she types
+        // ahead is hers, and a screen reader's or a voice's invoke is no hand's.
+        let fell = match &paired {
+            Paired::Pointer {
+                made,
+                control,
+                between,
+                ..
+            } => xaml::went_down_at(*made).map(|(at, stood)| {
+                (
+                    Fell {
+                        made: made.0,
+                        control: *control,
+                        kind: kind_of(&message),
+                        at,
+                        stood,
+                    },
+                    *between,
+                )
+            }),
+            Paired::Key { .. } | Paired::Invoke => None,
+        };
+        if let Some((fell, between)) = fell {
+            let by_accident = self
+                .fell
+                .as_ref()
+                .is_some_and(|before| arrived_under(before, &fell, between, clock::double_press()));
+            if by_accident {
+                return;
+            }
+            self.fell = Some(fell);
+        }
         let press = paired.press(ran, clock::double_press(), clock::KEY_GRAIN);
         let hand = press.by == By::Hand;
         let asks = named::asks();
@@ -690,6 +738,7 @@ where
             told: RefCell::new(None),
             slipped: Cell::new(0),
             pressed: None,
+            fell: None,
             news: 0,
         }
     }

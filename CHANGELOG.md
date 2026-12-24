@@ -169,7 +169,18 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - `Pressed` goes, with `early`, `again`, `unseen`, `answered`, `ahead` and `lost`. Every press
   reaches the program, in the order she made them: a program that wants a second press to do
   nothing while the first is being answered says so in `update`.
-- No key and no press is taken away for coming soon after a drawing.
+- No key is taken away for coming soon after a drawing, and no press but one: a pointer's
+  press that falls on what its press before had just brought under her hand. She taps a table,
+  a dish arrives where the table stood, and the second tap of her double tap would order it;
+  "Begin" becomes "Finished" under a finger that taps twice. Such a press, of a mouse, a pen or
+  a finger, is not taken where it comes within seven tenths of her double-press time (350
+  milliseconds unless she has changed it in Windows), with no key between, within 12 effective
+  pixels of the first and where the first's view stood, and falls on another thing than the
+  first did: another view, or the same view sending another kind of message. A press on the
+  same thing is always hers, however fast: a button that counts takes every press, a card whose
+  figures change takes every press, and a key beside the one before is never slowed. It holds
+  for a control, for a solid of a `scene`, for a `plan`'s own ground and for a view she can
+  carry alike, and a program needs no deafness of its own.
 - What comes, goes or grows in a drawing leaves the views written after it as they stand: a view with
   no key is known by where the drawing writes it, and an absent `Option` or a longer list moves none
   of the rest. The things of a `scene` are known by their keys too.

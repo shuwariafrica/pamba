@@ -1426,6 +1426,16 @@ impl Solids {
             .then_some(number)
     }
 
+    /// What tells the thing the solid at `number` is, or is a part of, from every other thing
+    /// of the scene.
+    pub(crate) fn thing_of(&self, number: usize) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        if let Some(body) = self.standing.get(number) {
+            body.thing.as_ref().unwrap_or(&body.key).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// What her press on the solid at `number` does.
     pub(crate) fn press_of(&self, number: usize) -> Option<Rc<dyn Fn()>> {
         self.standing

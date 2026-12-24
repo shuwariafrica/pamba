@@ -2,6 +2,7 @@
 //! built: the places a drawing names, a flow's rows, a table's columns, a picture and a voice note
 //! decoded from bytes that came from outside, a file attached, a path.
 
+pub mod arrived;
 mod attach;
 pub mod chart;
 mod child;

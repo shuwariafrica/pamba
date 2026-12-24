@@ -79,9 +79,20 @@ pub fn link<M>(words: impl AsRef<str>) -> Button<M> {
 impl<M> Button<M> {
     /// What the program is sent each time the button is pressed.
     ///
-    /// Every press is sent, in the order she made them. A program in which a second press must do
-    /// nothing while the first is on its way holds that in its state: `update` answers the press
-    /// by what the state says.
+    /// Every press of hers on the button is sent, in the order she made them, however fast: a
+    /// button that counts takes each of two quick presses. A program in which a second press
+    /// must do nothing while the first is on its way holds that in its state: `update` answers
+    /// the press by what the state says.
+    ///
+    /// **A pointer's press she cannot have meant is not sent.** Where her press brings another
+    /// thing under her hand, as a dish where the table she tapped stood, or turns the button
+    /// into another, as "Begin" into "Finished", a second press of her mouse, pen or finger at
+    /// the same place within seven tenths of her double-press time (350 milliseconds unless she
+    /// changed it in Windows) falls on what she has not yet seen, and is not taken. Two
+    /// messages are one kind where they are the same variant of the program's message,
+    /// whatever the variant holds: so a view that goes on meaning the same thing takes every
+    /// press, and one that comes to mean another waits that moment. A hand that has moved on,
+    /// or struck a key between, is never slowed, and no key is ever held back.
     pub fn on_press(mut self, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,

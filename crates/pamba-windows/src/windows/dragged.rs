@@ -304,7 +304,14 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
             }
             let press = shared.asked.borrow().press.clone();
             if let Some(press) = press {
-                press();
+                // Heard here and not by the window's root, it is told to the window as a
+                // press on a thing of its own, so that it is judged as any other press is:
+                // against the press before it, and for the one after.
+                let thing = shared
+                    .element
+                    .cast::<windows_core::IUnknown>()
+                    .map_or(0, |unknown| unknown.as_raw() as u64);
+                crate::windows::xaml::pressed_drawn(thing, shared.down.get(), || press());
             }
         })?);
     }
