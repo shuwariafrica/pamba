@@ -115,7 +115,7 @@ impl<M> From<Layers<M>> for View<M> {
     fn from(layers: Layers<M>) -> Self {
         Self {
             attrs: layers.attrs,
-            kind: Kind::Layers(layers.children),
+            ..Self::of(Kind::Layers(layers.children))
         }
     }
 }
@@ -296,7 +296,7 @@ impl<M> From<Spacer<M>> for View<M> {
     fn from(spacer: Spacer<M>) -> Self {
         Self {
             attrs: spacer.attrs,
-            kind: Kind::Spacer(spacer.spec),
+            ..Self::of(Kind::Spacer(spacer.spec))
         }
     }
 }

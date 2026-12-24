@@ -1312,7 +1312,7 @@ fn text_reached(element: Option<IInspectable>) {
     });
 }
 
-fn root() -> Option<XamlRoot> {
+pub(super) fn root() -> Option<XamlRoot> {
     HELD.with_borrow(|held| held.as_ref()?.root.clone())
 }
 

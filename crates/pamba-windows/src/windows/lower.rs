@@ -17,7 +17,8 @@ use windows_reactor::{
 };
 
 use crate::view::{
-    Align, AttrSet, Color, Edges, Key, KeyValue, Kind, Live, Paint, ThemeColor, Track, View, Weight,
+    Align, AttrSet, Color, Edges, Key, KeyValue, Kind, Live, Paint, Place, ThemeColor, Track, View,
+    Weight,
 };
 use crate::windows::appearance::{Appearance, FillColor};
 use crate::windows::drawn::moved::{Perspective, Posed, Travelling};
@@ -519,15 +520,22 @@ fn padded(grid: Grid, padding: Edges) -> Engine {
     }
 }
 
-/// The engine's key for a child: its own where it gave one no sibling before it gave, else its
-/// place among its siblings. A key a child gives is never taken for a place.
-fn keyed(key: Option<&Key>, at: usize, given: &mut HashSet<Key>) -> windows_reactor::Key {
+/// The engine's key for a child: its own where it gave one no sibling before it gave, else where
+/// the drawing wrote it among its siblings. A key a child gives is never taken for a place.
+fn keyed(key: Option<&Key>, place: &Place, given: &mut HashSet<Key>) -> windows_reactor::Key {
     match key {
         Some(key) if given.insert(key.clone()) => match &key.0 {
             KeyValue::Number(number) => windows_reactor::Key::from(format!("#{number}")),
             KeyValue::Words(words) => windows_reactor::Key::from(format!("={words}")),
         },
-        _ => windows_reactor::Key::from(at as u64),
+        _ => match place.0.as_slice() {
+            [] => windows_reactor::Key::from(0_u64),
+            [at] => windows_reactor::Key::from(u64::from(*at)),
+            levels => {
+                let levels: Vec<String> = levels.iter().map(u32::to_string).collect();
+                windows_reactor::Key::from(levels.join("/"))
+            }
+        },
     }
 }
 
@@ -542,7 +550,7 @@ pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine 
     reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind drawn"
 )]
 fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) -> Engine {
-    let View { attrs, kind } = view;
+    let View { attrs, kind, .. } = view;
     let mut attrs = attrs.0;
     // A field stands inside other elements, and only the field itself is what a screen reader
     // calls by them.
@@ -732,9 +740,8 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
             let mut given = HashSet::new();
             let children: Vec<KeyedView> = layers
                 .into_iter()
-                .enumerate()
-                .map(|(at, child)| {
-                    let key = keyed(key_of(&child), at, &mut given);
+                .map(|child| {
+                    let key = keyed(key_of(&child), &child.place, &mut given);
                     KeyedView::new(key, stand(child, lowering, Stood::default()))
                 })
                 .collect();
@@ -1325,7 +1332,7 @@ fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
     let mut tracks = Vec::with_capacity(line.children.len());
     let mut children = Vec::with_capacity(line.children.len());
     let mut given = HashSet::new();
-    for (at, child) in line.children.into_iter().enumerate() {
+    for child in line.children {
         let grows = child.attrs.get().and_then(|said| said.grow);
         let fixed = match &child.kind {
             Kind::Spacer(spacer) => Some(spacer.length),
@@ -1344,7 +1351,7 @@ fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
             tracks.push(track);
         }
         let index = i32::try_from(tracks.len().saturating_sub(1)).unwrap_or(i32::MAX);
-        let key = keyed(key_of(&child), at, &mut given);
+        let key = keyed(key_of(&child), &child.place, &mut given);
         let stood = if line.down {
             Stood {
                 row: Some(index),
@@ -1378,7 +1385,8 @@ fn wrapped<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
         beside: true,
         ..Stood::default()
     };
-    let parts: Vec<Engine> = line
+    let mut given = HashSet::new();
+    let parts: Vec<crate::windows::flow::FlowPart> = line
         .children
         .into_iter()
         // What is not drawn takes no place, whose gap would be room left for it.
@@ -1386,7 +1394,10 @@ fn wrapped<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
             !matches!(child.kind, Kind::Empty)
                 && !child.attrs.get().is_some_and(|said| said.hidden)
         })
-        .map(|child| stand(child, lowering, stood))
+        .map(|child| {
+            let key = keyed(key_of(&child), &child.place, &mut given);
+            crate::windows::flow::FlowPart::keyed(key, stand(child, lowering, stood))
+        })
         .collect();
     let flow: Engine = crate::windows::flow::flow(parts)
         .gaps(line.spacing, line.spacing)
@@ -1409,7 +1420,7 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
     let mut given = HashSet::new();
     let mut next = (0_usize, 0_usize);
     let whole = |count: usize| i32::try_from(count).unwrap_or(i32::MAX);
-    for (at, child) in grid.children.into_iter().enumerate() {
+    for child in grid.children {
         let said = child.attrs.get();
         let (rows, across) = said
             .and_then(|said| said.span)
@@ -1445,7 +1456,11 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
                 }
             }
         }
-        let key = keyed(said.and_then(|said| said.key.as_ref()), at, &mut given);
+        let key = keyed(
+            said.and_then(|said| said.key.as_ref()),
+            &child.place,
+            &mut given,
+        );
         let stood = Stood {
             row: Some(whole(row)),
             column: Some(whole(column)),
@@ -1472,6 +1487,9 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
         .keyed_children(children);
     padded(made, grid.padding)
 }
+
+/// Where a thing of a scene stands: to her right, up and towards her, in the scene's units.
+type Spot = (f64, f64, f64);
 
 /// What stands in a scene: a view, or one face of a solid with what it is made of and, on its
 /// first face, what the solid is called.
@@ -1541,10 +1559,12 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     let seen = Seen::new(scene.camera, scene.unit);
     // What stands in the scene, each with the place it is ranked by: a view as it is, and a
     // solid as each of its faces.
-    let mut stand_in: Vec<((f64, f64, f64), Standing<M>)> = Vec::new();
+    let mut stand_in: Vec<(windows_reactor::Key, Spot, Standing<M>)> = Vec::new();
     // How far the farthest corner of each stands, which they are painted in the order of.
     let mut farthest: Vec<f64> = Vec::new();
+    let mut given = HashSet::new();
     for child in scene.children {
+        let key = keyed(key_of(&child), &child.place, &mut given);
         let said = child.attrs.get();
         let spot = said.and_then(|said| said.spot).unwrap_or((0.0, 0.0, 0.0));
         if let Kind::Solid(solid) = &child.kind {
@@ -1562,7 +1582,13 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
                 let called = name.clone().filter(|_| at == 0);
                 let size = (face.size.0 * scene.unit, face.size.1 * scene.unit);
                 farthest.push(seen.farthest(face.spot, face.stance, size));
-                stand_in.push((face.spot, Standing::Face(face, solid.paint.clone(), called)));
+                // Each face of a solid stands where the solid does, by its number.
+                let key = windows_reactor::Key::from(format!("{key:?} {at}"));
+                stand_in.push((
+                    key,
+                    face.spot,
+                    Standing::Face(face, solid.paint.clone(), called),
+                ));
             }
         } else {
             // A view is as large as it says it is; one that says nothing is ranked by
@@ -1572,7 +1598,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
             });
             let stance = said.map_or_default(|said| said.stance);
             farthest.push(seen.farthest(spot, stance, size));
-            stand_in.push((spot, Standing::View(child)));
+            stand_in.push((key, spot, Standing::View(child)));
         }
     }
     // Each thing's rank by how far its farthest corner stands: the farthest is painted first.
@@ -1585,12 +1611,11 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
         }
     }
     let half = AROUND / 2.0;
-    // A canvas alone lets a thing be larger than its room uncut, and knows its children by
-    // their places among each other.
-    let things: Vec<Engine> = stand_in
+    // A canvas alone lets a thing be larger than its room uncut.
+    let things: Vec<KeyedView> = stand_in
         .into_iter()
         .enumerate()
-        .map(|(at, (spot, standing))| {
+        .map(|(at, (key, spot, standing))| {
             let (stance, shown, takes, drawn) = match standing {
                 Standing::View(child) => {
                     let stance = child.attrs.get().map_or_default(|said| said.stance);
@@ -1613,7 +1638,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
             // What stands at her eye or behind it, and a face turned from her, is not drawn
             // and takes no press.
             let seen_at_all = shown && seen.scale(spot).is_some();
-            Grid::new()
+            let thing = Grid::new()
                 .width(AROUND)
                 .height(AROUND)
                 .canvas_left(-half)
@@ -1622,7 +1647,8 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
                 .opacity(if seen_at_all { 1.0 } else { 0.0 })
                 .is_hit_test_visible(seen_at_all && takes)
                 .children([drawn])
-                .setting(Spotted(matrix))
+                .setting(Spotted(matrix));
+            KeyedView::new(key, thing)
         })
         .collect();
     let centre = windows_reactor::Canvas::new()
@@ -1630,7 +1656,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
         .height(0.0)
         .horizontal_alignment(HorizontalAlignment::Center)
         .vertical_alignment(VerticalAlignment::Center)
-        .children(things);
+        .keyed_children(things);
     let did = Rc::clone(&lowering.did);
     let turned = scene.turned.map(|turned| -> crate::windows::scene::Turns {
         Rc::new(move |camera| did(turned(camera)))
@@ -1884,7 +1910,7 @@ fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering
     let mut places = Vec::with_capacity(plan.children.len());
     let mut children = Vec::with_capacity(plan.children.len());
     let mut given = HashSet::new();
-    for (at, mut child) in plan.children.into_iter().enumerate() {
+    for mut child in plan.children {
         // Its least size and the room around it are the plan's to lay by, in effective pixels,
         // and no part of what the child says of itself.
         let place = child
@@ -1915,7 +1941,7 @@ fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering
             Stood::default()
         };
         places.push(place);
-        let key = keyed(key_of(&child), at, &mut given);
+        let key = keyed(key_of(&child), &child.place, &mut given);
         children.push(KeyedView::new(key, stand(child, lowering, stood)));
     }
     let did = Rc::clone(&lowering.did);
@@ -2273,9 +2299,9 @@ mod tests {
     fn a_key_two_children_give_is_the_first_ones_and_the_second_stands_by_its_place() {
         let mut given = HashSet::new();
         let key = Key::from("asha");
-        let children = [Some(&key), Some(&key), None].into_iter().enumerate();
+        let children = [Some(&key), Some(&key), None].into_iter().zip(0..);
         let keys: Vec<_> = children
-            .map(|(at, key)| keyed(key, at, &mut given))
+            .map(|(key, at)| keyed(key, &crate::view::Place(vec![at]), &mut given))
             .collect();
         let apart: HashSet<_> = keys.iter().collect();
         assert_eq!(apart.len(), keys.len(), "{keys:?}");

@@ -6679,6 +6679,34 @@ pub struct IMenuFlyoutSubItem_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    INumberBox,
+    INumberBox_Vtbl,
+    0xc18eb0e9_29fb_525d_abbc_d6b2110f542e,
+    b"Microsoft.UI.Xaml.Controls.INumberBox"
+);
+#[repr(C)]
+pub struct INumberBox_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Minimum: usize,
+    SetMinimum: usize,
+    Maximum: usize,
+    SetMaximum: usize,
+    Value: usize,
+    SetValue: usize,
+    SmallChange: usize,
+    SetSmallChange: usize,
+    LargeChange: usize,
+    SetLargeChange: usize,
+    pub Text: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub SetText: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     IPanel,
     IPanel_Vtbl,
     0x27a1b418_56f3_525e_b883_cefed905eed3,
@@ -10091,6 +10119,56 @@ impl windows_core::RuntimeName for MenuFlyoutSubItem {
 }
 unsafe impl Send for MenuFlyoutSubItem {}
 unsafe impl Sync for MenuFlyoutSubItem {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NumberBox(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    NumberBox,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    NumberBox,
+    Control,
+    FrameworkElement,
+    UIElement,
+    DependencyObject
+);
+impl NumberBox {
+    pub fn Text(&self) -> windows_core::Result<windows_core::HSTRING> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Text)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        }
+    }
+    pub fn SetText(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetText)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(value),
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for NumberBox {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, INumberBox>();
+}
+unsafe impl windows_core::Interface for NumberBox {
+    type Vtable = <INumberBox as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <INumberBox as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for NumberBox {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.NumberBox";
+}
+unsafe impl Send for NumberBox {}
+unsafe impl Sync for NumberBox {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Panel(windows_core::IUnknown);

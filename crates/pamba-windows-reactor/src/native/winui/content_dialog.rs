@@ -508,6 +508,7 @@ impl WinUiAdapter {
                     if !event_queue.content_dialogs.borrow_mut().answered(dialog) {
                         return;
                     }
+                    answering();
                     let result = match args.unwrap().Result().unwrap() {
                         items::ContentDialogResult::Primary => ContentDialogResult::Primary,
                         items::ContentDialogResult::Secondary => ContentDialogResult::Secondary,

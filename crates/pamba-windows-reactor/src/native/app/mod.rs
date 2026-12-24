@@ -5,8 +5,9 @@ use bindings::*;
 mod application;
 mod now;
 
+pub(crate) use now::answering;
 pub(crate) use now::keep;
-pub use now::{report_text, take_now};
+pub use now::{before_answers, report_text, take_now};
 
 windows_core::link!("kernel32.dll" "system" fn FindResourceW(module: *mut std::ffi::c_void, name: *const u16, resource_type: *const u16) -> *mut std::ffi::c_void);
 windows_core::link!("kernel32.dll" "system" fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void);

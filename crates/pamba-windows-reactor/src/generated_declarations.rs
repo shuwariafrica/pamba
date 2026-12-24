@@ -2888,8 +2888,19 @@ impl Canvas {
                 children
                     .into_visuals()
                     .into_iter()
-                    .map(|child| child.0)
+                    .enumerate()
+                    .map(|(index, child)| child.0.positional_key(index))
                     .collect(),
+            )),
+        );
+        self
+    }
+    /// Pamba's addition: as [`Grid::keyed_children`].
+    pub fn keyed_children(mut self, children: impl IntoIterator<Item = KeyedView>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children.into_iter().map(|child| child.0.0).collect(),
             )),
         );
         self

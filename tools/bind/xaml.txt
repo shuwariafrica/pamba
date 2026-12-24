@@ -27,6 +27,9 @@ Microsoft.UI.Xaml.Controls.AutoSuggestBox::{get_Text, add_TextChanged, remove_Te
 Microsoft.UI.Xaml.Controls.AutoSuggestBoxTextChangedEventArgs::{}
 Windows.Foundation.TypedEventHandler
 Microsoft.UI.Xaml.Controls.ComboBox::{}
+// A field of a number holds what is typed as text until she leaves it: it is given that text as its own, which it reads
+// as a number at once.
+Microsoft.UI.Xaml.Controls.NumberBox::{get_Text, put_Text}
 
 // A box that attaches the files or the picture pasted into it: its paste, raised before the text box pastes, and
 // taken there where the clipboard holds files or a picture.

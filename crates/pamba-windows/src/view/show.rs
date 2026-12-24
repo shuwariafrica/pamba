@@ -41,7 +41,7 @@ impl<M> From<Progress<M>> for View<M> {
     fn from(progress: Progress<M>) -> Self {
         Self {
             attrs: progress.attrs,
-            kind: Kind::Progress(progress.spec),
+            ..Self::of(Kind::Progress(progress.spec))
         }
     }
 }
@@ -175,7 +175,7 @@ impl<M> From<Icon<M>> for View<M> {
     fn from(icon: Icon<M>) -> Self {
         Self {
             attrs: icon.attrs,
-            kind: Kind::Icon(Box::new(icon.spec)),
+            ..Self::of(Kind::Icon(Box::new(icon.spec)))
         }
     }
 }
@@ -224,7 +224,7 @@ impl<M> From<Divider<M>> for View<M> {
     fn from(divider: Divider<M>) -> Self {
         Self {
             attrs: divider.attrs,
-            kind: Kind::Divider,
+            ..Self::of(Kind::Divider)
         }
     }
 }
@@ -379,7 +379,7 @@ impl<M> From<Picture<M>> for View<M> {
     fn from(picture: Picture<M>) -> Self {
         Self {
             attrs: picture.attrs,
-            kind: Kind::Picture(Box::new(picture.spec)),
+            ..Self::of(Kind::Picture(Box::new(picture.spec)))
         }
     }
 }
@@ -418,7 +418,7 @@ impl<M> From<Badge<M>> for View<M> {
     fn from(badge: Badge<M>) -> Self {
         Self {
             attrs: badge.attrs,
-            kind: Kind::Badge(badge.count),
+            ..Self::of(Kind::Badge(badge.count))
         }
     }
 }

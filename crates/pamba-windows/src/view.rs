@@ -89,7 +89,15 @@ pub use text::{Text, TextStyle, Weight, text};
 pub struct View<M> {
     pub(crate) attrs: Attrs<M>,
     pub(crate) kind: Kind<M>,
+    pub(crate) place: Place,
 }
+
+/// Where a program's drawing wrote a view among the children it was given with: its number at
+/// each level it was given in, as `[2, 0]` for the first of a list that is third in a tuple. It
+/// is what a child with no [`Key`] is known by from one drawing to the next, so what is absent
+/// in one drawing, or a list that grows, moves none of the children written after it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Place(pub(crate) Vec<u32>);
 
 /// Each kind of view, with what only that kind holds.
 pub(crate) enum Kind<M> {
@@ -136,6 +144,7 @@ impl<M> View<M> {
         Self {
             attrs: Attrs::default(),
             kind,
+            place: Place::default(),
         }
     }
 
@@ -303,9 +312,10 @@ impl<N: 'static, M: 'static> Mapped<M> for Map<N, M> {
 
 /// What tells a view from its neighbours between one drawing and the next.
 ///
-/// Children are told apart by their order unless they are given keys. A list whose members come,
-/// go or change order gives each a key, so that the control a person is typing in stays the one
-/// she is typing in.
+/// A child is known by where the drawing writes it among its siblings: an `Option` that is `None`
+/// and a list that grows move none of the children written after them. Inside a list the members
+/// are told apart by their order, so a list whose members come, go or change order gives each a
+/// key, and the control a person is typing in stays the one she is typing in.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Key(pub(crate) KeyValue);
 
@@ -1277,6 +1287,7 @@ macro_rules! element {
                 Self {
                     attrs: element.attrs,
                     kind: $crate::view::Kind::$variant(Box::new(element.spec)),
+                    place: $crate::view::Place::default(),
                 }
             }
         }
@@ -1305,21 +1316,45 @@ pub(crate) use element;
 /// What an iterator yields is given with [`each`].
 pub trait Views<M> {
     #[doc(hidden)]
-    fn add_to(self, views: &mut Vec<View<M>>);
+    fn add_to(self, views: &mut Gathered<M>);
+}
+
+/// The children a container is given, as they are gathered, each with its [`Place`].
+#[doc(hidden)]
+pub struct Gathered<M> {
+    views: Vec<View<M>>,
+    at: Vec<u32>,
+}
+
+impl<M> Gathered<M> {
+    /// Gathers what `gather` adds as what stands at the number `at` of the level it is given in.
+    fn within(&mut self, at: usize, gather: impl FnOnce(&mut Self)) {
+        self.at.push(u32::try_from(at).unwrap_or(u32::MAX));
+        gather(self);
+        self.at.pop();
+    }
+
+    fn all<V: Views<M>>(&mut self, given: impl IntoIterator<Item = V>) {
+        for (at, given) in given.into_iter().enumerate() {
+            self.within(at, |views| given.add_to(views));
+        }
+    }
 }
 
 impl<M, V: Into<View<M>>> Views<M> for V {
-    fn add_to(self, views: &mut Vec<View<M>>) {
-        views.push(self.into());
+    fn add_to(self, views: &mut Gathered<M>) {
+        let mut view = self.into();
+        view.place = Place(views.at.clone());
+        views.views.push(view);
     }
 }
 
 impl<M> Views<M> for () {
-    fn add_to(self, _views: &mut Vec<View<M>>) {}
+    fn add_to(self, _views: &mut Gathered<M>) {}
 }
 
 impl<M, V: Views<M>> Views<M> for Option<V> {
-    fn add_to(self, views: &mut Vec<View<M>>) {
+    fn add_to(self, views: &mut Gathered<M>) {
         if let Some(given) = self {
             given.add_to(views);
         }
@@ -1327,18 +1362,14 @@ impl<M, V: Views<M>> Views<M> for Option<V> {
 }
 
 impl<M, V: Views<M>> Views<M> for Vec<V> {
-    fn add_to(self, views: &mut Vec<View<M>>) {
-        for given in self {
-            given.add_to(views);
-        }
+    fn add_to(self, views: &mut Gathered<M>) {
+        views.all(self);
     }
 }
 
 impl<M, V: Views<M>, const N: usize> Views<M> for [V; N] {
-    fn add_to(self, views: &mut Vec<View<M>>) {
-        for given in self {
-            given.add_to(views);
-        }
+    fn add_to(self, views: &mut Gathered<M>) {
+        views.all(self);
     }
 }
 
@@ -1360,10 +1391,8 @@ pub fn each<I: IntoIterator>(views: I) -> Each<I::IntoIter> {
 }
 
 impl<M, V: Views<M>, I: Iterator<Item = V>> Views<M> for Each<I> {
-    fn add_to(self, views: &mut Vec<View<M>>) {
-        for given in self.0 {
-            given.add_to(views);
-        }
+    fn add_to(self, views: &mut Gathered<M>) {
+        views.all(self.0);
     }
 }
 
@@ -1371,8 +1400,8 @@ macro_rules! views_of_tuples {
     ($(($($name:ident $at:tt),+))+) => {
         $(
             impl<M, $($name: Views<M>),+> Views<M> for ($($name,)+) {
-                fn add_to(self, views: &mut Vec<View<M>>) {
-                    $(self.$at.add_to(views);)+
+                fn add_to(self, views: &mut Gathered<M>) {
+                    $(views.within($at, |views| self.$at.add_to(views));)+
                 }
             }
         )+
@@ -1399,9 +1428,12 @@ views_of_tuples! {
 
 /// The views `children` gives, in order.
 pub(crate) fn collected<M>(children: impl Views<M>) -> Vec<View<M>> {
-    let mut views = Vec::new();
+    let mut views = Gathered {
+        views: Vec::new(),
+        at: Vec::new(),
+    };
     children.add_to(&mut views);
-    views
+    views.views
 }
 
 /// What a control sends when a person does the one thing it takes: made anew for each time she
@@ -1417,3 +1449,32 @@ pub(crate) type Accepts<M> = Rc<dyn Fn(&dyn Any) -> Option<M>>;
 /// What a control sends when she takes one of several by its place among them: nothing for a
 /// place it does not have.
 pub(crate) type SendsAt<M> = Rc<dyn Fn(usize) -> Option<M>>;
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::{Place, Views, collected, each, text, text_field};
+
+    fn places(children: impl Views<()>) -> Vec<Place> {
+        let children = collected(children).into_iter();
+        children.map(|child| child.place).collect()
+    }
+
+    #[test]
+    fn a_child_keeps_its_place_whatever_comes_and_goes_before_it() {
+        let form = |notice: Option<&str>, lines: usize| {
+            places((
+                notice.map(text),
+                each((0..lines).map(|line| (text(line.to_string()), text("each")))),
+                vec![text("Total")],
+                text_field(""),
+            ))
+        };
+        let bare = form(None, 0);
+        let full = form(Some("Saved"), 3);
+        assert_eq!(bare, full[7..]);
+        // No two children of one parent are taken for one another.
+        assert_eq!(full.iter().collect::<HashSet<_>>().len(), full.len());
+    }
+}
