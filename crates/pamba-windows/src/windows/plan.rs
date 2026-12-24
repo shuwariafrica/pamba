@@ -598,6 +598,7 @@ fn followed(
         let sight = came
             .OriginalSource()
             .ok()
+            .filter(|source| !crate::windows::xaml::opened_on(source))
             .and_then(|source| shown(state, panel, &source));
         if let Some(sight) = sight {
             moved(state, panel, sight);
