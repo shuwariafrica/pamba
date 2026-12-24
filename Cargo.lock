@@ -384,6 +384,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "turns"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
