@@ -2170,6 +2170,47 @@ fn framed_of(frames: crate::view::scene::Frames) -> crate::logic::scene::Framed 
     }
 }
 
+/// What lies beneath and about a scene's solids: its ground, what a shadow is drawn in and how
+/// far it falls, and what marks the thing under her pointer.
+fn around_of(
+    ground: Option<&Paint>,
+    shade: Option<f64>,
+    plan: bool,
+    appearance: Appearance,
+) -> crate::windows::composed::solids::Around {
+    use crate::windows::composed::colour;
+    use crate::windows::composed::solids::{Around, REACH, REACH_ON_PLAN};
+    // A shadow on a ground is that ground's own colour a step darker, which covers; on no
+    // ground it is a darkening that lets the page through.
+    let dark = appearance == Appearance::Dark;
+    let contrast = matches!(appearance, Appearance::Contrast(_));
+    let ground = ground.map(|ground| {
+        let page = colour::theme(ThemeColor::Ground, appearance);
+        // Under a contrast theme the ground is the theme's own, whatever the scene's is.
+        if contrast {
+            page
+        } else {
+            colour::laid(colour::of(ground, appearance), page)
+        }
+    });
+    let shadow = match ground {
+        Some(ground) => {
+            let keeps = if dark { 0.62 } else { 0.86 };
+            [ground[0] * keeps, ground[1] * keeps, ground[2] * keeps, 1.0]
+        }
+        None => [0.0, 0.0, 0.0, if dark { 0.34 } else { 0.14 }],
+    };
+    Around {
+        ground,
+        shade: shadow,
+        contrast,
+        // The stage says how thick a line is, which knows how near the camera stands.
+        line: 0.0,
+        mark: colour::mark(appearance),
+        reach: shade.unwrap_or(if plan { REACH_ON_PLAN } else { REACH }),
+    }
+}
+
 /// Things placed in depth: solids, which Windows' scene renderer draws, and flat things among
 /// them, each a view in a square of its own that the scene's camera draws.
 fn scene_of<M: 'static>(
@@ -2179,7 +2220,6 @@ fn scene_of<M: 'static>(
     lowering: &Lowering<M>,
 ) -> Engine {
     use crate::windows::composed::colour;
-    use crate::windows::composed::solids::Around;
     use crate::windows::staged::{Given, Staged};
     let appearance = APPEARANCE.get();
     let said = scene.unit.filter(|unit| unit.is_finite() && *unit > 0.0);
@@ -2206,34 +2246,9 @@ fn scene_of<M: 'static>(
         ..
     } = sorted;
     let reach = said.is_none().then(|| reach_of(&bodies, &flats)).flatten();
-    // A shadow on a ground is that ground's own colour a step darker, which covers; on no
-    // ground it is a darkening that lets the page through.
-    let dark = appearance == Appearance::Dark;
-    let contrast = matches!(appearance, Appearance::Contrast(_));
-    let ground = scene.ground.map(|ground| {
-        let page = colour::theme(ThemeColor::Ground, appearance);
-        // Under a contrast theme the ground is the theme's own, whatever the scene's is.
-        if contrast {
-            page
-        } else {
-            colour::laid(colour::of(&ground, appearance), page)
-        }
-    });
-    let shade = match ground {
-        Some(ground) => {
-            let keeps = if dark { 0.62 } else { 0.86 };
-            [ground[0] * keeps, ground[1] * keeps, ground[2] * keeps, 1.0]
-        }
-        None => [0.0, 0.0, 0.0, if dark { 0.34 } else { 0.14 }],
-    };
-    let around = Around {
-        ground,
-        shade,
-        contrast,
-        // The stage says how thick a line is, which knows how near the camera stands.
-        line: 0.0,
-        mark: colour::mark(appearance),
-    };
+    // A plan casts short where the scene says nothing: see `Scene::shade`.
+    let plan = scene.camera.is_none() || scene.rise.is_some();
+    let around = around_of(scene.ground.as_ref(), scene.shade, plan, appearance);
     let did = Rc::clone(&lowering.did);
     let told = scene
         .turned
@@ -2246,11 +2261,20 @@ fn scene_of<M: 'static>(
         .map(|viewed| -> crate::windows::composed::stage::Viewed {
             Rc::new(move |view| did(viewed(view)))
         });
+    // A scene is a plan unless it says its camera; one that says both is a plan seen from as
+    // far off, and turned, as its camera says.
+    let (camera, rise) = match (scene.camera, scene.rise) {
+        (Some(camera), rise) => (camera, rise),
+        (None, rise) => (
+            crate::view::Camera::ABOVE,
+            rise.or(Some(crate::logic::scene::RISE)),
+        ),
+    };
     Engine::component::<Staged>(Given {
         flats,
         bodies: bodies.into(),
         lamps: lamps.into(),
-        camera: scene.camera,
+        camera,
         unit,
         told,
         still: scene.still,
@@ -2271,7 +2295,7 @@ fn scene_of<M: 'static>(
         viewed,
         name,
         frames: scene.frames.map(framed_of),
-        rise: scene.rise,
+        rise,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| crate::windows::composed::moving::Travel {

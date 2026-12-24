@@ -53,8 +53,11 @@ const BETWEEN: f64 = 0.75;
 /// nothing.
 const FLAT: f64 = 1.0 / 1024.0;
 
-/// How far a shadow falls from a thing for each unit the thing is high.
-const REACH: f64 = 0.55;
+/// How far a shadow falls from a thing for each unit the thing is high, where a scene seen
+/// through a camera says nothing, and where a plan says nothing: a plan already shows how
+/// high a thing stands, and a long shadow there lies under whatever stands beside it.
+pub(crate) const REACH: f64 = 0.55;
+pub(crate) const REACH_ON_PLAN: f64 = 0.2;
 
 /// The way a shadow falls as she sees it, in radians from her right towards her: to her right
 /// and a little away.
@@ -217,6 +220,8 @@ pub(crate) struct Around {
     pub(crate) line: f64,
     /// What is laid over the thing her pointer stands on.
     pub(crate) mark: [f64; 4],
+    /// How far a shadow falls from a thing for each unit the thing is high.
+    pub(crate) reach: f64,
 }
 
 /// The forms a scene has met, each made once at a size of one.
@@ -635,6 +640,7 @@ impl Solids {
                 contrast: false,
                 line: 0.0,
                 mark: [1.0, 1.0, 1.0, 0.2],
+                reach: REACH,
             },
             levels: 0,
             stood: false,
@@ -726,20 +732,33 @@ impl Solids {
         let transform = inner.Transform()?;
         transform.SetRotationAxis(upright)?;
         follows(&transform, &format!("({FALLS}) - c.turn"))?;
-        middle
-            .Transform()?
-            .SetOrientation(quaternion(about([0.0, 0.0, 1.0], -REACH.atan())))?;
         let transform = outer.Transform()?;
-        // Pressed all but flat. Pressed wholly flat, a face that stands upright is left with
-        // no way to look, the renderer reckons no colour for it, and it is drawn black
-        // wherever it comes out in front of the faces that lie over it at the same depth:
-        // which it does or does not by how the camera is tipped.
-        transform.SetScale(vector([REACH.hypot(1.0), FLAT, 1.0]))?;
         transform.SetRotationAxis(upright)?;
         follows(&transform, &format!("c.turn - ({FALLS})"))?;
         middle.Children()?.Append(&inner)?;
         outer.Children()?.Append(&middle)?;
+        Self::reaching(&outer, &middle, REACH)?;
         Ok((outer, middle, inner))
+    }
+
+    /// Has the nodes that lay a shadow flat lay it `reach` units along the ground for each
+    /// unit its thing is high: leaned by that slope, and stretched back to its length.
+    fn reaching(outer: &b::SceneNode, middle: &b::SceneNode, reach: f64) -> Result<()> {
+        let reach = if reach.is_finite() {
+            reach.clamp(0.0, 4.0)
+        } else {
+            REACH
+        };
+        middle
+            .Transform()?
+            .SetOrientation(quaternion(about([0.0, 0.0, 1.0], -reach.atan())))?;
+        // Pressed all but flat. Pressed wholly flat, a face that stands upright is left with
+        // no way to look, the renderer reckons no colour for it, and it is drawn black
+        // wherever it comes out in front of the faces that lie over it at the same depth:
+        // which it does or does not by how the camera is tipped.
+        outer
+            .Transform()?
+            .SetScale(vector([reach.hypot(1.0), FLAT, 1.0]))
     }
 
     // ----- What each thing is made of.
@@ -953,6 +972,7 @@ impl Solids {
                 Self::take_out(&self.lamps_node, &node);
             }
         }
+        self.cast_by(around.reach);
         self.around = around;
         let before: HashMap<Key, Look> = std::mem::take(&mut self.standing)
             .into_iter()
@@ -1036,6 +1056,20 @@ impl Solids {
         self.stood = true;
         self.gather();
         self.next_rest()
+    }
+
+    /// Shadows fall `reach` along the ground for each unit of height from now on, where that
+    /// is another than before.
+    #[allow(
+        clippy::float_cmp,
+        reason = "what a drawing gives is held against what the drawing before gave"
+    )]
+    fn cast_by(&self, reach: f64) {
+        if self.around.reach != reach
+            && let Err(refused) = Self::reaching(&self.laid.0, &self.laid.1, reach)
+        {
+            crate::windows::told::refused("how far a scene's shadows fall", &refused);
+        }
     }
 
     /// The lines of a line drawing are to be `line` of the scene's units thick: where they are

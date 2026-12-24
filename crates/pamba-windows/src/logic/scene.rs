@@ -675,6 +675,11 @@ pub fn drawn_near(from: Camera, steps: f64, towards: Option<(f64, f64)>) -> Came
     })
 }
 
+/// How far up the glass a plan draws each unit of height where the scene does not say: a
+/// body's front shows beneath its top at some three fifths of its height, as a draughtsman
+/// draws a plan that stands up.
+pub const RISE: f64 = 0.62;
+
 /// How far up the glass a plan draws each unit of height, held to what can be drawn: from
 /// nothing, where no height is seen, to twice the height itself.
 #[must_use]

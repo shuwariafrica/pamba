@@ -125,6 +125,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- A scene is a plan unless it says its camera. With nothing said it is seen from straight above
+  at a rise of 0.62 (`Camera::ABOVE`); `Scene::camera(..)` has it seen through that camera,
+  turned and tipped, as every scene was until now. A scene that says both is a plan turned and
+  drawn near as its camera says. A program whose scene said no camera and should stay as it
+  was says `.camera(Camera::FIRST)`.
+- `Scene::shade(reach)` says how long a scene's shadows are: so far along the ground for each
+  unit a thing is high. A camera's scene casts at 0.55 as before; a plan casts at 0.2, since
+  its rise already shows how high a thing stands and a long shadow lay under what stood beside
+  it.
 - `Scene::oblique(rise)` has a scene seen as a plan with height: from straight above, with each
   unit of a thing's height drawn `rise` units straight up the glass. What lies on the ground is
   where it is and as large as it is wherever it stands: a table at the far wall is as large as
