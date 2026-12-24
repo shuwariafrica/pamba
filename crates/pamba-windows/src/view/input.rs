@@ -120,7 +120,7 @@ impl<M, T> From<Choice<M, T>> for View<M> {
     fn from(choice: Choice<M, T>) -> Self {
         Self {
             attrs: choice.attrs,
-            kind: Kind::Choice(Box::new(choice.spec)),
+            ..Self::of(Kind::Choice(Box::new(choice.spec)))
         }
     }
 }
@@ -487,7 +487,8 @@ element! {
 /// arrows and by marks of its own.
 ///
 /// The program is told when she leaves the field or presses Enter in it, and not at each key:
-/// what she has half typed is no number yet.
+/// what she has half typed is no number yet. A key of the window's, an answer to a dialog and a
+/// closing of the window take what stands typed as that number first.
 pub fn number_field<M>(value: Option<f64>) -> NumberField<M> {
     NumberField {
         attrs: Attrs::default(),
@@ -503,8 +504,9 @@ pub fn number_field<M>(value: Option<f64>) -> NumberField<M> {
 }
 
 impl<M> NumberField<M> {
-    /// What the program is sent when the number changes: what `message` makes of the number it
-    /// then holds, or of none where it was cleared or holds no number.
+    /// What the program is sent when the number changes: what `message` makes of the number it then
+    /// holds, or of none where she cleared it. Typing that is no number, such as `12a` or `1 500`,
+    /// is not taken: the field shows the number it held before, and nothing is sent.
     pub fn on_change(mut self, message: impl Fn(Option<f64>) -> M + 'static) -> Self {
         self.spec.change = Some(Rc::new(message));
         self

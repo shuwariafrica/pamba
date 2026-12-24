@@ -4,7 +4,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::logic::Gaps;
-use windows_reactor::{Component, ComponentContext, ScrollBarVisibility, View, ViewContext};
+use windows_reactor::{
+    Component, ComponentContext, Key, KeyedView, ScrollBarVisibility, View, ViewContext,
+};
 
 use crate::windows::scroll::ScrollViewer;
 use crate::windows::xaml::flow::{Spacing, given, gone};
@@ -37,14 +39,25 @@ pub struct Flow {
 pub struct FlowPart {
     view: View,
     alone: bool,
+    key: Option<Key>,
 }
 
 impl FlowPart {
+    /// `view`, known by `key` from one drawing to the next and not by its place in the flow.
+    pub(crate) fn keyed(key: Key, view: View) -> Self {
+        Self {
+            view,
+            alone: false,
+            key: Some(key),
+        }
+    }
+
     /// `view` on a row of its own.
     pub fn alone(view: impl Into<View>) -> Self {
         Self {
             view: view.into(),
             alone: true,
+            key: None,
         }
     }
 }
@@ -54,6 +67,7 @@ impl<T: Into<View>> From<T> for FlowPart {
         Self {
             view: view.into(),
             alone: false,
+            key: None,
         }
     }
 }
@@ -147,13 +161,10 @@ impl Component for Laid {
             .content(
                 windows_reactor::Flow::new()
                     .automation_id(&*self.tag)
-                    .children(
-                        input
-                            .parts
-                            .iter()
-                            .map(|part| part.view.clone())
-                            .collect::<Vec<_>>(),
-                    ),
+                    .keyed_children(input.parts.iter().zip(0_u64..).map(|(part, at)| {
+                        let key = part.key.clone().unwrap_or_else(|| Key::from(at));
+                        KeyedView::new(key, part.view.clone())
+                    })),
             )
             .into()
     }

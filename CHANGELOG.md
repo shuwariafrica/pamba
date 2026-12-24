@@ -128,6 +128,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   reaches the program, in the order she made them: a program that wants a second press to do
   nothing while the first is being answered says so in `update`.
 - No key and no press is taken away for coming soon after a drawing.
+- What comes, goes or grows in a drawing leaves the views written after it as they stand: a view with
+  no key is known by where the drawing writes it, and an absent `Option` or a longer list moves none
+  of the rest. The things of a `scene` are known by their keys too.
+- What stands typed in a `number_field` reaches the program before a key of the window's, an answer
+  to a dialog or a closing of the window struck without leaving the field.
 - What she answers a dialog reaches the program before what she does next. It was told only once the
   dialog's closing movement had ended, so that a key struck straight after the answer came first.
 - What she types after an Enter, or after a key the window answers, comes after it. The press is

@@ -16,15 +16,18 @@
 //! - `service`: a floor of twenty tables, a dozen tickets and what waits for her, as a restaurant's
 //!   evening changes them: at each turn three tables say something else and one thing that waits
 //!   is another, and at every other turn the oldest ticket is seen to go and a new one to come;
-//! - `lines`: ten lines, each with a press that takes it away, which turn by nothing else.
+//! - `lines`: ten lines, each with a press that takes it away, which turn by nothing else;
+//! - `typing`: a number and words to type in, beneath a notice that comes and goes and a list that
+//!   grows by a line at each turn. Ctrl+S keeps the number, and the window says which.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Element as _, Motion, Passage, Sign, Surface, ThemeColor, Track, View, badge, button, card,
-    checkbox, column, each, grid, icon, plan, row, scroll, spacer, surface, text,
+    Element as _, Motion, Passage, Severity, Shortcut, Sign, Surface, ThemeColor, Track, View,
+    badge, button, card, checkbox, column, each, grid, icon, notice, number_field, plan, row,
+    scroll, spacer, surface, text, text_field,
 };
 use pamba_windows::{Fault, Program, Window, app};
 
@@ -35,6 +38,7 @@ enum What {
     Feed,
     Service,
     Lines,
+    Typing,
 }
 
 struct Turns {
@@ -45,6 +49,15 @@ struct Turns {
     slow: Duration,
     /// The lines that stand, of `lines`.
     lines: Vec<usize>,
+    typed: Typed,
+}
+
+/// What she types, of `typing`.
+#[derive(Default)]
+struct Typed {
+    number: f64,
+    words: String,
+    kept: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -52,6 +65,9 @@ enum Message {
     Turn,
     Kept,
     Taken(usize),
+    Number(Option<f64>),
+    Words(String),
+    Keep,
 }
 
 /// The next turn is waited for.
@@ -76,6 +92,18 @@ impl Program for Turns {
             Message::Kept => Vec::new(),
             Message::Taken(line) => {
                 self.lines.retain(|stands| *stands != line);
+                Vec::new()
+            }
+            Message::Number(number) => {
+                self.typed.number = number.unwrap_or(0.0);
+                Vec::new()
+            }
+            Message::Words(words) => {
+                self.typed.words = words;
+                Vec::new()
+            }
+            Message::Keep => {
+                self.typed.kept = Some(self.typed.number);
                 Vec::new()
             }
         }
@@ -217,6 +245,21 @@ fn lines(stand: &[usize]) -> View<Message> {
     .into()
 }
 
+fn typing(turn: usize, typed: &Typed) -> View<Message> {
+    column((
+        (turn % 4 < 2).then(|| notice(Severity::Success, "News", "It came")),
+        each((0..turn.min(8)).map(|line| text(format!("Line {line}")))),
+        number_field(Some(typed.number))
+            .label("Number")
+            .on_change(Message::Number),
+        text_field(&typed.words)
+            .label("Words")
+            .on_change(Message::Words),
+        typed.kept.map(|kept| text(format!("Kept {kept}"))),
+    ))
+    .into()
+}
+
 fn view(turns: &Turns) -> Window<Message> {
     let stands = match turns.what {
         What::Pages => page(turns.turn, false),
@@ -224,6 +267,7 @@ fn view(turns: &Turns) -> Window<Message> {
         What::Feed => feed(turns.turn),
         What::Service => service(turns.turn),
         What::Lines => lines(&turns.lines),
+        What::Typing => typing(turns.turn, &turns.typed),
     };
     Window::new(
         "Turns",
@@ -232,6 +276,7 @@ fn view(turns: &Turns) -> Window<Message> {
             .padding(16.0),
     )
     .size(1100.0, 800.0)
+    .shortcut(Shortcut::ctrl('S'), Message::Keep)
 }
 
 fn main() -> Result<(), Fault> {
@@ -241,6 +286,7 @@ fn main() -> Result<(), Fault> {
         Some("feed") => What::Feed,
         Some("service") => What::Service,
         Some("lines") => What::Lines,
+        Some("typing") => What::Typing,
         _ => What::Pages,
     };
     let mut number = |otherwise| {
@@ -259,6 +305,7 @@ fn main() -> Result<(), Fault> {
             most,
             slow,
             lines: (1..=10).collect(),
+            typed: Typed::default(),
         },
         view,
     )

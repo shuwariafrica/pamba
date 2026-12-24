@@ -59,7 +59,7 @@ pub use landmark::compose_landmark_with;
 pub use lists::compose_lists_with;
 pub use nameless::*;
 use native::*;
-pub use native::{App, ScreenPoint, WindowTitleBarHeight, report_text, take_now};
+pub use native::{App, ScreenPoint, WindowTitleBarHeight, before_answers, report_text, take_now};
 pub(crate) use open::DeclaredSetting;
 pub use open::{ElementKind, Setting, SettingExt};
 use reconcile::*;

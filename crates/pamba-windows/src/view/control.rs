@@ -46,7 +46,7 @@ element! {
 /// is given a [name](super::Element::name).
 ///
 /// ```
-/// use pamba_windows::view::{ButtonStyle, View, button};
+/// use pamba_windows::view::{View, button};
 ///
 /// #[derive(Clone)]
 /// enum Message {
@@ -54,8 +54,7 @@ element! {
 /// }
 ///
 /// fn pay(owed: bool) -> View<Message> {
-///     let pay = button("Pay").style(ButtonStyle::Accent);
-///     if owed { pay.on_press(Message::Pay) } else { pay }.into()
+///     button("Pay").accent().on_press_if(owed, Message::Pay).into()
 /// }
 /// # let _ = pay(true);
 /// ```
@@ -90,6 +89,19 @@ impl<M> Button<M> {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
         self
+    }
+
+    /// A press she can make only while `offered`: while it is not, the button stands in its place
+    /// and is drawn as one that cannot be pressed. Otherwise as [`on_press`](Self::on_press).
+    pub fn on_press_if(self, offered: bool, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        if offered {
+            self.on_press(message)
+        } else {
+            self
+        }
     }
 
     /// The press does what cannot be undone, and `words` say so, in the program's own language:

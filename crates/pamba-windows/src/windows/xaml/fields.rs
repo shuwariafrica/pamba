@@ -22,7 +22,8 @@ use std::time::Duration;
 use windows_core::{EventRevoker, IInspectable, IUnknown, Interface};
 
 use super::bindings::{
-    AutoSuggestBox, ComboBox, DependencyObject, PasswordBox, TextBox, VisualTreeHelper,
+    AutoSuggestBox, ComboBox, DependencyObject, FocusManager, NumberBox, PasswordBox, TextBox,
+    VisualTreeHelper,
 };
 use super::put;
 use crate::windows::hold::{Held, Hold};
@@ -290,11 +291,34 @@ fn told(at: At, covers: u64) {
     }
 }
 
+/// A field of a number that holds the keyboard takes what she has typed in it as its number, as it
+/// does when she leaves it: until then Windows holds it as text and tells nobody. Says whether
+/// what she typed differs from the number the field held.
+fn number_taken() -> bool {
+    let focused = super::root()
+        .and_then(|root| FocusManager::GetFocusedElementWithRoot(&root).ok())
+        .and_then(|focused| focused.cast::<TextBox>().ok());
+    let Some(typed) = focused else {
+        return false;
+    };
+    let mut above = typed.cast::<DependencyObject>().ok();
+    while let Some(at) = above {
+        if let Ok(number) = at.cast::<NumberBox>() {
+            return typed.Text().is_ok_and(|typed| {
+                number.Text().is_ok_and(|held| held != typed) && number.SetText(&typed).is_ok()
+            });
+        }
+        above = VisualTreeHelper::GetParent(&at).ok();
+    }
+    false
+}
+
 /// Each field with a change its tellings have not covered tells the program its text now, and the
 /// program takes it before this returns: what follows, a press, comes after the text she entered
 /// before it and ahead of all she types after it. Inside the window's own drawing or a callback
 /// the engine queued, nothing can be taken yet, and a press waits as [`pressed`] says.
 pub(crate) fn tell_now() {
+    let number = number_taken();
     let untold: Vec<(At, u64, IInspectable)> = FIELDS.with_borrow(|fields| {
         let untold = fields.heard.iter().filter_map(|field| {
             let covers = fields.hold.untold(&field.at)?;
@@ -304,7 +328,7 @@ pub(crate) fn tell_now() {
     });
     let mut reported = untold;
     reported.retain(|(_, _, element)| windows_reactor::report_text(element));
-    if !reported.is_empty() && windows_reactor::take_now() {
+    if (number || !reported.is_empty()) && windows_reactor::take_now() {
         for (at, covers, _) in reported {
             told(at, covers);
         }

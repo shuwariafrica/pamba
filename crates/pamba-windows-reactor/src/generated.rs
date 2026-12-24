@@ -3016,12 +3016,13 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
+        // Pamba's change: a canvas knows its children by their keys, as a grid does.
         ObjectType::Canvas => &[RelationContract {
             id: RelationId::Children,
             child: ObjectCategory::Visual,
             allowed_objects: &[],
             cardinality: Cardinality::Many,
-            identity: Identity::Positional,
+            identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
         ObjectType::ScrollViewer => &[RelationContract {

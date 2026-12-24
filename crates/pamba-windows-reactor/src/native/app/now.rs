@@ -175,6 +175,21 @@ pub fn take_now() -> bool {
     taken
 }
 
+thread_local! {
+    static BEFORE_ANSWERS: Cell<fn()> = const { Cell::new(|| {}) };
+}
+
+/// Has `tell` called on this thread as she answers a dialog, before the answer is told: what she
+/// typed in the dialog comes to the program before the answer she gave with it.
+pub fn before_answers(tell: fn()) {
+    BEFORE_ANSWERS.set(tell);
+}
+
+/// She is answering a dialog: what is told before its answer is told.
+pub(crate) fn answering() {
+    (BEFORE_ANSWERS.get())();
+}
+
 /// Has the field `element`, a text box, a password box or a box that suggests, report the text it
 /// holds now, as it reports a change of it: Windows raises the change itself only later. Gives
 /// whether the field is one of a window's.

@@ -1,0 +1,14 @@
+# She types while news comes and goes above the field and a list there grows: the keyboard and what she has typed stay
+# where they are. What stands typed in a field of a number is that number to a key struck without leaving the field.
+program turns typing 120 100000
+on Number
+keys ^a
+type 150 4321
+keyboard Number
+sees 4321
+keys ^s
+sees Kept 4321
+on Words
+type 90 abcdefghijklmnopqrstuvwxyz
+keyboard Words
+sees abcdefghijklmnopqrstuvwxyz

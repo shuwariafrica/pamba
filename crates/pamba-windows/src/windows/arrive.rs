@@ -138,6 +138,7 @@ thread_local! {
 /// The window stands on this thread.
 pub(crate) fn stands() {
     ARRIVALS.with_borrow_mut(|arrivals| *arrivals = Some(Arrivals::new()));
+    windows_reactor::before_answers(xaml::fields::tell_now);
     xaml::stands(reached);
 }
 
