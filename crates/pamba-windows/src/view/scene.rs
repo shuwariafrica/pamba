@@ -48,6 +48,15 @@ impl Camera {
         looks_at: (0.0, 0.0, 0.0),
     };
 
+    /// The scene's middle from straight above, not turned, from 12 units off: where a
+    /// [plan](Scene::oblique) is first seen from.
+    pub const ABOVE: Self = Self {
+        turn: Angle::ZERO,
+        tilt: Angle::degrees(90.0),
+        distance: 12.0,
+        looks_at: (0.0, 0.0, 0.0),
+    };
+
     /// This camera, turned so far about the scene's upright axis.
     #[must_use]
     pub const fn turned(mut self, turn: Angle) -> Self {
@@ -107,7 +116,8 @@ pub enum Stance {
 /// What a [`Scene`] holds.
 pub(crate) struct SceneSpec<M> {
     pub(crate) children: Vec<View<M>>,
-    pub(crate) camera: Camera,
+    /// From where it is seen, where the scene says: one that says nothing is a plan.
+    pub(crate) camera: Option<Camera>,
     /// How many effective pixels a unit is, where the scene says; where it says none, as many
     /// as have everything in sight in the room the scene is given.
     pub(crate) unit: Option<f64>,
@@ -128,6 +138,8 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) frames: Option<Frames>,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     pub(crate) rise: Option<f64>,
+    /// How far a shadow falls for each unit its thing is high, where the scene says.
+    pub(crate) shade: Option<f64>,
 }
 
 /// What a scene's camera holds in sight: two corners of the scene, and the room left clear
@@ -226,8 +238,14 @@ element! {
 
 /// Things placed in depth. Each child says where its centre stands with
 /// [`place`](super::Element::place): so far to her right, so far up, and so far towards her, in
-/// the scene's own units, from the scene's centre. The scene is seen from its
-/// [`camera`](Scene::camera).
+/// the scene's own units, from the scene's centre.
+///
+/// **A scene is a plan unless it says its camera.** With nothing said it is seen from straight
+/// above with its height drawn up the glass, as [`oblique`](Scene::oblique) says: each thing
+/// where it is and as large as it is wherever it stands, which is how a place is drawn that
+/// is pressed all day. A scene that says a [`camera`](Scene::camera) is seen through it,
+/// turned and tipped, the far side smaller: a place she walks about in and looks at from
+/// every side.
 ///
 /// **Solids and flat things stand together.** A [`block`], a [`cylinder`], a [`ball`], a
 /// [`cone`], a [`ring`] and a [`prism`] are bodies: lit, shaded by the way each face looks,
@@ -276,14 +294,15 @@ element! {
 /// # let _ = store(&[], None);
 /// ```
 ///
-/// **Her hand.** She turns the scene by dragging its ground with a mouse, a pen or a finger,
-/// and it goes on turning a little after she lets go. She draws near by the wheel or by Ctrl
-/// with plus and minus, towards what her pointer stands on, and moves across it with the right
-/// button or with Shift.
+/// **Her hand, through a camera.** She turns the scene by dragging its ground with a mouse, a
+/// pen or a finger, and it goes on turning a little after she lets go. She draws near by the
+/// wheel or by Ctrl with plus and minus, towards what her pointer stands on, and moves across
+/// it with the right button or with Shift. **On a plan** a drag moves the ground instead, no
+/// further than what stands on it reaches, and the right button or Shift turns it.
 ///
 /// **By keys alone** a scene is two stops of the Tab key, however many things stand in it. The
-/// first is its ground: the arrows turn it, and its [name](super::Element::name) is said as
-/// the keyboard comes to it. The second is its things: the keyboard comes to the first of
+/// first is its ground: the arrows turn it, or move across it where it is a plan, and its
+/// [name](super::Element::name) is said as the keyboard comes to it. The second is its things: the keyboard comes to the first of
 /// them, and an arrow takes it to the nearest thing that way on the glass, as she sees them,
 /// whichever way the scene is turned; the eye goes with it where that thing stands out of
 /// sight. Enter and the space bar press what it stands on, and Tab leaves the scene. From
@@ -316,7 +335,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
         attrs: Attrs::default(),
         spec: SceneSpec {
             children: collected(children),
-            camera: Camera::FIRST,
+            camera: None,
             unit: None,
             turned: None,
             still: false,
@@ -328,18 +347,20 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             viewed: None,
             frames: None,
             rise: None,
+            shade: None,
         },
     }
 }
 
 impl<M> Scene<M> {
-    /// From where the scene is seen. It is first seen from here; where a later drawing gives
+    /// From where the scene is seen, which makes it a place seen through a camera and no
+    /// plan, unless it also says [`oblique`](Self::oblique). It is first seen from here; where a later drawing gives
     /// another camera than the drawing before it, the scene is brought there, by Windows'
     /// compositor, in some two fifths of a second, or as the scene's
     /// [`motion`](super::Element::motion) says. A camera given while it is on its way turns
     /// it aside from where it is.
     pub fn camera(mut self, camera: Camera) -> Self {
-        self.spec.camera = camera;
+        self.spec.camera = Some(camera);
         self
     }
 
@@ -432,7 +453,9 @@ impl<M> Scene<M> {
     }
 
     /// The scene is seen as a plan with height: from straight above, as a floor is drawn on
-    /// paper, with each unit of a thing's height drawn `rise` units straight up the glass.
+    /// paper, with each unit of a thing's height drawn `rise` units straight up the glass. A
+    /// scene that says neither this nor a [`camera`](Self::camera) is a plan at a rise of
+    /// 0.62.
     ///
     /// What lies on the ground is then where it is and as large as it is wherever it stands:
     /// a table at the far wall is as large as one at the near wall, a room is a rectangle,
@@ -477,6 +500,21 @@ impl<M> Scene<M> {
     /// ```
     pub fn oblique(mut self, rise: f64) -> Self {
         self.spec.rise = Some(crate::logic::scene::risen(rise));
+        self
+    }
+
+    /// How long the scene's shadows are: a thing's shadow lies `reach` units along the ground
+    /// for each unit the thing is high, to her right. A scene seen through a camera casts at
+    /// 0.55 where it says nothing, as a lamp at her shoulder does. A plan casts at 0.2: its
+    /// rise already shows how high a thing stands, and a shadow there only says that the
+    /// thing stands on the ground, without reaching what stands beside it. At nought nothing
+    /// casts. A thing made taller in a later drawing is seen to cast further.
+    pub fn shade(mut self, reach: f64) -> Self {
+        self.spec.shade = Some(if reach.is_finite() {
+            reach.clamp(0.0, 4.0)
+        } else {
+            0.0
+        });
         self
     }
 

@@ -393,8 +393,17 @@ const TAG: Surface = Surface::new()
     .padding_xy(7.0, 2.0)
     .depth(4.0);
 
-/// What a table waits for, over it, with how long it has waited.
-fn tag(table: &Table, waits: Waits) -> View<Message> {
+/// How wide a tag stands on the glass.
+const TAG_WIDE: f64 = 128.0;
+
+/// What a table waits for, with how long it has waited: a flag at the table's far corner,
+/// flown towards the middle of the floor, so that it lies on no seat and never past a wall.
+fn tag(floor: &Floor, table: &Table, waits: Waits) -> View<Message> {
+    let from = if floor.open.is_some() { NEAR } else { WHOLE };
+    // How far half the tag reaches on the ground, at the size the floor stands on the glass.
+    let half = TAG_WIDE / 2.0 / floor.seen.map_or(48.0, |seen| seen.on_glass(1.0, from));
+    let inward = table.at.0 > 0.0;
+    let aside = if inward { -(0.34 + half) } else { 0.34 + half };
     surface(
         TAG,
         row((
@@ -406,9 +415,15 @@ fn tag(table: &Table, waits: Waits) -> View<Message> {
             .caption()
             .paint(ON_CALLS),
         ))
-        .spacing(5.0),
+        .spacing(5.0)
+        .centered(),
     )
-    .place(table.at.0, TOP + 0.95, table.at.1 - 0.5)
+    .width(TAG_WIDE)
+    .place(
+        table.at.0 + aside,
+        0.0,
+        table.at.1 - top(table).1 / 2.0 - 0.36,
+    )
     .key(1000 + table.number)
     .into()
 }
@@ -562,7 +577,7 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
         each(standing().filter_map(|table| table.waits.map(|waits| pool(table, waits, now)))),
         each(standing().map(body)),
         each(standing().map(|table| plate(floor, table))),
-        each(standing().filter_map(|table| table.waits.map(|waits| tag(table, waits)))),
+        each(standing().filter_map(|table| table.waits.map(|waits| tag(floor, table, waits)))),
         opened.map(whole),
     ))
     .ground(GROUND)
