@@ -19,6 +19,7 @@ mod places;
 pub mod plan;
 mod received;
 pub mod scene;
+pub mod solid;
 pub mod table;
 mod voice;
 

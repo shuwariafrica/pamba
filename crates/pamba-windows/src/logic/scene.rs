@@ -5,7 +5,8 @@
 //! her, at no turn. The screen's has its second axis down. A matrix here is written as Windows
 //! holds one: sixteen numbers row by row, applied to a point written as a row.
 
-use crate::view::{Camera, Stance};
+use crate::logic::solid::Ray;
+use crate::view::{Angle, Camera, Stance};
 
 /// A matrix of four rows and four columns, row by row.
 pub type Matrix = [[f64; 4]; 4];
@@ -70,14 +71,27 @@ fn finite(value: f64, otherwise: f64) -> f64 {
     if value.is_finite() { value } else { otherwise }
 }
 
-/// A scene as it is seen: its camera, and how many effective pixels a unit is at its centre.
+/// From how many units off one unit of a scene is as many effective pixels as the scene says.
+pub const FOCAL: f64 = 12.0;
+
+/// The nearest and the furthest her eye may stand, in the scene's units.
+const NEAREST: f64 = 1.0;
+const FURTHEST: f64 = 240.0;
+
+/// A scene as it is seen: its camera, and how many effective pixels a unit is where the camera
+/// looks from [`FOCAL`] units off.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
     turn: f64,
     tilt: f64,
-    /// How far her eye stands from the scene's centre, in effective pixels.
+    /// How many times its size everything is drawn, for how near her eye stands.
+    zoom: f64,
+    /// How far her eye stands from the screen, in effective pixels: what is further narrows by
+    /// it.
     eye: f64,
     unit: f64,
+    /// What the camera looks at, in effective pixels, its second axis down.
+    at: (f64, f64, f64),
 }
 
 impl Seen {
@@ -90,22 +104,52 @@ impl Seen {
         } else {
             48.0
         };
-        let distance = if camera.distance.is_finite() && camera.distance > 0.0 {
-            camera.distance
-        } else {
-            Camera::FIRST.distance
-        };
+        let camera = held(camera);
         Self {
-            turn: finite(camera.turn.as_radians(), 0.0),
-            tilt: finite(camera.tilt.as_radians(), 0.0),
-            eye: distance * unit,
+            turn: camera.turn.as_radians(),
+            tilt: camera.tilt.as_radians(),
+            zoom: FOCAL / camera.distance,
+            eye: FOCAL * unit,
             unit,
+            at: (
+                camera.looks_at.0 * unit,
+                -camera.looks_at.1 * unit,
+                camera.looks_at.2 * unit,
+            ),
         }
     }
 
-    /// The scene turned as the camera sees it: about its upright axis, then tipped towards her.
+    /// How far her eye stands from the screen, in effective pixels.
+    #[must_use]
+    pub const fn eye(&self) -> f64 {
+        self.eye
+    }
+
+    /// How many effective pixels a unit is from [`FOCAL`] units off.
+    #[must_use]
+    pub const fn unit(&self) -> f64 {
+        self.unit
+    }
+
+    /// How far the scene is turned and tipped, in radians, how many times its size it is
+    /// drawn, and what the camera looks at in effective pixels with its second axis down: what
+    /// a platform's layer gives its compositor to draw by.
+    #[must_use]
+    pub const fn drawn_by(&self) -> (f64, f64, f64, (f64, f64, f64)) {
+        (self.turn, self.tilt, self.zoom, self.at)
+    }
+
+    /// The scene turned as the camera sees it: about its upright axis, tipped towards her, and
+    /// drawn as large as her eye is near.
     fn turned(&self) -> Matrix {
-        and(&about_upright(-self.turn), &about_across(-self.tilt))
+        let mut sized = IDENTITY;
+        sized[0][0] = self.zoom;
+        sized[1][1] = self.zoom;
+        sized[2][2] = self.zoom;
+        and(
+            &and(&about_upright(-self.turn), &about_across(-self.tilt)),
+            &sized,
+        )
     }
 
     /// Where the centre of a thing at `spot` stands as the camera sees it, in effective pixels
@@ -121,8 +165,20 @@ impl Seen {
         )
     }
 
-    /// `spot` in the screen's measure: effective pixels, its second axis down.
+    /// `spot` in the screen's measure from what the camera looks at: effective pixels, its
+    /// second axis down.
     fn at(&self, spot: (f64, f64, f64)) -> (f64, f64, f64) {
+        (
+            finite(spot.0, 0.0) * self.unit - self.at.0,
+            -finite(spot.1, 0.0) * self.unit - self.at.1,
+            finite(spot.2, 0.0) * self.unit - self.at.2,
+        )
+    }
+
+    /// `spot` in effective pixels with its second axis down, from the scene's own centre: what
+    /// a platform's layer gives its compositor beside what [`drawn_by`](Self::drawn_by) gives.
+    #[must_use]
+    pub fn pixels(&self, spot: (f64, f64, f64)) -> (f64, f64, f64) {
         (
             finite(spot.0, 0.0) * self.unit,
             -finite(spot.1, 0.0) * self.unit,
@@ -137,7 +193,7 @@ impl Seen {
     }
 
     /// How near the farthest corner of a flat thing stands, `size` effective pixels wide and
-    /// high, of `stance` at `spot`: what things are painted in the order of, the farthest
+    /// high, of `stance` at `spot`: what flat things are painted in the order of, the farthest
     /// first, so that a floor is painted beneath whatever stands anywhere on it and not only
     /// beneath what stands nearer than its middle.
     #[must_use]
@@ -161,7 +217,17 @@ impl Seen {
     #[must_use]
     pub fn scale(&self, spot: (f64, f64, f64)) -> Option<f64> {
         let behind = self.eye - self.nearness(spot);
-        (behind > self.eye * 0.05).then(|| self.eye / behind)
+        (behind > self.eye * 0.05).then(|| self.zoom * self.eye / behind)
+    }
+
+    /// Where a point at `spot` is drawn: so many effective pixels to the right of the scene's
+    /// centre and so many down; none where it stands at her eye or behind it.
+    #[must_use]
+    pub fn drawn(&self, spot: (f64, f64, f64)) -> Option<(f64, f64)> {
+        let centre = self.centre(spot);
+        let behind = self.eye - centre.2;
+        (behind > self.eye * 0.05)
+            .then(|| (centre.0 * self.eye / behind, centre.1 * self.eye / behind))
     }
 
     /// How a thing of `stance` is turned where it stands, before the camera turns the scene.
@@ -177,39 +243,6 @@ impl Seen {
         }
     }
 
-    /// Whether the face of a flat thing of `stance` at `spot` is turned towards her eye, so that
-    /// its front is what she sees and not its back.
-    #[must_use]
-    pub fn faces_her(&self, spot: (f64, f64, f64), stance: Stance) -> bool {
-        let turned = and(&self.stood(stance), &self.turned());
-        // The way its face looks, as the camera sees it.
-        let looks = (
-            cell(&turned, 2, 0),
-            cell(&turned, 2, 1),
-            cell(&turned, 2, 2),
-        );
-        let centre = self.centre(spot);
-        let to_eye = (-centre.0, -centre.1, self.eye - centre.2);
-        looks.0 * to_eye.0 + looks.1 * to_eye.1 + looks.2 * to_eye.2 > 0.0
-    }
-
-    /// How much of the scene's light the face of a flat thing of `stance` takes, from 0 to 1:
-    /// the light stands over her left shoulder at no turn and turns with the scene, as the sun
-    /// stays where it is while she walks round a thing. A face turned from the light still takes
-    /// what the sky gives.
-    #[must_use]
-    pub fn light(&self, stance: Stance) -> f64 {
-        /// Where the light comes from, in the screen's measure: from her left, from above and
-        /// from her side of the scene. Its length is one.
-        const FROM: (f64, f64, f64) = (-0.347, -0.794, 0.496);
-        /// What the sky gives a face the light does not reach.
-        const SKY: f64 = 0.45;
-        let stood = self.stood(stance);
-        let looks = (cell(&stood, 2, 0), cell(&stood, 2, 1), cell(&stood, 2, 2));
-        let taken = (looks.0 * FROM.0 + looks.1 * FROM.1 + looks.2 * FROM.2).clamp(0.0, 1.0);
-        SKY + (1.0 - SKY) * taken
-    }
-
     /// The matrix by which a thing is drawn whose own centre is the point it is turned and
     /// placed about: its stance, its place, the camera's turn, and the narrowing of what is
     /// further.
@@ -222,90 +255,44 @@ impl Seen {
         narrowing[2][3] = -1.0 / self.eye;
         and(&placed, &narrowing)
     }
-}
 
-/// One flat face of a solid: where its centre stands, how it stands there, and how large it is,
-/// in the scene's units.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Face {
-    /// Where its centre stands.
-    pub spot: (f64, f64, f64),
-    /// How it stands there.
-    pub stance: Stance,
-    /// How wide and how high it is, as it stands.
-    pub size: (f64, f64),
-    /// Whether it is round: the top of a cylinder.
-    pub round: bool,
-}
-
-fn length(value: f64) -> f64 {
-    if value.is_finite() {
-        value.max(0.0)
-    } else {
-        0.0
-    }
-}
-
-/// The faces of a block whose centre stands at `at`, `size` wide, high and deep: its top, then
-/// its four sides from the one towards her at no turn round by her right. Its foot is never
-/// seen, since she never looks from beneath the ground.
-#[must_use]
-pub fn block(at: (f64, f64, f64), size: (f64, f64, f64)) -> [Face; 5] {
-    use crate::view::Angle;
-    let (wide, high, deep) = (length(size.0), length(size.1), length(size.2));
-    let wall = |quarter: u8, spot, size| Face {
-        spot,
-        stance: Stance::Upright(Angle::degrees(f64::from(quarter) * 90.0)),
-        size,
-        round: false,
-    };
-    [
-        Face {
-            spot: (at.0, at.1 + high / 2.0, at.2),
-            stance: Stance::Flat,
-            size: (wide, deep),
-            round: false,
-        },
-        wall(0, (at.0, at.1, at.2 + deep / 2.0), (wide, high)),
-        wall(1, (at.0 + wide / 2.0, at.1, at.2), (deep, high)),
-        wall(2, (at.0, at.1, at.2 - deep / 2.0), (wide, high)),
-        wall(3, (at.0 - wide / 2.0, at.1, at.2), (deep, high)),
-    ]
-}
-
-/// How many flat sides stand for a cylinder's round wall.
-pub const SIDES: u8 = 16;
-
-/// The faces of an upright cylinder whose centre stands at `at`, of `radius` and `height`: its
-/// round top, then the flat sides that stand for its wall, from the one towards her at no turn
-/// round by her right.
-#[must_use]
-pub fn cylinder(at: (f64, f64, f64), radius: f64, height: f64) -> Vec<Face> {
-    use crate::view::Angle;
-    let (radius, high) = (length(radius), length(height));
-    let step = std::f64::consts::TAU / f64::from(SIDES);
-    // Each side reaches from one corner of the wall's many-sided foot to the next, and stands
-    // as far from the middle as the middle of that edge does.
-    let (wide, out) = (
-        2.0 * radius * (step / 2.0).sin(),
-        radius * (step / 2.0).cos(),
-    );
-    let mut faces = vec![Face {
-        spot: (at.0, at.1 + high / 2.0, at.2),
-        stance: Stance::Flat,
-        size: (2.0 * radius, 2.0 * radius),
-        round: true,
-    }];
-    faces.extend((0..SIDES).map(|side| {
-        let turn = f64::from(side) * step;
-        Face {
-            spot: (at.0 + out * turn.sin(), at.1, at.2 + out * turn.cos()),
-            stance: Stance::Upright(Angle::radians(turn)),
-            size: (wide, high),
-            round: false,
+    /// The line of sight through the point of the screen `at` effective pixels to the right of
+    /// the scene's centre and down from it, in the scene's own units and measure: its second
+    /// axis up. What it meets first is what stands under a pointer there.
+    #[must_use]
+    pub fn ray(&self, at: (f64, f64)) -> Ray {
+        // As the camera sees it, with the second axis up: her eye, and the point of the screen.
+        let eye = [0.0, 0.0, self.eye];
+        let through = [finite(at.0, 0.0), -finite(at.1, 0.0), 0.0];
+        // Back through the camera's sizing, its tip and its turn.
+        let back = |of: [f64; 3]| {
+            let of = [of[0] / self.zoom, of[1] / self.zoom, of[2] / self.zoom];
+            let (sin, cos) = self.tilt.sin_cos();
+            let tipped = [of[0], of[1] * cos + of[2] * sin, -of[1] * sin + of[2] * cos];
+            let (sin, cos) = self.turn.sin_cos();
+            [
+                tipped[0] * cos + tipped[2] * sin,
+                tipped[1],
+                -tipped[0] * sin + tipped[2] * cos,
+            ]
+        };
+        let (from, through) = (back(eye), back(through));
+        // What the camera looks at, with the second axis up.
+        let looks_at = [self.at.0, -self.at.1, self.at.2];
+        let unit = self.unit;
+        Ray {
+            from: [
+                (from[0] + looks_at[0]) / unit,
+                (from[1] + looks_at[1]) / unit,
+                (from[2] + looks_at[2]) / unit,
+            ],
+            towards: [
+                (through[0] - from[0]) / unit,
+                (through[1] - from[1]) / unit,
+                (through[2] - from[2]) / unit,
+            ],
         }
-    }));
-    faces
+    }
 }
 
 /// `matrix`, which draws a thing about its own centre, as the matrix of a square of side
@@ -328,253 +315,395 @@ pub fn drawn_at(matrix: &Matrix, at: (f64, f64)) -> (f64, f64) {
     (cell(&row, 3, 0) / depth, cell(&row, 3, 1) / depth)
 }
 
+/// `camera` as a scene can be seen: tipped between looking along the ground and straight down
+/// on it, her eye no nearer than a unit and no further than 240, and every number a number.
+#[must_use]
+pub fn held(camera: Camera) -> Camera {
+    let first = Camera::FIRST;
+    let distance = if camera.distance.is_finite() && camera.distance > 0.0 {
+        camera.distance.clamp(NEAREST, FURTHEST)
+    } else {
+        first.distance
+    };
+    Camera {
+        turn: Angle::degrees(finite(camera.turn.as_degrees(), first.turn.as_degrees())),
+        tilt: Angle::degrees(
+            finite(camera.tilt.as_degrees(), first.tilt.as_degrees()).clamp(0.0, 90.0),
+        ),
+        distance,
+        looks_at: (
+            finite(camera.looks_at.0, 0.0),
+            finite(camera.looks_at.1, 0.0),
+            finite(camera.looks_at.2, 0.0),
+        ),
+    }
+}
+
+/// How far a drag of one effective pixel turns a scene, in degrees.
+pub const PER_PIXEL: f64 = 0.4;
+
 /// The camera `from`, turned by a drag of `by` effective pixels to the right and down: across
 /// turns the scene about its upright axis, and down tips it towards her, between looking along
 /// the ground and straight down on it.
 #[must_use]
 pub fn dragged(from: Camera, by: (f64, f64)) -> Camera {
-    use crate::view::Angle;
-    /// How far a drag of one effective pixel turns the scene, in degrees.
-    const PER_PIXEL: f64 = 0.4;
-    let tilt = (from.tilt.as_degrees() + finite(by.1, 0.0) * PER_PIXEL).clamp(0.0, 90.0);
-    Camera {
+    held(Camera {
         turn: Angle::degrees(from.turn.as_degrees() - finite(by.0, 0.0) * PER_PIXEL),
-        tilt: Angle::degrees(tilt),
-        distance: from.distance,
+        tilt: Angle::degrees(from.tilt.as_degrees() + finite(by.1, 0.0) * PER_PIXEL),
+        ..from
+    })
+}
+
+/// The camera `from`, moved across the ground by a drag of `by` effective pixels to the right
+/// and down, `unit` effective pixels to the unit: the ground follows her hand.
+#[must_use]
+pub fn moved_across(from: Camera, by: (f64, f64), unit: f64) -> Camera {
+    let from = held(from);
+    let unit = if unit.is_finite() && unit > 0.0 {
+        unit
+    } else {
+        48.0
+    };
+    // One pixel of the screen is this much of the scene where the camera looks.
+    let per_pixel = from.distance / (FOCAL * unit);
+    let (sin, cos) = from.turn.as_radians().sin_cos();
+    // Down the screen is away along the ground, the further the flatter she looks along it.
+    let away = finite(by.1, 0.0) / from.tilt.as_radians().sin().max(0.2);
+    let (right, towards) = (-finite(by.0, 0.0) * per_pixel, -away * per_pixel);
+    held(Camera {
+        looks_at: (
+            from.looks_at.0 + right * cos + towards * sin,
+            from.looks_at.1,
+            from.looks_at.2 - right * sin + towards * cos,
+        ),
+        ..from
+    })
+}
+
+/// The camera `from`, drawn `steps` nearer, where each step is a tenth: a notch of a wheel,
+/// one press of Ctrl with plus. `towards` is the place on the ground her pointer stands on,
+/// which stays under it; with none she draws near to what the camera looks at.
+#[must_use]
+pub fn drawn_near(from: Camera, steps: f64, towards: Option<(f64, f64)>) -> Camera {
+    let from = held(from);
+    let distance = (from.distance / 1.1_f64.powf(finite(steps, 0.0))).clamp(NEAREST, FURTHEST);
+    // What she points at keeps its place: what the camera looks at moves towards it by as much
+    // as everything grows.
+    let share = 1.0 - distance / from.distance;
+    let looks_at = towards.map_or(from.looks_at, |(right, near)| {
+        (
+            from.looks_at.0 + (finite(right, from.looks_at.0) - from.looks_at.0) * share,
+            from.looks_at.1,
+            from.looks_at.2 + (finite(near, from.looks_at.2) - from.looks_at.2) * share,
+        )
+    });
+    held(Camera {
+        distance,
+        looks_at,
+        ..from
+    })
+}
+
+/// How a camera comes from one sight to another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// Let go while it turned: fast at first, then slower, as a thing that coasts to rest.
+    Coast,
+    /// Brought there: it starts gently, and comes gently to rest.
+    Brought,
+}
+
+/// A camera on its way from one sight to another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glide {
+    /// Where it sets out from.
+    pub from: Camera,
+    /// Where it comes to rest.
+    pub to: Camera,
+    /// How it gets there.
+    pub pace: Pace,
+    /// How long it takes, in seconds.
+    pub lasts: f64,
+}
+
+/// How many straight steps a glide is made of. A platform's layer gives its compositor the
+/// glide as this many steps, and reckons where the camera stands by the same steps, so that
+/// the two agree at every moment.
+pub const STEPS: u8 = 16;
+
+impl Glide {
+    /// A camera let go while it turned `speed` degrees a second about the upright axis and
+    /// tipped so many: it coasts on and comes to rest.
+    #[must_use]
+    pub fn coasting(from: Camera, speed: (f64, f64)) -> Self {
+        /// How long a coasting scene takes to lose most of its speed, in seconds.
+        const SLOWS: f64 = 0.32;
+        /// The fastest a scene coasts, in degrees a second: a flick does not spin it.
+        const FASTEST: f64 = 540.0;
+        let speed = (
+            finite(speed.0, 0.0).clamp(-FASTEST, FASTEST),
+            finite(speed.1, 0.0).clamp(-FASTEST, FASTEST),
+        );
+        let from = held(from);
+        Self {
+            from,
+            to: held(Camera {
+                turn: Angle::degrees(from.turn.as_degrees() + speed.0 * SLOWS),
+                tilt: Angle::degrees(from.tilt.as_degrees() + speed.1 * SLOWS),
+                ..from
+            }),
+            pace: Pace::Coast,
+            lasts: SLOWS * 4.0,
+        }
+    }
+
+    /// A camera brought from `from` to `to`, turning the shorter way round.
+    #[must_use]
+    pub fn brought(from: Camera, to: Camera) -> Self {
+        let (from, to) = (held(from), held(to));
+        // The shorter way round: never more than half a turn.
+        let round = (to.turn.as_degrees() - from.turn.as_degrees()).rem_euclid(360.0);
+        let by = if round > 180.0 { round - 360.0 } else { round };
+        Self {
+            from,
+            to: Camera {
+                turn: Angle::degrees(from.turn.as_degrees() + by),
+                ..to
+            },
+            pace: Pace::Brought,
+            lasts: 0.42,
+        }
+    }
+
+    /// Whether the glide goes anywhere.
+    #[must_use]
+    pub fn moves(&self) -> bool {
+        self.from != self.to
+    }
+
+    /// How much of the way the camera has come at `step` of [`STEPS`].
+    #[must_use]
+    pub fn share(&self, step: u8) -> f64 {
+        let through = f64::from(step.min(STEPS)) / f64::from(STEPS);
+        match self.pace {
+            // What is left of its speed falls away evenly: most of the way is made early.
+            Pace::Coast => (1.0 - (-4.0 * through).exp()) / (1.0 - (-4.0_f64).exp()),
+            Pace::Brought => through * through * (3.0 - 2.0 * through),
+        }
+    }
+
+    /// Where the camera stands `elapsed` seconds after it set out: between the two steps of
+    /// [`STEPS`] about that moment, by a straight line.
+    #[must_use]
+    pub fn at(&self, elapsed: f64) -> Camera {
+        if self.lasts.is_nan() || self.lasts <= 0.0 || !elapsed.is_finite() || elapsed >= self.lasts
+        {
+            return self.to;
+        }
+        let through = (elapsed.max(0.0) / self.lasts) * f64::from(STEPS);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "held between nought and the count of steps"
+        )]
+        let step = through.floor() as u8;
+        let within = through - through.floor();
+        let (before, after) = (self.share(step), self.share(step.saturating_add(1)));
+        self.between(before + (after - before) * within)
+    }
+
+    /// The camera `share` of the way from where the glide sets out to where it rests.
+    #[must_use]
+    pub fn between(&self, share: f64) -> Camera {
+        let mix = |from: f64, to: f64| from + (to - from) * share;
+        Camera {
+            turn: Angle::degrees(mix(self.from.turn.as_degrees(), self.to.turn.as_degrees())),
+            tilt: Angle::degrees(mix(self.from.tilt.as_degrees(), self.to.tilt.as_degrees())),
+            // Nearness is felt by how many times larger things grow, so it runs evenly in
+            // that.
+            distance: self.from.distance * (self.to.distance / self.from.distance).powf(share),
+            looks_at: (
+                mix(self.from.looks_at.0, self.to.looks_at.0),
+                mix(self.from.looks_at.1, self.to.looks_at.1),
+                mix(self.from.looks_at.2, self.to.looks_at.2),
+            ),
+        }
     }
 }
 
 #[cfg(test)]
-mod solids {
-    use super::{Seen, block, cylinder};
-    use crate::view::{Angle, Camera, Stance};
+mod sight {
+    use super::{FOCAL, Glide, STEPS, Seen, dragged, drawn_near, held, moved_across};
+    use crate::view::{Angle, Camera};
 
     fn seen(turn: f64, tilt: f64) -> Seen {
         Seen::new(
-            Camera {
-                turn: Angle::degrees(turn),
-                tilt: Angle::degrees(tilt),
-                distance: 12.0,
-            },
+            Camera::FIRST
+                .turned(Angle::degrees(turn))
+                .tilted(Angle::degrees(tilt)),
             48.0,
         )
     }
 
-    /// Which faces of a block at the scene's centre she sees: its top, then its sides from the
-    /// one towards her at no turn round by her right.
-    fn shown(seen: &Seen) -> [bool; 5] {
-        block((0.0, 0.0, 0.0), (2.0, 1.0, 2.0)).map(|face| seen.faces_her(face.spot, face.stance))
-    }
-
-    #[test]
-    fn looked_at_along_the_ground_a_block_shows_the_side_towards_her_alone() {
-        assert_eq!(shown(&seen(0.0, 0.0)), [false, true, false, false, false]);
-    }
-
-    #[test]
-    fn looked_down_on_and_turned_a_block_shows_its_top_and_two_sides() {
-        // Turned an eighth: what stood at her right has come towards her.
-        assert_eq!(shown(&seen(45.0, 30.0)), [true, true, true, false, false]);
-        assert_eq!(shown(&seen(-45.0, 30.0)), [true, true, false, false, true]);
-        // From straight above, the top alone.
-        assert_eq!(shown(&seen(0.0, 90.0)), [true, false, false, false, false]);
-    }
-
-    #[test]
-    fn the_top_takes_most_light_and_the_side_turned_from_it_only_the_skys() {
-        let seen = seen(30.0, 30.0);
-        let [top, front, right, back, left] =
-            block((0.0, 0.0, 0.0), (1.0, 1.0, 1.0)).map(|face| seen.light(face.stance));
-        assert!(
-            top > front && front > left && left > right,
-            "{top} {front} {left} {right}"
-        );
-        assert!((right - 0.45).abs() < 1e-9 && (back - 0.45).abs() < 1e-9);
-        // The light turns with the scene: a face is as bright from wherever she looks.
-        let turned = super::Seen::new(
-            Camera {
-                turn: Angle::degrees(200.0),
-                tilt: Angle::degrees(10.0),
-                distance: 12.0,
-            },
-            48.0,
-        );
-        assert!((turned.light(Stance::Flat) - top).abs() < 1e-9);
-    }
-
-    #[test]
-    fn a_cylinder_shows_its_top_and_the_half_of_its_wall_towards_her() {
-        let seen = seen(0.0, 30.0);
-        let faces = cylinder((0.0, 0.0, 0.0), 1.0, 2.0);
-        assert_eq!(faces.len(), 17);
-        let facing = faces
-            .iter()
-            .skip(1)
-            .filter(|face| seen.faces_her(face.spot, face.stance))
-            .count();
-        // About half the wall, a side more or less for her eye standing near.
-        assert!((7..=9).contains(&facing), "{facing}");
-        assert!(
-            faces
-                .first()
-                .is_some_and(|top| top.round && seen.faces_her(top.spot, top.stance))
-        );
-        // The sides meet edge to edge: each as wide as the wall's foot is between two corners.
-        let wide = faces.get(1).map_or(0.0, |side| side.size.0);
-        assert!((wide - 2.0 * (std::f64::consts::PI / 16.0).sin()).abs() < 1e-9);
-    }
-
-    #[test]
-    fn a_floor_is_painted_before_what_stands_behind_its_middle() {
-        let seen = seen(30.0, 30.0);
-        // A floor ten units square, and a low thing standing three units behind its middle.
-        let floor = seen.farthest((0.0, 0.0, 0.0), Stance::Flat, (480.0, 480.0));
-        let behind = block((0.0, 0.25, -3.0), (1.0, 0.5, 1.0));
-        for face in behind {
-            let size = (face.size.0 * 48.0, face.size.1 * 48.0);
-            assert!(seen.farthest(face.spot, face.stance, size) > floor);
-        }
-        // By their middles alone the floor would be painted over it.
-        assert!(seen.nearness((0.0, 0.25, -3.0)) < seen.nearness((0.0, 0.0, 0.0)));
-    }
-
-    #[test]
-    fn a_size_that_is_no_number_or_below_nought_is_no_size() {
-        let faces = block((0.0, 0.0, 0.0), (f64::NAN, -3.0, 2.0));
-        assert_eq!(
-            faces.map(|face| face.size),
-            [(0.0, 2.0), (0.0, 0.0), (2.0, 0.0), (0.0, 0.0), (2.0, 0.0)]
-        );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Seen, dragged};
-    use crate::view::{Angle, Camera, Stance};
-
-    fn near(one: f64, other: f64) -> bool {
+    fn close(one: f64, other: f64) -> bool {
         (one - other).abs() < 1e-6
     }
 
-    const AHEAD: Camera = Camera {
-        turn: Angle::ZERO,
-        tilt: Angle::ZERO,
-        distance: 10.0,
-    };
-
     #[test]
-    fn at_no_turn_a_thing_stands_right_up_and_near_as_its_place_says() {
-        let seen = Seen::new(AHEAD, 50.0);
-        let (right, down, towards) = seen.centre((2.0, 1.0, 3.0));
-        assert!(near(right, 100.0) && near(down, -50.0) && near(towards, 150.0));
-    }
-
-    #[test]
-    fn what_is_nearer_is_drawn_larger_and_what_is_at_the_centre_at_its_own_size() {
-        let seen = Seen::new(AHEAD, 50.0);
-        assert!(near(seen.scale((0.0, 0.0, 0.0)).unwrap_or(0.0), 1.0));
-        // Half way to her eye, twice its size; as far again behind the centre, two thirds.
-        assert!(near(seen.scale((0.0, 0.0, 5.0)).unwrap_or(0.0), 2.0));
-        assert!(near(seen.scale((0.0, 0.0, -5.0)).unwrap_or(0.0), 2.0 / 3.0));
-        assert_eq!(
-            seen.scale((0.0, 0.0, 10.0)),
-            None,
-            "nothing at her eye is seen"
-        );
-    }
-
-    #[test]
-    fn a_quarter_turn_brings_what_stood_at_her_right_nearest() {
-        let seen = Seen::new(
-            Camera {
-                turn: Angle::degrees(90.0),
-                ..AHEAD
-            },
-            50.0,
-        );
-        let (right, _, towards) = seen.centre((2.0, 0.0, 0.0));
-        assert!(near(right, 0.0), "it stands in the middle: {right}");
-        assert!(near(towards, 100.0), "and towards her: {towards}");
-    }
-
-    #[test]
-    fn tipped_a_quarter_turn_what_stood_further_stands_higher_on_the_screen() {
-        let seen = Seen::new(
-            Camera {
-                tilt: Angle::degrees(90.0),
-                ..AHEAD
-            },
-            50.0,
-        );
-        let (_, down, towards) = seen.centre((0.0, 0.0, -2.0));
-        assert!(near(down, -100.0), "up the screen: {down}");
-        assert!(near(towards, 0.0));
-    }
-
-    #[test]
-    fn a_thing_that_faces_her_is_drawn_unturned_however_the_scene_is_turned() {
-        let seen = Seen::new(
-            Camera {
-                turn: Angle::degrees(40.0),
-                tilt: Angle::degrees(25.0),
-                distance: 10.0,
-            },
-            50.0,
-        );
-        let matrix = seen.matrix((0.0, 0.0, 0.0), Stance::Facing);
-        for (row, column, wanted) in [(0, 0, 1.0), (1, 1, 1.0), (0, 1, 0.0), (1, 0, 0.0)] {
-            assert!(
-                near(super::cell(&matrix, row, column), wanted),
-                "{row},{column}: {matrix:?}"
+    fn the_line_of_sight_through_where_a_point_is_drawn_passes_through_that_point() {
+        for (turn, tilt) in [(0.0, 0.0), (30.0, 30.0), (200.0, 75.0), (-45.0, 90.0)] {
+            let seen = Seen::new(
+                Camera::FIRST
+                    .turned(Angle::degrees(turn))
+                    .tilted(Angle::degrees(tilt))
+                    .from(7.0)
+                    .looking_at(1.5, 0.0, -2.0),
+                40.0,
             );
+            for spot in [(0.0, 0.0, 0.0), (2.0, 1.0, -3.0), (-4.0, 0.5, 2.5)] {
+                let drawn = seen.drawn(spot).unwrap();
+                let ray = seen.ray(drawn);
+                // The point lies on the ray: what joins it to the ray's start runs the ray's way.
+                let to = [
+                    spot.0 - ray.from[0],
+                    spot.1 - ray.from[1],
+                    spot.2 - ray.from[2],
+                ];
+                let cross = [
+                    to[1] * ray.towards[2] - to[2] * ray.towards[1],
+                    to[2] * ray.towards[0] - to[0] * ray.towards[2],
+                    to[0] * ray.towards[1] - to[1] * ray.towards[0],
+                ];
+                assert!(
+                    cross.iter().all(|part| part.abs() < 1e-6),
+                    "{turn} {tilt} {spot:?}: {cross:?}"
+                );
+            }
         }
     }
 
     #[test]
-    fn a_thing_in_the_middle_of_its_square_is_drawn_about_where_its_place_is_seen() {
-        let camera = Camera {
-            turn: Angle::degrees(30.0),
-            tilt: Angle::degrees(20.0),
-            distance: 10.0,
-        };
-        let seen = Seen::new(camera, 50.0);
-        let spot = (2.0, 1.0, -3.0);
-        let (right, down, _) = seen.centre(spot);
-        let scale = seen.scale(spot).unwrap_or(0.0);
-        for stance in [
-            Stance::Facing,
-            Stance::Flat,
-            Stance::Upright(Angle::degrees(45.0)),
-        ] {
-            let matrix = super::about_middle(&seen.matrix(spot, stance), 2048.0);
-            let (across, beneath) = super::drawn_at(&matrix, (2048.0, 2048.0));
-            assert!(near(across, 2048.0 + right * scale), "{stance:?}: {across}");
-            assert!(
-                near(beneath, 2048.0 + down * scale),
-                "{stance:?}: {beneath}"
-            );
-        }
-        // A thing that faces her is drawn at its scale, unsheared: a point ten to its right is
-        // drawn ten scaled to the right and no higher or lower.
-        let facing = super::about_middle(&seen.matrix(spot, Stance::Facing), 2048.0);
-        let (across, beneath) = super::drawn_at(&facing, (2058.0, 2048.0));
-        assert!(near(across, 2048.0 + (right + 10.0) * scale), "{across}");
-        assert!(near(beneath, 2048.0 + down * scale), "{beneath}");
+    fn what_the_camera_looks_at_is_drawn_at_the_scenes_centre_at_any_turn() {
+        let seen = Seen::new(
+            Camera::FIRST
+                .turned(Angle::degrees(70.0))
+                .looking_at(3.0, 0.0, -1.0),
+            48.0,
+        );
+        let (across, down) = seen.drawn((3.0, 0.0, -1.0)).unwrap();
+        assert!(close(across, 0.0) && close(down, 0.0));
     }
 
     #[test]
-    fn a_drag_across_turns_and_a_drag_down_tips_no_further_than_straight_down() {
-        let made = dragged(AHEAD, (-100.0, 50.0));
-        assert!(near(made.turn.as_degrees(), 40.0));
-        assert!(near(made.tilt.as_degrees(), 20.0));
-        assert!(near(
-            dragged(AHEAD, (0.0, 10_000.0)).tilt.as_degrees(),
+    fn from_half_as_far_everything_is_drawn_twice_as_large() {
+        let above = Camera::FIRST
+            .turned(Angle::ZERO)
+            .tilted(Angle::degrees(90.0));
+        let far = Seen::new(above, 48.0);
+        let near = Seen::new(above.from(FOCAL / 2.0), 48.0);
+        let (far, near) = (
+            far.drawn((1.0, 0.0, 0.0)).unwrap(),
+            near.drawn((1.0, 0.0, 0.0)).unwrap(),
+        );
+        assert!(
+            close(far.0, 48.0) && close(near.0, 96.0),
+            "{far:?} {near:?}"
+        );
+    }
+
+    #[test]
+    fn at_a_quarter_turn_what_stood_at_her_right_stands_nearest() {
+        let seen = seen(90.0, 0.0);
+        assert!(seen.nearness((1.0, 0.0, 0.0)) > seen.nearness((0.0, 0.0, 0.0)));
+        assert!(close(seen.centre((1.0, 0.0, 0.0)).0, 0.0));
+    }
+
+    #[test]
+    fn a_drag_turns_and_tips_and_never_tips_past_the_ground_or_the_sky() {
+        let turned = dragged(Camera::FIRST, (100.0, 0.0));
+        assert!(close(turned.turn.as_degrees(), -10.0));
+        assert!(close(
+            dragged(Camera::FIRST, (0.0, 1e6)).tilt.as_degrees(),
             90.0
         ));
-        assert!(near(
-            dragged(AHEAD, (0.0, -10_000.0)).tilt.as_degrees(),
+        assert!(close(
+            dragged(Camera::FIRST, (0.0, -1e6)).tilt.as_degrees(),
             0.0
         ));
+    }
+
+    #[test]
+    fn drawing_near_keeps_what_she_points_at_where_it_is_drawn() {
+        let from = Camera::FIRST.tilted(Angle::degrees(60.0));
+        let pointed = (4.0, 0.0, -3.0);
+        let before = Seen::new(from, 48.0).drawn(pointed).unwrap();
+        let near = drawn_near(from, 5.0, Some((pointed.0, pointed.2)));
+        assert!(near.distance < from.distance);
+        let after = Seen::new(near, 48.0).drawn(pointed).unwrap();
+        // With depth of sight a point off the middle shifts a little; it stays within a few
+        // pixels of where it stood, where everything else has grown by half.
+        assert!(
+            (before.0 - after.0).abs() < 12.0 && (before.1 - after.1).abs() < 12.0,
+            "{before:?} {after:?}"
+        );
+    }
+
+    #[test]
+    fn the_ground_follows_a_hand_that_moves_across_it() {
+        let from = Camera::FIRST
+            .turned(Angle::ZERO)
+            .tilted(Angle::degrees(90.0));
+        let moved = moved_across(from, (48.0, 0.0), 48.0);
+        // The ground went a unit to her right: she now looks at what stood a unit to the left.
+        assert!(close(moved.looks_at.0, -1.0) && close(moved.looks_at.2, 0.0));
+        let seen = Seen::new(moved, 48.0);
+        assert!(close(seen.drawn((0.0, 0.0, 0.0)).unwrap().0, 48.0));
+    }
+
+    #[test]
+    fn a_camera_that_is_no_camera_is_the_first_sight() {
+        let wrong = Camera {
+            turn: Angle::degrees(f64::NAN),
+            tilt: Angle::degrees(400.0),
+            distance: -3.0,
+            looks_at: (f64::INFINITY, 0.0, 0.0),
+        };
+        let held = held(wrong);
+        assert!(close(held.turn.as_degrees(), 30.0));
+        assert!(close(held.tilt.as_degrees(), 90.0));
+        assert!(close(held.distance, 12.0));
+        assert_eq!(held.looks_at, (0.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn a_glide_begins_where_it_sets_out_ends_where_it_rests_and_never_goes_back() {
+        let coast = Glide::coasting(Camera::FIRST, (200.0, 0.0));
+        assert_eq!(coast.at(0.0), coast.from);
+        assert_eq!(coast.at(coast.lasts), coast.to);
+        assert!(coast.to.turn.as_degrees() > coast.from.turn.as_degrees());
+        let mut last = coast.from.turn.as_degrees();
+        for step in 1..=u32::from(STEPS) * 4 {
+            let now = coast
+                .at(coast.lasts * f64::from(step) / f64::from(u32::from(STEPS) * 4))
+                .turn
+                .as_degrees();
+            assert!(now >= last, "it went back at {step}");
+            last = now;
+        }
+        // Most of the way is made in the first third.
+        let third = coast.at(coast.lasts / 3.0).turn.as_degrees() - coast.from.turn.as_degrees();
+        let whole = coast.to.turn.as_degrees() - coast.from.turn.as_degrees();
+        assert!(third > whole * 0.6);
+    }
+
+    #[test]
+    fn a_camera_is_brought_the_shorter_way_round() {
+        let brought = Glide::brought(
+            Camera::FIRST.turned(Angle::degrees(350.0)),
+            Camera::FIRST.turned(Angle::degrees(10.0)),
+        );
+        assert!(close(brought.to.turn.as_degrees(), 370.0));
+        assert!(brought.moves());
+        assert!(!Glide::brought(Camera::FIRST, Camera::FIRST).moves());
     }
 }

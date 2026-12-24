@@ -1,0 +1,134 @@
+//! A scene as the engine holds it: one component whose stage lasts as long as the scene stands
+//! in the window, so that a drawing changes what stands on the stage and never the stage.
+
+use std::rc::Rc;
+
+use windows_reactor::{
+    Border, Canvas, Component, ComponentContext, Grid, HorizontalAlignment, Key, KeyedView,
+    SettingExt as _, Thickness, VerticalAlignment, View, ViewContext,
+};
+
+use crate::logic::scene::Seen;
+use crate::view::{Camera, Stance};
+use crate::windows::composed::stage::{AROUND, Bodies, Body, Ground, Stage, Stood, Told};
+
+/// One flat thing of a scene, as a drawing gives it.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Flat {
+    pub(crate) key: Key,
+    pub(crate) drawn: View,
+    /// Where its centre stands, in the scene's units.
+    pub(crate) place: (f64, f64, f64),
+    pub(crate) stance: Stance,
+    /// How wide and high it says it is, in effective pixels.
+    pub(crate) size: (f64, f64),
+    /// Whether it lies on the ground beneath the solids.
+    pub(crate) under: bool,
+    /// Whether her pointer passes through it to what stands behind.
+    pub(crate) passes: bool,
+}
+
+/// What a drawing gives a scene.
+#[derive(Clone)]
+pub(crate) struct Given {
+    pub(crate) flats: Vec<Flat>,
+    pub(crate) bodies: Rc<[Body]>,
+    pub(crate) camera: Camera,
+    pub(crate) unit: f64,
+    pub(crate) told: Option<Told>,
+    pub(crate) still: bool,
+    /// The room at the scene's sides that other things stand over: left, top, right, bottom.
+    pub(crate) clear: (f64, f64, f64, f64),
+}
+
+impl PartialEq for Given {
+    // A drawing's closures are made anew each time, so two drawings are never taken for one:
+    // the engine compares what the scene's view gives.
+    fn eq(&self, _other: &Self) -> bool {
+        false
+    }
+}
+
+/// A scene standing in a window.
+pub(crate) struct Staged {
+    /// Its stage; none where Windows gave no compositor, and the scene is then drawn once for
+    /// the camera each drawing gives.
+    stage: Option<Rc<Stage>>,
+}
+
+impl Component for Staged {
+    type Input = Given;
+    type Message = ();
+
+    fn create(given: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
+        Self {
+            stage: Stage::new(given.camera, given.unit),
+        }
+    }
+
+    fn view(&self, given: &Self::Input, _context: &mut ViewContext<Self>) -> View {
+        let half = AROUND / 2.0;
+        let seen = Seen::new(given.camera, given.unit);
+        let (mut under, mut over) = (Vec::new(), Vec::new());
+        for flat in &given.flats {
+            // A canvas alone lets a thing be larger than its room uncut.
+            let thing = Grid::new()
+                .width(AROUND)
+                .height(AROUND)
+                .canvas_left(-half)
+                .canvas_top(-half)
+                .is_hit_test_visible(!flat.passes)
+                .children([flat.drawn.clone()])
+                .setting(Stood {
+                    stage: self.stage.clone(),
+                    place: flat.place,
+                    stance: flat.stance,
+                    size: flat.size,
+                    seen,
+                });
+            let keyed = KeyedView::new(flat.key.clone(), thing);
+            if flat.under {
+                under.push(keyed);
+            } else {
+                over.push(keyed);
+            }
+        }
+        let (left, top, right, bottom) = given.clear;
+        let room = Thickness::new(left, top, right, bottom);
+        let centre = |things: Vec<KeyedView>| -> View {
+            Canvas::new()
+                .width(0.0)
+                .height(0.0)
+                .margin(room)
+                .horizontal_alignment(HorizontalAlignment::Center)
+                .vertical_alignment(VerticalAlignment::Center)
+                .keyed_children(things)
+                .into()
+        };
+        let mut layers = vec![KeyedView::new("under", centre(under))];
+        if let Some(stage) = &self.stage {
+            layers.push(KeyedView::new(
+                "solids",
+                Border::new()
+                    .margin(room)
+                    .is_hit_test_visible(false)
+                    .setting(Bodies {
+                        stage: Rc::clone(stage),
+                        bodies: Rc::clone(&given.bodies),
+                    }),
+            ));
+        }
+        layers.push(KeyedView::new("over", centre(over)));
+        let ground = Grid::new().keyed_children(layers);
+        match &self.stage {
+            Some(stage) => ground.setting(Ground {
+                stage: Rc::clone(stage),
+                camera: given.camera,
+                told: given.told.clone(),
+                still: given.still,
+                clear: given.clear,
+            }),
+            None => ground.into(),
+        }
+    }
+}

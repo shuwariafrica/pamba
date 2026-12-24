@@ -1,6 +1,6 @@
 //! A shop floor in depth. Each till is a counter that stands where it stands in the shop, with
-//! what it has taken as a solid bar on it, as high as its figure, and a press over it that she
-//! hears named. The solids take the light, so she sees at a glance which till has taken most
+//! what it has taken as a solid bar on it, as high as its figure, which she presses where it
+//! stands and hears named. The solids take the light, so she sees at a glance which till has taken most
 //! and where it stands. She turns the floor by dragging it and by the arrow keys.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -86,6 +86,8 @@ fn most(floor: &Floor) -> f64 {
 
 fn view(floor: &Floor) -> Window<Message> {
     let most = most(floor);
+    // How tall a till's bar stands on its counter for what it has taken: up to two units.
+    let tall = |till: &Till| 2.0 * f64::from(till.taken) / most;
     let ground = surface(GROUND, View::empty())
         .width(520.0)
         .height(360.0)
@@ -100,39 +102,37 @@ fn view(floor: &Floor) -> Window<Message> {
         .paint(Color::hex(0x8A_6A_4A))
         .place(0.0, 0.225, -0.2)
         .name("The table by the door");
-    let bars = floor.tills.iter().map(|till| {
-        // How much it has taken, as how tall its bar stands on its counter: up to two units.
-        let tall = 2.0 * f64::from(till.taken) / most;
-        block(0.5, tall, 0.5)
+    // What each till has taken, as a bar she presses where it stands.
+    let bars = floor.tills.iter().enumerate().map(|(at, till)| {
+        block(0.5, tall(till), 0.5)
             .paint(if till.busy {
                 Color::hex(0xD8_8A_00)
             } else {
                 Color::hex(0x00_78_D4)
             })
+            .on_press(Message::Serve(at))
+            .name(format!(
+                "{}, {} taken, {}",
+                till.name,
+                till.taken,
+                if till.busy { "serving" } else { "free" }
+            ))
             // A thing stands by its centre, so the bar's stands half its height up.
-            .place(till.at.0, COUNTER + tall / 2.0, till.at.1)
+            .place(till.at.0, COUNTER + tall(till) / 2.0, till.at.1)
     });
-    let tills = floor.tills.iter().enumerate().map(|(at, till)| {
-        let tall = 2.0 * f64::from(till.taken) / most;
-        button(surface(
+    // Over each bar, its till's name and figure, for whoever reads and does not press.
+    let figures = floor.tills.iter().map(|till| {
+        surface(
             if till.busy { BUSY } else { FREE },
             column((
                 text(till.name).strong().one_line(),
                 text(till.taken.to_string()).caption().secondary(),
             ))
             .spacing(0.0),
-        ))
-        .bare()
-        .on_press(Message::Serve(at))
-        .name(format!(
-            "{}, {} taken, {}",
-            till.name,
-            till.taken,
-            if till.busy { "serving" } else { "free" }
-        ))
-        .place(till.at.0, COUNTER + tall + 0.6, till.at.1)
+        )
+        .place(till.at.0, COUNTER + tall(till) + 0.6, till.at.1)
     });
-    let floor_seen = scene((ground, each(counters), table, each(bars), each(tills)))
+    let floor_seen = scene((ground, each(counters), table, each(bars), each(figures)))
         .camera(floor.camera)
         .on_camera(Message::Turned)
         .name("The shop floor. Turn it with the arrow keys.")

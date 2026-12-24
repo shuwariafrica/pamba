@@ -1186,12 +1186,27 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
     };
     match &view.kind {
         Kind::Empty | Kind::Spacer(_) => {}
-        // A shape and a solid are met only where the program names what they tell.
-        Kind::Shape(_) | Kind::Solid(_) => {
+        // A shape is met only where the program names what it tells.
+        Kind::Shape(_) => {
             if let Some(name) = name {
                 each(thing(Role::Picture, name.to_owned()));
             }
         }
+        // A solid that takes a press is something she presses, called by its name; one that
+        // takes none is met only where the program names what it tells.
+        Kind::Solid(solid) => match &solid.press {
+            Some(press) => {
+                let mut met = thing(Role::Button, name.unwrap_or_default().to_owned());
+                let press = Rc::clone(press);
+                met.press = Some(Rc::new(move |()| press()));
+                each(met);
+            }
+            None => {
+                if let Some(name) = name {
+                    each(thing(Role::Picture, name.to_owned()));
+                }
+            }
+        },
         Kind::Text(text) => {
             let role = said
                 .and_then(|said| said.heading)

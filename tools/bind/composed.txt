@@ -1,0 +1,163 @@
+// What Pamba's Windows layer calls of Windows' composition for what stands in depth and what moves: visuals of its
+// own beneath and above an element, a shadow that is cast, springs and expressions the compositor runs by itself, a
+// hand the compositor follows, and solids drawn by its scene renderer. One filter to a line. A member this file does
+// not name is left unbound; every type of another namespace that a named member's signature uses is named too.
+
+// The compositor an element is drawn by, and visuals of the layer's own hung on an element.
+Microsoft.UI.Xaml.Hosting.ElementCompositionPreview::{GetElementVisual, SetElementChildVisual, GetElementChildVisual, GetPointerPositionPropertySet, SetIsTranslationEnabled}
+Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual}
+Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged, get_ActualWidth, get_ActualHeight, add_Loaded, remove_Loaded, add_Unloaded, remove_Unloaded}
+Microsoft.UI.Xaml.SizeChangedEventHandler
+Microsoft.UI.Xaml.Visibility
+Microsoft.UI.Xaml.Media.Shadow::{}
+Microsoft.UI.Xaml.Media.CompositionTarget::{GetCompositorForCurrentThread, add_Rendering, remove_Rendering}
+Windows.Foundation.EventHandler
+Microsoft.UI.Xaml.Controls.Canvas::{SetZIndex, SetLeft, SetTop}
+Microsoft.UI.Xaml.Controls.Panel::{get_Children}
+Microsoft.UI.Xaml.Controls.UIElementCollection::{get_Size, GetAt}
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
+Microsoft.UI.Dispatching.DispatcherQueue::{GetForCurrentThread, CreateTimer}
+Microsoft.UI.Dispatching.DispatcherQueueTimer::{put_Interval, put_IsRepeating, Start, Stop, add_Tick, remove_Tick}
+Microsoft.UI.Xaml.SizeChangedEventArgs::{get_NewSize}
+Microsoft.UI.Xaml.RoutedEventHandler
+Microsoft.UI.Xaml.RoutedEventArgs::{}
+Microsoft.UI.Xaml.Media.RectangleGeometry::{CreateInstance, put_Rect}
+Microsoft.UI.Xaml.Media.GeneralTransform::{TransformPoint}
+Microsoft.UI.Xaml.Controls.Panel::{put_Background}
+Microsoft.UI.Xaml.Media.Brush::{}
+Microsoft.UI.Xaml.Media.SolidColorBrush::{CreateInstance, put_Color}
+Microsoft.UI.Xaml.Input.PointerEventHandler
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer, put_Handled, get_KeyModifiers}
+Microsoft.UI.Xaml.Input.Pointer::{get_PointerDeviceType, get_PointerId}
+Microsoft.UI.Input.PointerPoint::{get_Position, get_Properties, get_Timestamp}
+Microsoft.UI.Input.PointerPointProperties::{get_IsLeftButtonPressed, get_IsRightButtonPressed, get_MouseWheelDelta, get_IsHorizontalMouseWheel}
+Microsoft.UI.Input.PointerDeviceType
+Microsoft.UI.Xaml.Input.KeyEventHandler
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_Key, put_Handled}
+Microsoft.UI.Xaml.Input.ManipulationModes
+Microsoft.UI.Xaml.FocusState
+Windows.System.VirtualKey
+Windows.System.VirtualKeyModifiers
+Windows.Foundation.Point
+Windows.Foundation.Rect
+Windows.Foundation.Size
+Windows.Foundation.TimeSpan
+Windows.Foundation.Numerics.Vector2
+Windows.Foundation.Numerics.Vector3
+Windows.Foundation.Numerics.Vector4
+Windows.Foundation.Numerics.Quaternion
+Windows.Foundation.Numerics.Matrix4x4
+Windows.UI.Color
+Windows.Foundation.IClosable
+
+// Visuals: what holds others, what is filled, and where each stands.
+Microsoft.UI.Composition.Compositor::{CreateContainerVisual, CreateSpriteVisual, CreateColorBrush, CreateColorBrushWithColor, CreateDropShadow, CreateExpressionAnimation, CreateExpressionAnimationWithExpression, CreatePropertySet, CreateSpringScalarAnimation, CreateSpringVector3Animation, CreateScalarKeyFrameAnimation, CreateVector3KeyFrameAnimation, CreateCubicBezierEasingFunction, CreateLinearEasingFunction, CreateScopedBatch, CreateAmbientLight, CreateDistantLight, CreatePointLight, CreateSurfaceBrushWithSurface, CreateVisualSurface, CreateAnimationGroup, CreateInsetClip, CreateVector4KeyFrameAnimation, CreateColorKeyFrameAnimation, CreateQuaternionKeyFrameAnimation, CreateVector2KeyFrameAnimation, CreateSpringVector2Animation}
+Microsoft.UI.Composition.CompositionObject::{get_Compositor, StartAnimation, StopAnimation, get_Properties, StartAnimationGroup}
+Microsoft.UI.Composition.Visual::{put_Offset, get_Offset, put_Size, get_Size, put_Scale, put_Opacity, put_TransformMatrix, put_RotationAngle, put_RotationAngleInDegrees, put_RotationAxis, put_Orientation, put_CenterPoint, put_AnchorPoint, put_RelativeSizeAdjustment, put_RelativeOffsetAdjustment, put_IsVisible, put_Clip, put_BackfaceVisibility, put_IsHitTestVisible, put_ImplicitAnimations}
+Microsoft.UI.Composition.ContainerVisual::{get_Children}
+Microsoft.UI.Composition.VisualCollection::{InsertAtTop, InsertAtBottom, Remove, RemoveAll, get_Count}
+Microsoft.UI.Composition.SpriteVisual::{put_Brush, put_Shadow}
+Microsoft.UI.Composition.CompositionBrush::{}
+Microsoft.UI.Composition.CompositionColorBrush::{put_Color}
+Microsoft.UI.Composition.CompositionSurfaceBrush::{put_Stretch}
+Microsoft.UI.Composition.CompositionStretch
+Microsoft.UI.Composition.ICompositionSurface
+Microsoft.UI.Composition.CompositionVisualSurface::{put_SourceVisual, put_SourceSize, put_SourceOffset}
+Microsoft.UI.Composition.CompositionShadow::{}
+Microsoft.UI.Composition.DropShadow::{put_BlurRadius, put_Color, put_Offset, put_Opacity, put_SourcePolicy, put_Mask}
+Microsoft.UI.Composition.CompositionDropShadowSourcePolicy
+Microsoft.UI.Composition.CompositionClip::{}
+Microsoft.UI.Composition.InsetClip::{}
+Microsoft.UI.Composition.CompositionBackfaceVisibility
+Microsoft.UI.Composition.ImplicitAnimationCollection::{Insert, Remove}
+
+// Movement the compositor runs by itself: a value that follows others by an expression, a spring, and steps in time.
+Microsoft.UI.Composition.ICompositionAnimationBase
+Microsoft.UI.Composition.CompositionAnimation::{put_Target, SetReferenceParameter, SetScalarParameter, SetVector2Parameter, SetVector3Parameter, SetVector4Parameter, SetMatrix4x4Parameter, SetExpressionReferenceParameter, ClearAllParameters}
+Microsoft.UI.Composition.IAnimationObject
+Microsoft.UI.Composition.ExpressionAnimation::{put_Expression}
+Microsoft.UI.Composition.CompositionPropertySet::{InsertScalar, InsertVector2, InsertVector3, InsertVector4, InsertMatrix4x4, InsertColor, TryGetScalar, TryGetVector3}
+Microsoft.UI.Composition.CompositionGetValueStatus
+Microsoft.UI.Composition.NaturalMotionAnimation::{put_DelayTime, put_StopBehavior, put_DelayBehavior}
+Microsoft.UI.Composition.AnimationStopBehavior
+Microsoft.UI.Composition.AnimationDelayBehavior
+Microsoft.UI.Composition.ScalarNaturalMotionAnimation::{put_FinalValue, put_InitialValue, put_InitialVelocity}
+Microsoft.UI.Composition.Vector3NaturalMotionAnimation::{put_FinalValue, put_InitialValue, put_InitialVelocity}
+Microsoft.UI.Composition.SpringScalarNaturalMotionAnimation::{put_DampingRatio, put_Period}
+Microsoft.UI.Composition.SpringVector3NaturalMotionAnimation::{put_DampingRatio, put_Period}
+Microsoft.UI.Composition.KeyFrameAnimation::{put_Duration, InsertExpressionKeyFrame, InsertExpressionKeyFrameWithEasingFunction, put_DelayTime, put_IterationBehavior, put_IterationCount, put_StopBehavior, put_Direction}
+Microsoft.UI.Composition.AnimationIterationBehavior
+Microsoft.UI.Composition.AnimationDirection
+Microsoft.UI.Composition.Vector3KeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.ScalarKeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.Vector4KeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.Vector2KeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.ColorKeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.QuaternionKeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.CompositionAnimationGroup::{Add}
+Microsoft.UI.Composition.CompositionEasingFunction::{}
+Microsoft.UI.Composition.CubicBezierEasingFunction::{}
+Microsoft.UI.Composition.LinearEasingFunction::{}
+Microsoft.UI.Composition.CompositionScopedBatch::{End, add_Completed, remove_Completed}
+Microsoft.UI.Composition.CompositionBatchTypes
+Microsoft.UI.Composition.CompositionBatchCompletedEventArgs::{}
+Windows.Foundation.TypedEventHandler
+
+// Lights of the compositor's own, for what they reach.
+Microsoft.UI.Composition.CompositionLight::{get_Targets}
+Microsoft.UI.Composition.VisualUnorderedCollection::{Add, Remove, RemoveAll}
+Microsoft.UI.Composition.AmbientLight::{put_Color, put_Intensity}
+Microsoft.UI.Composition.DistantLight::{put_Color, put_Direction, put_CoordinateSpace, put_Intensity}
+Microsoft.UI.Composition.PointLight::{put_Color, put_Offset, put_CoordinateSpace, put_Intensity}
+
+// A hand the compositor follows by itself, and what it tells of where the hand has brought it.
+Microsoft.UI.Composition.Interactions.InteractionTracker::{Create, CreateWithOwner, get_InteractionSources, get_Position, put_MinPosition, put_MaxPosition, put_MinScale, put_MaxScale, get_Scale, TryUpdatePosition, TryUpdatePositionBy, TryUpdatePositionWithAdditionalVelocity, TryUpdateScale, put_PositionInertiaDecayRate, get_NaturalRestingPosition, TryUpdatePositionWithAnimation}
+Microsoft.UI.Composition.Interactions.CompositionInteractionSourceCollection::{Add, Remove, RemoveAll}
+Microsoft.UI.Composition.Interactions.ICompositionInteractionSource
+Microsoft.UI.Composition.Interactions.VisualInteractionSource::{Create, put_PositionXSourceMode, put_PositionYSourceMode, put_ScaleSourceMode, put_ManipulationRedirectionMode, TryRedirectForManipulation, put_PositionXChainingMode, put_PositionYChainingMode, put_IsPositionXRailsEnabled, put_IsPositionYRailsEnabled}
+Microsoft.UI.Composition.Interactions.InteractionSourceMode
+Microsoft.UI.Composition.Interactions.InteractionChainingMode
+Microsoft.UI.Composition.Interactions.VisualInteractionSourceRedirectionMode
+Microsoft.UI.Composition.Interactions.IInteractionTrackerOwner
+Microsoft.UI.Composition.Interactions.InteractionTrackerValuesChangedArgs::{get_Position, get_Scale, get_RequestId}
+Microsoft.UI.Composition.Interactions.InteractionTrackerIdleStateEnteredArgs::{get_RequestId}
+Microsoft.UI.Composition.Interactions.InteractionTrackerInertiaStateEnteredArgs::{get_NaturalRestingPosition, get_ModifiedRestingPosition, get_PositionVelocityInPixelsPerSecond}
+Microsoft.UI.Composition.Interactions.InteractionTrackerInteractingStateEnteredArgs::{get_RequestId}
+Microsoft.UI.Composition.Interactions.InteractionTrackerCustomAnimationStateEnteredArgs::{get_RequestId}
+Microsoft.UI.Composition.Interactions.InteractionTrackerRequestIgnoredArgs::{get_RequestId}
+
+// Solids: a scene of nodes, each with a mesh and what it is made of.
+Microsoft.UI.Composition.Scenes.SceneVisual::{Create, put_Root, get_Root}
+Microsoft.UI.Composition.Scenes.SceneNode::{Create, get_Children, get_Components, get_Transform}
+Microsoft.UI.Composition.Scenes.SceneNodeCollection::{Append, RemoveAt, Clear, get_Size, IndexOf, InsertAt}
+Microsoft.UI.Composition.Scenes.SceneComponentCollection::{Append, Clear, RemoveAt, get_Size}
+Microsoft.UI.Composition.Scenes.SceneComponent::{}
+Microsoft.UI.Composition.Scenes.SceneObject::{}
+Microsoft.UI.Composition.Scenes.SceneRendererComponent::{}
+Microsoft.UI.Composition.Scenes.SceneMeshRendererComponent::{Create, put_Mesh, put_Material, get_UVMappings}
+Microsoft.UI.Composition.Scenes.SceneMeshMaterialAttributeMap::{Insert}
+Microsoft.UI.Composition.Scenes.SceneMesh::{Create, FillMeshAttribute, put_PrimitiveTopology}
+Microsoft.UI.Composition.Scenes.SceneAttributeSemantic
+Microsoft.UI.Composition.Scenes.SceneMaterial::{}
+Microsoft.UI.Composition.Scenes.ScenePbrMaterial::{put_EmissiveFactor, put_AlphaMode, put_AlphaCutoff, put_IsDoubleSided, put_OcclusionStrength}
+Microsoft.UI.Composition.Scenes.SceneAlphaMode
+Microsoft.UI.Composition.Scenes.SceneMetallicRoughnessMaterial::{Create, put_BaseColorFactor, put_MetallicFactor, put_RoughnessFactor, put_BaseColorInput}
+Microsoft.UI.Composition.Scenes.SceneMaterialInput::{}
+Microsoft.UI.Composition.Scenes.SceneSurfaceMaterialInput::{Create, put_Surface, put_BitmapInterpolationMode}
+Microsoft.UI.Composition.CompositionBitmapInterpolationMode
+Microsoft.UI.Composition.Scenes.SceneModelTransform::{put_Orientation, put_RotationAngle, put_RotationAngleInDegrees, put_RotationAxis, put_Scale, put_Translation}
+Microsoft.UI.Composition.CompositionTransform::{}
+Windows.Foundation.MemoryBuffer::{Create, CreateReference}
+Windows.Foundation.IMemoryBuffer
+Windows.Foundation.IMemoryBufferReference
+IMemoryBufferByteAccess
+Microsoft.Graphics.DirectX.DirectXPixelFormat
+Microsoft.Graphics.DirectX.DirectXPrimitiveTopology
+
+// The person's own accent, for what is drawn outside XAML's brushes.
+Windows.UI.ViewManagement.UISettings::{CreateInstance, GetColorValue, get_AnimationsEnabled}
+Windows.UI.ViewManagement.UIColorType
+
+// Whether Ctrl is held as a key goes down on a scene's ground.
+Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
+Windows.UI.Core.CoreVirtualKeyStates
