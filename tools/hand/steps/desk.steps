@@ -1,6 +1,12 @@
-# A working window by the keys: Ctrl+K and an offer go to somebody, Escape puts a question down and gives the keyboard back
-# to what asked it, and Enter on the question's own press answers it.
+# A working window by the keys: it opens with the keyboard on the first thing in it, and Tab goes from the list to the
+# edge beside it with nothing nameless between. Ctrl+K and an offer go to somebody, Escape puts a question down and gives
+# the keyboard back to what asked it, and Enter on the question's own press answers it.
 program desk
+keyboard Asha Mwangi
+keys {TAB}
+keyboard Width of the list
+keys +{TAB}
+keyboard Asha Mwangi
 keys ^k
 keyboard Find
 type 60 zul

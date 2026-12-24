@@ -210,6 +210,7 @@ pub(crate) fn gone() {
     BEGIN.set(None);
     SPOKEN.set(Spoken::Never);
     CONTENT_MOVED.set(false);
+    OPENING.set(false);
     drop(LATER.take());
     ASK_COMING.set(false);
     drop(AFTER_ASK.take());
@@ -526,6 +527,8 @@ thread_local! {
     static BEGIN: RefCell<Option<Begins>> = const { RefCell::new(None) };
     /// Whether the keyboard has moved into what the window's program drew.
     static CONTENT_MOVED: Cell<bool> = const { Cell::new(false) };
+    /// Whether the window opens and its first stop has not taken the keyboard yet.
+    static OPENING: Cell<bool> = const { Cell::new(false) };
     /// The part a part's beginning is asked for inside, and the beginning.
     static INSIDE: RefCell<Option<(Weak<UIElement>, Begins)>> = const { RefCell::new(None) };
     /// Beginnings asked again at the dispatcher's next turn, once the reactor holds what they name.
@@ -534,13 +537,17 @@ thread_local! {
     static WAITING: RefCell<Option<(Beginning, ElementRef)>> = const { RefCell::new(None) };
 }
 
-/// The window's first move of the keyboard, to Windows' own first stop, is held back where the
-/// program has asked for a place or the drawing says where the window begins: the ask, else the
-/// beginning, takes the keyboard, and a screen reader hears that move first. Where neither lands,
-/// the keyboard goes where Windows was taking it ([`ask_ended`]). Gives whether it was held back.
+/// The window's first move of the keyboard, to Windows' own first stop, is held back: what the
+/// program asked for, else where the drawing says the window begins, else the first stop beneath
+/// the title bar takes the keyboard, and a screen reader hears that move first ([`ask_ended`]). Windows
+/// chooses before a list has its rows, and would pass one over for what stands after it. Gives
+/// whether the move was held back.
 fn first_showing(getting: &GettingFocusEventArgs) -> bool {
     if CONTENT_MOVED.get() {
-        return false;
+        // Refused its first choice, Windows tries another.
+        return OPENING.get()
+            && getting.FocusState().ok() == Some(FocusState::Programmatic)
+            && getting.TryCancel().unwrap_or(false);
     }
     let Some(to) = getting.NewFocusedElement().ok() else {
         return false;
@@ -560,9 +567,6 @@ fn first_showing(getting: &GettingFocusEventArgs) -> bool {
         return false;
     }
     let asked = crate::windows::named::pending();
-    if !asked && BEGIN.with_borrow(Option::is_none) {
-        return false;
-    }
     let Some(to) = to.cast::<UIElement>().ok() else {
         return false;
     };
@@ -581,6 +585,7 @@ fn first_showing(getting: &GettingFocusEventArgs) -> bool {
         // The ask that waited for the window's content to take the keyboard is made now.
         crate::windows::named::took();
     } else {
+        OPENING.set(BEGIN.with_borrow(Option::is_none));
         // At the dispatcher's next turn: a beginning that holds nothing ends at once, and Windows
         // refuses every move of the keyboard made inside its getting (0x802B0020), which would
         // leave it resting on nothing.
@@ -784,6 +789,7 @@ fn ask_later() {
 /// taken somewhere is left there.
 pub(crate) fn ask_ended(arrived: bool) {
     ASK_COMING.set(false);
+    OPENING.set(false);
     // Not borrowed while it runs: it reaches the keyboard and the root.
     for after in AFTER_ASK.take() {
         after(arrived);
@@ -806,8 +812,15 @@ pub(crate) fn ask_ended(arrived: bool) {
         return;
     }
     let asking = seen::asking();
-    let onward = onward(held.to, content);
     let begin = BEGIN.with_borrow(Clone::clone);
+    // Nothing was held before: the window opens, and stands laid out before its first stop is read.
+    let to = if held.from.is_none() && begin.is_none() {
+        lay_out();
+        first_stop(&content).or(held.to)
+    } else {
+        held.to
+    };
+    let onward = onward(to, content);
     begin_at(begin.as_ref(), None, asking, onward, || {});
 }
 
@@ -822,6 +835,29 @@ fn holds_nothing(window: &XamlRoot, content: &UIElement, from: Option<&UIElement
             .zip(content.cast::<DependencyObject>().ok())
             .is_some_and(|(from, content)| from == focused && !still_drawn(&from, &content))
     })
+}
+
+/// The first stop of what is drawn beneath the title bar, in the tree's order, else the first of
+/// what stands in the bar.
+fn first_stop(content: &UIElement) -> Option<Weak<UIElement>> {
+    let in_bar = |stop: &UIElement| {
+        let mut at = stop.cast::<DependencyObject>().ok();
+        while let Some(element) = at {
+            if element
+                .cast::<IInspectable>()
+                .and_then(|element| element.GetRuntimeClassName())
+                .is_ok_and(|name| name == "Microsoft.UI.Xaml.Controls.TitleBar")
+            {
+                return true;
+            }
+            at = VisualTreeHelper::GetParent(&element).ok();
+        }
+        false
+    };
+    let stops = stops_in(None, content);
+    let first = stops.iter().find(|(_, stop)| !in_bar(stop));
+    let (_, first) = first.or_else(|| stops.first())?;
+    first.downgrade().ok()
 }
 
 /// Windows' own move: to where it was taking the keyboard, else to the window's first stop, so
@@ -901,6 +937,10 @@ struct Left {
 pub(crate) fn drawing_stood() {
     retry_due();
     if ASK_COMING.get() || deck::carry_waits() {
+        return;
+    }
+    // The window opens: what begins its keyboard is under way ([`first_showing`]).
+    if HELD_BACK.with_borrow(|held| held.as_ref().is_some_and(|held| held.from.is_none())) {
         return;
     }
     let Some(held) = HELD_BACK.take() else {
