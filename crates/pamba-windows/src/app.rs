@@ -408,10 +408,11 @@ impl<P: Program, W> App<P, W> {
     ///   [`Window::on_launch`].
     /// - **A [`Notification`](crate::Notification) is headed by its name**, has buttons, and
     ///   starts the program again where she presses it after the program has ended.
-    /// - **Its windows, its pin on the taskbar and its entry in Start are one button**, with
-    ///   the [tasks](Window::tasks) the window gives in its list.
+    /// - **Its windows, its pin on the taskbar and its entry in Start are one button**, called by
+    ///   its name, with the [tasks](Window::tasks) the window gives in its list.
     /// - **Its window opens where she left it**, at the place and the size it last stood,
-    ///   unless the window says where itself with [`placement`](Window::placement).
+    ///   unless the window says where itself with [`placement`](Window::placement). Where the
+    ///   screen it stood on has gone or become smaller, it is brought into sight.
     ///
     /// Nothing has to be installed for it: what Windows needs is written under her own
     /// account as the program starts. An identifier Windows does not take is told by
