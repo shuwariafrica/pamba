@@ -81,7 +81,7 @@ pub use show::{
     divider, document, expander, icon, notice, picture, progress,
 };
 pub use split::{Split, split};
-pub use surface::{Surface, SurfaceView, card, surface};
+pub use surface::{Shadow, Surface, SurfaceView, card, surface};
 pub use table::{Column, Sorted, Table, table};
 pub use text::{Text, TextStyle, Weight, text};
 

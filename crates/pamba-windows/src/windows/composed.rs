@@ -17,5 +17,6 @@
 #[rustfmt::skip]
 pub(crate) mod bindings;
 
+pub(crate) mod cast;
 pub(crate) mod colour;
 pub(crate) mod stage;

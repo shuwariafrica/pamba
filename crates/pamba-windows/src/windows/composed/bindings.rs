@@ -800,6 +800,76 @@ impl windows_core::RuntimeName for CompositionEasingFunction {
 unsafe impl Send for CompositionEasingFunction {}
 unsafe impl Sync for CompositionEasingFunction {}
 #[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionEllipseGeometry(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionEllipseGeometry,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    CompositionEllipseGeometry,
+    CompositionGeometry,
+    CompositionObject
+);
+impl CompositionEllipseGeometry {
+    pub fn SetCenter(&self, value: Vector2) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetCenter)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetRadius(&self, value: Vector2) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetRadius)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for CompositionEllipseGeometry {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICompositionEllipseGeometry>();
+}
+unsafe impl windows_core::Interface for CompositionEllipseGeometry {
+    type Vtable = <ICompositionEllipseGeometry as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ICompositionEllipseGeometry as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionEllipseGeometry {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionEllipseGeometry";
+}
+unsafe impl Send for CompositionEllipseGeometry {}
+unsafe impl Sync for CompositionEllipseGeometry {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionGeometry(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionGeometry,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(CompositionGeometry, CompositionObject);
+impl windows_core::RuntimeType for CompositionGeometry {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICompositionGeometry>();
+}
+unsafe impl windows_core::Interface for CompositionGeometry {
+    type Vtable = <ICompositionGeometry as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ICompositionGeometry as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionGeometry {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionGeometry";
+}
+unsafe impl Send for CompositionGeometry {}
+unsafe impl Sync for CompositionGeometry {}
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CompositionGetValueStatus(pub i32);
 impl CompositionGetValueStatus {
@@ -1137,6 +1207,63 @@ unsafe impl Send for CompositionPropertySet {}
 unsafe impl Sync for CompositionPropertySet {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionRoundedRectangleGeometry(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionRoundedRectangleGeometry,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(
+    CompositionRoundedRectangleGeometry,
+    CompositionGeometry,
+    CompositionObject
+);
+impl CompositionRoundedRectangleGeometry {
+    pub fn SetCornerRadius(&self, value: Vector2) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetCornerRadius)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetOffset(&self, value: Vector2) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetOffset)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetSize(&self, value: Vector2) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetSize)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for CompositionRoundedRectangleGeometry {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICompositionRoundedRectangleGeometry>();
+}
+unsafe impl windows_core::Interface for CompositionRoundedRectangleGeometry {
+    type Vtable = <ICompositionRoundedRectangleGeometry as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <ICompositionRoundedRectangleGeometry as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionRoundedRectangleGeometry {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionRoundedRectangleGeometry";
+}
+unsafe impl Send for CompositionRoundedRectangleGeometry {}
+unsafe impl Sync for CompositionRoundedRectangleGeometry {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompositionScopedBatch(windows_core::IUnknown);
 windows_core::imp::interface_hierarchy!(
     CompositionScopedBatch,
@@ -1219,6 +1346,146 @@ impl windows_core::RuntimeName for CompositionShadow {
 }
 unsafe impl Send for CompositionShadow {}
 unsafe impl Sync for CompositionShadow {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionShape(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionShape,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(CompositionShape, CompositionObject);
+impl CompositionShape {
+    pub fn SetOffset(&self, value: Vector2) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetOffset)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for CompositionShape {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICompositionShape>();
+}
+unsafe impl windows_core::Interface for CompositionShape {
+    type Vtable = <ICompositionShape as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ICompositionShape as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionShape {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionShape";
+}
+unsafe impl Send for CompositionShape {}
+unsafe impl Sync for CompositionShape {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionShapeCollection(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionShapeCollection,
+    windows_core::IUnknown,
+    windows_core::IInspectable,
+    windows_collections::IVector<CompositionShape>
+);
+windows_core::imp::required_hierarchy!(CompositionShapeCollection, CompositionObject);
+impl CompositionShapeCollection {
+    pub fn Append<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CompositionShape>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).Append)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn Clear(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Clear)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for CompositionShapeCollection {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::for_class::<
+        Self,
+        windows_collections::IVector<CompositionShape>,
+    >();
+}
+unsafe impl windows_core::Interface for CompositionShapeCollection {
+    type Vtable =
+        <windows_collections::IVector<CompositionShape> as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <windows_collections::IVector<CompositionShape> as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionShapeCollection {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionShapeCollection";
+}
+unsafe impl Send for CompositionShapeCollection {}
+unsafe impl Sync for CompositionShapeCollection {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionSpriteShape(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionSpriteShape,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(CompositionSpriteShape, CompositionShape, CompositionObject);
+impl CompositionSpriteShape {
+    pub fn SetFillBrush<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CompositionBrush>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetFillBrush)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetStrokeBrush<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CompositionBrush>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetStrokeBrush)(
+                windows_core::Interface::as_raw(self),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+    pub fn SetStrokeThickness(&self, value: f32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetStrokeThickness)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for CompositionSpriteShape {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ICompositionSpriteShape>();
+}
+unsafe impl windows_core::Interface for CompositionSpriteShape {
+    type Vtable = <ICompositionSpriteShape as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ICompositionSpriteShape as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionSpriteShape {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionSpriteShape";
+}
+unsafe impl Send for CompositionSpriteShape {}
+unsafe impl Sync for CompositionSpriteShape {}
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CompositionStretch(pub i32);
@@ -1688,6 +1955,17 @@ impl Compositor {
             .and_then(|| windows_core::imp::from_abi(result__))
         }
     }
+    pub fn CreateLayerVisual(&self) -> windows_core::Result<LayerVisual> {
+        let this = &windows_core::Interface::cast::<ICompositor2>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateLayerVisual)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn CreatePointLight(&self) -> windows_core::Result<PointLight> {
         let this = &windows_core::Interface::cast::<ICompositor2>(self)?;
         unsafe {
@@ -1733,6 +2011,59 @@ impl Compositor {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).CreateSpringVector3Animation)(
                 windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn CreateEllipseGeometry(&self) -> windows_core::Result<CompositionEllipseGeometry> {
+        let this = &windows_core::Interface::cast::<ICompositor5>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateEllipseGeometry)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn CreateRoundedRectangleGeometry(
+        &self,
+    ) -> windows_core::Result<CompositionRoundedRectangleGeometry> {
+        let this = &windows_core::Interface::cast::<ICompositor5>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateRoundedRectangleGeometry)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn CreateShapeVisual(&self) -> windows_core::Result<ShapeVisual> {
+        let this = &windows_core::Interface::cast::<ICompositor5>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateShapeVisual)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub fn CreateSpriteShapeWithGeometry<P0>(
+        &self,
+        geometry: P0,
+    ) -> windows_core::Result<CompositionSpriteShape>
+    where
+        P0: windows_core::Param<CompositionGeometry>,
+    {
+        let this = &windows_core::Interface::cast::<ICompositor5>(self)?;
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).CreateSpriteShapeWithGeometry)(
+                windows_core::Interface::as_raw(this),
+                geometry.param().abi(),
                 &mut result__,
             )
             .and_then(|| windows_core::imp::from_abi(result__))
@@ -3207,6 +3538,32 @@ pub struct ICompositionEasingFunction_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
 windows_core::imp::define_winrt_interface!(
+    ICompositionEllipseGeometry,
+    ICompositionEllipseGeometry_Vtbl,
+    0xf2a21042_7a57_58c1_8b47_8bc8b21d3aa0,
+    b"Microsoft.UI.Composition.ICompositionEllipseGeometry"
+);
+#[repr(C)]
+pub struct ICompositionEllipseGeometry_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Center: usize,
+    pub SetCenter:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Vector2) -> windows_core::HRESULT,
+    Radius: usize,
+    pub SetRadius:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Vector2) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICompositionGeometry,
+    ICompositionGeometry_Vtbl,
+    0x4e40bdb2_450b_5a81_9e9b_149417980cc4,
+    b"Microsoft.UI.Composition.ICompositionGeometry"
+);
+#[repr(C)]
+pub struct ICompositionGeometry_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
     ICompositionInteractionSource,
     ICompositionInteractionSource_Vtbl,
     0x711c72c0_c406_4a12_859b_b44f651af046,
@@ -3363,6 +3720,25 @@ pub struct ICompositionPropertySet_Vtbl {
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    ICompositionRoundedRectangleGeometry,
+    ICompositionRoundedRectangleGeometry_Vtbl,
+    0x02eafc87_8d1f_5445_a416_d81baee8a750,
+    b"Microsoft.UI.Composition.ICompositionRoundedRectangleGeometry"
+);
+#[repr(C)]
+pub struct ICompositionRoundedRectangleGeometry_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    CornerRadius: usize,
+    pub SetCornerRadius:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Vector2) -> windows_core::HRESULT,
+    Offset: usize,
+    pub SetOffset:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Vector2) -> windows_core::HRESULT,
+    Size: usize,
+    pub SetSize:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Vector2) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     ICompositionScopedBatch,
     ICompositionScopedBatch_Vtbl,
     0xd31ca572_99ce_5969_b042_6c2d330a3859,
@@ -3393,6 +3769,61 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ICompositionShadow_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    ICompositionShape,
+    ICompositionShape_Vtbl,
+    0xed75d4d8_437f_5640_9720_faae35ce5895,
+    b"Microsoft.UI.Composition.ICompositionShape"
+);
+#[repr(C)]
+pub struct ICompositionShape_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    CenterPoint: usize,
+    SetCenterPoint: usize,
+    Offset: usize,
+    pub SetOffset:
+        unsafe extern "system" fn(*mut core::ffi::c_void, Vector2) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICompositionSpriteShape,
+    ICompositionSpriteShape_Vtbl,
+    0x982138f2_5781_509a_ba5d_112bcb0b98ef,
+    b"Microsoft.UI.Composition.ICompositionSpriteShape"
+);
+#[repr(C)]
+pub struct ICompositionSpriteShape_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    FillBrush: usize,
+    pub SetFillBrush: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    Geometry: usize,
+    SetGeometry: usize,
+    IsStrokeNonScaling: usize,
+    SetIsStrokeNonScaling: usize,
+    StrokeBrush: usize,
+    pub SetStrokeBrush: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    StrokeDashArray: usize,
+    StrokeDashCap: usize,
+    SetStrokeDashCap: usize,
+    StrokeDashOffset: usize,
+    SetStrokeDashOffset: usize,
+    StrokeEndCap: usize,
+    SetStrokeEndCap: usize,
+    StrokeLineJoin: usize,
+    SetStrokeLineJoin: usize,
+    StrokeMiterLimit: usize,
+    SetStrokeMiterLimit: usize,
+    StrokeStartCap: usize,
+    SetStrokeStartCap: usize,
+    StrokeThickness: usize,
+    pub SetStrokeThickness:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICompositionSurface,
@@ -3614,7 +4045,10 @@ pub struct ICompositor2_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     CreateImplicitAnimationCollection: usize,
-    CreateLayerVisual: usize,
+    pub CreateLayerVisual: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     CreateMaskBrush: usize,
     CreateNineGridBrush: usize,
     pub CreatePointLight: unsafe extern "system" fn(
@@ -3643,6 +4077,47 @@ pub struct ICompositor4_Vtbl {
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     pub CreateSpringVector3Animation: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ICompositor5,
+    ICompositor5_Vtbl,
+    0xbb52d644_a030_5c19_b883_577ded739ae7,
+    b"Microsoft.UI.Composition.ICompositor5"
+);
+#[repr(C)]
+pub struct ICompositor5_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Comment: usize,
+    SetComment: usize,
+    GlobalPlaybackRate: usize,
+    SetGlobalPlaybackRate: usize,
+    CreateBounceScalarAnimation: usize,
+    CreateBounceVector2Animation: usize,
+    CreateBounceVector3Animation: usize,
+    CreateContainerShape: usize,
+    pub CreateEllipseGeometry: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateLineGeometry: usize,
+    CreatePathGeometry: usize,
+    CreatePathGeometryWithPath: usize,
+    CreatePathKeyFrameAnimation: usize,
+    CreateRectangleGeometry: usize,
+    pub CreateRoundedRectangleGeometry: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    pub CreateShapeVisual: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateSpriteShape: usize,
+    pub CreateSpriteShapeWithGeometry: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
@@ -4628,6 +5103,31 @@ pub struct IKeyRoutedEventArgs_Vtbl {
         unsafe extern "system" fn(*mut core::ffi::c_void, bool) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
+    ILayerVisual,
+    ILayerVisual_Vtbl,
+    0x64d05ca1_3bf6_5d4f_98a1_7500f2f23ebe,
+    b"Microsoft.UI.Composition.ILayerVisual"
+);
+#[repr(C)]
+pub struct ILayerVisual_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    ILayerVisual2,
+    ILayerVisual2_Vtbl,
+    0x9ab2e401_af45_54da_9991_dd31273155d2,
+    b"Microsoft.UI.Composition.ILayerVisual2"
+);
+#[repr(C)]
+pub struct ILayerVisual2_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    Shadow: usize,
+    pub SetShadow: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
     ILinearEasingFunction,
     ILinearEasingFunction_Vtbl,
     0x79bfeef6_70c7_50a6_bb3a_0e9636148695,
@@ -5397,6 +5897,20 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IShadow_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+}
+windows_core::imp::define_winrt_interface!(
+    IShapeVisual,
+    IShapeVisual_Vtbl,
+    0xa911c80b_a5a5_5aca_b8ff_c43f08f06143,
+    b"Microsoft.UI.Composition.IShapeVisual"
+);
+#[repr(C)]
+pub struct IShapeVisual_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Shapes: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ISizeChangedEventArgs,
@@ -7053,6 +7567,44 @@ impl windows_core::RuntimeName for KeyRoutedEventArgs {
 }
 unsafe impl Send for KeyRoutedEventArgs {}
 unsafe impl Sync for KeyRoutedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LayerVisual(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    LayerVisual,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(LayerVisual, ContainerVisual, Visual, CompositionObject);
+impl LayerVisual {
+    pub fn SetShadow<P0>(&self, value: P0) -> windows_core::Result<()>
+    where
+        P0: windows_core::Param<CompositionShadow>,
+    {
+        let this = &windows_core::Interface::cast::<ILayerVisual2>(self)?;
+        unsafe {
+            (windows_core::Interface::vtable(this).SetShadow)(
+                windows_core::Interface::as_raw(this),
+                value.param().abi(),
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for LayerVisual {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ILayerVisual>();
+}
+unsafe impl windows_core::Interface for LayerVisual {
+    type Vtable = <ILayerVisual as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ILayerVisual as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for LayerVisual {
+    const NAME: &'static str = "Microsoft.UI.Composition.LayerVisual";
+}
+unsafe impl Send for LayerVisual {}
+unsafe impl Sync for LayerVisual {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LinearEasingFunction(windows_core::IUnknown);
@@ -9165,6 +9717,41 @@ impl windows_core::RuntimeName for Shadow {
 }
 unsafe impl Send for Shadow {}
 unsafe impl Sync for Shadow {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ShapeVisual(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    ShapeVisual,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(ShapeVisual, ContainerVisual, Visual, CompositionObject);
+impl ShapeVisual {
+    pub fn Shapes(&self) -> windows_core::Result<CompositionShapeCollection> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Shapes)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeType for ShapeVisual {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IShapeVisual>();
+}
+unsafe impl windows_core::Interface for ShapeVisual {
+    type Vtable = <IShapeVisual as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IShapeVisual as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for ShapeVisual {
+    const NAME: &'static str = "Microsoft.UI.Composition.ShapeVisual";
+}
+unsafe impl Send for ShapeVisual {}
+unsafe impl Sync for ShapeVisual {}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Size {
