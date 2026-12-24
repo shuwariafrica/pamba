@@ -261,7 +261,7 @@ impl Motion {
     /// use pamba_windows::view::{Element as _, Motion, ThemeColor, View, cylinder, each, scene};
     ///
     /// // Each plate travels from the pass to its seat over the guests' heads, half a unit
-    /// // up at the middle of its way, one after another.
+    /// // up at its highest, one after another.
     /// fn plates(seats: &[(f64, f64)]) -> View<()> {
     ///     scene(each(seats.iter().enumerate().map(|(at, (right, towards))| {
     ///         cylinder(0.14, 0.03)
@@ -285,7 +285,8 @@ impl Motion {
     }
 
     /// The way rises: a thing that travels to another place goes up as it sets out and comes
-    /// down where it lands, `height` above the straight way at its middle. A plate that
+    /// down where it lands, `height` above the straight way at its highest, which is two
+    /// fifths of the way along: lifted quickly and set down slowly, as a hand does it. A plate that
     /// travels from the pass to a seat goes over the guests and not through them; a card
     /// that is dealt to another pile is seen to be lifted and set down. For a solid of a
     /// [`scene`](super::scene()) `height` is in the scene's units, upwards; for any other

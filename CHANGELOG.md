@@ -135,7 +135,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   presses whatever stands behind that side. On a plan a tall thing's front is drawn over what
   stands behind it; so pressed, it takes no press meant for that thing.
 - `Motion::over(height)` is a way that rises: what travels goes up as it sets out and comes
-  down where it lands, so high above the straight way at its middle. A plate that travels from
+  down where it lands, so high above the straight way at its highest, two fifths of the way
+  along: lifted quickly and set down slowly. A plate that travels from
   the pass to a seat goes over the guests and not through them, and its shadow falls further
   from it while it is up. For a solid of a scene the height is in the scene's units; for any
   other view that travels it is in effective pixels up the glass.

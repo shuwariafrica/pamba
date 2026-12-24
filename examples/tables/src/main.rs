@@ -288,8 +288,11 @@ fn body(table: &Table, ahead: u32) -> View<Message> {
     let dishes = (0..table.brought + table.up).map(|plate| {
         let brought = plate < table.brought;
         let (right, up, towards) = if brought {
+            // At the table's edge before its own seat, clear of the table's number.
             let (right, towards) = seat_at(table, plate % table.seats.max(1));
-            (right * 0.42, TOP + 0.015, towards * 0.42)
+            let far = right.hypot(towards).max(0.01);
+            let at = (far - 0.5).max(0.0) / far;
+            (right * at, TOP + 0.015, towards * at)
         } else {
             let slot = f64::from(ahead + plate - table.brought);
             (
@@ -298,7 +301,7 @@ fn body(table: &Table, ahead: u32) -> View<Message> {
                 PASS.1 - PASS_LONG / 2.0 + 0.5 + 0.42 * slot - table.at.1,
             )
         };
-        let plate_of = cylinder(0.15, 0.03);
+        let plate_of = cylinder(0.12, 0.03);
         let plate_of = if brought {
             plate_of.paint(CHINA)
         } else {
