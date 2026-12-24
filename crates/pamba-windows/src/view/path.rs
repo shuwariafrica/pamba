@@ -303,6 +303,104 @@ impl Path {
             .close()
     }
 
+    /// The outline `share` of the way from this one to `other`, where the two are made of the
+    /// same steps: each point stands between the two it stands at, and an arc between two
+    /// arcs is an arc, so that a ring's end goes round and not across. Lines through more points
+    /// come from lines through fewer by the last point parting into those that are new. With
+    /// other steps there is no way between the two.
+    pub(crate) fn between(&self, other: &Self, share: f64) -> Option<Self> {
+        let mix = |from: f64, to: f64| (to - from).mul_add(share, from);
+        let straight = |path: &Self| {
+            path.steps.iter().enumerate().all(|(at, step)| {
+                matches!(step, Step::Line(..)) || (at == 0 && matches!(step, Step::Move(..)))
+            })
+        };
+        let (mut one, mut two) = (self.steps.clone(), other.steps.clone());
+        if one.len() != two.len() {
+            if !(straight(self) && straight(other)) {
+                return None;
+            }
+            for (short, long) in [(one.len(), two.len()), (two.len(), one.len())] {
+                if short < long {
+                    let fewer = if one.len() < two.len() {
+                        &mut one
+                    } else {
+                        &mut two
+                    };
+                    let last = match fewer.last()? {
+                        Step::Move(x, y) | Step::Line(x, y) => Step::Line(*x, *y),
+                        _ => return None,
+                    };
+                    fewer.resize(long, last);
+                }
+            }
+        }
+        // Where the pen stands in each, which an arc is reckoned from.
+        let (mut at_one, mut at_two) = ((0.0, 0.0), (0.0, 0.0));
+        let mut steps = Vec::with_capacity(one.len());
+        for (one, two) in one.iter().zip(&two) {
+            let (step, to_one, to_two) = match (*one, *two) {
+                (Step::Move(x, y), Step::Move(to_x, to_y)) => {
+                    (Step::Move(mix(x, to_x), mix(y, to_y)), (x, y), (to_x, to_y))
+                }
+                (Step::Line(x, y), Step::Line(to_x, to_y)) => {
+                    (Step::Line(mix(x, to_x), mix(y, to_y)), (x, y), (to_x, to_y))
+                }
+                (Step::Quad(from), Step::Quad(to)) => {
+                    let mut mixed = from;
+                    for (part, to) in mixed.iter_mut().zip(to) {
+                        *part = mix(*part, to);
+                    }
+                    (Step::Quad(mixed), (from[2], from[3]), (to[2], to[3]))
+                }
+                (Step::Cubic(from), Step::Cubic(to)) => {
+                    let mut mixed = from;
+                    for (part, to) in mixed.iter_mut().zip(to) {
+                        *part = mix(*part, to);
+                    }
+                    (Step::Cubic(mixed), (from[4], from[5]), (to[4], to[5]))
+                }
+                (
+                    Step::Arc { radius, sweep, to },
+                    Step::Arc {
+                        radius: to_radius,
+                        sweep: to_sweep,
+                        to: to_to,
+                    },
+                ) => {
+                    let from = Bow::of(at_one, radius, sweep, to);
+                    let then = Bow::of(at_two, to_radius, to_sweep, to_to);
+                    let mixed = match (from, then) {
+                        (Some(from), Some(then)) => Bow {
+                            centre: (
+                                mix(from.centre.0, then.centre.0),
+                                mix(from.centre.1, then.centre.1),
+                            ),
+                            radius: (
+                                mix(from.radius.0, then.radius.0),
+                                mix(from.radius.1, then.radius.1),
+                            ),
+                            begins: mix(from.begins, then.begins),
+                            sweep: mix(from.sweep, then.sweep),
+                        }
+                        .step(),
+                        _ => Step::Arc {
+                            radius: to_radius,
+                            sweep: to_sweep,
+                            to: (mix(to.0, to_to.0), mix(to.1, to_to.1)),
+                        },
+                    };
+                    (mixed, to, to_to)
+                }
+                (Step::Close, Step::Close) => (Step::Close, at_one, at_two),
+                _ => return None,
+            };
+            steps.push(step);
+            (at_one, at_two) = (to_one, to_two);
+        }
+        Some(Self { steps })
+    }
+
     /// Straight lines through `points` in turn, left open.
     #[must_use]
     pub fn lines(points: impl IntoIterator<Item = (f64, f64)>) -> Self {
@@ -322,6 +420,77 @@ impl Path {
     pub fn polygon(points: impl IntoIterator<Item = (f64, f64)>) -> Self {
         let path = Self::lines(points);
         if path.is_empty() { path } else { path.close() }
+    }
+}
+
+/// An arc by its centre: how it is told between two arcs.
+#[derive(Clone, Copy, Debug)]
+struct Bow {
+    centre: (f64, f64),
+    radius: (f64, f64),
+    /// Where it begins, in radians from the right by down the screen.
+    begins: f64,
+    /// How far it runs round, clockwise where above nought.
+    sweep: f64,
+}
+
+impl Bow {
+    /// The arc from `from` to `to` at `radius`, run as `sweep` says; none where the two points
+    /// are one or the radius is nothing.
+    fn of(from: (f64, f64), radius: (f64, f64), sweep: Sweep, to: (f64, f64)) -> Option<Self> {
+        let (mut rx, mut ry) = (radius.0.abs(), radius.1.abs());
+        if rx < 1e-9 || ry < 1e-9 {
+            return None;
+        }
+        // On a circle of radius one, half of the way from the one point to the other.
+        let half = ((from.0 - to.0) / 2.0 / rx, (from.1 - to.1) / 2.0 / ry);
+        let far = half.0.hypot(half.1);
+        if far < 1e-9 {
+            return None;
+        }
+        // A radius too small to reach is made as large as it must be, as every renderer does.
+        let reach = far.max(1.0);
+        (rx, ry) = (rx * reach, ry * reach);
+        let (half, far) = ((half.0 / reach, half.1 / reach), far / reach);
+        let off = (1.0 - far * far).max(0.0).sqrt() / far;
+        let side = if sweep.long == sweep.clockwise {
+            -1.0
+        } else {
+            1.0
+        };
+        let middle = (side * off * half.1, -side * off * half.0);
+        let begins = (half.1 - middle.1).atan2(half.0 - middle.0);
+        let ends = (-half.1 - middle.1).atan2(-half.0 - middle.0);
+        let mut runs = ends - begins;
+        if sweep.clockwise && runs < 0.0 {
+            runs += std::f64::consts::TAU;
+        } else if !sweep.clockwise && runs > 0.0 {
+            runs -= std::f64::consts::TAU;
+        }
+        Some(Self {
+            centre: (
+                middle.0.mul_add(rx, f64::midpoint(from.0, to.0)),
+                middle.1.mul_add(ry, f64::midpoint(from.1, to.1)),
+            ),
+            radius: (rx, ry),
+            begins,
+            sweep: runs,
+        })
+    }
+
+    fn step(self) -> Step {
+        let ends = self.begins + self.sweep;
+        Step::Arc {
+            radius: self.radius,
+            sweep: Sweep {
+                clockwise: self.sweep > 0.0,
+                long: self.sweep.abs() > std::f64::consts::PI,
+            },
+            to: (
+                ends.cos().mul_add(self.radius.0, self.centre.0),
+                ends.sin().mul_add(self.radius.1, self.centre.1),
+            ),
+        }
     }
 }
 
@@ -514,5 +683,29 @@ mod tests {
             Path::polygon([(0.0, 0.0), (4.0, 0.0), (2.0, 3.0)]).to_string(),
             "M0,0L4,0L2,3Z"
         );
+    }
+
+    #[test]
+    fn a_rings_end_goes_round_and_not_across() {
+        use super::Angle;
+        let ring = |share: f64| Path::arc(20.0, 20.0, 16.0, Angle::ZERO, Angle::turns(share));
+        // From a quarter to three quarters, half of the way is half a turn: its foot.
+        let half = ring(0.25).between(&ring(0.75), 0.5).unwrap();
+        assert_eq!(half.to_string(), ring(0.5).to_string());
+        let near = ring(0.25).between(&ring(0.75), 0.75).unwrap();
+        assert_eq!(near.to_string(), ring(0.625).to_string());
+    }
+
+    #[test]
+    fn lines_through_one_more_point_grow_out_of_the_last_and_other_steps_have_no_way_between() {
+        let two = Path::lines([(0.0, 10.0), (10.0, 4.0)]);
+        let three = Path::lines([(0.0, 10.0), (10.0, 4.0), (20.0, 8.0)]);
+        let half = two.between(&three, 0.5).unwrap();
+        assert_eq!(half.to_string(), "M0,10L10,4L15,6");
+        assert_eq!(
+            three.between(&two, 1.0).unwrap().to_string(),
+            "M0,10L10,4L10,4"
+        );
+        assert!(two.between(&Path::circle(0.0, 0.0, 4.0), 0.5).is_none());
     }
 }

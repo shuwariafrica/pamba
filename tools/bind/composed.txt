@@ -68,8 +68,9 @@ Microsoft.UI.Composition.LayerVisual::{put_Shadow}
 Microsoft.UI.Composition.ShapeVisual::{get_Shapes}
 Microsoft.UI.Composition.CompositionShapeCollection::{Append, Clear}
 Microsoft.UI.Composition.CompositionShape::{put_Offset}
-Microsoft.UI.Composition.CompositionSpriteShape::{put_FillBrush, put_StrokeBrush, put_StrokeThickness}
-Microsoft.UI.Composition.CompositionGeometry::{}
+Microsoft.UI.Composition.CompositionSpriteShape::{put_FillBrush, put_StrokeBrush, put_StrokeThickness, put_StrokeStartCap, put_StrokeEndCap, put_StrokeDashCap}
+Microsoft.UI.Composition.CompositionStrokeCap
+Microsoft.UI.Composition.CompositionGeometry::{put_TrimStart, put_TrimEnd, put_TrimOffset}
 Microsoft.UI.Composition.CompositionRoundedRectangleGeometry::{put_Size, put_CornerRadius, put_Offset}
 Microsoft.UI.Composition.CompositionEllipseGeometry::{put_Center, put_Radius}
 Microsoft.UI.Composition.DropShadow::{put_BlurRadius, put_Color, put_Offset, put_Opacity, put_SourcePolicy, put_Mask}
@@ -91,6 +92,8 @@ Microsoft.UI.Composition.AnimationStopBehavior
 Microsoft.UI.Composition.AnimationDelayBehavior
 Microsoft.UI.Composition.ScalarNaturalMotionAnimation::{put_FinalValue, put_InitialValue, put_InitialVelocity}
 Microsoft.UI.Composition.Vector3NaturalMotionAnimation::{put_FinalValue, put_InitialValue, put_InitialVelocity}
+Microsoft.UI.Composition.Vector2NaturalMotionAnimation::{put_FinalValue}
+Microsoft.UI.Composition.SpringVector2NaturalMotionAnimation::{put_DampingRatio, put_Period}
 Microsoft.UI.Composition.SpringScalarNaturalMotionAnimation::{put_DampingRatio, put_Period}
 Microsoft.UI.Composition.SpringVector3NaturalMotionAnimation::{put_DampingRatio, put_Period}
 Microsoft.UI.Composition.KeyFrameAnimation::{put_Duration, InsertExpressionKeyFrame, InsertExpressionKeyFrameWithEasingFunction, put_DelayTime, put_IterationBehavior, put_IterationCount, put_StopBehavior, put_Direction}
@@ -169,3 +172,6 @@ Windows.UI.ViewManagement.UIColorType
 // Whether Ctrl is held as a key goes down on a scene's ground.
 Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
 Windows.UI.Core.CoreVirtualKeyStates
+
+// Words that tell time, or run to a new figure, by themselves.
+Microsoft.UI.Xaml.Controls.TextBlock::{put_Text}

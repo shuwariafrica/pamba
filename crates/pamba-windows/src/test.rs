@@ -216,6 +216,8 @@ pub struct Tester<P: Program, W: Performer<P> = ByWindow> {
     ended: bool,
     notifications: Vec<crate::Notification>,
     sounds: Vec<crate::Sound>,
+    /// The time it is in the window, where the case has set one.
+    time: Option<std::time::SystemTime>,
 }
 
 /// What draws a program's window.
@@ -287,11 +289,50 @@ where
             ended: false,
             notifications: Vec::new(),
             sounds: Vec::new(),
+            time: None,
         };
         tester.heard(asked);
         // A program that never settles at its start is found at the first act.
         let _ = tester.settle();
         tester
+    }
+
+    /// From now it is `time` in the window, until it is set again: what tells time by itself,
+    /// as [`elapsed`](crate::view::elapsed) and a [`Share`](crate::view::Share) of time do, is
+    /// read as it stands then. With nothing set it is the computer's own time.
+    ///
+    /// ```
+    /// use std::time::{Duration, SystemTime};
+    ///
+    /// use pamba_windows::test::Tester;
+    /// use pamba_windows::view::elapsed;
+    /// use pamba_windows::{Program, Window};
+    ///
+    /// struct Order {
+    ///     sent: SystemTime,
+    /// }
+    ///
+    /// impl Program for Order {
+    ///     type Message = ();
+    ///     type Effect = !;
+    ///     type Subscription = !;
+    ///     fn update(&mut self, _: ()) -> Vec<!> {
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// let sent = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    /// let mut order = Tester::new(Order { sent }, |order| {
+    ///     Window::new(
+    ///         "Order",
+    ///         elapsed(order.sent, |waited| format!("{} min", waited.as_secs() / 60)),
+    ///     )
+    /// });
+    /// order.set_time(sent + Duration::from_secs(420));
+    /// assert!(order.says("7 min"));
+    /// ```
+    pub fn set_time(&mut self, time: std::time::SystemTime) {
+        self.time = Some(time);
     }
 
     /// The program as its last step left it.
@@ -301,7 +342,11 @@ where
 
     /// The window as the program now draws it, as a person meets it.
     pub fn outline(&self) -> Outline<P::Message> {
-        Outline::of(&(self.view)(self.running.program()))
+        // The drawing reads the time as the case has set it, and no other tester's does.
+        crate::logic::moment::set(self.time);
+        let outline = Outline::of(&(self.view)(self.running.program()));
+        crate::logic::moment::set(None);
+        outline
     }
 
     /// The window as the program now draws it, printed as its outline.

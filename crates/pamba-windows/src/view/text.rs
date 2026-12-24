@@ -80,6 +80,8 @@ pub(crate) struct TextSpec {
     pub(crate) lines: Option<u32>,
     pub(crate) selectable: Option<bool>,
     pub(crate) centered: bool,
+    /// What the words follow by themselves: a number they run to, a time they tell.
+    pub(crate) follows: Option<super::live::Follows>,
 }
 
 element! {
@@ -116,6 +118,7 @@ pub fn text<M>(words: impl AsRef<str>) -> Text<M> {
             lines: None,
             selectable: None,
             centered: false,
+            follows: None,
         },
     }
 }

@@ -1,5 +1,8 @@
 //! A shape a program draws: a path, filled, stroked or both, as Windows draws it.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use windows_core::{HSTRING, IInspectable, Interface as _, Result};
 use windows_reactor::{Element, ElementKind, Setting, SettingExt as _, View};
 
@@ -8,6 +11,8 @@ use super::paint::{brush, theme, themed};
 use crate::view::shape::ShapeSpec;
 use crate::view::{Cap, Fit, Join, Paint, Path};
 use crate::windows::appearance::Appearance;
+use crate::windows::composed::moving::Travel;
+use crate::windows::pulse::{self, Moves, Way};
 
 const KIND: ElementKind = ElementKind {
     name: "pamba.shape",
@@ -21,10 +26,12 @@ struct Drawn {
     /// How Windows draws, where a colour of its theme is in the shape: the same shape is written
     /// again as that changes.
     by: Option<Appearance>,
+    /// How its outline gets to another; none where it stands there at once.
+    travel: Option<Travel>,
 }
 
 impl Drawn {
-    fn new(spec: ShapeSpec) -> Self {
+    fn new(spec: ShapeSpec, travel: Option<Travel>) -> Self {
         let stroke = spec.stroke.as_ref().map(|(paint, _)| paint);
         let themed = [spec.fill.as_ref(), stroke]
             .into_iter()
@@ -33,22 +40,56 @@ impl Drawn {
         Self {
             by: themed.then(crate::windows::lower::appearance),
             spec,
+            travel,
         }
     }
 }
 
 /// `shape` as the engine draws it: Windows' own path element, told what to draw.
-pub(crate) fn lowered(shape: ShapeSpec) -> View {
-    Element::new(KIND).setting(Drawn::new(shape))
+pub(crate) fn lowered(shape: ShapeSpec, travel: Option<Travel>) -> View {
+    Element::new(KIND).setting(Drawn::new(shape, travel))
+}
+
+/// A shape as it stands in its element: the outline she sees, and the way it is on to another.
+pub(crate) struct Outlined {
+    path: bindings::Path,
+    seen: RefCell<Path>,
+    way: Cell<Option<Way>>,
+    ends: RefCell<(Path, Path)>,
+}
+
+impl Moves for Outlined {
+    fn step(&self) -> bool {
+        let Some(way) = self.way.get() else {
+            return false;
+        };
+        let (share, over) = way.share();
+        let now = {
+            let ends = self.ends.borrow();
+            if over {
+                ends.1.clone()
+            } else {
+                ends.0
+                    .between(&ends.1, share)
+                    .unwrap_or_else(|| ends.1.clone())
+            }
+        };
+        let _ = geometry(&now).and_then(|geometry| self.path.SetData(&geometry));
+        self.seen.replace(now);
+        if over {
+            self.way.set(None);
+        }
+        !over
+    }
 }
 
 impl Drawn {
-    fn write(&self, native: &IInspectable) -> Result<()> {
+    /// Writes the shape to its element, its outline drawn as `outline`.
+    fn write(&self, native: &IInspectable, outline: &Path) -> Result<()> {
         let path: bindings::Path = native.cast()?;
         let shape: bindings::Shape = native.cast()?;
         let spec = &self.spec;
-        let geometry = geometry(&spec.path)?;
-        path.SetData(&geometry)?;
+        path.SetData(&geometry(outline)?)?;
         let stroke = spec.stroke.as_ref().map(|(paint, _)| paint);
         // A theme brush is given by a style, and a local value would stand over it.
         let style = themed(spec.fill.as_ref().and_then(theme), stroke.and_then(theme))?;
@@ -114,13 +155,45 @@ fn geometry(path: &Path) -> Result<bindings::Geometry> {
 }
 
 impl Setting for Drawn {
-    type Held = ();
+    type Held = Option<Rc<Outlined>>;
 
-    fn apply(&self, native: &IInspectable) {
+    fn apply(&self, native: &IInspectable) -> Self::Held {
         // A write Windows refuses leaves the shape as it stood.
-        if let Err(refused) = self.write(native) {
+        if let Err(refused) = self.write(native, &self.spec.path) {
             crate::windows::told::refused("a shape", &refused);
         }
+        Some(Rc::new(Outlined {
+            path: native.cast().ok()?,
+            seen: RefCell::new(self.spec.path.clone()),
+            way: Cell::new(None),
+            ends: RefCell::new((Path::new(), Path::new())),
+        }))
+    }
+
+    // From the outline she sees, which may itself be on its way, to the new one.
+    fn change(&self, native: &IInspectable, held: Self::Held) -> Self::Held {
+        let Some(outlined) = held else {
+            return self.apply(native);
+        };
+        let seen = outlined.seen.borrow().clone();
+        let to = &self.spec.path;
+        let going = outlined.way.get().is_some() && outlined.ends.borrow().1 == *to;
+        let way = self
+            .travel
+            .filter(|_| !going && seen != *to && seen.between(to, 0.0).is_some());
+        let stands = way.is_some() || going;
+        if let Err(refused) = self.write(native, if stands { &seen } else { to }) {
+            crate::windows::told::refused("a shape", &refused);
+        }
+        if let Some(how) = way {
+            outlined.ends.replace((seen, to.clone()));
+            outlined.way.set(Some(Way::begins(how.lasts, how.gait)));
+            pulse::run(&outlined);
+        } else if !going {
+            outlined.way.set(None);
+            outlined.seen.replace(to.clone());
+        }
+        Some(outlined)
     }
 }
 
@@ -137,7 +210,7 @@ mod tests {
             unreachable!("a shape is a shape");
         };
         appears(by);
-        let drawn = Drawn::new(*spec);
+        let drawn = Drawn::new(*spec, None);
         appears(Appearance::Light);
         drawn
     }

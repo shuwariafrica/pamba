@@ -855,6 +855,35 @@ windows_core::imp::interface_hierarchy!(
     windows_core::IInspectable
 );
 windows_core::imp::required_hierarchy!(CompositionGeometry, CompositionObject);
+impl CompositionGeometry {
+    pub fn SetTrimEnd(&self, value: f32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTrimEnd)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetTrimOffset(&self, value: f32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTrimOffset)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetTrimStart(&self, value: f32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTrimStart)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
 impl windows_core::RuntimeType for CompositionGeometry {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, ICompositionGeometry>();
@@ -1462,6 +1491,33 @@ impl CompositionSpriteShape {
             .ok()
         }
     }
+    pub fn SetStrokeDashCap(&self, value: CompositionStrokeCap) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetStrokeDashCap)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetStrokeEndCap(&self, value: CompositionStrokeCap) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetStrokeEndCap)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetStrokeStartCap(&self, value: CompositionStrokeCap) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetStrokeStartCap)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn SetStrokeThickness(&self, value: f32) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetStrokeThickness)(
@@ -1504,6 +1560,26 @@ impl windows_core::RuntimeType for CompositionStretch {
     );
     const NAME: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::from_slice(b"Microsoft.UI.Composition.CompositionStretch");
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CompositionStrokeCap(pub i32);
+impl CompositionStrokeCap {
+    pub const Flat: Self = Self(0);
+    pub const Square: Self = Self(1);
+    pub const Round: Self = Self(2);
+    pub const Triangle: Self = Self(3);
+}
+impl windows_core::imp::TypeKind for CompositionStrokeCap {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for CompositionStrokeCap {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Composition.CompositionStrokeCap;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Composition.CompositionStrokeCap",
+    );
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -3562,6 +3638,14 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ICompositionGeometry_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    TrimEnd: usize,
+    pub SetTrimEnd: unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+    TrimOffset: usize,
+    pub SetTrimOffset:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+    TrimStart: usize,
+    pub SetTrimStart:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ICompositionInteractionSource,
@@ -3810,17 +3894,26 @@ pub struct ICompositionSpriteShape_Vtbl {
     ) -> windows_core::HRESULT,
     StrokeDashArray: usize,
     StrokeDashCap: usize,
-    SetStrokeDashCap: usize,
+    pub SetStrokeDashCap: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        CompositionStrokeCap,
+    ) -> windows_core::HRESULT,
     StrokeDashOffset: usize,
     SetStrokeDashOffset: usize,
     StrokeEndCap: usize,
-    SetStrokeEndCap: usize,
+    pub SetStrokeEndCap: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        CompositionStrokeCap,
+    ) -> windows_core::HRESULT,
     StrokeLineJoin: usize,
     SetStrokeLineJoin: usize,
     StrokeMiterLimit: usize,
     SetStrokeMiterLimit: usize,
     StrokeStartCap: usize,
-    SetStrokeStartCap: usize,
+    pub SetStrokeStartCap: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        CompositionStrokeCap,
+    ) -> windows_core::HRESULT,
     StrokeThickness: usize,
     pub SetStrokeThickness:
         unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
@@ -5962,6 +6055,12 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct ISpringVector2NaturalMotionAnimation_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    DampingRatio: usize,
+    pub SetDampingRatio:
+        unsafe extern "system" fn(*mut core::ffi::c_void, f32) -> windows_core::HRESULT,
+    Period: usize,
+    pub SetPeriod:
+        unsafe extern "system" fn(*mut core::ffi::c_void, TimeSpan) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     ISpringVector3NaturalMotionAnimation,
@@ -6005,6 +6104,41 @@ pub struct ISpriteVisual2_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
     Shadow: usize,
     pub SetShadow: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    ITextBlock,
+    ITextBlock_Vtbl,
+    0x1ac8d84f_392c_5c7e_83f5_a53e3bf0abb0,
+    b"Microsoft.UI.Xaml.Controls.ITextBlock"
+);
+#[repr(C)]
+pub struct ITextBlock_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    FontSize: usize,
+    SetFontSize: usize,
+    FontFamily: usize,
+    SetFontFamily: usize,
+    FontWeight: usize,
+    SetFontWeight: usize,
+    FontStyle: usize,
+    SetFontStyle: usize,
+    FontStretch: usize,
+    SetFontStretch: usize,
+    CharacterSpacing: usize,
+    SetCharacterSpacing: usize,
+    Foreground: usize,
+    SetForeground: usize,
+    TextWrapping: usize,
+    SetTextWrapping: usize,
+    TextTrimming: usize,
+    SetTextTrimming: usize,
+    TextAlignment: usize,
+    SetTextAlignment: usize,
+    Text: usize,
+    pub SetText: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
@@ -6373,6 +6507,11 @@ windows_core::imp::define_winrt_interface!(
 #[repr(C)]
 pub struct IVector2NaturalMotionAnimation_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
+    FinalValue: usize,
+    pub SetFinalValue: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
     IVector3KeyFrameAnimation,
@@ -10013,6 +10152,26 @@ windows_core::imp::required_hierarchy!(
     CompositionAnimation,
     CompositionObject
 );
+impl SpringVector2NaturalMotionAnimation {
+    pub fn SetDampingRatio(&self, value: f32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetDampingRatio)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetPeriod(&self, value: TimeSpan) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetPeriod)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
 impl windows_core::RuntimeType for SpringVector2NaturalMotionAnimation {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, ISpringVector2NaturalMotionAnimation>();
@@ -10128,6 +10287,40 @@ impl windows_core::RuntimeName for SpriteVisual {
 }
 unsafe impl Send for SpriteVisual {}
 unsafe impl Sync for SpriteVisual {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TextBlock(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    TextBlock,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+windows_core::imp::required_hierarchy!(TextBlock, FrameworkElement, UIElement, DependencyObject);
+impl TextBlock {
+    pub fn SetText(&self, value: &windows_core::HSTRING) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetText)(
+                windows_core::Interface::as_raw(self),
+                core::mem::transmute_copy(value),
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for TextBlock {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, ITextBlock>();
+}
+unsafe impl windows_core::Interface for TextBlock {
+    type Vtable = <ITextBlock as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <ITextBlock as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for TextBlock {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Controls.TextBlock";
+}
+unsafe impl Send for TextBlock {}
+unsafe impl Sync for TextBlock {}
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct TimeSpan {
@@ -10897,6 +11090,18 @@ windows_core::imp::required_hierarchy!(
     CompositionAnimation,
     CompositionObject
 );
+impl Vector2NaturalMotionAnimation {
+    pub fn SetFinalValue(&self, value: Option<Vector2>) -> windows_core::Result<()> {
+        let value__ = value.map(<windows_reference::IReference<Vector2> as From<_>>::from);
+        unsafe {
+            (windows_core::Interface::vtable(self).SetFinalValue)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Param::param(value__.as_ref()).abi(),
+            )
+            .ok()
+        }
+    }
+}
 impl windows_core::RuntimeType for Vector2NaturalMotionAnimation {
     const SIGNATURE: windows_core::imp::ConstBuffer =
         windows_core::imp::ConstBuffer::for_class::<Self, IVector2NaturalMotionAnimation>();

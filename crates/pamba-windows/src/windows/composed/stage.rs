@@ -34,9 +34,6 @@ use crate::windows::drawn::Ui;
 /// turned and placed about its own centre before Windows has measured it.
 pub(crate) const AROUND: f64 = 4096.0;
 
-/// How long a thing of a scene takes to come to a place, a size or a colour a drawing gives it.
-const TRAVELS: i64 = 2_800_000;
-
 /// How far a pointer moves, in effective pixels, before it is taken to drag and not to press.
 const SLACK: f64 = 4.0;
 
@@ -804,22 +801,9 @@ impl Stage {
         }
     }
 
-    /// The way a thing of a scene comes to `to`: gently away, gently to rest.
+    /// The way a thing of a scene comes to `to`.
     fn travel(&self, to: b::Vector3) -> Result<b::Vector3KeyFrameAnimation> {
-        let ease = self.compositor.CreateCubicBezierEasingFunction(
-            b::Vector2 { X: 0.2, Y: 0.0 },
-            b::Vector2 { X: 0.0, Y: 1.0 },
-        )?;
-        let travel = self.compositor.CreateVector3KeyFrameAnimation()?;
-        travel.InsertKeyFrameWithEasingFunction(
-            1.0,
-            to,
-            &ease.cast::<b::CompositionEasingFunction>()?,
-        )?;
-        travel
-            .cast::<b::KeyFrameAnimation>()?
-            .SetDuration(b::TimeSpan { Duration: TRAVELS })?;
-        Ok(travel)
+        super::moving::vector3_to(&self.compositor, to, super::moving::Travel::USUAL)
     }
 
     fn leave(&self, number: u64) {

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use super::Angle;
+use crate::logic::moment::Gait;
 
 /// A line a view is turned about, through its [`origin`](Transform::origin).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -127,8 +128,51 @@ pub enum Passage {
     Scale(f64),
 }
 
+/// How a movement goes from where it begins to where it ends.
+///
+/// ```
+/// use std::time::Duration;
+///
+/// use pamba_windows::view::{Ease, Motion};
+///
+/// // Set down with a little weight: it goes past its place and comes back.
+/// let set_down = Motion::travel(Duration::from_millis(420)).ease(Ease::spring(0.6));
+/// // A designer's own curve, by its two handles.
+/// let hers = Motion::travel(Duration::from_millis(300)).ease(Ease::curve(0.3, 0.0, 0.1, 1.0));
+/// # let _ = (set_down, hers);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ease(pub(crate) Gait);
+
+impl Ease {
+    /// Quick to begin and gentle to rest: how what changes moves unless a program says
+    /// otherwise.
+    pub const SETTLES: Self = Self(Gait::SETTLES);
+    /// Evenly from beginning to end, as a clock's hand goes.
+    pub const EVEN: Self = Self(Gait::Curve(0.0, 0.0, 1.0, 1.0));
+
+    /// By a curve from `(0, 0)` to `(1, 1)` whose handles stand at `(x1, y1)` and `(x2, y2)`:
+    /// the four numbers of a designer's `cubic-bezier`.
+    #[must_use]
+    pub const fn curve(x1: f64, y1: f64, x2: f64, y2: f64) -> Self {
+        Self(Gait::Curve(x1, y1, x2, y2))
+    }
+
+    /// As a spring comes to rest: at a `damping` of 1 straight, and the less, the further it
+    /// goes past its place and the more it swings, down to 0.1.
+    #[must_use]
+    pub const fn spring(damping: f64) -> Self {
+        Self(Gait::Spring(damping))
+    }
+}
+
 /// Movement between two drawings: what a drawing changes of a view is travelled to, and the view
 /// is seen to come and to go.
+///
+/// What Pamba draws to show something live moves with nothing said of it: a [`level`](super::level)
+/// and a [`dial`](super::dial), a [`figure`](super::figure()), a [`shape`](super::shape()), the
+/// shadow of a [`surface`](super::surface) and the solids of a [`scene`](super::scene()). A
+/// `Motion` given to one of them says how, and [`Motion::still`] that it stands there at once.
 ///
 /// Nothing moves for a person who has turned Windows' animation effects off: each change then
 /// stands at once, with nothing for the program to ask or do. So what a program shows by moving,
@@ -150,6 +194,7 @@ pub enum Passage {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     pub(crate) travel: Option<Duration>,
+    pub(crate) ease: Ease,
     pub(crate) enter: Option<Passage>,
     pub(crate) leave: Option<Passage>,
 }
@@ -161,6 +206,7 @@ impl Motion {
     pub const fn travel(time: Duration) -> Self {
         Self {
             travel: Some(time),
+            ease: Ease::SETTLES,
             enter: None,
             leave: None,
         }
@@ -172,9 +218,18 @@ impl Motion {
     pub const fn still() -> Self {
         Self {
             travel: None,
+            ease: Ease::SETTLES,
             enter: None,
             leave: None,
         }
+    }
+
+    /// How a change that is travelled to gets there: [`Ease::SETTLES`] unless this says
+    /// otherwise.
+    #[must_use]
+    pub const fn ease(mut self, ease: Ease) -> Self {
+        self.ease = ease;
+        self
     }
 
     /// How the view comes into a drawing.

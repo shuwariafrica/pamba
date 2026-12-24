@@ -11,14 +11,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use windows_core::{HSTRING, IInspectable, Interface as _, Result};
+use windows_core::{IInspectable, Interface as _, Result};
 use windows_reactor::Setting;
 
 use super::bindings as b;
+use super::moving::{self, Travel, float};
 use crate::windows::drawn::Ui;
-
-/// How long a shadow takes to come to what a drawing gives it, in hundreds of nanoseconds.
-const TRAVELS: i64 = 2_400_000;
 
 /// Corners rounder than this are cast by a shape of their own roundness.
 const ROUND: f64 = 10.0;
@@ -56,14 +54,6 @@ pub(crate) struct Cast {
 
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "Windows' compositor holds its numbers as floats"
-)]
-fn float(value: f64) -> f32 {
-    if value.is_finite() { value as f32 } else { 0.0 }
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "held between nought and one before it is made a byte"
 )]
@@ -78,10 +68,6 @@ fn colour(of: [f64; 4]) -> b::Color {
         G: byte(of[1]),
         B: byte(of[2]),
     }
-}
-
-fn text(words: &str) -> HSTRING {
-    HSTRING::from(words)
 }
 
 /// One caster with the shadow it casts.
@@ -192,40 +178,19 @@ impl Caster {
         if !crate::windows::motion::shown() {
             return self.write(fall);
         }
-        let ease = compositor.CreateCubicBezierEasingFunction(
-            b::Vector2 { X: 0.2, Y: 0.0 },
-            b::Vector2 { X: 0.0, Y: 1.0 },
-        )?;
-        let ease: b::CompositionEasingFunction = ease.cast()?;
-        let lasts = b::TimeSpan { Duration: TRAVELS };
         let object: b::CompositionObject = self.shadow.cast()?;
-        let scalar = |to: f32| -> Result<b::ScalarKeyFrameAnimation> {
-            let travel = compositor.CreateScalarKeyFrameAnimation()?;
-            travel.InsertKeyFrameWithEasingFunction(1.0, to, &ease)?;
-            travel.cast::<b::KeyFrameAnimation>()?.SetDuration(lasts)?;
-            Ok(travel)
+        let how = Travel::USUAL;
+        let soft = float(fall.soft.max(0.0));
+        let seen = float(fall.colour[3].clamp(0.0, 1.0));
+        moving::scalar(compositor, &object, "BlurRadius", soft, how)?;
+        moving::scalar(compositor, &object, "Opacity", seen, how)?;
+        let offset = b::Vector3 {
+            X: float(fall.offset.0),
+            Y: float(fall.offset.1),
+            Z: 0.0,
         };
-        object.StartAnimation(&text("BlurRadius"), &scalar(float(fall.soft.max(0.0)))?)?;
-        object.StartAnimation(
-            &text("Opacity"),
-            &scalar(float(fall.colour[3].clamp(0.0, 1.0)))?,
-        )?;
-        let offset = compositor.CreateVector3KeyFrameAnimation()?;
-        offset.InsertKeyFrameWithEasingFunction(
-            1.0,
-            b::Vector3 {
-                X: float(fall.offset.0),
-                Y: float(fall.offset.1),
-                Z: 0.0,
-            },
-            &ease,
-        )?;
-        offset.cast::<b::KeyFrameAnimation>()?.SetDuration(lasts)?;
-        object.StartAnimation(&text("Offset"), &offset)?;
-        let hue = compositor.CreateColorKeyFrameAnimation()?;
-        hue.InsertKeyFrameWithEasingFunction(1.0, self.hue(fall), &ease)?;
-        hue.cast::<b::KeyFrameAnimation>()?.SetDuration(lasts)?;
-        object.StartAnimation(&text("Color"), &hue)
+        moving::vector3(compositor, &object, "Offset", offset, how)?;
+        moving::colour(compositor, &object, self.hue(fall), how)
     }
 }
 
@@ -332,7 +297,16 @@ impl Fallen {
                 &mut self.shadow
             };
             match (slot.as_mut(), asked) {
-                (Some(caster), Some(fall)) => caster.bring(&self.compositor, fall)?,
+                (Some(caster), Some(fall)) => {
+                    // How far the shape that casts reaches beyond the surface is part of what
+                    // it casts: a light given a wider reach is cast by a wider shape.
+                    let reaches = (caster.stands.beyond - fall.beyond).abs() > f64::EPSILON;
+                    caster.bring(&self.compositor, fall)?;
+                    if reaches {
+                        let (wide, high) = self.size.get();
+                        caster.sized(b::Vector2 { X: wide, Y: high })?;
+                    }
+                }
                 // What is no longer cast goes out, and its caster stays for when it is again.
                 (Some(caster), None) => {
                     let out = caster.stands.out();

@@ -19,4 +19,6 @@ pub(crate) mod bindings;
 
 pub(crate) mod cast;
 pub(crate) mod colour;
+pub(crate) mod level;
+pub(crate) mod moving;
 pub(crate) mod stage;

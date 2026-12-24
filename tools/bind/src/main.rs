@@ -453,6 +453,7 @@ const SETS: &[Set] = &[
             "Microsoft.UI.Xaml.Automation.Provider.ITableProvider",
             "Microsoft.UI.Xaml.Automation.Provider.IGridItemProvider",
             "Microsoft.UI.Xaml.Automation.Provider.ITableItemProvider",
+            "Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider",
         ],
         compose: &[
             "Microsoft.UI.Xaml.Controls.Grid",
