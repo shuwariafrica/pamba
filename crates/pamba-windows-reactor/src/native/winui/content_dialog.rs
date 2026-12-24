@@ -60,6 +60,18 @@ pub(super) struct NativeContentDialogScheduler {
     next_generation: u64,
 }
 
+/// Pamba's addition: `dialog` is written the way the window of `root` is, from the right or from the
+/// left, and in its language. A dialog stands outside the window's content and takes neither from
+/// it.
+fn written_as(root: &native::XamlRoot, dialog: &native::ContentDialog) -> Result<(), WinUiError> {
+    let content = root.cast::<items::XamlRoot>()?.Content()?;
+    let window = content.cast::<items::FrameworkElement>()?;
+    let dialog = dialog.cast::<items::FrameworkElement>()?;
+    dialog.SetFlowDirection(window.FlowDirection()?)?;
+    dialog.SetLanguage(&window.Language()?)?;
+    Ok(())
+}
+
 impl NativeContentDialogScheduler {
     pub(super) fn create(&mut self, object: ObjectId, value: native::ContentDialog) {
         self.dialogs.insert(
@@ -215,6 +227,7 @@ impl NativeContentDialogScheduler {
                     .SetXamlRoot(root)?;
                 state.value.clone()
             };
+            written_as(root, &value)?;
             self.roots[index].schedule.begin(dialog, generation);
             if let Err(error) = show_content_dialog(&value) {
                 self.roots[index].schedule.active = None;
