@@ -125,6 +125,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- A scene that `frames` a part of itself tells its true measure through `on_view`: what
+  `SceneView::on_glass` gives for the distance of the program's own camera is what stands on
+  the glass. Until now it told the measure before the frame, so that a face sized by it stood
+  a little larger or smaller than its thing, and a scene that said its own `unit` and framed
+  was drawn at another size than the unit said with nothing to tell the program so.
 - A scene is a plan unless it says its camera. With nothing said it is seen from straight above
   at a rise of 0.62 (`Camera::ABOVE`); `Scene::camera(..)` has it seen through that camera,
   turned and tipped, as every scene was until now. A scene that says both is a plan turned and

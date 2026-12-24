@@ -181,7 +181,10 @@ pub struct SceneView {
     /// How wide and how high the scene's room is, in effective pixels.
     pub size: (f64, f64),
     /// How many effective pixels one unit is where the camera looks, from 12 units off: what
-    /// the scene's own [`unit`](Scene::unit) says, or what fits the scene to its room.
+    /// the scene's own [`unit`](Scene::unit) says, or what fits the scene to its room. For a
+    /// scene that [frames](Scene::frames) a part of itself it is told so that
+    /// [`on_glass`](Self::on_glass), asked with the distance of the camera the program gave,
+    /// is what stands on the glass, however far off the frame has the eye stand.
     pub unit: f64,
     /// How many times their size Windows draws letters, as she has set the size of its text:
     /// from 1 to 2.25. A thing of a scene has the room the scene gives it, which her setting
@@ -371,6 +374,10 @@ impl<M> Scene<M> {
     /// A scene that says none fits its room: from 12 units off, the sight it is first given
     /// holds everything that stands in it, with a margin about it, on a small screen and on a
     /// large one, and as its window is made larger and smaller.
+    ///
+    /// A scene that [frames](Self::frames) a part of itself is drawn as large as the frame
+    /// asks, whatever unit it says: how large a thing then stands is what
+    /// [`on_view`](Self::on_view) tells, and not what the program reckons from this unit.
     pub fn unit(mut self, pixels: f64) -> Self {
         self.spec.unit = Some(pixels);
         self
@@ -412,7 +419,9 @@ impl<M> Scene<M> {
     /// [`camera`](Self::camera) says, it stands as far off and looks at such a place that the
     /// room between the corners fills the scene's own room, less `margins` effective pixels
     /// at its sides, and stands in the middle of what the margins leave. What the camera says
-    /// of its distance and of what it looks at is then not asked.
+    /// of its distance and of what it looks at is then not asked, nor what the scene says of
+    /// its [`unit`](Self::unit): the frame says how large the scene is drawn, and
+    /// [`on_view`](Self::on_view) tells the program its measure there.
     ///
     /// It holds in every room: on a small screen and on a large one, and as the window is
     /// made larger and smaller, the same corners stand at the same margins. Where a later

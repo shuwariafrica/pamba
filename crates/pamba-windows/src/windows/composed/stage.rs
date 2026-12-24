@@ -524,9 +524,18 @@ impl Stage {
     fn tell_view(&self) {
         let tell = {
             let mut state = self.state.borrow_mut();
+            // A scene that frames a part of itself stands as far off as the frame asks, which
+            // the program does not know: its measure is told as seen from as far off as the
+            // program's own camera says, so that what the program reckons by that camera is
+            // what stands on the glass.
+            let framed = if state.frames.is_some() && state.given.distance > 0.0 {
+                state.raw.distance / state.given.distance
+            } else {
+                1.0
+            };
             let now = crate::view::SceneView {
                 size: state.room,
-                unit: state.unit * state.fit,
+                unit: state.unit * state.fit * framed,
                 letters: crate::windows::text::text_scale(),
             };
             let news = state.room.0 > 0.0 && state.room.1 > 0.0 && state.told_view != Some(now);
