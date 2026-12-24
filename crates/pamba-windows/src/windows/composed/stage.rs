@@ -149,6 +149,8 @@ struct Flat {
     size: (f64, f64),
     /// Whether one that faces her is drawn as large as the scene is, and not at its own size.
     scaled: bool,
+    /// How far above its page it stands.
+    forward: i32,
     rank: i32,
 }
 
@@ -760,6 +762,7 @@ impl Stage {
         stance: Stance,
         size: (f64, f64),
         scaled: bool,
+        forward: i32,
     ) -> Result<u64> {
         let spot = self.compositor.CreatePropertySet()?;
         let unit = self.state.borrow().unit;
@@ -781,6 +784,7 @@ impl Stage {
                 stance,
                 size,
                 scaled,
+                forward,
                 rank: i32::MIN,
             },
         );
@@ -788,7 +792,14 @@ impl Stage {
     }
 
     /// A flat thing given another place, stance or size at a drawing.
-    fn restand(&self, number: u64, place: (f64, f64, f64), stance: Stance, size: (f64, f64)) {
+    fn restand(
+        &self,
+        number: u64,
+        place: (f64, f64, f64),
+        stance: Stance,
+        size: (f64, f64),
+        forward: i32,
+    ) {
         let (unit, moved, turned) = {
             let mut state = self.state.borrow_mut();
             let unit = state.unit;
@@ -799,6 +810,7 @@ impl Stage {
             flat.place = place;
             flat.stance = stance;
             flat.size = size;
+            flat.forward = forward;
             (unit, moved, turned)
         };
         let state = self.state.borrow();
@@ -842,13 +854,26 @@ impl Stage {
     fn rank(&self) {
         let seen = self.seen();
         let mut state = self.state.borrow_mut();
-        let mut order: Vec<(u64, f64)> = state
+        // What stands higher above its page is painted over what stands lower, as a card that
+        // has opened over the names beside it; of two that stand as high, the nearer.
+        let mut order: Vec<(u64, i32, f64)> = state
             .flats
             .iter()
-            .map(|(number, flat)| (*number, seen.farthest(flat.place, flat.stance, flat.size)))
+            .map(|(number, flat)| {
+                (
+                    *number,
+                    flat.forward,
+                    seen.farthest(flat.place, flat.stance, flat.size),
+                )
+            })
             .collect();
-        order.sort_by(|one, other| one.1.total_cmp(&other.1).then(one.0.cmp(&other.0)));
-        for (rank, (number, _)) in order.into_iter().enumerate() {
+        order.sort_by(|one, other| {
+            one.1
+                .cmp(&other.1)
+                .then(one.2.total_cmp(&other.2))
+                .then(one.0.cmp(&other.0))
+        });
+        for (rank, (number, ..)) in order.into_iter().enumerate() {
             let rank = i32::try_from(rank).unwrap_or(i32::MAX);
             if let Some(flat) = state.flats.get_mut(&number)
                 && flat.rank != rank
@@ -1236,6 +1261,8 @@ pub(crate) struct Stood {
     /// Whether one that faces her is drawn as large as the scene is, and not at its own size:
     /// what stands for a solid, and is as large as the solid is seen.
     pub(crate) scaled: bool,
+    /// How far above its page it stands.
+    pub(crate) forward: i32,
     /// What draws it where there is no stage.
     pub(crate) seen: Seen,
 }
@@ -1251,6 +1278,7 @@ impl PartialEq for Stood {
             && self.stance == other.stance
             && self.size == other.size
             && self.scaled == other.scaled
+            && self.forward == other.forward
     }
 }
 
@@ -1301,7 +1329,15 @@ impl Setting for Stood {
             self.still(&element);
             return Standing2 { stage: None };
         };
-        match stage.stand(&element, self.place, self.stance, self.size, self.scaled) {
+        let stood = stage.stand(
+            &element,
+            self.place,
+            self.stance,
+            self.size,
+            self.scaled,
+            self.forward,
+        );
+        match stood {
             Ok(number) => {
                 STANDING.with_borrow_mut(|standing| {
                     standing.insert(identity(&element), (Rc::downgrade(stage), number));
@@ -1330,7 +1366,7 @@ impl Setting for Stood {
                         .get(number)
                         .is_some_and(|flat| flat.scaled == self.scaled) =>
             {
-                stage.restand(*number, self.place, self.stance, self.size);
+                stage.restand(*number, self.place, self.stance, self.size, self.forward);
                 stage.rank();
                 held
             }

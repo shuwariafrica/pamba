@@ -13,26 +13,31 @@
 use std::time::{Duration, SystemTime};
 
 use pamba_windows::view::{
-    Angle, Answer, Camera, Color, Element as _, KeyboardKey, Menu, Motion, Passage, Shortcut, Sign,
-    Stance, Surface, TextStyle, ThemeColor, View, block, button, card, column, cylinder, divider,
-    each, elapsed, group, icon, lamp, level, row, scene, spacer, surface, text,
+    Angle, Answer, Camera, Color, Element as _, KeyboardKey, Menu, Motion, Passage, SceneView,
+    Shortcut, Sign, Surface, TextStyle, ThemeColor, View, block, button, column, cylinder, divider,
+    each, elapsed, group, icon, lamp, row, scene, spacer, surface, text,
 };
 use pamba_windows::{Fault, Program, Request, Window, announce, app, focus};
 
 /// How high a table top stands.
 const TOP: f64 = 0.75;
-/// How many effective pixels a metre is for what lies flat in a scene that fits its room.
-const METRE: f64 = 48.0;
+/// From how far the whole floor is seen, and from how far a table that stands open.
+const WHOLE: f64 = 12.0;
+const NEAR: f64 = 7.5;
 /// How long a table may wait on her before its light is as strong as it gets.
 const LONG: Duration = Duration::from_mins(8);
 
 const FLOOR: Color = Color::hex(0xE4_E0_D8);
 const GROUND: Color = Color::hex(0xC9_C4_BA);
 const WOOD: Color = Color::hex(0xF4_F1_EB);
-const SEAT: Color = Color::hex(0xD3_CE_C4);
+/// A seat: one step darker than the floor, so that the tables speak and the seats do not.
+const SEAT: Color = Color::hex(0xCE_C9_BF);
 const TAKEN: Color = Color::hex(0x2F_38_4B);
 /// The light a table that waits on her stands in.
 const POOL: Color = Color::hex(0xF5_9E_0B);
+/// What a waiting table's tag stands on, and its words.
+const CALLS: Color = Color::hex(0xFF_A0_00);
+const ON_CALLS: Color = Color::hex(0x23_16_00);
 /// A plate that is up: the same yellow from every side.
 const PLATE: Color = Color::hex(0xF5_B5_0B);
 
@@ -68,6 +73,8 @@ struct Floor {
     tables: Vec<Table>,
     /// The table that stands open.
     open: Option<u32>,
+    /// The room the floor stands in on the glass, and its measure there, once it is known.
+    seen: Option<SceneView>,
 }
 
 /// A table in her hand.
@@ -87,6 +94,8 @@ enum Message {
     Part(u32),
     /// She has seen to what the table waited for.
     Seen(u32),
+    /// The floor stands in another room on the glass.
+    Viewed(SceneView),
 }
 
 impl Floor {
@@ -193,6 +202,10 @@ impl Program for Floor {
                 }
                 Vec::new()
             }
+            Message::Viewed(seen) => {
+                self.seen = Some(seen);
+                Vec::new()
+            }
         }
     }
 }
@@ -223,23 +236,28 @@ fn body(table: &Table) -> View<Message> {
     } else {
         block(wide, 0.07, deep)
     };
-    // Where each seat stands about the table: along its far and near sides, then at its ends.
+    // Where each seat stands about the table: along its far side, along its near side, and
+    // one at each end.
     let along = (table.seats.saturating_sub(2) / 2).max(1);
     let places = (0..table.seats).map(|seat| {
-        let side = seat / along;
         let step = f64::from(seat % along) - f64::from(along - 1) / 2.0;
-        match side {
-            0 => (step * 0.72, -deep / 2.0 - 0.36),
-            1 => (step * 0.72, deep / 2.0 + 0.36),
-            2 => (-wide / 2.0 - 0.36, 0.0),
-            _ => (wide / 2.0 + 0.36, 0.0),
+        if seat < along {
+            (step * 0.72, -deep / 2.0 - 0.36)
+        } else if seat < 2 * along {
+            (step * 0.72, deep / 2.0 + 0.36)
+        } else if seat == 2 * along {
+            (-wide / 2.0 - 0.36, 0.0)
+        } else {
+            (wide / 2.0 + 0.36, 0.0)
         }
     });
+    // A seat is a low slab that casts nothing: dark where somebody sits.
     let seats = places.enumerate().map(|(seat, (right, towards))| {
         let taken = u32::try_from(seat).unwrap_or(u32::MAX) < table.guests;
-        block(0.44, 0.46, 0.44)
+        block(0.48, 0.11, 0.48)
             .paint(if taken { TAKEN } else { SEAT })
-            .place(right, 0.23, towards)
+            .no_shade()
+            .place(right, 0.055, towards)
             .key(seat)
     });
     // A plate that is up lies on the table's edge, in its own colour whatever the light.
@@ -259,6 +277,7 @@ fn body(table: &Table) -> View<Message> {
         slab.paint(WOOD).place(0.0, TOP - 0.035, 0.0),
         cylinder(0.09, TOP - 0.07)
             .paint(SEAT)
+            .no_shade()
             .place(0.0, (TOP - 0.07) / 2.0, 0.0),
         each(seats),
         each(up),
@@ -268,18 +287,23 @@ fn body(table: &Table) -> View<Message> {
     .into()
 }
 
-/// What lies on the table's top and is the table to her hand: its number and how long it has
-/// been seated. It is pressed to open the table, carried onto another to join them, and takes
-/// another that is carried onto it.
+/// What stands over the table's top and is the table to her hand: its number, and from where
+/// the table is large enough on the glass, how long it has been seated. It stands upright on
+/// the glass, so it is read alike in the near row and the far one. It is pressed to open the
+/// table, carried onto another to join them, and takes another that is carried onto it.
 fn plate(floor: &Floor, table: &Table) -> View<Message> {
     let (wide, deep) = top(table);
     let number = table.number;
-    let state = match (table.guests, table.seated) {
+    // How wide the table stands on the glass: its number is a third of that, and it says
+    // more from forty across.
+    let from = if floor.open.is_some() { NEAR } else { WHOLE };
+    let across = floor.seen.map_or(40.0, |seen| seen.on_glass(wide, from));
+    let state = (across >= 40.0).then(|| match (table.guests, table.seated) {
         (0, _) | (_, None) => text("free").caption().secondary(),
         (_, Some(seated)) => elapsed(seated, |sat| format!("{} min", sat.as_secs() / 60))
             .caption()
             .secondary(),
-    };
+    });
     let waits = table
         .waits
         .map_or(String::new(), |waits| format!(", waits {}", waits.what));
@@ -295,8 +319,11 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
         .collect();
     button(
         column((
-            text(called(table)).style(TextStyle::Title).centered_lines(),
-            state.centered_lines(),
+            text(called(table))
+                .strong()
+                .size((across / 3.0).clamp(15.0, 60.0))
+                .centered_lines(),
+            state.map(pamba_windows::view::Text::centered_lines),
         ))
         .spacing(0.0)
         .centered(),
@@ -335,16 +362,16 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
         table.seats
     ))
     .id(number)
-    .width(wide * METRE)
-    .height(deep * METRE)
-    .stance(Stance::Flat)
+    // As large as the top stands on the glass, seen from above and before her.
+    .width(across.max(40.0))
+    .height((across * deep / wide * 0.8).max(34.0))
     .place(table.at.0, TOP + 0.01, table.at.1)
     .key(number)
     .into()
 }
 
 const TAG: Surface = Surface::new()
-    .ground(ThemeColor::Caution)
+    .ground_color(CALLS)
     .corners(2.0)
     .padding_xy(7.0, 2.0)
     .depth(4.0);
@@ -354,16 +381,13 @@ fn tag(table: &Table, waits: Waits) -> View<Message> {
     surface(
         TAG,
         row((
-            icon(Sign::BELL).size(12.0).paint(ThemeColor::OnAccent),
-            text(waits.what)
-                .caption()
-                .strong()
-                .paint(ThemeColor::OnAccent),
+            icon(Sign::BELL).size(12.0).paint(ON_CALLS),
+            text(waits.what).caption().strong().paint(ON_CALLS),
             elapsed(waits.since, |waited| {
                 format!("{} min", waited.as_secs() / 60)
             })
             .caption()
-            .paint(ThemeColor::OnAccent),
+            .paint(ON_CALLS),
         ))
         .spacing(5.0),
     )
@@ -385,13 +409,25 @@ fn pool(table: &Table, waits: Waits, now: SystemTime) -> View<Message> {
         .into()
 }
 
+/// How far to her right of a table what it opens into stands: at its left where the table
+/// stands near the floor's right edge.
+fn beside(table: &Table) -> f64 {
+    let reach = top(table).0 / 2.0 + 3.4;
+    if table.at.0 > 6.0 { -reach } else { reach }
+}
+
+/// What a table opens into: a card that stands well above the floor, over whatever is beside
+/// it, on a ground nothing shows through.
+const WHOLE_OF_IT: Surface = Surface::CARD.corners(4.0).depth(32.0);
+
 /// All that is happening at a table, opened beside it.
 fn whole(table: &Table) -> View<Message> {
     let number = table.number;
     let seated = table.seated.map(|seated| {
         elapsed(seated, |sat| format!("seated {} min", sat.as_secs() / 60)).secondary()
     });
-    card(
+    surface(
+        WHOLE_OF_IT,
         column((
             row((
                 text(format!("Table {}", called(table))).style(TextStyle::Subtitle),
@@ -406,8 +442,6 @@ fn whole(table: &Table) -> View<Message> {
                 seated,
             ))
             .spacing(10.0),
-            level(f64::from(table.guests) / f64::from(table.seats.max(1)))
-                .name(format!("Seats taken at table {}", called(table))),
             divider(),
             table.waits.map(|waits| {
                 row((
@@ -447,7 +481,7 @@ fn whole(table: &Table) -> View<Message> {
             .enter(Passage::Scale(0.5))
             .leave(Passage::Fade),
     )
-    .place(table.at.0 + top(table).0 / 2.0 + 2.1, TOP, table.at.1)
+    .place(table.at.0 + beside(table), TOP, table.at.1)
     .key("whole")
     .into()
 }
@@ -518,12 +552,14 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
     ))
     .ground(GROUND)
     .camera(match opened {
-        // Near the table that stands open, with room at its right for all that it says.
+        // Nearer the table that stands open and what it opened into, with more than half
+        // the floor still in sight: what else calls is still seen to call.
         Some(table) => whole_floor
-            .looking_at(table.at.0 + 1.6, 0.0, table.at.1)
-            .from(4.6),
-        None => whole_floor,
+            .looking_at(table.at.0 + beside(table) / 2.0, 0.0, table.at.1)
+            .from(NEAR),
+        None => whole_floor.from(WHOLE),
     })
+    .on_view(Message::Viewed)
     .name("The floor");
     let seated: u32 = floor.tables.iter().map(|table| table.guests).sum();
     let waiting = standing().filter(|table| table.waits.is_some()).count();
@@ -598,7 +634,11 @@ fn friday(now: SystemTime) -> Floor {
             });
         }
     }
-    Floor { tables, open: None }
+    Floor {
+        tables,
+        open: None,
+        seen: None,
+    }
 }
 
 fn main() -> Result<(), Fault> {

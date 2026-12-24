@@ -29,6 +29,9 @@ pub(crate) struct Flat {
     pub(crate) passes: bool,
     /// Whether one that faces her is drawn as large as the scene is, and not at its own size.
     pub(crate) scaled: bool,
+    /// How far above its page it stands: what stands higher is painted over what stands
+    /// lower, whichever is nearer her in the scene.
+    pub(crate) forward: i32,
 }
 
 /// What a drawing gives a scene.
@@ -104,6 +107,7 @@ impl Component for Staged {
                     stance: flat.stance,
                     size: flat.size,
                     scaled: flat.scaled,
+                    forward: flat.forward,
                     seen,
                 });
             let keyed = KeyedView::new(flat.key.clone(), thing);
