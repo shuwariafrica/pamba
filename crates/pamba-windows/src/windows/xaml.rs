@@ -2299,7 +2299,7 @@ pub(crate) fn put(work: impl Fn() + Send + Sync + 'static) {
 }
 
 /// Puts `work` on the window's dispatcher queue behind everything else, input included.
-fn put_last(work: impl Fn() + Send + Sync + 'static) {
+pub(crate) fn put_last(work: impl Fn() + Send + Sync + 'static) {
     put_at(DispatcherQueuePriority::Low, work);
 }
 

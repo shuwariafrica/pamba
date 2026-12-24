@@ -109,9 +109,13 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 
 **What changed beneath**
 
-- What a drawing takes out is let go a second later. A program that took away a page while Windows
-  was still drawing it, as one that opens, loads and draws what it loaded, could be ended by
-  Windows.
+- What a drawing takes out is let go once Windows has no more to say of it. A program that took away
+  a page while Windows was still drawing it, as one that opens, loads and draws what it loaded,
+  could be ended by Windows.
+- What arrives from outside the window is drawn as often as the computer can show it, and all that
+  came meanwhile is drawn at once. News that came faster than that left Windows no turn to paint:
+  the window stood still, held all it had taken away, and could hang or end. What she presses and
+  types is taken at once, as before.
 - `pamba` is the loop alone again: no dependency. `Program::update` takes the message alone, and
   `Program::Moment` and `Performer::moment` go. A program that needs the time takes it as a
   message, from an effect or a subscription.

@@ -1,0 +1,7 @@
+# News that comes faster than the computer can draw it, a page of check boxes taken away for each: the window shows it as
+# it goes, and answers her once it has ended.
+program turns pages 0 60
+wait 12000
+sees Turned 60 times
+on Line 1 of page 60
+sees Turned 60 times
