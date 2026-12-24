@@ -61,6 +61,8 @@ pub(crate) struct Given {
     pub(crate) brought: Option<crate::windows::composed::moving::Travel>,
     /// What the scene is called.
     pub(crate) name: Option<Rc<str>>,
+    /// What the camera holds in sight, where the scene says.
+    pub(crate) frames: Option<crate::logic::scene::Framed>,
 }
 
 impl PartialEq for Given {
@@ -161,6 +163,7 @@ impl Component for Staged {
                 viewed: given.viewed.clone(),
                 brought: given.brought,
                 name: given.name.clone(),
+                frames: given.frames,
             }),
             None => ground.into(),
         }

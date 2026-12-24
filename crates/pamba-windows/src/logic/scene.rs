@@ -685,6 +685,130 @@ impl Glide {
     }
 }
 
+/// What of a scene a camera is to hold in sight: the room between two corners, in the
+/// scene's units, and how much of the scene's own room is left clear about it at its left,
+/// top, right and bottom, in effective pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Framed {
+    /// The corner with the least of each measure: to her right, up, and towards her.
+    pub least: [f64; 3],
+    /// The corner with the most of each.
+    pub most: [f64; 3],
+    /// The room left clear at the left, top, right and bottom.
+    pub margins: (f64, f64, f64, f64),
+}
+
+/// Where a camera draws a place: so far right of the room's middle, and so far down.
+type Drawn<'a> = &'a dyn Fn(Camera, (f64, f64, f64)) -> Option<(f64, f64)>;
+
+/// Where what `framed` names is drawn by a camera: the least and the most of its corners.
+fn seen_by(framed: &Framed, by: Camera, drawn: Drawn<'_>) -> Option<((f64, f64), (f64, f64))> {
+    let (mut least, mut most) = (
+        (f64::INFINITY, f64::INFINITY),
+        (f64::NEG_INFINITY, f64::NEG_INFINITY),
+    );
+    for corner in 0..8_u8 {
+        let pick = |axis: usize| {
+            let (low, high) = (
+                framed.least.get(axis).copied().unwrap_or(0.0),
+                framed.most.get(axis).copied().unwrap_or(0.0),
+            );
+            if corner >> axis & 1 == 0 { low } else { high }
+        };
+        let at = drawn(by, (pick(0), pick(1), pick(2)))?;
+        least = (least.0.min(at.0), least.1.min(at.1));
+        most = (most.0.max(at.0), most.1.max(at.1));
+    }
+    Some((least, most))
+}
+
+/// `by`, looking at such a place that what it draws `off` effective pixels from where it
+/// should stand, it draws there: a step of the camera along the ground moves what it draws,
+/// and how far is asked of `drawn`.
+fn looking_on(by: Camera, off: (f64, f64), drawn: Drawn<'_>) -> Option<Camera> {
+    let at = by.looks_at;
+    let here = drawn(by, at)?;
+    let aside = drawn(by, (at.0 + 1.0, at.1, at.2))?;
+    let nearer = drawn(by, (at.0, at.1, at.2 + 1.0))?;
+    let (ax, ay) = (aside.0 - here.0, aside.1 - here.1);
+    let (nx, ny) = (nearer.0 - here.0, nearer.1 - here.1);
+    let turns = ax * ny - ay * nx;
+    if turns.abs() <= 1e-9 {
+        return Some(by);
+    }
+    let (right, towards) = (
+        (off.0 * ny - off.1 * nx) / turns,
+        (ax * off.1 - ay * off.0) / turns,
+    );
+    Some(held(Camera {
+        looks_at: (at.0 + right, at.1, at.2 + towards),
+        ..by
+    }))
+}
+
+/// `camera`, turned and tipped as it is, from as far off and looking at such a place that
+/// what `framed` names fills a room `room` effective pixels wide and high less its margins,
+/// and stands in the middle of what the margins leave. `drawn` gives where a camera draws a
+/// place: so far right of the room's middle and so far down. The camera as it is where
+/// nothing can be reckoned: no room, or nothing between the corners.
+#[must_use]
+pub fn framed(
+    camera: Camera,
+    framed: &Framed,
+    room: (f64, f64),
+    drawn: impl Fn(Camera, (f64, f64, f64)) -> Option<(f64, f64)>,
+) -> Camera {
+    let (left, top, right, bottom) = framed.margins;
+    let free = (room.0 - left - right, room.1 - top - bottom);
+    let sound = free.0 > 8.0
+        && free.1 > 8.0
+        && framed
+            .least
+            .iter()
+            .chain(&framed.most)
+            .all(|part| part.is_finite());
+    if !sound {
+        return camera;
+    }
+    // Where the middle of what the margins leave lies from the room's own middle.
+    let aim = ((left - right) / 2.0, (top - bottom) / 2.0);
+    let mut now = held(Camera {
+        looks_at: (
+            f64::midpoint(framed.least[0], framed.most[0]),
+            f64::midpoint(framed.least[1], framed.most[1]),
+            f64::midpoint(framed.least[2], framed.most[2]),
+        ),
+        ..camera
+    });
+    // What is nearer is drawn larger, so no step is exact: a few bring it there.
+    for _ in 0..6 {
+        let Some((least, most)) = seen_by(framed, now, &drawn) else {
+            return camera;
+        };
+        let (wide, high) = (most.0 - least.0, most.1 - least.1);
+        if wide <= 0.0 && high <= 0.0 {
+            return camera;
+        }
+        let larger = (free.0 / wide.max(1e-6)).min(free.1 / high.max(1e-6));
+        now = held(Camera {
+            distance: now.distance / larger,
+            ..now
+        });
+        let Some((least, most)) = seen_by(framed, now, &drawn) else {
+            return camera;
+        };
+        let off = (
+            f64::midpoint(least.0, most.0) - aim.0,
+            f64::midpoint(least.1, most.1) - aim.1,
+        );
+        let Some(looking) = looking_on(now, off, &drawn) else {
+            return camera;
+        };
+        now = looking;
+    }
+    now
+}
+
 /// A way on the glass, as an arrow key points.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Way {
@@ -1003,5 +1127,65 @@ mod sight {
             towards((0.0, 0.0), &[(9, (0.0, 0.0))], Way::Down),
             [0_u64; 0]
         );
+    }
+
+    #[test]
+    fn a_camera_frames_what_it_is_told_to_in_every_room_and_within_its_margins() {
+        use super::{Framed, Seen, framed};
+        let what = Framed {
+            least: [-6.0, 0.0, -2.0],
+            most: [4.0, 0.0, 5.0],
+            margins: (40.0, 20.0, 380.0, 60.0),
+        };
+        for (room, turn, tilt) in [
+            ((1366.0, 700.0), 0.0, 52.0),
+            ((3840.0, 2000.0), 30.0, 30.0),
+            ((900.0, 1400.0), -70.0, 65.0),
+        ] {
+            let camera = Camera::FIRST
+                .turned(Angle::degrees(turn))
+                .tilted(Angle::degrees(tilt));
+            let drawn = |by: Camera, spot| Seen::new(by, 48.0).seen_from(Some(4000.0)).drawn(spot);
+            let to = framed(camera, &what, room, drawn);
+            assert_eq!((to.turn, to.tilt), (camera.turn, camera.tilt));
+            let (mut least, mut most) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+            for (x, z) in [(-6.0, -2.0), (4.0, -2.0), (4.0, 5.0), (-6.0, 5.0)] {
+                let at = drawn(to, (x, 0.0, z)).unwrap_or_default();
+                least = (least.0.min(at.0), least.1.min(at.1));
+                most = (most.0.max(at.0), most.1.max(at.1));
+            }
+            // Within what the margins leave, about the room's own middle.
+            let (left, top, right, bottom) = what.margins;
+            let edges = (
+                -room.0 / 2.0 + left,
+                -room.1 / 2.0 + top,
+                room.0 / 2.0 - right,
+                room.1 / 2.0 - bottom,
+            );
+            assert!(
+                least.0 >= edges.0 - 1.0 && most.0 <= edges.2 + 1.0,
+                "{room:?}"
+            );
+            assert!(
+                least.1 >= edges.1 - 1.0 && most.1 <= edges.3 + 1.0,
+                "{room:?}"
+            );
+            // It fills one way of it, and stands in its middle the other way.
+            let fills_across = (most.0 - least.0 - (edges.2 - edges.0)).abs() < 2.0;
+            let fills_down = (most.1 - least.1 - (edges.3 - edges.1)).abs() < 2.0;
+            assert!(fills_across || fills_down, "{room:?}");
+            assert!(
+                (least.0 + most.0 - edges.0 - edges.2).abs() < 2.0,
+                "{room:?}"
+            );
+            assert!(
+                (least.1 + most.1 - edges.1 - edges.3).abs() < 2.0,
+                "{room:?}"
+            );
+        }
+        // With no room it is the camera as it was.
+        let camera = Camera::FIRST;
+        let drawn = |by: Camera, spot| Seen::new(by, 48.0).drawn(spot);
+        assert_eq!(framed(camera, &what, (0.0, 0.0), drawn), camera);
     }
 }

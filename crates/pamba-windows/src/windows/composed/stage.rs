@@ -216,6 +216,10 @@ struct State {
     brought: Option<super::moving::Travel>,
     /// What the scene is called, which is said as the keyboard comes to its ground.
     name: Option<Rc<str>>,
+    /// What the camera holds in sight, where the scene says, and the camera as the program
+    /// gave it, which says how it is turned and tipped.
+    frames: Option<crate::logic::scene::Framed>,
+    raw: Camera,
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -324,6 +328,8 @@ impl Stage {
                 told_view: None,
                 brought: None,
                 name: None,
+                frames: None,
+                raw: camera,
             }),
             busy: Cell::new(false),
         }))
@@ -393,11 +399,51 @@ impl Stage {
         self.reline();
     }
 
+    /// The camera a scene that frames a part of itself is seen from, in the room it has now:
+    /// `camera` itself where the scene frames nothing, or has no room yet.
+    fn framing(&self, camera: Camera) -> Camera {
+        let (framed, room) = {
+            let state = self.state.borrow();
+            let (left, top, right, bottom) = state.clear;
+            (
+                state.frames,
+                (state.room.0 - left - right, state.room.1 - top - bottom),
+            )
+        };
+        match framed {
+            Some(framed) => crate::logic::scene::framed(camera, &framed, room, |by, spot| {
+                self.sight(by).drawn(spot)
+            }),
+            None => camera,
+        }
+    }
+
     /// The ground is `wide` and `high`, in effective pixels.
     fn sized(&self, wide: f64, high: f64) {
         self.state.borrow_mut().room = (wide, high);
         self.narrow();
         self.refit();
+        // What a scene frames, it frames in the room it now has: at once, with no travel,
+        // unless she has taken the camera somewhere herself.
+        let raw = self.state.borrow().raw;
+        let camera = self.framing(raw);
+        let stands = {
+            let mut state = self.state.borrow_mut();
+            let another = state.frames.is_some() && state.given != camera;
+            if another {
+                state.given = camera;
+            }
+            another && !state.hers
+        };
+        if stands {
+            let timer = self.state.borrow_mut().timer.take();
+            if let Some((timer, _)) = &timer {
+                let _ = timer.Stop();
+            }
+            self.stand_at(camera);
+            self.rank();
+            self.reline();
+        }
         self.tell_view();
     }
 
@@ -593,7 +639,18 @@ impl Stage {
 
     /// What the program asks of the scene at a drawing.
     pub(crate) fn asked(self: &Rc<Self>, asked: &Ground) {
-        let camera = held(asked.camera);
+        let raw = held(asked.camera);
+        {
+            let mut state = self.state.borrow_mut();
+            state.frames = asked.frames;
+            state.raw = raw;
+            state.clear = asked.clear;
+            state.eye = asked.eye;
+            state.reach = asked.reach;
+        }
+        self.narrow();
+        self.refit();
+        let camera = self.framing(raw);
         let bring = {
             let mut state = self.state.borrow_mut();
             state.told.clone_from(&asked.told);
@@ -1623,6 +1680,8 @@ pub(crate) struct Ground {
     pub(crate) brought: Option<super::moving::Travel>,
     /// What the scene is called.
     pub(crate) name: Option<Rc<str>>,
+    /// What the camera holds in sight, where the scene says.
+    pub(crate) frames: Option<crate::logic::scene::Framed>,
 }
 
 impl PartialEq for Ground {
@@ -1635,6 +1694,8 @@ impl PartialEq for Ground {
             && self.rests == other.rests
             && self.reach == other.reach
             && self.brought == other.brought
+            && self.frames == other.frames
+            && self.name == other.name
             && match (&self.viewed, &other.viewed) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                 (None, None) => true,
