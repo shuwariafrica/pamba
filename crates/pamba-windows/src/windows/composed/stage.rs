@@ -23,7 +23,7 @@ use windows_reactor::Setting;
 use super::bindings as b;
 use super::solids::{Around, Body, Lamp, Solids};
 use crate::logic::scene::{
-    Glide, Matrix, STEPS, Seen, dragged, drawn_near, held, moved_across, turned_by,
+    Glide, Matrix, STEPS, Seen, above, dragged, drawn_near, held, moved_across, turned_by,
 };
 use crate::view::{Angle, Camera, Stance};
 use crate::windows::drawn::Ui;
@@ -220,6 +220,8 @@ struct State {
     /// gave it, which says how it is turned and tipped.
     frames: Option<crate::logic::scene::Framed>,
     raw: Camera,
+    /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
+    rise: Option<f64>,
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -243,8 +245,9 @@ impl Stage {
         camera: Camera,
         unit: f64,
         eye: crate::logic::scene::Eye,
+        rise: Option<f64>,
     ) -> Option<Rc<Self>> {
-        match Self::made(camera, unit, eye) {
+        match Self::made(camera, unit, eye, rise) {
             Ok(stage) => Some(stage),
             Err(refused) => {
                 crate::windows::told::refused("a scene's camera", &refused);
@@ -253,13 +256,28 @@ impl Stage {
         }
     }
 
-    fn made(camera: Camera, unit: f64, eye: crate::logic::scene::Eye) -> Result<Rc<Self>> {
+    fn made(
+        camera: Camera,
+        unit: f64,
+        eye: crate::logic::scene::Eye,
+        rise: Option<f64>,
+    ) -> Result<Rc<Self>> {
         let compositor = b::CompositionTarget::GetCompositorForCurrentThread()?;
         let set = compositor.CreatePropertySet()?;
-        let camera = held(camera);
+        let camera = if rise.is_some() {
+            above(camera)
+        } else {
+            held(camera)
+        };
         // The room is not known yet: the eye stands where it does until it is.
-        let seen = Seen::new(camera, unit).seen_from(Some(eye.pixels(0.0, unit)));
+        let seen = Seen::new(camera, unit)
+            .seen_from(Some(eye.pixels(0.0, unit)))
+            .oblique(rise);
         let (turn, tilt, zoom, at) = seen.drawn_by();
+        let (high, deep) = seen.laid_by();
+        set.InsertScalar(&text("high"), float(high))?;
+        set.InsertScalar(&text("deep"), float(deep))?;
+        set.InsertScalar(&text("lit"), float(seen.lit()))?;
         set.InsertScalar(&text("turn"), float(turn))?;
         set.InsertScalar(&text("tilt"), float(tilt))?;
         set.InsertScalar(&text("zoom"), float(zoom))?;
@@ -270,20 +288,22 @@ impl Stage {
         let half = AROUND / 2.0;
         // How much what is further is drawn the smaller: nought less one over how far her
         // eye stands from the glass, which follows the room the scene is given.
-        set.InsertScalar(&text("narrows"), float(-1.0 / seen.eye()))?;
-        // The scene turned about its upright axis, tipped towards her, drawn as large as her
-        // eye is near, narrowed as it recedes, and brought to the middle of the square each
-        // flat thing stands in: `logic::scene::Seen::matrix` and `about_middle`, as the
-        // compositor reckons them.
+        set.InsertScalar(&text("narrows"), float(seen.narrows()))?;
+        // The scene turned about its upright axis, tipped towards her, laid on the glass as a
+        // plan is where it is one, drawn as large as her eye is near, narrowed as it recedes,
+        // and brought to the middle of the square each flat thing stands in:
+        // `logic::scene::Seen::matrix` and `about_middle`, as the compositor reckons them.
         let world = "Matrix4x4(Cos(c.turn),0,Sin(c.turn),0, 0,1,0,0, -Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1) \
              * Matrix4x4(1,0,0,0, 0,Cos(c.tilt),-Sin(c.tilt),0, 0,Sin(c.tilt),Cos(c.tilt),0, 0,0,0,1) \
+             * Matrix4x4(1,0,0,0, 0,c.high,0,0, 0,0,c.deep,0, 0,0,0,1) \
              * Matrix4x4(c.zoom,0,0,0, 0,c.zoom,0,0, 0,0,c.zoom,0, 0,0,0,1)";
         let view = format!(
             "c.world * Matrix4x4(1,0,0,0, 0,1,0,0, c.narrows * {half},c.narrows * {half},1,c.narrows, {half},{half},0,1)",
             half = written(half),
         );
         // What turns a thing back by what the camera turns the scene, so that it faces her.
-        let face = "Matrix4x4(1,0,0,0, 0,Cos(c.tilt),Sin(c.tilt),0, 0,-Sin(c.tilt),Cos(c.tilt),0, 0,0,0,1) \
+        let face = "Matrix4x4(1,0,0,0, 0,1 / c.high,0,0, 0,0,1 / c.deep,0, 0,0,0,1) \
+                    * Matrix4x4(1,0,0,0, 0,Cos(c.tilt),Sin(c.tilt),0, 0,-Sin(c.tilt),Cos(c.tilt),0, 0,0,0,1) \
                     * Matrix4x4(Cos(c.turn),0,-Sin(c.turn),0, 0,1,0,0, Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1)";
         let stand = "Matrix4x4(Cos(c.turn),0,-Sin(c.turn),0, 0,1,0,0, Sin(c.turn),0,Cos(c.turn),0, 0,0,0,1)";
         let object: b::CompositionObject = set.cast()?;
@@ -330,6 +350,7 @@ impl Stage {
                 name: None,
                 frames: None,
                 raw: camera,
+                rise,
             }),
             busy: Cell::new(false),
         }))
@@ -354,10 +375,53 @@ impl Stage {
         Seen::new(camera, state.unit)
             .seen_from(Some(Self::eye(&state)))
             .fitted(state.fit)
+            .oblique(state.rise)
+    }
+
+    /// Whether the scene is seen as a plan, and her hand is a plan's.
+    fn plan(&self) -> bool {
+        self.state.borrow().rise.is_some()
+    }
+
+    /// `camera` as her hand may leave a plan: held to what stands on it, so that she moves
+    /// it across and never away. A camera's own sight is as she makes it.
+    fn kept(&self, camera: Camera) -> Camera {
+        let state = self.state.borrow();
+        if state.rise.is_none() {
+            return camera;
+        }
+        // What stands: what the scene frames, or everything, where it fits its room.
+        let stands = state
+            .frames
+            .map(|framed| (framed.least, framed.most))
+            .or(state.reach);
+        let Some((least, most)) = stands else {
+            return camera;
+        };
+        let (left, top, right, bottom) = state.clear;
+        let on_glass = state.unit * state.fit * 12.0 / held(camera).distance;
+        if on_glass <= 0.0 {
+            return camera;
+        }
+        let half = (
+            (state.room.0 - left - right).max(0.0) / 2.0 / on_glass,
+            (state.room.1 - top - bottom).max(0.0) / 2.0 / on_glass,
+        );
+        crate::logic::scene::kept_on(
+            camera,
+            state.given,
+            (least[0], least[2]),
+            (most[0], most[2]),
+            half,
+        )
     }
 
     /// How far her eye stands from the glass, in effective pixels, in the room the scene has.
     fn eye(state: &State) -> f64 {
+        if state.rise.is_some() {
+            // A plan narrows nothing.
+            return f64::INFINITY;
+        }
         let (_, top, _, bottom) = state.clear;
         state.eye.pixels(state.room.1 - top - bottom, state.unit)
     }
@@ -365,7 +429,8 @@ impl Stage {
     /// Writes how far her eye stands to the compositor: the scene's room, or what the scene
     /// says of its eye, is another.
     fn narrow(&self) {
-        let narrows = -1.0 / Self::eye(&self.state.borrow());
+        let eye = Self::eye(&self.state.borrow());
+        let narrows = if eye.is_infinite() { 0.0 } else { -1.0 / eye };
         if let Err(refused) = self.camera.InsertScalar(&text("narrows"), float(narrows)) {
             crate::windows::told::refused("a scene's eye", &refused);
         }
@@ -380,7 +445,14 @@ impl Stage {
             let room = (state.room.0 - left - right, state.room.1 - top - bottom);
             let eye = Some(Self::eye(&state));
             let fit = state.reach.map_or(1.0, |(least, most)| {
-                crate::logic::scene::fit(state.first, state.unit, eye, least, most, room)
+                crate::logic::scene::fit(
+                    state.first,
+                    state.unit,
+                    (eye, state.rise),
+                    least,
+                    most,
+                    room,
+                )
             });
             if (fit - state.fit).abs() <= 1e-6 * state.fit.max(1.0) {
                 return;
@@ -481,12 +553,17 @@ impl Stage {
             state.rest = camera;
             state.glide = None;
         }
-        let (turn, tilt, zoom, at) = self.sight(camera).drawn_by();
+        let sight = self.sight(camera);
+        let (turn, tilt, zoom, at) = sight.drawn_by();
+        let (high, deep) = sight.laid_by();
         let written = (|| -> Result<()> {
             let object: b::CompositionObject = self.camera.cast()?;
-            for name in ["turn", "tilt", "zoom", "at"] {
+            for name in ["turn", "tilt", "zoom", "at", "lit"] {
                 object.StopAnimation(&text(name))?;
             }
+            self.camera.InsertScalar(&text("high"), float(high))?;
+            self.camera.InsertScalar(&text("deep"), float(deep))?;
+            self.camera.InsertScalar(&text("lit"), float(sight.lit()))?;
             self.camera.InsertScalar(&text("turn"), float(turn))?;
             self.camera.InsertScalar(&text("tilt"), float(tilt))?;
             self.camera.InsertScalar(&text("zoom"), float(zoom))?;
@@ -520,18 +597,19 @@ impl Stage {
                 self.compositor.CreateScalarKeyFrameAnimation()?,
                 self.compositor.CreateScalarKeyFrameAnimation()?,
                 self.compositor.CreateScalarKeyFrameAnimation()?,
+                self.compositor.CreateScalarKeyFrameAnimation()?,
             ];
             let place = self.compositor.CreateVector3KeyFrameAnimation()?;
             for step in 0..=STEPS {
                 let progress = f32::from(step) / f32::from(STEPS);
-                let (turn, tilt, zoom, at) =
-                    self.sight(glide.between(glide.share(step))).drawn_by();
-                for (frames, value) in scalars.iter().zip([turn, tilt, zoom]) {
+                let sight = self.sight(glide.between(glide.share(step)));
+                let (turn, tilt, zoom, at) = sight.drawn_by();
+                for (frames, value) in scalars.iter().zip([turn, tilt, zoom, sight.lit()]) {
                     frames.InsertKeyFrameWithEasingFunction(progress, float(value), &easing)?;
                 }
                 place.InsertKeyFrameWithEasingFunction(progress, vector(at), &easing)?;
             }
-            for (frames, name) in scalars.iter().zip(["turn", "tilt", "zoom"]) {
+            for (frames, name) in scalars.iter().zip(["turn", "tilt", "zoom", "lit"]) {
                 frames.cast::<b::KeyFrameAnimation>()?.SetDuration(lasts)?;
                 object.StartAnimation(&text(name), frames)?;
             }
@@ -639,17 +717,38 @@ impl Stage {
 
     /// What the program asks of the scene at a drawing.
     pub(crate) fn asked(self: &Rc<Self>, asked: &Ground) {
-        let raw = held(asked.camera);
-        {
+        let raw = if asked.rise.is_some() {
+            above(asked.camera)
+        } else {
+            held(asked.camera)
+        };
+        let relaid = {
             let mut state = self.state.borrow_mut();
             state.frames = asked.frames;
             state.raw = raw;
             state.clear = asked.clear;
             state.eye = asked.eye;
             state.reach = asked.reach;
-        }
+            let relaid = state.rise != asked.rise;
+            state.rise = asked.rise;
+            if relaid {
+                state.first = raw;
+            }
+            relaid
+        };
         self.narrow();
         self.refit();
+        if relaid {
+            // A scene that was seen through a camera is now a plan, or the other way about:
+            // it stands as the new sight has it at once, where the program's camera says.
+            let timer = self.state.borrow_mut().timer.take();
+            if let Some((timer, _)) = &timer {
+                let _ = timer.Stop();
+            }
+            self.stand_at(raw);
+            self.rank();
+            self.reline();
+        }
         let camera = self.framing(raw);
         let bring = {
             let mut state = self.state.borrow_mut();
@@ -968,7 +1067,8 @@ impl Stage {
     /// The solids a drawing gives, with what lies about them.
     fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, mut around: Around) {
         around.line = self.line();
-        let tilt = self.now().tilt.as_radians();
+        // As the renderer's light has it tipped, which for a plan is not as the camera says.
+        let tilt = self.seen().lit();
         let wait = {
             let mut state = self.state.borrow_mut();
             state
@@ -1130,6 +1230,8 @@ impl Stage {
             return true;
         }
         self.catch();
+        // A plan is moved across by a plain drag, and turned by what moves a camera across.
+        let across = across != self.plan();
         self.state.borrow_mut().hand = Some(Hand::Down {
             pointer,
             from: at,
@@ -1199,7 +1301,10 @@ impl Stage {
             state.unit * state.fit
         };
         let camera = if across {
-            moved_across(began, by, unit)
+            self.kept(moved_across(began, by, unit))
+        } else if self.plan() {
+            // A plan is turned and never tipped.
+            turned_by(began, -by.0 * crate::logic::scene::PER_PIXEL, 0.0)
         } else {
             dragged(began, by)
         };
@@ -1240,17 +1345,55 @@ impl Stage {
             }) if held == pointer => {
                 let over = last.1.duration_since(before.1).as_secs_f64();
                 let idle = Instant::now().duration_since(last.1).as_millis();
+                let from = self.now();
+                if across {
+                    // Let go while it moved across the ground, the ground slides on a little
+                    // the way it went: it has weight, and a hand that rested first leaves it.
+                    let slides = (over > 0.0 && idle <= 90 && moves())
+                        .then(|| {
+                            (
+                                (last.0.0 - before.0.0) / over,
+                                (last.0.1 - before.0.1) / over,
+                            )
+                        })
+                        .filter(|speed| speed.0.hypot(speed.1) >= 160.0);
+                    match slides {
+                        Some(speed) => {
+                            /// How long a ground that slides takes to lose most of its speed,
+                            /// in seconds, and the fastest it slides, in effective pixels a
+                            /// second.
+                            const SLOWS: f64 = 0.22;
+                            const FASTEST: f64 = 4000.0;
+                            let unit = {
+                                let state = self.state.borrow();
+                                state.unit * state.fit
+                            };
+                            let by = (
+                                speed.0.clamp(-FASTEST, FASTEST) * SLOWS,
+                                speed.1.clamp(-FASTEST, FASTEST) * SLOWS,
+                            );
+                            let to = self.kept(moved_across(from, by, unit));
+                            self.send(Glide::sliding(from, to));
+                        }
+                        None => self.rested(),
+                    }
+                    return;
+                }
+                let plan = self.plan();
                 // A hand that rested before it let go leaves the scene where it stands.
-                let speed = (!(across || over <= 0.0 || idle > 90))
+                let speed = (!(over <= 0.0 || idle > 90))
                     .then(|| {
                         (
                             -(last.0.0 - before.0.0) / over * crate::logic::scene::PER_PIXEL,
-                            (last.0.1 - before.0.1) / over * crate::logic::scene::PER_PIXEL,
+                            if plan {
+                                0.0
+                            } else {
+                                (last.0.1 - before.0.1) / over * crate::logic::scene::PER_PIXEL
+                            },
                         )
                     })
                     .filter(|speed| speed.0.abs() >= 20.0 || speed.1.abs() >= 20.0);
-                let from = self.now();
-                let rests = self.state.borrow().rests.filter(|_| !across);
+                let rests = self.state.borrow().rests;
                 match (speed, rests) {
                     (None, None) => self.rested(),
                     (Some(speed), None) => self.send(Glide::coasting(from, speed)),
@@ -1282,8 +1425,14 @@ impl Stage {
         let from = self.now();
         // Towards what her pointer stands on, on the ground.
         let towards = self.sight(from).ray(self.centred(at)).meets_ground(0.0);
-        self.state.borrow_mut().hers = true;
-        let to = drawn_near(from, notches, towards);
+        // Each notch counts from where the one before it was taking the eye, so that a wheel
+        // turned fast draws as near as one turned slowly.
+        let rest = {
+            let mut state = self.state.borrow_mut();
+            state.hers = true;
+            state.rest
+        };
+        let to = self.kept(drawn_near(rest, notches, towards));
         self.send(Glide {
             lasts: 0.16,
             ..Glide::brought(from, to)
@@ -1398,13 +1547,25 @@ impl Stage {
         const MINUS: i32 = 189;
         const ADD: i32 = 107;
         const SUBTRACT: i32 = 109;
-        /// How far one press of an arrow turns a scene, in degrees.
+        /// How far one press of an arrow turns a scene, in degrees, and how far it moves
+        /// across a plan, in effective pixels.
         const STEP: f64 = 7.5;
+        const ACROSS: f64 = 64.0;
         if self.state.borrow().still {
             return false;
         }
-        let from = self.state.borrow().rest;
+        let (from, unit, plan) = {
+            let state = self.state.borrow();
+            (state.rest, state.unit * state.fit, state.rise.is_some())
+        };
         let to = match key {
+            // On a plan's ground an arrow takes her eye that way across it; Ctrl with the
+            // left and the right arrow turns the plan, and nothing tips it.
+            LEFT if plan && !ctrl => moved_across(from, (ACROSS, 0.0), unit),
+            RIGHT if plan && !ctrl => moved_across(from, (-ACROSS, 0.0), unit),
+            UP if plan && !ctrl => moved_across(from, (0.0, ACROSS), unit),
+            DOWN if plan && !ctrl => moved_across(from, (0.0, -ACROSS), unit),
+            UP | DOWN if plan => return false,
             LEFT => turned_by(from, -STEP, 0.0),
             RIGHT => turned_by(from, STEP, 0.0),
             UP => turned_by(from, 0.0, STEP),
@@ -1416,9 +1577,10 @@ impl Stage {
         };
         self.state.borrow_mut().hers = true;
         let now = self.now();
+        let to = self.kept(held(to));
         self.send(Glide {
             lasts: 0.18,
-            ..Glide::brought(now, held(to))
+            ..Glide::brought(now, to)
         });
         true
     }
@@ -1682,6 +1844,8 @@ pub(crate) struct Ground {
     pub(crate) name: Option<Rc<str>>,
     /// What the camera holds in sight, where the scene says.
     pub(crate) frames: Option<crate::logic::scene::Framed>,
+    /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
+    pub(crate) rise: Option<f64>,
 }
 
 impl PartialEq for Ground {
@@ -1695,6 +1859,7 @@ impl PartialEq for Ground {
             && self.reach == other.reach
             && self.brought == other.brought
             && self.frames == other.frames
+            && self.rise == other.rise
             && self.name == other.name
             && match (&self.viewed, &other.viewed) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),

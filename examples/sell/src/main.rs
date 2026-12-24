@@ -365,12 +365,11 @@ fn view(shop: &Shop) -> Window<Message> {
         each(goods.map(|(at, good)| face(shop, at, good))),
     ))
     .ground(COUNTER)
-    .camera(
-        Camera::FIRST
-            .turned(Angle::ZERO)
-            .tilted(Angle::degrees(56.0)),
-    )
-    // A quick hand never turns the counter by mistake.
+    .camera(Camera::FIRST.turned(Angle::ZERO))
+    // Laid out like cards: each good is where it is and as large as the next, wherever it
+    // stands, and its pile is still seen to be high or low.
+    .oblique(0.62)
+    // A quick hand never moves the counter by mistake.
     .still()
     .on_view(Message::Viewed)
     .name("The counter");

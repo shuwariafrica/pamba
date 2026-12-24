@@ -120,6 +120,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   inside it is seen whole: glass about what it holds.
 - `examples/sell` and `examples/tanks`: a counter of goods chosen by a quick hand, and
   something drawn by the program itself with a light, a press and a name.
+- `Scene::oblique(rise)` has a scene seen as a plan with height: from straight above, with each
+  unit of a thing's height drawn `rise` units straight up the glass. What lies on the ground is
+  where it is and as large as it is wherever it stands: a table at the far wall is as large as
+  one at the near wall, a room is a rectangle, no line leans, and a floor fills a room of its
+  own shape. Bodies are still lit, a top above its front, and still cast. Her hand is a plan's:
+  a drag moves the ground, which slides on a little when she lets go while it moves; the wheel
+  draws near to what her pointer stands on; the right button or Shift turns the plan, and
+  nothing tips it. On its ground the arrows move across it. A camera's ground slides on in the
+  same way when it is moved across and let go. `examples/tables` and `examples/sell` are plans.
 - `Scene::frames(least, most, margins)` has the camera hold in sight what stands between two
   corners of the scene: turned and tipped as the scene's camera says, it stands as far off and
   looks at such a place that the corners fill the scene's room less the margins, in every

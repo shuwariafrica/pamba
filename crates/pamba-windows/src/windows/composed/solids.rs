@@ -471,7 +471,7 @@ fn up_takes(tilt: f64) -> f64 {
 }
 
 /// The same as the compositor reckons it from the camera's tilt.
-const UP_TAKES: &str = "(0.95 + 1.22 * Pow(Max(Cos(c.tilt), 0), 5))";
+const UP_TAKES: &str = "(0.95 + 1.22 * Pow(Max(Cos(c.lit), 0), 5))";
 
 /// What a paint is, to the renderer.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -593,50 +593,14 @@ impl Solids {
         as_visual
             .cast::<b::CompositionObject>()?
             .StartAnimation(&text("TransformMatrix"), &narrowed)?;
-        // Tipped and sized, then turned, then moved from what the camera looks at: each a node
-        // of its own, drawn by the camera's values.
-        let follows = |transform: &b::SceneModelTransform, what: &str, expression: &str| {
-            let follows = c.CreateExpressionAnimationWithExpression(&text(expression))?;
-            follows
-                .cast::<b::CompositionAnimation>()?
-                .SetReferenceParameter(&text("c"), camera)?;
-            transform
-                .cast::<b::CompositionObject>()?
-                .StartAnimation(&text(what), &follows)
-        };
-        let upright = b::Vector3 {
-            X: 0.0,
-            Y: 1.0,
-            Z: 0.0,
-        };
-        let tipped = b::SceneNode::Create(c)?;
-        let transform = tipped.Transform()?;
-        transform.SetRotationAxis(b::Vector3 {
-            X: 1.0,
-            Y: 0.0,
-            Z: 0.0,
-        })?;
-        follows(&transform, "RotationAngle", "c.tilt")?;
-        follows(&transform, "Scale", "Vector3(c.zoom, c.zoom, c.zoom)")?;
-        let turned = b::SceneNode::Create(c)?;
-        let transform = turned.Transform()?;
-        transform.SetRotationAxis(upright)?;
-        follows(&transform, "RotationAngle", "-c.turn")?;
-        let moved = b::SceneNode::Create(c)?;
-        follows(
-            &moved.Transform()?,
-            "Translation",
-            "Vector3(-c.at.X, c.at.Y, -c.at.Z)",
-        )?;
+        let (sized, moved) = Self::seen_by(c, camera)?;
         let (outer, middle, inner) = Self::lays_flat(c, camera)?;
         let [grounds, lamps, bodies] = [
             b::SceneNode::Create(c)?,
             b::SceneNode::Create(c)?,
             b::SceneNode::Create(c)?,
         ];
-        visual.SetRoot(&tipped)?;
-        tipped.Children()?.Append(&turned)?;
-        turned.Children()?.Append(&moved)?;
+        visual.SetRoot(&sized)?;
         for held in [&grounds, &outer, &lamps, &bodies] {
             moved.Children()?.Append(held)?;
         }
@@ -676,6 +640,60 @@ impl Solids {
             stood: false,
             tilt: 0.5,
         })
+    }
+
+    /// The nodes the camera draws the scene by, one in the other: the outermost, which is the
+    /// scene's root, and the innermost, which holds whatever stands in the scene.
+    fn seen_by(
+        c: &b::Compositor,
+        camera: &b::CompositionPropertySet,
+    ) -> Result<(b::SceneNode, b::SceneNode)> {
+        // Sized and laid out, then tipped, then turned, then moved from what the camera looks
+        // at: each a node of its own, drawn by the camera's values. A plan is laid out by the
+        // outermost: the renderer takes no slant through the matrix of what it is drawn on
+        // (tried three ways on 24 December 2026), and it takes a node's own size on each axis.
+        let follows = |transform: &b::SceneModelTransform, what: &str, expression: &str| {
+            let follows = c.CreateExpressionAnimationWithExpression(&text(expression))?;
+            follows
+                .cast::<b::CompositionAnimation>()?
+                .SetReferenceParameter(&text("c"), camera)?;
+            transform
+                .cast::<b::CompositionObject>()?
+                .StartAnimation(&text(what), &follows)
+        };
+        let upright = b::Vector3 {
+            X: 0.0,
+            Y: 1.0,
+            Z: 0.0,
+        };
+        let sized = b::SceneNode::Create(c)?;
+        follows(
+            &sized.Transform()?,
+            "Scale",
+            "Vector3(c.zoom, c.zoom * c.high, c.zoom * c.deep)",
+        )?;
+        let tipped = b::SceneNode::Create(c)?;
+        let transform = tipped.Transform()?;
+        transform.SetRotationAxis(b::Vector3 {
+            X: 1.0,
+            Y: 0.0,
+            Z: 0.0,
+        })?;
+        follows(&transform, "RotationAngle", "c.tilt")?;
+        let turned = b::SceneNode::Create(c)?;
+        let transform = turned.Transform()?;
+        transform.SetRotationAxis(upright)?;
+        follows(&transform, "RotationAngle", "-c.turn")?;
+        let moved = b::SceneNode::Create(c)?;
+        follows(
+            &moved.Transform()?,
+            "Translation",
+            "Vector3(-c.at.X, c.at.Y, -c.at.Z)",
+        )?;
+        sized.Children()?.Append(&tipped)?;
+        tipped.Children()?.Append(&turned)?;
+        turned.Children()?.Append(&moved)?;
+        Ok((sized, moved))
     }
 
     /// The three nodes, one in the other, that lay what stands in the innermost flat along the
