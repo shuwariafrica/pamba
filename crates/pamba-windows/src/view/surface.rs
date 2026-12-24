@@ -103,7 +103,10 @@ impl Surface {
         self
     }
 
-    /// How round the surface's corners are: the radius of each, in effective pixels.
+    /// How round the surface's corners are: the radius of each, in effective pixels. On a
+    /// computer that draws with no graphics card the corners are drawn square, as those of
+    /// buttons and fields are there: Windows keeps a picture for every round corner it draws
+    /// by the processor, some 300 KB for each thing, and such a computer has little memory.
     #[must_use]
     pub const fn corners(mut self, radius: f64) -> Self {
         self.corners = radius;

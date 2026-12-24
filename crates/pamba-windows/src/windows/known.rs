@@ -128,9 +128,12 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
     // SAFETY: `id` is ended by a zero and lives across the call.
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(PCWSTR(id.as_ptr())) };
     written(identity);
-    if let (Some(folder), Some(door)) = (&folder, &door)
-        && std::fs::create_dir_all(folder).is_ok()
-        && pamba_host::files::keep_to_her(folder).is_ok()
+    // What only she may read is written only into a folder that was closed to every other
+    // account: the door's name, and the secret the program's links carry.
+    let kept = folder.as_ref().filter(|folder| {
+        std::fs::create_dir_all(folder).is_ok() && pamba_host::files::keep_to_her(folder).is_ok()
+    });
+    if let (Some(_), Some(door)) = (kept, &door)
         && let Ok(held) = pamba_host::door::Door::open(door, &identity.id)
     {
         // Answered for as long as the program runs: the thread ends with the process.
@@ -146,8 +149,7 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
         door,
         window,
         stood,
-        secret: folder
-            .as_ref()
+        secret: kept
             .and_then(|folder| pamba_host::door::secret(&folder.join("secret")).ok())
             .unwrap_or_default(),
     });
