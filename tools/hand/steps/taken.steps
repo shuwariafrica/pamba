@@ -1,0 +1,14 @@
+# A line taken away by its own press hands the keyboard to the line that comes into its place, and the last one to the
+# line before it, so that whoever uses keys alone goes on from where she is. No line has an id.
+program turns lines
+on Take away line 3
+keyboard Take away line 4
+keys {ENTER}
+keyboard Take away line 5
+keys {ENTER}{ENTER}
+keyboard Take away line 7
+unseen Line 6
+on Take away line 10
+keyboard Take away line 9
+keys +{TAB}{ENTER}
+keyboard Take away line 9
