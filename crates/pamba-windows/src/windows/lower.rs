@@ -1750,6 +1750,8 @@ struct Sorted<'a, M> {
     flats: Vec<crate::windows::staged::Flat>,
     bodies: Vec<crate::windows::composed::solids::Body>,
     lamps: Vec<crate::windows::composed::solids::Lamp>,
+    /// How many things a list of views gave with no key: each is known by its number alone.
+    unkeyed: usize,
 }
 
 /// Where a group stands and how it is turned: what the places of the things in it are told
@@ -1837,6 +1839,7 @@ impl<M: 'static> Sorted<'_, M> {
             attrs,
             kind,
             place: written,
+            listed: false,
         };
         let centred = Stood {
             across: Some(Align::Center),
@@ -1874,6 +1877,9 @@ impl<M: 'static> Sorted<'_, M> {
         use crate::windows::composed::solids::{Body, Lamp, Look};
         let mut given = HashSet::new();
         for child in children {
+            if child.listed && key_of(&child).is_none() {
+                self.unkeyed += 1;
+            }
             let own = keyed(key_of(&child), &child.place, &mut given);
             let key = match within {
                 Some(within) => windows_reactor::Key::from(format!("{within:?}/{own:?}")),
@@ -1902,6 +1908,7 @@ impl<M: 'static> Sorted<'_, M> {
                 attrs,
                 kind,
                 place: written,
+                ..
             } = child;
             match kind {
                 Kind::Solid(solid) => {
@@ -2094,6 +2101,7 @@ impl<M: 'static> Sorted<'_, M> {
                         attrs,
                         kind,
                         place: written,
+                        listed: false,
                     };
                     self.flats.push(crate::windows::staged::Flat {
                         key,
@@ -2235,6 +2243,7 @@ fn scene_of<M: 'static>(
         flats: Vec::new(),
         bodies: Vec::new(),
         lamps: Vec::new(),
+        unkeyed: 0,
     };
     let whole = Frame {
         place: [0.0; 3],
@@ -2246,6 +2255,7 @@ fn scene_of<M: 'static>(
         flats,
         bodies,
         lamps,
+        unkeyed,
         ..
     } = sorted;
     let reach = said.is_none().then(|| reach_of(&bodies, &flats)).flatten();
@@ -2299,6 +2309,7 @@ fn scene_of<M: 'static>(
         name,
         frames: scene.frames.map(framed_of),
         rise,
+        unkeyed,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| {

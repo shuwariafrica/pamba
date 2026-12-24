@@ -104,7 +104,7 @@ pub use table::{data_list_table, data_table};
 pub use taskbar::Needs;
 pub use tell::tell;
 pub use text::text_scale;
-pub use told::{Told, TooSoon, Unarrived, Unreached, Unwritten, Waiting};
+pub use told::{Told, TooSoon, Unarrived, Unkeyed, Unreached, Unwritten, Waiting};
 pub use unfilled::Unfilled;
 pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};

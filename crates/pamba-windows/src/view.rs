@@ -95,6 +95,9 @@ pub struct View<M> {
     pub(crate) attrs: Attrs<M>,
     pub(crate) kind: Kind<M>,
     pub(crate) place: Place,
+    /// Whether it is one of many that a list of views gave, as [`each`] does: its number
+    /// among them may be another at the next drawing.
+    pub(crate) listed: bool,
 }
 
 /// Where a program's drawing wrote a view among the children it was given with: its number at
@@ -153,6 +156,7 @@ impl<M> View<M> {
             attrs: Attrs::default(),
             kind,
             place: Place::default(),
+            listed: false,
         }
     }
 
@@ -1592,6 +1596,7 @@ macro_rules! element {
                     attrs: element.attrs,
                     kind: $crate::view::Kind::$variant(Box::new(element.spec)),
                     place: $crate::view::Place::default(),
+                    listed: false,
                 }
             }
         }
@@ -1628,6 +1633,8 @@ pub trait Views<M> {
 pub struct Gathered<M> {
     views: Vec<View<M>>,
     at: Vec<u32>,
+    /// How many lists of views, one in the other, what is being gathered is given by.
+    lists: u32,
 }
 
 impl<M> Gathered<M> {
@@ -1639,9 +1646,11 @@ impl<M> Gathered<M> {
     }
 
     fn all<V: Views<M>>(&mut self, given: impl IntoIterator<Item = V>) {
+        self.lists += 1;
         for (at, given) in given.into_iter().enumerate() {
             self.within(at, |views| given.add_to(views));
         }
+        self.lists -= 1;
     }
 }
 
@@ -1649,6 +1658,7 @@ impl<M, V: Into<View<M>>> Views<M> for V {
     fn add_to(self, views: &mut Gathered<M>) {
         let mut view = self.into();
         view.place = Place(views.at.clone());
+        view.listed = views.lists > 0;
         views.views.push(view);
     }
 }
@@ -1735,6 +1745,7 @@ pub(crate) fn collected<M>(children: impl Views<M>) -> Vec<View<M>> {
     let mut views = Gathered {
         views: Vec::new(),
         at: Vec::new(),
+        lists: 0,
     };
     children.add_to(&mut views);
     views.views

@@ -65,6 +65,8 @@ pub(crate) struct Given {
     pub(crate) frames: Option<crate::logic::scene::Framed>,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     pub(crate) rise: Option<f64>,
+    /// How many of its things a list of views gave with no key.
+    pub(crate) unkeyed: usize,
 }
 
 impl PartialEq for Given {
@@ -80,6 +82,29 @@ pub(crate) struct Staged {
     /// Its stage; none where Windows gave no compositor, and the scene is then drawn once for
     /// the camera each drawing gives.
     stage: Option<Rc<Stage>>,
+    /// How many things a list gave with no key at the drawing before, and whether the program
+    /// has been told that their number changed.
+    unkeyed: std::cell::Cell<(Option<usize>, bool)>,
+}
+
+impl Staged {
+    /// Tells the program's log, once, where things that a list gave with no key are another
+    /// number than at the drawing before: each is then taken for another.
+    fn tell_unkeyed(&self, given: &Given) {
+        let (before, told) = self.unkeyed.get();
+        let changed =
+            before.is_some_and(|were| were != given.unkeyed && were.min(given.unkeyed) > 0);
+        if changed && !told {
+            crate::windows::told::now(crate::windows::Told::Unkeyed(
+                crate::windows::told::Unkeyed {
+                    scene: given.name.as_deref().map(str::to_owned),
+                    were: before.unwrap_or(0),
+                    are: given.unkeyed,
+                },
+            ));
+        }
+        self.unkeyed.set((Some(given.unkeyed), told || changed));
+    }
 }
 
 impl Component for Staged {
@@ -89,10 +114,12 @@ impl Component for Staged {
     fn create(given: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
         Self {
             stage: Stage::new(given.camera, given.unit, given.eye, given.rise),
+            unkeyed: std::cell::Cell::new((None, false)),
         }
     }
 
     fn view(&self, given: &Self::Input, _context: &mut ViewContext<Self>) -> View {
+        self.tell_unkeyed(given);
         let half = AROUND / 2.0;
         // Where no stage stands the room is not known: the eye stands where it does then.
         let seen = Seen::new(given.camera, given.unit)
