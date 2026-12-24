@@ -171,7 +171,7 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | Many rows | `list` and `table`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
 | What you draw | `shape` over a `Path` (lines, curves, arcs, rings), filled or stroked with a colour, a colour of Windows' theme or a `Gradient` |
 | Things placed by measure | `plan`: hours across and lanes down, a room in metres; she moves and scales it by wheel, touchpad and finger |
-| Things placed in depth | `scene`: each thing at a place in three dimensions under a camera she turns, solids among them, drawn the same where Windows draws in software |
+| Things placed in depth | `scene`: a place under a camera she turns and draws near in. Solids (`block`, `cylinder`, `ball`, `cone`, `ring`, `prism`, and `solid` for any form you make or bring) take its light and cast their shadows on its ground; `group` makes one thing of several; every other view stands among them at its own size. It fits the room it is given, and is drawn the same where Windows draws in software |
 | A document | `document`: shown as its author wrote it, able to do nothing, and printed |
 
 **What comes and goes moves nothing else.** A row and a column take a tuple of views, an `Option` of
@@ -294,7 +294,8 @@ keyboard sent where the next thing goes), `receive` (a delivery counted in by a 
 after code), `draft` (files and words dropped or pasted from outside), `rows` (a hundred thousand
 rows found in, ordered, chosen and copied), `desk` (a working window whole: a list beside what it
 shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day drawn as time),
-`drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures), `kitchen` (an
+`drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures), `store` (two
+hundred bays as a place: found in, turned, drawn near and pressed), `kitchen` (an
 evening's orders, each with how long it has waited and how far it has got) and `inbox` (a
 program that is there when its window is shut, and tells her when something comes).
 

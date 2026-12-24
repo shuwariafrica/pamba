@@ -9,6 +9,7 @@ pub mod drag;
 mod files;
 mod flow;
 mod fold;
+pub mod gathered;
 pub mod known;
 pub mod language;
 pub mod letters;

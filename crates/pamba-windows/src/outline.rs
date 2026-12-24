@@ -1030,6 +1030,7 @@ fn words<M>(view: &View<M>, into: &mut String) {
         | Kind::Grid(_)
         | Kind::Plan(_)
         | Kind::Scene(_)
+        | Kind::Group(_)
         | Kind::Scroll(_)
         | Kind::Surface(_)
         | Kind::Mapped(_) => {
@@ -1056,6 +1057,7 @@ fn words_within<M>(view: &View<M>, into: &mut String) {
         Kind::Grid(grid) => each(&grid.children),
         Kind::Plan(plan) => each(&plan.children),
         Kind::Scene(scene) => each(&scene.children),
+        Kind::Group(group) => each(&group.children),
         Kind::Scroll(scroll) => words(&scroll.content, into),
         Kind::Surface(surface) => words(&surface.content, into),
         Kind::Mapped(mapped) => mapped.words(into),
@@ -1226,6 +1228,26 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
                 }
             }
         },
+        // Several things as one: where it takes a press it is something she presses, called
+        // by its name, and what stands in it with a press or a name of its own is met after it.
+        Kind::Group(held) => {
+            let at = match &held.press {
+                Some(press) => {
+                    let mut met = thing(Role::Button, name.unwrap_or_default().to_owned());
+                    let press = Rc::clone(press);
+                    met.press = Some(Rc::new(move |()| press()));
+                    each(met);
+                    At {
+                        depth: depth + 1,
+                        within: at.within.clone(),
+                    }
+                }
+                None => group(each),
+            };
+            for child in &held.children {
+                walk(child, &at, each);
+            }
+        }
         Kind::Text(text) => {
             let role = said
                 .and_then(|said| said.heading)
@@ -1875,6 +1897,38 @@ mod tests {
         assert_eq!(met(button(counted)).0, "Orders waiting 3");
         let held = card(text("10:00")).name("Asha's visit");
         assert_eq!(met(button(held)).0, "Asha's visit 10:00");
+    }
+
+    #[test]
+    fn several_solids_as_one_thing_are_met_once_and_what_presses_by_itself_after_it() {
+        use crate::view::{block, group, scene};
+        // A rack she presses as one, with a lock on it that takes a press of its own; the
+        // boards and what stands on them are not met by themselves.
+        let rack = group((
+            block(1.0, 0.1, 1.0).place(0.0, 0.5, 0.0),
+            block(0.8, 0.3, 0.8).place(0.0, 0.7, 0.0),
+            block(0.1, 0.1, 0.1)
+                .on_press(2_u8)
+                .name("The lock")
+                .place(0.4, 1.0, 0.0),
+        ))
+        .on_press(1_u8)
+        .name("Rack A");
+        let view: View<u8> = scene((rack, block(1.0, 1.0, 1.0).name("A pillar"))).into();
+        let outline = Outline::of_view(&view);
+        let met: Vec<(&str, Option<u8>)> = outline
+            .things()
+            .iter()
+            .map(|thing| (thing.name.as_str(), thing.press()))
+            .collect();
+        assert_eq!(
+            met,
+            [
+                ("Rack A", Some(1)),
+                ("The lock", Some(2)),
+                ("A pillar", None)
+            ]
+        );
     }
 
     #[test]

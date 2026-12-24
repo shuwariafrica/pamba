@@ -655,7 +655,9 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     let mut moved_press = None;
     let made = match kind {
         // A solid is drawn by the scene it stands in, face by face: alone it is nothing.
-        Kind::Empty | Kind::Solid(_) => Border::new().width(0.0).height(0.0).into(),
+        Kind::Empty | Kind::Solid(_) | Kind::Group(_) => {
+            Border::new().width(0.0).height(0.0).into()
+        }
         Kind::Shape(shape) => {
             let moves = said.and_then(|said| said.motion);
             let drawn = crate::windows::drawn::shape::lowered(
@@ -1671,117 +1673,376 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
     padded(made, grid.padding)
 }
 
-/// Things placed in depth: solids, which Windows' scene renderer draws, and flat things among
-/// them, each a view in a square of its own that the scene's camera draws.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one pass over a scene's children, which sorts each into what Windows draws it by"
-)]
-fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowering<M>) -> Engine {
-    use crate::view::Stance;
-    use crate::windows::composed::stage::Body;
-    use crate::windows::staged::{Flat, Given, Staged};
-    let appearance = APPEARANCE.get();
-    let unit = if scene.unit.is_finite() && scene.unit > 0.0 {
-        scene.unit
-    } else {
-        48.0
-    };
-    let centred = Stood {
-        across: Some(Align::Center),
-        down: Some(Align::Center),
-        ..Stood::default()
-    };
-    let (mut flats, mut bodies) = (Vec::new(), Vec::new());
-    let mut given = HashSet::new();
-    for mut child in scene.children {
-        let key = keyed(key_of(&child), &child.place, &mut given);
-        let (place, stance, hidden, seen, size) = child.attrs.get().map_or(
-            ((0.0, 0.0, 0.0), Stance::Facing, false, 1.0, (0.0, 0.0)),
-            |said| {
-                (
-                    said.spot.unwrap_or((0.0, 0.0, 0.0)),
-                    said.stance,
-                    said.hidden,
-                    said.opacity.unwrap_or(1.0),
-                    (said.width.unwrap_or(0.0), said.height.unwrap_or(0.0)),
-                )
-            },
+/// What a scene's children are sorted into as they are lowered.
+struct Sorted<'a, M> {
+    lowering: &'a Lowering<M>,
+    appearance: Appearance,
+    unit: f64,
+    flats: Vec<crate::windows::staged::Flat>,
+    bodies: Vec<crate::windows::composed::solids::Body>,
+    lamps: Vec<crate::windows::composed::solids::Lamp>,
+}
+
+/// Where a group stands and how it is turned: what the places of the things in it are told
+/// from.
+#[derive(Clone, Copy)]
+struct Frame {
+    place: [f64; 3],
+    turn: crate::logic::gathered::Turn,
+}
+
+impl Frame {
+    /// Where a thing stands that says `spot` inside this frame.
+    fn at(&self, spot: (f64, f64, f64)) -> (f64, f64, f64) {
+        let turned = crate::logic::gathered::turned(self.turn, [spot.0, spot.1, spot.2]);
+        (
+            self.place[0] + turned[0],
+            self.place[1] + turned[1],
+            self.place[2] + turned[2],
+        )
+    }
+}
+
+/// The group a solid is part of, where the group takes a press: her press on the solid is the
+/// group's, and her pointer on it marks the whole group.
+#[derive(Clone)]
+struct Owner {
+    key: windows_reactor::Key,
+    press: Rc<dyn Fn()>,
+}
+
+/// A turn about the upright axis and then about a line, as one turn.
+fn turn_of(
+    turn: crate::view::Angle,
+    lean: Option<((f64, f64, f64), crate::view::Angle)>,
+) -> crate::logic::gathered::Turn {
+    use crate::logic::gathered::{about, and_then};
+    let upright = about([0.0, 1.0, 0.0], turn.as_radians());
+    match lean {
+        Some(((right, up, towards), by)) => {
+            and_then(upright, about([right, up, towards], by.as_radians()))
+        }
+        None => upright,
+    }
+}
+
+impl<M: 'static> Sorted<'_, M> {
+    /// What a person meets of a solid or a group that takes a press or has a name: a press
+    /// with nothing drawn, or a picture where it takes none, standing where the thing does
+    /// and as large as it is seen from its side. The keyboard stands on a press and a screen
+    /// reader reads either; a pointer passes through it to the solid itself, which is pressed
+    /// where it is drawn.
+    fn met(
+        &mut self,
+        key: &windows_reactor::Key,
+        mut attrs: crate::view::Attrs<M>,
+        written: Place,
+        press: Option<crate::view::Sends<M>>,
+        middle: (f64, f64, f64),
+        room: (f64, f64, f64),
+    ) {
+        use crate::view::Stance;
+        let size = (
+            (room.0.max(room.2) * self.unit).max(8.0),
+            (room.1 * self.unit).max(8.0),
         );
-        let Kind::Solid(solid) = child.kind else {
-            // A flat thing that lies at the ground or beneath it lies under the solids.
-            let under = matches!(stance, Stance::Flat) && place.1 <= 0.0;
-            flats.push(Flat {
-                key,
-                drawn: stand(child, lowering, centred),
-                place,
-                stance,
-                size,
-                under,
-                passes: false,
-            });
-            continue;
+        let said = attrs.0.get_or_insert_with(Box::default);
+        said.width = Some(size.0);
+        said.height = Some(size.1);
+        said.opacity = None;
+        said.spot = None;
+        let kind = match press {
+            Some(press) => Kind::Button(Box::new(crate::view::control::ButtonSpec {
+                content: View::empty(),
+                press: Some(press),
+                style: crate::view::ButtonStyle::Bare,
+                irreversible: None,
+            })),
+            None => Kind::Shape(Box::new(
+                crate::view::shape::<M>(crate::view::Path::new()).spec,
+            )),
         };
-        if hidden {
-            continue;
-        }
-        let solid = *solid;
-        let mut colour = crate::windows::composed::colour::of(&solid.paint, appearance);
-        let through = if solid.solid.is_finite() {
-            solid.solid.clamp(0.0, 1.0)
-        } else {
-            1.0
+        let met = View {
+            attrs,
+            kind,
+            place: written,
         };
-        colour[3] *= through * seen;
-        let press = solid.press.clone().map(|press| -> Rc<dyn Fn()> {
-            let pressed = Rc::clone(&lowering.pressed);
-            Rc::new(move || pressed(press()))
-        });
-        // What a person meets of a solid that takes a press or has a name: a press with
-        // nothing drawn, standing where the solid does and as large as it is seen from its
-        // side. The keyboard stands on it and a screen reader reads it; a pointer passes
-        // through it to the solid itself, which is pressed where it is drawn.
-        let named = child.attrs.get().is_some_and(|said| said.name.is_some());
-        if press.is_some() || named {
-            let (wide, high, deep) = solid.form.room();
-            let size = (wide.max(deep) * unit, high * unit);
-            let said = child.attrs.0.get_or_insert_with(Box::default);
-            said.width = Some(size.0);
-            said.height = Some(size.1);
-            said.opacity = None;
-            let met = View {
-                attrs: child.attrs,
-                kind: Kind::Button(Box::new(crate::view::control::ButtonSpec {
-                    content: View::empty(),
-                    press: solid.press,
-                    style: crate::view::ButtonStyle::Bare,
-                    irreversible: None,
-                })),
-                place: child.place,
-            };
-            flats.push(Flat {
-                key: windows_reactor::Key::from(format!("{key:?} met")),
-                drawn: stand(met, lowering, centred),
-                place,
-                stance: Stance::Facing,
-                size,
-                under: false,
-                passes: true,
-            });
-        }
-        bodies.push(Body {
-            key,
-            look: crate::windows::composed::stage::Look {
-                form: solid.form,
-                place,
-                turn: solid.turn.as_radians(),
-                colour,
-                polish: solid.polish,
-                casts: solid.casts,
-            },
-            press,
+        let centred = Stood {
+            across: Some(Align::Center),
+            down: Some(Align::Center),
+            ..Stood::default()
+        };
+        self.flats.push(crate::windows::staged::Flat {
+            key: windows_reactor::Key::from(format!("{key:?} met")),
+            drawn: stand(met, self.lowering, centred),
+            place: middle,
+            stance: Stance::Facing,
+            size,
+            under: false,
+            passes: true,
+            scaled: true,
         });
     }
+
+    /// Sorts `children`, which stand in `frame`, into what Windows draws each by.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one pass over a scene's children, which sorts each into what Windows draws it by"
+    )]
+    fn stand_in(
+        &mut self,
+        children: Vec<View<M>>,
+        frame: Frame,
+        within: Option<&windows_reactor::Key>,
+        owner: Option<&Owner>,
+    ) {
+        use crate::logic::gathered::and_then;
+        use crate::view::Stance;
+        use crate::windows::composed::colour;
+        use crate::windows::composed::solids::{Body, Lamp, Look};
+        let mut given = HashSet::new();
+        for child in children {
+            let own = keyed(key_of(&child), &child.place, &mut given);
+            let key = match within {
+                Some(within) => windows_reactor::Key::from(format!("{within:?}/{own:?}")),
+                None => own,
+            };
+            let (spot, stance, hidden, seen, size) = child.attrs.get().map_or(
+                ((0.0, 0.0, 0.0), Stance::Facing, false, 1.0, (0.0, 0.0)),
+                |said| {
+                    (
+                        said.spot.unwrap_or((0.0, 0.0, 0.0)),
+                        said.stance,
+                        said.hidden,
+                        said.opacity.unwrap_or(1.0),
+                        (said.width.unwrap_or(0.0), said.height.unwrap_or(0.0)),
+                    )
+                },
+            );
+            let place = frame.at(spot);
+            let View {
+                attrs,
+                kind,
+                place: written,
+            } = child;
+            match kind {
+                Kind::Solid(solid) => {
+                    if hidden {
+                        continue;
+                    }
+                    let solid = *solid;
+                    let mut colour = colour::of(&solid.paint, self.appearance);
+                    let through = if solid.solid.is_finite() {
+                        solid.solid.clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    };
+                    colour[3] *= through * seen;
+                    let pressed = solid.press.clone().map(|press| -> Rc<dyn Fn()> {
+                        let pressed = Rc::clone(&self.lowering.pressed);
+                        Rc::new(move || pressed(press()))
+                    });
+                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let room = solid.form.room();
+                    if pressed.is_some() || named {
+                        self.met(&key, attrs, written, solid.press, place, room);
+                    }
+                    if let Some(lamp) = &solid.lamp {
+                        self.lamps.push(Lamp {
+                            key: key.clone(),
+                            at: (place.0, place.2),
+                            reach: room.0.hypot(room.2) / 2.0 + 0.9,
+                            colour: colour::of(lamp, self.appearance),
+                        });
+                    }
+                    let (press, thing) = match (pressed, owner) {
+                        (Some(press), _) => (Some(press), Some(key.clone())),
+                        (None, Some(owner)) => {
+                            (Some(Rc::clone(&owner.press)), Some(owner.key.clone()))
+                        }
+                        (None, None) => (None, None),
+                    };
+                    self.bodies.push(Body {
+                        key,
+                        look: Look {
+                            form: solid.form,
+                            place,
+                            turn: and_then(turn_of(solid.turn, solid.lean), frame.turn),
+                            colour,
+                            polish: solid.polish,
+                            casts: solid.casts,
+                        },
+                        press,
+                        thing,
+                    });
+                }
+                Kind::Group(group) => {
+                    if hidden {
+                        continue;
+                    }
+                    let group = *group;
+                    let pressed = group.press.clone().map(|press| -> Rc<dyn Fn()> {
+                        let pressed = Rc::clone(&self.lowering.pressed);
+                        Rc::new(move || pressed(press()))
+                    });
+                    let inner = Frame {
+                        place: [place.0, place.1, place.2],
+                        turn: and_then(turn_of(group.turn, group.lean), frame.turn),
+                    };
+                    let mine = pressed.map(|press| Owner {
+                        key: key.clone(),
+                        press,
+                    });
+                    let first = self.bodies.len();
+                    self.stand_in(group.children, inner, Some(&key), mine.as_ref().or(owner));
+                    // The room its solids stand in, as far as each reaches however it is
+                    // turned.
+                    let (mut least, mut most) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                    for body in self.bodies.get(first..).unwrap_or_default() {
+                        let at = [body.look.place.0, body.look.place.1, body.look.place.2];
+                        let reach = body.look.reach();
+                        let reach = [reach.0, reach.1, reach.2];
+                        for axis in 0..3 {
+                            if let (Some(least), Some(most), Some(at), Some(reach)) = (
+                                least.get_mut(axis),
+                                most.get_mut(axis),
+                                at.get(axis),
+                                reach.get(axis),
+                            ) {
+                                *least = least.min(at - reach);
+                                *most = most.max(at + reach);
+                            }
+                        }
+                    }
+                    let stands = least.iter().all(|least| least.is_finite());
+                    let (middle, room) = if stands {
+                        (
+                            (
+                                f64::midpoint(least[0], most[0]),
+                                f64::midpoint(least[1], most[1]),
+                                f64::midpoint(least[2], most[2]),
+                            ),
+                            (most[0] - least[0], most[1] - least[1], most[2] - least[2]),
+                        )
+                    } else {
+                        (place, (0.0, 0.0, 0.0))
+                    };
+                    if let Some(lamp) = &group.lamp {
+                        self.lamps.push(Lamp {
+                            key: key.clone(),
+                            at: (middle.0, middle.2),
+                            reach: room.0.hypot(room.2) / 2.0 + 0.9,
+                            colour: colour::of(lamp, self.appearance),
+                        });
+                    }
+                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    if mine.is_some() || named {
+                        self.met(&key, attrs, written, group.press, middle, room);
+                    }
+                }
+                kind => {
+                    // A flat thing that lies at the ground or beneath it lies under the solids.
+                    let under = matches!(stance, Stance::Flat) && place.1 <= 0.0;
+                    let centred = Stood {
+                        across: Some(Align::Center),
+                        down: Some(Align::Center),
+                        ..Stood::default()
+                    };
+                    let child = View {
+                        attrs,
+                        kind,
+                        place: written,
+                    };
+                    self.flats.push(crate::windows::staged::Flat {
+                        key,
+                        drawn: stand(child, self.lowering, centred),
+                        place,
+                        stance,
+                        size,
+                        under,
+                        passes: false,
+                        scaled: false,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Things placed in depth: solids, which Windows' scene renderer draws, and flat things among
+/// them, each a view in a square of its own that the scene's camera draws.
+fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowering<M>) -> Engine {
+    use crate::windows::composed::colour;
+    use crate::windows::composed::solids::Around;
+    use crate::windows::staged::{Given, Staged};
+    let appearance = APPEARANCE.get();
+    let said = scene.unit.filter(|unit| unit.is_finite() && *unit > 0.0);
+    let unit = said.unwrap_or(48.0);
+    let mut sorted = Sorted {
+        lowering,
+        appearance,
+        unit,
+        flats: Vec::new(),
+        bodies: Vec::new(),
+        lamps: Vec::new(),
+    };
+    let whole = Frame {
+        place: [0.0; 3],
+        turn: crate::logic::gathered::UNTURNED,
+    };
+    sorted.stand_in(scene.children, whole, None, None);
+    let Sorted {
+        flats,
+        bodies,
+        lamps,
+        ..
+    } = sorted;
+    // A scene that says no measure of its own is drawn as large as has everything in sight:
+    // the corners between which its solids and its flat things stand.
+    let reach = said.is_none().then(|| {
+        let (mut least, mut most) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        let mut takes = |at: (f64, f64, f64), reach: (f64, f64, f64)| {
+            for (axis, (at, reach)) in [(at.0, reach.0), (at.1, reach.1), (at.2, reach.2)]
+                .into_iter()
+                .enumerate()
+            {
+                if let (Some(least), Some(most)) = (least.get_mut(axis), most.get_mut(axis))
+                    && at.is_finite()
+                    && reach.is_finite()
+                {
+                    *least = least.min(at - reach);
+                    *most = most.max(at + reach);
+                }
+            }
+        };
+        for body in &bodies {
+            takes(body.look.place, body.look.reach());
+        }
+        for flat in flats.iter().filter(|flat| !flat.scaled) {
+            takes(flat.place, (0.0, 0.0, 0.0));
+        }
+        (least, most)
+    });
+    let reach = reach.filter(|(least, _)| least.iter().all(|least| least.is_finite()));
+    // A shadow on a ground is that ground's own colour a step darker, which covers; on no
+    // ground it is a darkening that lets the page through.
+    let dark = appearance == Appearance::Dark;
+    let ground = scene.ground.map(|ground| {
+        let page = colour::theme(ThemeColor::Ground, appearance);
+        colour::laid(colour::of(&ground, appearance), page)
+    });
+    let shade = match ground {
+        Some(ground) => {
+            let keeps = if dark { 0.62 } else { 0.86 };
+            [ground[0] * keeps, ground[1] * keeps, ground[2] * keeps, 1.0]
+        }
+        None => [0.0, 0.0, 0.0, if dark { 0.34 } else { 0.14 }],
+    };
+    let around = Around {
+        ground,
+        shade,
+        contrast: matches!(appearance, Appearance::Contrast(_)),
+    };
     let did = Rc::clone(&lowering.did);
     let told = scene
         .turned
@@ -1791,6 +2052,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
     Engine::component::<Staged>(Given {
         flats,
         bodies: bodies.into(),
+        lamps: lamps.into(),
         camera: scene.camera,
         unit,
         told,
@@ -1801,6 +2063,10 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
             scene.clear.right,
             scene.clear.bottom,
         ),
+        around,
+        eye: scene.eye,
+        rests: scene.rests,
+        reach,
     })
 }
 

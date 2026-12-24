@@ -39,9 +39,19 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - Things placed by measure: `plan`, in units of the program's own under a scale and an origin.
     She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
     the program is told once, when her hand rests.
-  - Things placed in depth: `scene`, under a `Camera` she turns by a drag and by the arrow keys,
-    with `block` and `cylinder` for solids that take its light. Each thing is a view, so it is
-    pressed, reached by Tab and read aloud.
+  - Things placed in depth: `scene`, a place under a `Camera` she turns by a drag and by the
+    arrow keys, draws near in by the wheel, and that goes on turning a little after she lets
+    go. Solids take its light and cast their shadows on its `ground`: `block`, `cylinder`,
+    `ball`, `cone`, `ring`, `prism`, and `solid` for any form a program makes or brings as a
+    `Mesh` (faceted, smooth, a profile turned, or the parts of a Wavefront model). `group` makes
+    one thing of several: placed, turned, pressed, named and lit together. A solid that calls
+    stands over a `lamp`. A scene that says no `unit` fits the room it is given, on a small
+    screen and on a large one. What faces her stands at its own size, so words in a scene are
+    as sharp as any others. A solid that changes its place, size, turn or paint travels there,
+    a new one rises and one that is gone sinks. Each thing is a view, so it is pressed where it
+    is drawn, reached by Tab and read aloud. A thousand solids are drawn as a handful of things:
+    a store of two hundred bays holds some 106 MB where Windows draws in software and uses no
+    processor time while nothing changes.
   - A document shown as its author wrote it, and able to do nothing: `document`.
 - What every view takes is said once, in `view::Element`: size, margin, alignment, `grow`, a
   screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
