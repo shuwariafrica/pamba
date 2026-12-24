@@ -302,10 +302,10 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
     // more from forty across.
     let from = if floor.open.is_some() { NEAR } else { WHOLE };
     let across = floor.seen.map_or(40.0, |seen| seen.on_glass(wide, from));
-    // The room its face has on the glass, and its number as large as stands in it at the
-    // size she reads letters in: the number is never cut, and how long the table has sat is
-    // said where there is room for both.
-    let high = (across * deep / wide * 0.8).max(34.0);
+    // The room its face has on the glass, which in a plan is the top itself, and its number
+    // as large as stands in it at the size she reads letters in: the number is never cut,
+    // and how long the table has sat is said where there is room for both.
+    let high = (across * deep / wide).max(34.0);
     let letters = floor.seen.map_or(1.0, |seen| seen.letters);
     let figure = (across / 3.0).clamp(15.0, 60.0);
     let figure = floor
@@ -379,7 +379,7 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
         table.seats
     ))
     .id(number)
-    // As large as the top stands on the glass, seen from above and before her.
+    // As large as the top stands on the glass, which in a plan is as large as it is.
     .width(across.max(40.0))
     .height(high)
     .place(table.at.0, TOP + 0.01, table.at.1)
@@ -555,9 +555,7 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
             .place(room.corner.0 + room.size.0 / 2.0, 0.0, room.corner.1 - 0.6)
     });
     let opened = floor.open.and_then(|number| floor.table(number));
-    let whole_floor = Camera::FIRST
-        .turned(Angle::ZERO)
-        .tilted(Angle::degrees(52.0));
+    let whole_floor = Camera::FIRST.turned(Angle::ZERO);
     let place = scene((
         each(rooms),
         each(names),
@@ -577,9 +575,9 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
         None => whole_floor.from(WHOLE),
     })
     .on_view(Message::Viewed)
-    // A floor that is pressed forty times an hour is a plan: with a lens of no angle no room
-    // leans, and a table is as large at the far wall as at the near one.
-    .lens(Angle::ZERO)
+    // A floor that is pressed forty times an hour is a plan: no room leans, a table is as
+    // large at the far wall as at the near one, and its height is still seen.
+    .oblique(0.62)
     .name("The floor");
     // With no table open the whole floor fills the room it is given, on a small screen and
     // on a wall: its rooms, and the names that stand behind them.

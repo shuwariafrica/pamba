@@ -63,6 +63,8 @@ pub(crate) struct Given {
     pub(crate) name: Option<Rc<str>>,
     /// What the camera holds in sight, where the scene says.
     pub(crate) frames: Option<crate::logic::scene::Framed>,
+    /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
+    pub(crate) rise: Option<f64>,
 }
 
 impl PartialEq for Given {
@@ -86,15 +88,16 @@ impl Component for Staged {
 
     fn create(given: &Self::Input, _context: &ComponentContext<'_, Self>) -> Self {
         Self {
-            stage: Stage::new(given.camera, given.unit, given.eye),
+            stage: Stage::new(given.camera, given.unit, given.eye, given.rise),
         }
     }
 
     fn view(&self, given: &Self::Input, _context: &mut ViewContext<Self>) -> View {
         let half = AROUND / 2.0;
         // Where no stage stands the room is not known: the eye stands where it does then.
-        let seen =
-            Seen::new(given.camera, given.unit).seen_from(Some(given.eye.pixels(0.0, given.unit)));
+        let seen = Seen::new(given.camera, given.unit)
+            .seen_from(Some(given.eye.pixels(0.0, given.unit)))
+            .oblique(given.rise);
         let (mut under, mut over) = (Vec::new(), Vec::new());
         for flat in &given.flats {
             // A canvas alone lets a thing be larger than its room uncut.
@@ -164,6 +167,7 @@ impl Component for Staged {
                 brought: given.brought,
                 name: given.name.clone(),
                 frames: given.frames,
+                rise: given.rise,
             }),
             None => ground.into(),
         }

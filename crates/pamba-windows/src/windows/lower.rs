@@ -2265,6 +2265,7 @@ fn scene_of<M: 'static>(
         viewed,
         name,
         frames: scene.frames.map(framed_of),
+        rise: scene.rise,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| crate::windows::composed::moving::Travel {

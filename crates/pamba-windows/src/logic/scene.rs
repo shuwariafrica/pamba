@@ -113,13 +113,24 @@ impl Eye {
     }
 }
 
+/// How far an eye stands from the glass, in effective pixels, from where nothing is seen to
+/// narrow.
+pub const FAR: f64 = 1.0e7;
+
+/// The tilt of the camera whose light a plan's bodies are given, in degrees. A plan is seen
+/// from above, where the renderer's light, which stands with her, falls alike on a face that
+/// looks up and on one that looks at her, and a body is one flat colour. So a plan's bodies
+/// are made deeper before they are lit, by as much as has a face that looks up take the
+/// light it would from a camera at this tilt: well above the face that looks at her, so
+/// that a body reads as a body. It changes nothing of where anything is drawn: what stands
+/// higher or nearer still covers what stands lower or further.
+pub const LIT: f64 = 30.0;
+
 /// How far an eye stands from the glass, in effective pixels, that takes a room `high`
 /// effective pixels high in at an angle of `lens` degrees from top to bottom. At no angle
 /// it stands so far that nothing narrows at all: lines that run side by side stay so.
 #[must_use]
 pub fn eye_for(lens: f64, high: f64) -> f64 {
-    /// From where nothing is seen to narrow.
-    const FAR: f64 = 1.0e7;
     let lens = if lens.is_finite() {
         lens.clamp(0.0, 120.0)
     } else {
@@ -153,6 +164,11 @@ pub struct Seen {
     unit: f64,
     /// What the camera looks at, in effective pixels, its second axis down.
     at: (f64, f64, f64),
+    /// How what the camera has turned and tipped is laid out: `high` times as far up and
+    /// down the glass, and `deep` times as near and as far. A camera lays nothing out: one
+    /// and one.
+    high: f64,
+    deep: f64,
 }
 
 impl Seen {
@@ -177,13 +193,85 @@ impl Seen {
                 -camera.looks_at.1 * unit,
                 camera.looks_at.2 * unit,
             ),
+            high: 1.0,
+            deep: 1.0,
         }
     }
 
-    /// How far her eye stands from the screen, in effective pixels.
+    /// The same scene seen as a plan, where `rise` says so: from straight above, with nothing
+    /// narrowing, so that what lies on the ground is drawn where it is and as large as it
+    /// is, and with each unit of a thing's height drawn `rise` units straight up the glass.
+    /// How the camera is tipped is then not asked. With no rise, the sight as it was.
+    #[must_use]
+    pub fn oblique(mut self, rise: Option<f64>) -> Self {
+        let Some(rise) = rise else {
+            return self;
+        };
+        let rise = risen(rise);
+        // A camera tipped so that a unit of height is `rise` times as long on the glass as a
+        // unit of ground towards her, with nothing narrowing, and the whole then stretched
+        // up and down the glass until that unit of ground is as long as one across: the
+        // ground is true, and height is `rise` of itself straight up.
+        self.tilt = 1.0_f64.atan2(rise);
+        self.high = rise.hypot(1.0);
+        // As deep as has a face that looks up lit as from a camera at `LIT`, and no deeper
+        // than six times: a plan of next to no rise shows no fronts to tell from its tops.
+        self.deep =
+            (self.high * self.high * self.tilt.tan() / LIT.to_radians().tan()).clamp(1.0, 6.0);
+        self.eye = f64::INFINITY;
+        self
+    }
+
+    /// How what is tipped is laid out, up the glass and in depth: see
+    /// [`oblique`](Self::oblique). What a platform's layer gives its compositor beside what
+    /// [`drawn_by`](Self::drawn_by) gives.
+    #[must_use]
+    pub const fn laid_by(&self) -> (f64, f64) {
+        (self.high, self.deep)
+    }
+
+    /// The tilt of a camera to which a face that looks up would look as it does to this
+    /// sight once laid out, in radians: what the renderer's light on such a face is told by.
+    #[must_use]
+    pub fn lit(&self) -> f64 {
+        // Measured on the counter of goods at a rise of 0.62, at three depths: the renderer
+        // lights a face that looks up, once it is laid out, as this says to within two in a
+        // hundred. A camera lays nothing out, and this is its own tilt.
+        (self.tilt.sin() * self.high * self.high / self.deep).atan2(self.tilt.cos())
+    }
+
+    /// Laid out, as a matrix.
+    fn laid(&self) -> Matrix {
+        let mut laid = IDENTITY;
+        laid[1][1] = self.high;
+        laid[2][2] = self.deep;
+        laid
+    }
+
+    /// What undoes [`laid`](Self::laid).
+    fn unlaid(&self) -> Matrix {
+        let mut unlaid = IDENTITY;
+        unlaid[1][1] = 1.0 / self.high;
+        unlaid[2][2] = 1.0 / self.deep;
+        unlaid
+    }
+
+    /// How far her eye stands from the screen, in effective pixels: without end where the
+    /// scene is seen as a plan, and nothing narrows.
     #[must_use]
     pub const fn eye(&self) -> f64 {
         self.eye
+    }
+
+    /// By how much of itself a thing is drawn the larger for each effective pixel it stands
+    /// nearer, as a matrix holds it: nought less one over how far her eye stands.
+    #[must_use]
+    pub fn narrows(&self) -> f64 {
+        if self.eye.is_infinite() {
+            0.0
+        } else {
+            -1.0 / self.eye
+        }
     }
 
     /// The same sight from an eye `eye` effective pixels from the screen, where the scene
@@ -228,7 +316,10 @@ impl Seen {
         sized[1][1] = self.zoom;
         sized[2][2] = self.zoom;
         and(
-            &and(&about_upright(-self.turn), &about_across(-self.tilt)),
+            &and(
+                &and(&about_upright(-self.turn), &about_across(-self.tilt)),
+                &self.laid(),
+            ),
             &sized,
         )
     }
@@ -297,8 +388,18 @@ impl Seen {
     /// at her eye or behind it, where nothing of it is seen.
     #[must_use]
     pub fn scale(&self, spot: (f64, f64, f64)) -> Option<f64> {
-        let behind = self.eye - self.nearness(spot);
-        (behind > self.eye * 0.05).then(|| self.zoom * self.eye / behind)
+        self.nearer(self.nearness(spot)).map(|by| self.zoom * by)
+    }
+
+    /// How many times larger a thing is drawn that stands `near` effective pixels towards
+    /// her of what the camera looks at; none where it stands at her eye or behind it. Where
+    /// nothing narrows, everything is drawn as large as it is.
+    fn nearer(&self, near: f64) -> Option<f64> {
+        if self.eye.is_infinite() {
+            return Some(1.0);
+        }
+        let behind = self.eye - near;
+        (behind > self.eye * 0.05).then(|| self.eye / behind)
     }
 
     /// Where a point at `spot` is drawn: so many effective pixels to the right of the scene's
@@ -306,16 +407,18 @@ impl Seen {
     #[must_use]
     pub fn drawn(&self, spot: (f64, f64, f64)) -> Option<(f64, f64)> {
         let centre = self.centre(spot);
-        let behind = self.eye - centre.2;
-        (behind > self.eye * 0.05)
-            .then(|| (centre.0 * self.eye / behind, centre.1 * self.eye / behind))
+        self.nearer(centre.2)
+            .map(|by| (centre.0 * by, centre.1 * by))
     }
 
     /// How a thing of `stance` is turned where it stands, before the camera turns the scene.
     fn stood(&self, stance: Stance) -> Matrix {
         match stance {
             // Turned back by what the camera turns, so that it faces her.
-            Stance::Facing => and(&about_across(self.tilt), &about_upright(self.turn)),
+            Stance::Facing => and(
+                &and(&self.unlaid(), &about_across(self.tilt)),
+                &about_upright(self.turn),
+            ),
             // Turned back by the camera's turn alone: it stands on the ground and faces her.
             Stance::Standing => about_upright(self.turn),
             // Its top away from her, its face up.
@@ -333,7 +436,7 @@ impl Seen {
         let placed = and(&and(&stood, &moved(self.at(spot))), &self.turned());
         // What stands `z` towards her is drawn `eye / (eye - z)` times its size.
         let mut narrowing = IDENTITY;
-        narrowing[2][3] = -1.0 / self.eye;
+        narrowing[2][3] = self.narrows();
         and(&placed, &narrowing)
     }
 
@@ -353,11 +456,17 @@ impl Seen {
     #[must_use]
     pub fn ray(&self, at: (f64, f64)) -> Ray {
         // As the camera sees it, with the second axis up: her eye, and the point of the screen.
-        let eye = [0.0, 0.0, self.eye];
+        // Where nothing narrows, every line of sight runs straight into the glass.
         let through = [finite(at.0, 0.0), -finite(at.1, 0.0), 0.0];
-        // Back through the camera's sizing, its tip and its turn.
+        let eye = if self.eye.is_infinite() {
+            [through[0], through[1], FAR]
+        } else {
+            [0.0, 0.0, self.eye]
+        };
+        // Back through the camera's sizing, how it is laid on the glass, its tip and its turn.
         let back = |of: [f64; 3]| {
             let of = [of[0] / self.zoom, of[1] / self.zoom, of[2] / self.zoom];
+            let of = [of[0], of[1] / self.high, of[2] / self.deep];
             let (sin, cos) = self.tilt.sin_cos();
             let tipped = [of[0], of[1] * cos + of[2] * sin, -of[1] * sin + of[2] * cos];
             let (sin, cos) = self.turn.sin_cos();
@@ -410,12 +519,14 @@ pub fn drawn_at(matrix: &Matrix, at: (f64, f64)) -> (f64, f64) {
 /// corners `least` and `most` in the scene's units, is in sight in a room `room` effective
 /// pixels wide and high, seen as `camera` turns and tips it from [`FOCAL`] units off: a scene
 /// that says no measure of its own fills the room it is given, on a small screen and on a
-/// large one. One where nothing stands, or with no room, is drawn at its own size.
+/// large one. `eye` is how far her eye stands from the glass where the scene says, and `rise`
+/// what a scene seen as a [plan](Seen::oblique) says. One where nothing stands, or with no
+/// room, is drawn at its own size.
 #[must_use]
 pub fn fit(
     camera: Camera,
     unit: f64,
-    eye: Option<f64>,
+    (eye, rise): (Option<f64>, Option<f64>),
     least: [f64; 3],
     most: [f64; 3],
     room: (f64, f64),
@@ -429,7 +540,8 @@ pub fn fit(
         },
         unit,
     )
-    .seen_from(eye);
+    .seen_from(eye)
+    .oblique(rise);
     let (mut across, mut down) = (0.0_f64, 0.0_f64);
     for corner in 0..8_u8 {
         let pick = |axis: usize| {
@@ -445,7 +557,11 @@ pub fn fit(
         }
         // What is nearer is drawn larger: its reach from the middle grows with it.
         let at = whole.centre(spot);
-        let nearer = whole.eye / (whole.eye - at.2).max(whole.eye * 0.25);
+        let nearer = if whole.eye.is_infinite() {
+            1.0
+        } else {
+            whole.eye / (whole.eye - at.2).max(whole.eye * 0.25)
+        };
         across = across.max(at.0.abs() * nearer);
         down = down.max(at.1.abs() * nearer);
     }
@@ -559,6 +675,68 @@ pub fn drawn_near(from: Camera, steps: f64, towards: Option<(f64, f64)>) -> Came
     })
 }
 
+/// How far up the glass a plan draws each unit of height, held to what can be drawn: from
+/// nothing, where no height is seen, to twice the height itself.
+#[must_use]
+pub fn risen(rise: f64) -> f64 {
+    if rise.is_finite() {
+        rise.clamp(0.0, 2.0)
+    } else {
+        0.0
+    }
+}
+
+/// `camera` as a plan is seen: from straight above, however the camera says it is tipped.
+#[must_use]
+pub fn above(camera: Camera) -> Camera {
+    Camera {
+        tilt: Angle::degrees(90.0),
+        ..held(camera)
+    }
+}
+
+/// A plan's camera held to the plan: it looks no further aside than brings the edge of what
+/// stands there to the edge of the room, so that her hand moves a plan across and never
+/// away. `least` and `most` are the corners of what stands, to her right and towards her;
+/// `half` is half the room's width and height in the scene's units, from as far off as the
+/// camera stands; `home` is the camera the program gave, which may always be gone back to.
+/// Where everything is in sight already, the plan stays where the program put it.
+#[must_use]
+pub fn kept_on(
+    camera: Camera,
+    home: Camera,
+    least: (f64, f64),
+    most: (f64, f64),
+    half: (f64, f64),
+) -> Camera {
+    let camera = held(camera);
+    let home = held(home);
+    // The room as it lies on the ground, turned as the plan is: its reach each way.
+    let (sin, cos) = camera.turn.as_radians().sin_cos();
+    let reach = (
+        (cos * half.0).abs() + (sin * half.1).abs(),
+        (sin * half.0).abs() + (cos * half.1).abs(),
+    );
+    let within = |at: f64, home: f64, least: f64, most: f64, reach: f64| {
+        let (low, high) = (least + reach, most - reach);
+        if !(low.is_finite() && high.is_finite()) {
+            at
+        } else if low > high {
+            home
+        } else {
+            at.clamp(low.min(home), high.max(home))
+        }
+    };
+    Camera {
+        looks_at: (
+            within(camera.looks_at.0, home.looks_at.0, least.0, most.0, reach.0),
+            camera.looks_at.1,
+            within(camera.looks_at.2, home.looks_at.2, least.1, most.1, reach.1),
+        ),
+        ..camera
+    }
+}
+
 /// How a camera comes from one sight to another.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pace {
@@ -607,6 +785,18 @@ impl Glide {
             to: turned_by(from, speed.0 * SLOWS, speed.1 * SLOWS),
             pace: Pace::Coast,
             lasts: SLOWS * 4.0,
+        }
+    }
+
+    /// A camera let go while her hand moved it across the ground: it slides on to `to` and
+    /// comes to rest there, fast at first and then slower.
+    #[must_use]
+    pub fn sliding(from: Camera, to: Camera) -> Self {
+        Self {
+            from: held(from),
+            to: held(to),
+            pace: Pace::Coast,
+            lasts: 0.9,
         }
     }
 
@@ -881,7 +1071,15 @@ mod sight {
                     .looking_at(1.5, 0.0, -2.0),
                 40.0,
             );
-            for spot in [(0.0, 0.0, 0.0), (2.0, 1.0, -3.0), (-4.0, 0.5, 2.5)] {
+            for (spot, rise) in [
+                ((0.0, 0.0, 0.0), None),
+                ((2.0, 1.0, -3.0), None),
+                ((-4.0, 0.5, 2.5), None),
+                ((2.0, 1.0, -3.0), Some(0.62)),
+                ((-4.0, 0.5, 2.5), Some(0.0)),
+                ((6.0, 2.5, 5.0), Some(1.0)),
+            ] {
+                let seen = seen.oblique(rise);
                 let drawn = seen.drawn(spot).unwrap();
                 let ray = seen.ray(drawn);
                 // The point lies on the ray: what joins it to the ray's start runs the ray's way.
@@ -895,12 +1093,95 @@ mod sight {
                     to[2] * ray.towards[0] - to[0] * ray.towards[2],
                     to[0] * ray.towards[1] - to[1] * ray.towards[0],
                 ];
+                // Told by how far aside of the line the point lies, however long the line is.
+                let long = ray
+                    .towards
+                    .iter()
+                    .map(|part| part * part)
+                    .sum::<f64>()
+                    .sqrt();
                 assert!(
-                    cross.iter().all(|part| part.abs() < 1e-6),
+                    cross.iter().all(|part| part.abs() / long < 1e-6),
                     "{turn} {tilt} {spot:?}: {cross:?}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_plan_draws_the_ground_where_it_is_and_height_straight_up_the_glass() {
+        let above = Camera::FIRST.turned(Angle::ZERO).looking_at(2.0, 0.0, 1.0);
+        let plan = Seen::new(above, 40.0).oblique(Some(0.62));
+        // What lies on the ground is as far from what the camera looks at as it is, across
+        // and down the glass, wherever it lies: nothing narrows and nothing is pressed.
+        for (right, towards) in [(2.0, 1.0), (-7.5, -6.0), (11.0, 4.0), (0.0, 9.5)] {
+            let at = plan.drawn((right, 0.0, towards)).unwrap();
+            assert!(
+                (at.0 - (right - 2.0) * 40.0).abs() < 0.01
+                    && (at.1 - (towards - 1.0) * 40.0).abs() < 0.01,
+                "{right} {towards}: {at:?}"
+            );
+            // What stands a unit and a half high over it is drawn that times the rise
+            // further up, and no way aside.
+            let over = plan.drawn((right, 1.5, towards)).unwrap();
+            assert!(
+                (over.0 - at.0).abs() < 0.01 && (at.1 - over.1 - 1.5 * 0.62 * 40.0).abs() < 0.01,
+                "{over:?} {at:?}"
+            );
+        }
+        // Turned a quarter, it is the same plan turned: what stood at her right is nearest.
+        let turned = Seen::new(above.turned(Angle::degrees(90.0)), 40.0).oblique(Some(0.62));
+        let at = turned.drawn((3.0, 0.0, 1.0)).unwrap();
+        assert!(close(at.0, 0.0) && (at.1 - 40.0).abs() < 0.01, "{at:?}");
+        // Of two things on one line of sight, the higher is the nearer, and the one that
+        // stands nearer her on the ground is nearer than the one behind it.
+        assert!(plan.nearness((0.0, 2.0, 0.0)) > plan.nearness((0.0, 0.0, 0.0)));
+        assert!(plan.nearness((0.0, 0.0, 3.0)) > plan.nearness((0.0, 0.0, 0.0)));
+        // With no rise said, the sight is the camera's own.
+        assert_eq!(Seen::new(above, 40.0).oblique(None), Seen::new(above, 40.0));
+    }
+
+    #[test]
+    fn a_plan_is_moved_across_and_never_away() {
+        use super::kept_on;
+        let home = Camera::FIRST.turned(Angle::ZERO).looking_at(1.0, 0.0, 0.0);
+        let (least, most) = ((-10.0, -6.0), (10.0, 6.0));
+        // Drawn near, with a room four units wide and three deep in sight: her hand takes
+        // the eye as far as the plan's edge comes to the room's edge, and no further.
+        let near = home.from(3.0);
+        let far = Camera {
+            looks_at: (40.0, 0.0, -40.0),
+            ..near
+        };
+        let kept = kept_on(far, home, least, most, (2.0, 1.5));
+        assert_eq!(kept.looks_at, (8.0, 0.0, -4.5));
+        // Within the plan she looks where she likes.
+        let inside = Camera {
+            looks_at: (-3.0, 0.0, 2.0),
+            ..near
+        };
+        assert_eq!(kept_on(inside, home, least, most, (2.0, 1.5)), inside);
+        // With everything in sight already the plan stays where the program put it.
+        let whole = kept_on(far, home, least, most, (12.0, 9.0));
+        assert_eq!(whole.looks_at, home.looks_at);
+        // Turned a quarter, the room lies the other way on the ground.
+        let turned = Camera {
+            turn: Angle::degrees(90.0),
+            ..far
+        };
+        let kept = kept_on(turned, home, least, most, (2.0, 1.5));
+        assert!(close(kept.looks_at.0, 8.5) && close(kept.looks_at.2, -4.0));
+    }
+
+    #[test]
+    fn what_faces_her_in_a_plan_is_drawn_upright_and_at_the_scenes_size() {
+        use crate::view::Stance;
+        let plan = Seen::new(Camera::FIRST.turned(Angle::degrees(40.0)).from(6.0), 48.0)
+            .oblique(Some(0.62));
+        let matrix = plan.matrix((1.0, 0.5, -2.0), Stance::Facing);
+        // Neither turned nor pressed: twice its size, since the eye stands at half the way.
+        assert!(close(matrix[0][0], 2.0) && close(matrix[1][1], 2.0));
+        assert!(close(matrix[0][1], 0.0) && close(matrix[1][0], 0.0));
     }
 
     #[test]
@@ -980,14 +1261,28 @@ mod sight {
     #[test]
     fn a_scene_that_fits_is_drawn_as_large_as_its_room_allows() {
         let (least, most) = ([-4.0, 0.0, -2.0], [4.0, 1.0, 2.0]);
-        let small = fit(Camera::FIRST, 48.0, None, least, most, (683.0, 384.0));
-        let large = fit(Camera::FIRST, 48.0, None, least, most, (1366.0, 768.0));
+        let small = fit(
+            Camera::FIRST,
+            48.0,
+            (None, None),
+            least,
+            most,
+            (683.0, 384.0),
+        );
+        let large = fit(
+            Camera::FIRST,
+            48.0,
+            (None, None),
+            least,
+            most,
+            (1366.0, 768.0),
+        );
         // Twice the room, twice as large; twice as much standing, half as large.
         assert!(close(large, 2.0 * small));
         let more = fit(
             Camera::FIRST,
             48.0,
-            None,
+            (None, None),
             least.map(|at| at * 2.0),
             most.map(|at| at * 2.0),
             (1366.0, 768.0),
@@ -1009,7 +1304,7 @@ mod sight {
             fit(
                 Camera::FIRST,
                 48.0,
-                None,
+                (None, None),
                 [0.0; 3],
                 [0.0; 3],
                 (800.0, 600.0)
@@ -1017,7 +1312,7 @@ mod sight {
             1.0
         ));
         assert!(close(
-            fit(Camera::FIRST, 48.0, None, least, most, (0.0, 600.0)),
+            fit(Camera::FIRST, 48.0, (None, None), least, most, (0.0, 600.0)),
             1.0
         ));
     }

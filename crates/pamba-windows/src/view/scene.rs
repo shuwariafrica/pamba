@@ -126,6 +126,8 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) viewed: Option<SendsOf<SceneView, M>>,
     /// What the camera holds in sight, where the scene says.
     pub(crate) frames: Option<Frames>,
+    /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
+    pub(crate) rise: Option<f64>,
 }
 
 /// What a scene's camera holds in sight: two corners of the scene, and the room left clear
@@ -325,6 +327,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             rests: None,
             viewed: None,
             frames: None,
+            rise: None,
         },
     }
 }
@@ -425,6 +428,55 @@ impl<M> Scene<M> {
             most,
             margins: margins.into(),
         });
+        self
+    }
+
+    /// The scene is seen as a plan with height: from straight above, as a floor is drawn on
+    /// paper, with each unit of a thing's height drawn `rise` units straight up the glass.
+    ///
+    /// What lies on the ground is then where it is and as large as it is wherever it stands:
+    /// a table at the far wall is as large as one at the near wall, a room is a rectangle,
+    /// no line leans, and a thing `wide` units across is
+    /// [`on_glass(wide, distance)`](SceneView::on_glass) effective pixels wide all over the
+    /// scene, and as much for each unit it is deep. A floor that is twice as wide as deep
+    /// fills a room that is. It is how a place is drawn that is pressed all day: a floor of
+    /// tables, a yard, a counter of goods. A rise of some six tenths shows a body's front
+    /// beneath its top, lit as a body; at nought it is a flat plan.
+    ///
+    /// Of the scene's [`camera`](Self::camera) its turn, its distance and what it looks at
+    /// are kept, and how it is tipped is not asked. Her hand is a plan's: a drag moves the
+    /// ground with it, the wheel draws near to what her pointer stands on, and the right
+    /// button or Shift turns the plan about its upright axis; she cannot tip it. On its
+    /// ground the arrow keys move across it, and Ctrl with the left and the right arrow
+    /// turns it.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, ThemeColor, View, block, each, scene, text};
+    ///
+    /// // A floor of tables, each a top on four legs' height, its number on it.
+    /// fn floor(tables: &[(u32, f64, f64)]) -> View<()> {
+    ///     scene((
+    ///         block(20.0, 0.1, 12.0).floor().place(0.0, 0.0, 0.0),
+    ///         each(tables.iter().map(|(number, right, towards)| {
+    ///             block(1.2, 0.75, 1.2)
+    ///                 .paint(ThemeColor::Card)
+    ///                 .place(*right, 0.375, *towards)
+    ///                 .name(format!("Table {number}"))
+    ///                 .key(*number)
+    ///         })),
+    ///         each(tables.iter().map(|(number, right, towards)| {
+    ///             text(number.to_string()).strong().place(*right, 0.76, *towards)
+    ///         })),
+    ///     ))
+    ///     .oblique(0.62)
+    ///     .frames((-10.0, 0.0, -6.0), (10.0, 0.75, 6.0), 24.0)
+    ///     .name("The floor")
+    ///     .into()
+    /// }
+    /// # let _ = floor(&[(1, 0.0, 0.0)]);
+    /// ```
+    pub fn oblique(mut self, rise: f64) -> Self {
+        self.spec.rise = Some(crate::logic::scene::risen(rise));
         self
     }
 
