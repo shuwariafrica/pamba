@@ -5,7 +5,8 @@
 
 // The compositor an element is drawn by, and visuals of the layer's own hung on an element.
 Microsoft.UI.Xaml.Hosting.ElementCompositionPreview::{GetElementVisual, SetElementChildVisual, GetElementChildVisual, GetPointerPositionPropertySet, SetIsTranslationEnabled}
-Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual}
+Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual, get_XamlRoot}
+Microsoft.UI.Xaml.XamlRoot::{get_Content}
 Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged, get_ActualWidth, get_ActualHeight, add_Loaded, remove_Loaded, add_Unloaded, remove_Unloaded}
 Microsoft.UI.Xaml.SizeChangedEventHandler
 Microsoft.UI.Xaml.Visibility
@@ -68,7 +69,8 @@ Microsoft.UI.Composition.LayerVisual::{put_Shadow}
 Microsoft.UI.Composition.ShapeVisual::{get_Shapes}
 Microsoft.UI.Composition.CompositionShapeCollection::{Append, Clear}
 Microsoft.UI.Composition.CompositionShape::{put_Offset}
-Microsoft.UI.Composition.CompositionSpriteShape::{put_FillBrush, put_StrokeBrush, put_StrokeThickness, put_StrokeStartCap, put_StrokeEndCap, put_StrokeDashCap}
+Microsoft.UI.Composition.CompositionSpriteShape::{put_FillBrush, put_StrokeBrush, put_StrokeThickness, put_StrokeStartCap, put_StrokeEndCap, put_StrokeDashCap, get_StrokeDashArray}
+Microsoft.UI.Composition.CompositionStrokeDashArray::{Append, Clear}
 Microsoft.UI.Composition.CompositionStrokeCap
 Microsoft.UI.Composition.CompositionGeometry::{put_TrimStart, put_TrimEnd, put_TrimOffset}
 Microsoft.UI.Composition.CompositionRoundedRectangleGeometry::{put_Size, put_CornerRadius, put_Offset}
