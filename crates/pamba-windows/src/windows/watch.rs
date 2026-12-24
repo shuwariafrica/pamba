@@ -231,6 +231,11 @@ fn tell() {
     });
     // The watch is no longer borrowed: what the program does on being told may come back here.
     if let Some((appeared, now)) = due {
+        // Whatever the program does with the telling, a drawing made in this crate's own
+        // vocabulary resolves the theme's colours for how Windows draws now: also inside a
+        // window written in the older one, where nothing else tells it, and where its words
+        // otherwise stood near black on a dark ground.
+        crate::windows::lower::appears(now);
         appeared.call(now);
     }
 }
