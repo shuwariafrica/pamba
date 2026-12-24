@@ -28,11 +28,14 @@
                           right edge, at its middle height
       pull NAME RIGHT DOWN  the same from the middle of the element ON finds by NAME, so far to the right and down
       carry NAME > OTHER  the same from the middle of the one element to the middle of the other
+      bring FILE > NAME   the same from Explorer: a file FILE of a new folder, in an Explorer window put beside the front
+                          window, onto the element
       selected NAME       writes the text selected in the element ON finds by NAME, as UI Automation reads it, or that
                           it offers no text
       keys TEXT           keys as System.Windows.Forms.SendKeys writes them: ^c is Ctrl+C, {TAB} is Tab; {SPACE} is the
                           space bar
       type MS TEXT        TEXT a letter at a time, MS apart
+      held MS KEY         the key KEY, enter or space, held down so long, as Windows repeats a key that is held
       right NAME          the right button pressed and released where ON would press
       resize X Y W H      moves and sizes the front window, in the screen's own pixels
       fill, restore       has the front window fill its screen, or stand as it stood before
@@ -373,6 +376,47 @@ function Send-Touch {
     }
 }
 
+function Send-File {
+    [CmdletBinding()]
+    [OutputType([void])]
+    param([Parameter(Mandatory)][string] $Name, [Parameter(Mandatory)][string] $Onto)
+    process {
+        $folder = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) "hand-$([Guid]::NewGuid().ToString('N').Substring(0, 8))")
+        $script:brought.Add($folder.FullName)
+        Set-Content -LiteralPath (Join-Path $folder.FullName $Name) -Value 'brought by a hand' -Encoding utf8
+        $taker = $script:front
+        $script:explorer = $null
+        $script:item = $null
+        Start-Process -FilePath explorer.exe -ArgumentList $folder.FullName
+        $folders = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ClassNameProperty, 'CabinetWClass')
+        Wait-Until -Otherwise 'Explorer showed no window' -Condition {
+            $script:explorer = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $folders) |
+                Where-Object { $_.Current.Name -like "*$($folder.Name)*" } | Select-Object -First 1
+            $null -ne $script:explorer
+        }
+        try {
+            # Each to its own half of the screen, so that neither covers what the other shows.
+            $half = [int]($screen.Width / 2)
+            $script:explorer.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Move(0, 0)
+            $script:explorer.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Resize($half - 10, 600)
+            $taker.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern).Move($half, 0)
+            $items = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+            Wait-Until -Otherwise 'Explorer did not show the file' -Condition {
+                $script:item = $script:explorer.FindFirst([Windows.Automation.TreeScope]::Descendants, $items)
+                $null -ne $script:item -and -not $script:item.Current.BoundingRectangle.IsEmpty
+            }
+            $from = $script:item.Current.BoundingRectangle
+            $to = Find-Named -Name $Onto
+            $script:front = $script:explorer
+            Show-Front -Window ([IntPtr] $script:explorer.Current.NativeWindowHandle)
+            Send-Drag -X1 ([int]($from.Left + 40)) -Y1 ([int]($from.Top + $from.Height / 2)) -X2 ([int]($to.Left + $to.Width / 2)) -Y2 ([int]($to.Top + 30))
+        } finally {
+            $script:explorer.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+        }
+        Show-Front -Window ([IntPtr] $taker.Current.NativeWindowHandle)
+    }
+}
+
 function Get-Focus {
     [CmdletBinding()]
     [OutputType([string])]
@@ -393,6 +437,8 @@ $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $script:fingers = $false
 $script:front = $null
 $script:started = $null
+# The folders made for files brought from Explorer, which go as the hand ends.
+$script:brought = [System.Collections.Generic.List[string]]::new()
 $answers = [System.Collections.Generic.List[string]]::new()
 
 $desktop = [System.Threading.Mutex]::new($false, 'Global\pamba-hand')
@@ -497,6 +543,11 @@ try {
                 $from, $to = (Get-Middle -Name $name), (Get-Middle -Name $other)
                 Send-Drag -X1 $from[0] -Y1 $from[1] -X2 $to[0] -Y2 $to[1]
             }
+            'bring' {
+                $file, $onto = $rest -split ' > ', 2
+                if ($null -eq $onto) { throw 'a bring names the file and what it is brought onto' }
+                Send-File -Name $file -Onto $onto
+            }
             'selected' {
                 $pattern = $null
                 if ((Find-NamedElement -Name $rest).TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref] $pattern)) {
@@ -519,6 +570,22 @@ try {
                     [System.Windows.Forms.SendKeys]::SendWait([string] $letter)
                     Start-Sleep -Milliseconds ([int] $apart)
                 }
+            }
+            'held' {
+                $for, $key = $rest -split '\s+', 2
+                $code = switch ($key) { 'enter' { 0x0D } 'space' { 0x20 } default { throw "a key this step does not hold: $key" } }
+                Assert-Front
+                $began = [Diagnostics.Stopwatch]::StartNew()
+                [Pamba.Hand]::keybd_event($code, 0, 0, [UIntPtr]::Zero)
+                try {
+                    # Windows' own pause before it repeats a key, then about thirty to the second.
+                    Start-Sleep -Milliseconds ([Math]::Min(500, [int] $for))
+                    while ($began.ElapsedMilliseconds -lt [int] $for) {
+                        [Pamba.Hand]::keybd_event($code, 0, 0, [UIntPtr]::Zero)
+                        Start-Sleep -Milliseconds 33
+                    }
+                } finally { [Pamba.Hand]::keybd_event($code, 0, 2, [UIntPtr]::Zero) }
+                Start-Sleep -Milliseconds 120
             }
             'right' {
                 $named = Find-Named -Name $rest
@@ -646,6 +713,7 @@ try {
 } finally {
     Set-Content -LiteralPath $Out -Value $answers -Encoding utf8
     if ($null -ne $script:started -and -not $script:started.HasExited) { $script:started.Kill() }
+    foreach ($folder in $script:brought) { Remove-Item -LiteralPath $folder -Recurse -Force }
     $desktop.ReleaseMutex()
     $desktop.Dispose()
 }

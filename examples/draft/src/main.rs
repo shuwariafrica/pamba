@@ -1,7 +1,7 @@
 //! What comes in from outside the program. An order is written to a supplier: files dropped on
 //! the draft from Explorer, or pasted while she types, are attached to it, a picture pasted
 //! from the clipboard among them; and the rows she copied out of a spreadsheet are pasted or
-//! dropped onto the list of what is ordered.
+//! dropped onto the list of what is ordered, where she also types one thing at a time.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -19,6 +19,8 @@ struct Order {
     attached: Vec<PathBuf>,
     /// What is ordered: a thing and how many, as the spreadsheet's rows had them.
     lines: Vec<(String, String)>,
+    /// One more thing, being typed.
+    typed: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +30,8 @@ enum Message {
     Detach(usize),
     /// Rows as a spreadsheet copies them: a tab between cells, a line a row.
     Rows(String),
+    Typed(String),
+    Add,
     Clear,
 }
 
@@ -64,6 +68,12 @@ impl Program for Order {
                 self.lines.extend(read);
                 let more = self.lines.len() - before;
                 return vec![announce(format!("{more} rows added"))];
+            }
+            Message::Typed(typed) => self.typed = typed,
+            Message::Add if self.typed.trim().is_empty() => {}
+            Message::Add => {
+                let thing = std::mem::take(&mut self.typed);
+                self.lines.push((thing, "1".to_owned()));
             }
             Message::Clear => self.lines.clear(),
         }
@@ -126,6 +136,10 @@ fn ordered(order: &Order) -> View<Message> {
                 text("Copy rows in a spreadsheet and paste them here, or drop them").secondary()
             }),
             each(lines),
+            text_field(&order.typed)
+                .label("One more thing")
+                .on_change(Message::Typed)
+                .on_submit(Message::Add),
         ))
         .spacing(8.0),
     )
@@ -141,7 +155,7 @@ fn view(order: &Order) -> Window<Message> {
             .spacing(16.0)
             .padding(24.0),
     )
-    .size(560.0, 620.0)
+    .size(560.0, 680.0)
 }
 
 /// The program as it is run and as it is tested.

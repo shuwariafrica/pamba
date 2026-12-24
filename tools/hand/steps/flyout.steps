@@ -1,0 +1,33 @@
+# What stands over the window for a while. A flyout takes the keyboard as it opens and gives it back however it goes: by
+# its own act, by Escape, and by a press outside it, which puts it down and does nothing else. While it stands, and while
+# a question does, the window's own keys are not heard.
+program desk
+on Add a tag
+keyboard Tag
+type 40 Pays late
+keys {ENTER}
+sees Pays late
+keyboard Add a tag
+on Add a tag
+keyboard Tag
+keys {ESC}
+keyboard Add a tag
+on Add a tag
+keyboard Tag
+on Baraka Otieno
+wait 500
+unseen Tag
+sees Pays late
+on Add a tag
+keyboard Tag
+keys ^k
+type 40 Walks in
+keys {ENTER}
+sees Walks in
+on Delete
+sees Delete Asha Mwangi?
+keys ^k
+wait 300
+sees Delete Asha Mwangi?
+keys {ESC}
+keyboard Delete
