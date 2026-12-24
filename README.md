@@ -295,7 +295,8 @@ after code), `draft` (files and words dropped or pasted from outside), `rows` (a
 rows found in, ordered, chosen and copied), `desk` (a working window whole: a list beside what it
 shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day drawn as time),
 `drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures), `store` (two
-hundred bays as a place: found in, turned, drawn near and pressed), `kitchen` (an
+hundred bays as a place: found in, turned, drawn near and pressed), `model` (a form another
+program modelled, brought as it is, each part pressed and named), `kitchen` (an
 evening's orders, each with how long it has waited and how far it has got) and `inbox` (a
 program that is there when its window is shut, and tells her when something comes).
 
