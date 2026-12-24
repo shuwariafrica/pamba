@@ -68,6 +68,15 @@ fn main() {
 }
 ```
 
+One thing more makes "nothing has to be installed" true on a Windows 11 as it is first
+installed, which does not bring Microsoft's C runtime: the program takes that runtime into
+itself. Say so once, in `.cargo/config.toml`; a build without it is told by a warning.
+
+```toml
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+```
+
 ## A program is three things
 
 | | What it is |
@@ -284,6 +293,23 @@ language does. `examples/till` speaks English and Kiswahili.
 Windows keeps a picture for every round corner it draws, and a window of many things holds
 three times as much. `draws_in_software()` tells a program that it stands on one, and
 `app(..).square_corners(true)` draws every corner square.
+
+**What things cost**, measured on 24 December 2026 with optimised builds at 1920 by 1080, each
+once. *In software* is a Windows 11 with no graphics card, 8 processors; *on a card* is an RTX
+4070 Laptop GPU through a Remote Desktop session. No small Intel chip has been measured yet,
+and it will cost more than the card and less than software.
+
+| What stands in the window | Memory it holds | Of one processor at rest | Of one processor while it changes |
+| --- | --- | --- | --- |
+| A rail of forty orders: some 130 presses, forty rings that run by the clock | 75 MB in software, 116 MB on a card | 0.2 % | 1 % as an order changes every two seconds |
+| A board of two hundred cards, each a figure, a bar and a drawn line | 172 MB in software, 137 MB on a card | 0.0 to 0.2 % | 10 % in software as twenty readings arrive a second |
+| A floor of thirty tables as a scene: some 250 solids, 70 flat things, lamps | 186 MB on a card | 0.0 % | not measured |
+| A store of two hundred bays as a scene: some 1,700 solids, 200 presses | 193 MB on a card | 0.0 % | not measured |
+
+A window in which nothing changes draws nothing. A solid costs next to nothing more once one
+of its paint stands; a thing that takes a press or the keyboard costs an element of Windows'
+own, and where Windows draws with no graphics card every round corner costs a picture, so
+`app(..).square_corners(true)` matters most there.
 
 **What each drawing cost** is told to `app(..).cost(..)`: how long the program's own drawing,
 the comparing and the writing to Windows took, and how many changes were written. A program

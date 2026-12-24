@@ -124,6 +124,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   corners of the scene: turned and tipped as the scene's camera says, it stands as far off and
   looks at such a place that the corners fill the scene's room less the margins, in every
   room and as the window is resized. Other corners at a later drawing bring the eye there.
+- `pamba_windows_build::self_contained` warns where the program being built would need
+  Microsoft's C runtime installed on the computer it runs on, which a new Windows 11 does not
+  bring, and says the two lines that make it need nothing.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's

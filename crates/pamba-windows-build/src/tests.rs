@@ -828,3 +828,24 @@ fn a_windowless_program_asks_common_controls_6_alone_and_has_it_embedded() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn a_program_that_would_need_the_c_runtime_installed_is_told_so() {
+    use std::ffi::OsString;
+
+    use super::needs_the_c_runtime;
+    let built = |env: &'static str, features: &'static str| {
+        move |name: &str| -> Option<OsString> {
+            match name {
+                "CARGO_CFG_TARGET_OS" => Some("windows".into()),
+                "CARGO_CFG_TARGET_ENV" => Some(env.into()),
+                "CARGO_CFG_TARGET_FEATURE" => Some(features.into()),
+                _ => None,
+            }
+        }
+    };
+    assert!(needs_the_c_runtime(&built("msvc", "fxsr,sse,sse2")).is_some());
+    assert!(needs_the_c_runtime(&built("msvc", "crt-static,fxsr,sse")).is_none());
+    assert!(needs_the_c_runtime(&built("gnu", "fxsr,sse")).is_none());
+    assert!(needs_the_c_runtime(&|_| None).is_none());
+}
