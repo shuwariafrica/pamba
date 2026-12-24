@@ -46,6 +46,31 @@ pub(crate) const ALL: &[Case] = &[
         },
     },
     Case {
+        name: "what stands in what she presses",
+        view: || {
+            column((
+                button(column((text("Beef ribs"), text("No chilli"))))
+                    .on_press(())
+                    .name("Ribs are up, table 4"),
+                button(column((text("Ribeye"), text("Well done"))))
+                    .on_press(())
+                    .name("Ribeye is up, table 10")
+                    .description("Takes it off the grill"),
+                button("No onions")
+                    .style(ButtonStyle::Link)
+                    .on_press(())
+                    .name("Soup is up"),
+                button(row((
+                    icon(Sign::WARNING).name("Allergy: nuts"),
+                    text("Cake"),
+                )))
+                .on_press(()),
+                button(row((text("Chips"), text("Sold out").shown(false)))).on_press(()),
+            ))
+            .into()
+        },
+    },
+    Case {
         name: "fields",
         view: || {
             column((

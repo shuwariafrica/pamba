@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use std::{env, fs, process, thread};
 
-use pamba_windows::{Fault, Outline, Performer, Program, Running, Sender, Window, app};
+use pamba_windows::{Fault, Outline, Performer, Program, Role, Running, Sender, Window, app};
 
 use crate::cases;
 use crate::compared::{Thing, differences};
@@ -106,13 +106,22 @@ fn said<M>(outline: &Outline<M>) -> Vec<Thing> {
     outline
         .things()
         .iter()
-        .map(|thing| Thing {
-            role: thing.role,
-            name: thing.name.clone(),
-            value: thing.value.clone(),
-            options: (!thing.options.is_empty()).then(|| thing.options.clone()),
-            more: thing.wrong.clone().unwrap_or_default(),
-            usable: thing.enabled,
+        .map(|thing| {
+            // The words that stand in what she presses, where it has a name of its own, are said after the name.
+            let pressed = matches!(thing.role, Role::Button | Role::Link);
+            let (value, shown) = if pressed {
+                (None, thing.value.clone())
+            } else {
+                (thing.value.clone(), None)
+            };
+            Thing {
+                role: thing.role,
+                name: thing.name.clone(),
+                value,
+                options: (!thing.options.is_empty()).then(|| thing.options.clone()),
+                more: thing.wrong.clone().or(shown).unwrap_or_default(),
+                usable: thing.enabled,
+            }
         })
         .collect()
 }
