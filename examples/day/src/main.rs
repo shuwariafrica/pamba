@@ -1,7 +1,8 @@
 //! A day drawn as time: lanes down, hours across, each visit a thing she presses and hears
 //! named. She makes the hours nearer and further about the pointer and moves through them, and
-//! the plan follows her hand by itself. A visit is moved by taking hold of it, and by Alt with
-//! an arrow where the keyboard stands on it.
+//! the plan follows her hand by itself. A visit is carried to another hour and another lane by
+//! taking hold of it: the program is told once, where she let go. Alt with an arrow moves the
+//! visit the keyboard stands on.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![allow(
@@ -12,8 +13,8 @@
 )]
 
 use pamba_windows::view::{
-    Drag, DragPhase, Element as _, KeyboardKey, PlanView, Shortcut, Surface, TextStyle, ThemeColor,
-    View, button, column, each, plan, row, spacer, surface, text,
+    Element as _, KeyboardKey, Landed, PlanView, Shortcut, Surface, TextStyle, ThemeColor, View,
+    button, column, each, plan, row, spacer, surface, text,
 };
 use pamba_windows::{Fault, Program, Window, run};
 
@@ -39,8 +40,6 @@ struct Day {
     origin: (f64, f64),
     size: (f64, f64),
     said: String,
-    /// The visit in her hand, with where it stood as she took hold of it.
-    held: Option<(usize, f64, usize)>,
 }
 
 #[derive(Clone)]
@@ -48,8 +47,8 @@ enum Message {
     Open(usize),
     Book(f64, f64),
     Viewed(PlanView),
-    /// A visit moved by hand.
-    Dragged(usize, Drag),
+    /// A visit carried by hand and let go with its beginning at this hour, in this lane.
+    Carried(usize, f64, f64),
     /// A visit moved by keys: so many quarter hours later, so many lanes down.
     Nudged(usize, i32, i32),
 }
@@ -85,7 +84,15 @@ impl Program for Day {
                     );
                 }
             }
-            Message::Dragged(at, drag) => self.dragged(at, drag),
+            Message::Carried(at, hour, lane) => {
+                let most = self.lanes.len().saturating_sub(1);
+                if let Some(visit) = self.visits.get_mut(at) {
+                    // It stands on the quarter hour nearest where she let it go.
+                    visit.from = ((hour * 4.0).round() / 4.0).max(0.0);
+                    visit.lane = (lane.round().max(0.0) as usize).min(most);
+                    self.said = format!("{} moved to {}", visit.who, clock(visit.from));
+                }
+            }
             Message::Nudged(at, quarters, lanes) => {
                 let most = self.lanes.len().saturating_sub(1);
                 if let Some(visit) = self.visits.get_mut(at) {
@@ -106,38 +113,6 @@ impl Program for Day {
             }
         }
         Vec::new()
-    }
-}
-
-impl Day {
-    /// A visit follows her hand, and stands on the quarter hour nearest where she lets it go.
-    fn dragged(&mut self, at: usize, drag: Drag) {
-        let most = self.lanes.len().saturating_sub(1);
-        let Some(visit) = self.visits.get_mut(at) else {
-            return;
-        };
-        if drag.phase == DragPhase::Began {
-            self.held = Some((at, visit.from, visit.lane));
-        }
-        let Some((held, from, lane)) = self.held.filter(|(held, ..)| *held == at) else {
-            return;
-        };
-        let _ = held;
-        let down = (drag.by.1 / LANE).round();
-        visit.from = (from + drag.by.0 / self.scale).max(0.0);
-        visit.lane = ((lane as f64 + down).max(0.0) as usize).min(most);
-        match drag.phase {
-            DragPhase::Began | DragPhase::Moved => {}
-            DragPhase::Ended => {
-                visit.from = (visit.from * 4.0).round() / 4.0;
-                self.said = format!("{} moved to {}", visit.who, clock(visit.from));
-                self.held = None;
-            }
-            DragPhase::Cancelled => {
-                (visit.from, visit.lane) = (from, lane);
-                self.held = None;
-            }
-        }
     }
 }
 
@@ -185,7 +160,7 @@ fn view(day: &Day) -> Window<Message> {
             ))
             .bare()
             .on_press(Message::Open(at))
-            .on_drag(move |drag| Message::Dragged(at, drag))
+            .carries(at)
             .on_key(Shortcut::alt(KeyboardKey::Left), Message::Nudged(at, -1, 0))
             .on_key(Shortcut::alt(KeyboardKey::Right), Message::Nudged(at, 1, 0))
             .on_key(Shortcut::alt(KeyboardKey::Up), Message::Nudged(at, 0, -1))
@@ -233,6 +208,9 @@ fn view(day: &Day) -> Window<Message> {
         .pan(true, true)
         .on_press_at(Message::Book)
         .on_view(Message::Viewed)
+        .accepts_at(|visit: &usize, landed: Landed| {
+            Some(Message::Carried(*visit, landed.corner.0, landed.corner.1))
+        })
         .name("The day")
         .grow(1.0);
     Window::new(
@@ -274,7 +252,6 @@ fn day(many: usize) -> Day {
         origin: (7.5, -0.5),
         size: (1100.0, 440.0),
         said: "Press a visit, or an empty lane to book".to_owned(),
-        held: None,
     }
 }
 
@@ -289,9 +266,9 @@ fn main() -> Result<(), Fault> {
 #[cfg(test)]
 mod tests {
     use pamba_windows::test::{Missed, Tester};
-    use pamba_windows::view::{KeyboardKey, Shortcut};
+    use pamba_windows::view::{KeyboardKey, Landed, Shortcut};
 
-    use super::{LANE, day, view};
+    use super::{day, view};
 
     const FIRST: &str = "Client 1, Cut, 08:00 to 08:15";
 
@@ -299,8 +276,9 @@ mod tests {
     fn a_visit_taken_in_hand_stands_on_the_quarter_hour_nearest_where_she_lets_go()
     -> Result<(), Missed> {
         let mut day = Tester::new(day(3), view);
-        // 120 pixels are an hour: 100 to the right is 50 minutes, and the nearest quarter is 45.
-        day.drag(FIRST, (100.0, LANE))?;
+        // Let go with its beginning at ten to nine in the second lane: the nearest quarter is
+        // a quarter to.
+        day.carry_to(FIRST, "The day", Landed::at(8.0 + 50.0 / 60.0, 1.1))?;
         assert!(day.says("Client 1 moved to 08:45"));
         assert_eq!(day.program().visits[0].lane, 1);
         assert_eq!(day.problems(), []);

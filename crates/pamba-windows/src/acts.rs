@@ -51,8 +51,14 @@ pub enum Act {
     Strike { at: Option<usize>, keys: String },
     /// It is taken hold of, moved so far to the right and down, and let go.
     Drag { at: usize, right: f64, down: f64 },
-    /// It is carried onto the thing at `onto` and let go.
-    Carry { at: usize, onto: usize },
+    /// It is carried onto the thing at `onto` and let go: anywhere on it, or with its top left
+    /// corner at `place`, so far to the right and down of that thing's own in that thing's own
+    /// measure, which is effective pixels and for a plan its units.
+    Carry {
+        at: usize,
+        onto: usize,
+        place: Option<(f64, f64)>,
+    },
 }
 
 impl<M> Outline<M> {
@@ -104,9 +110,13 @@ impl<M> Outline<M> {
             Act::Drag { at, right, down } => thing(at)
                 .and_then(|thing| thing.drag((*right, *down)))
                 .map_or_else(Vec::new, Vec::from),
-            Act::Carry { at, onto } => one(thing(at)
-                .zip(thing(onto))
-                .and_then(|(carried, onto)| carried.carry_onto(onto))),
+            Act::Carry { at, onto, place } => {
+                let (right, down) = place.unwrap_or_default();
+                let landed = crate::view::Landed::at(right, down);
+                one(thing(at)
+                    .zip(thing(onto))
+                    .and_then(|(carried, onto)| carried.carry_to(onto, landed)))
+            }
         }
     }
 
@@ -489,9 +499,12 @@ impl Act {
                 at_of(&mut json, "drag", *at);
                 let _ = write!(json, ",\"right\":{right},\"down\":{down}");
             }
-            Self::Carry { at, onto } => {
+            Self::Carry { at, onto, place } => {
                 at_of(&mut json, "carry", *at);
                 let _ = write!(json, ",\"onto\":{onto}");
+                if let Some((right, down)) = place {
+                    let _ = write!(json, ",\"right\":{right},\"down\":{down}");
+                }
             }
         }
         json.push('}');
@@ -599,6 +612,7 @@ impl Act {
             "carry" => Self::Carry {
                 at: at?,
                 onto: place("onto")?,
+                place: figure("right").zip(figure("down")),
             },
             _ => return None,
         })
@@ -680,7 +694,16 @@ mod tests {
                 right: 40.0,
                 down: -8.5,
             },
-            Act::Carry { at: 11, onto: 12 },
+            Act::Carry {
+                at: 11,
+                onto: 12,
+                place: None,
+            },
+            Act::Carry {
+                at: 11,
+                onto: 12,
+                place: Some((11.25, 1.0)),
+            },
         ];
         for act in acts {
             assert_eq!(Act::from_json(&act.to_json()), Some(act.clone()), "{act:?}");

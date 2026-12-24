@@ -47,8 +47,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
   `perspective`. `on_drag` tells of a view she takes hold of and moves, `on_key` of a key struck
   while the keyboard stands on it, and `carries` and `accepts` let her carry one view onto
-  another. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
-  view, and until then moves what the view stands in.
+  another. `accepts_at` tells the accepting view where on it she let go, as a `Landed`: in
+  effective pixels, and for a `plan` in its own units, so a visit is carried to another hour.
+  A mouse and a pen take hold at once; a finger takes hold once it has rested on the view, and
+  until then moves what the view stands in.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
   state holds.
 - `flyout(Option<Flyout>)` stands a small panel beside any view for as long as the program's

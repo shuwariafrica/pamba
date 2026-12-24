@@ -375,16 +375,7 @@ fn by_hand<M: 'static>(
         None => engine,
     };
     let engine = match &said.accepts {
-        Some(accepts) => {
-            let (accepts, did) = (Rc::clone(accepts), Rc::clone(&lowering.did));
-            engine.setting(crate::windows::accepting::Accepting(Rc::new(
-                move |carried: &dyn std::any::Any| {
-                    let did = Rc::clone(&did);
-                    accepts(carried)
-                        .map(|message| -> Box<dyn FnOnce()> { Box::new(move || did(message)) })
-                },
-            )))
-        }
+        Some(accepts) => engine.setting(accepting(accepts, lowering, false)),
         None => engine,
     };
     let engine = if said.files.is_some() || said.words_in.is_some() {
@@ -413,6 +404,26 @@ fn by_hand<M: 'static>(
             })
             .collect();
         engine.setting(crate::windows::struck::Struck(answers.into()))
+    }
+}
+
+/// What a view that takes what she carries onto it asks of its element. `plan` says that the
+/// element is a plan's own, which is told a place in its units.
+fn accepting<M: 'static>(
+    accepts: &crate::view::Accepts<M>,
+    lowering: &Lowering<M>,
+    plan: bool,
+) -> crate::windows::accepting::Accepting {
+    let (accepts, did) = (Rc::clone(accepts), Rc::clone(&lowering.did));
+    crate::windows::accepting::Accepting {
+        takes: Rc::new(
+            move |carried: &dyn std::any::Any, landed: crate::view::Landed| {
+                let did = Rc::clone(&did);
+                accepts(carried, landed)
+                    .map(|message| -> Box<dyn FnOnce()> { Box::new(move || did(message)) })
+            },
+        ),
+        plan,
     }
 }
 
@@ -619,6 +630,12 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         said.width.get_or_insert(across);
         said.height.get_or_insert(across);
     }
+    // A plan that takes what she carries onto it is told where in its own units, which only
+    // its own panel knows: the panel is asked, and not whatever stands about it.
+    let plan_takes = attrs
+        .as_deref_mut()
+        .filter(|_| matches!(kind, Kind::Plan(_)))
+        .and_then(|said| said.accepts.take());
     let menu = attrs.as_deref_mut().and_then(|said| said.menu.take());
     let flyout = attrs.as_deref_mut().and_then(|said| said.flyout.take());
     let opens = menu.is_some();
@@ -642,7 +659,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
             let named = said.is_some_and(|said| said.name.is_some());
             placed(id, if named { picture(drawn) } else { drawn })
         }
-        Kind::Plan(plan) => placed(id, plan_of(*plan, lowering)),
+        Kind::Plan(plan) => placed(id, plan_of(*plan, plan_takes.as_ref(), lowering)),
         Kind::Scene(scene) => placed(id, scene_of(*scene, lowering)),
         Kind::Text(text) => {
             let moves = said.and_then(|said| said.motion);
@@ -2019,7 +2036,11 @@ fn head_of<M: 'static>(
 
 /// Things placed by measure: a panel of the crate's own, given where each child stands in the
 /// plan's units, which it lays by itself.
-fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering<M>) -> Engine {
+fn plan_of<M: 'static>(
+    plan: crate::view::plan::PlanSpec<M>,
+    takes: Option<&crate::view::Accepts<M>>,
+    lowering: &Lowering<M>,
+) -> Engine {
     use crate::logic::plan::{Placed, Sight};
     let mut places = Vec::with_capacity(plan.children.len());
     let mut children = Vec::with_capacity(plan.children.len());
@@ -2068,7 +2089,7 @@ fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering
         .map(|viewed| -> Rc<dyn Fn(crate::view::PlanView)> {
             Rc::new(move |view| did(viewed(view)))
         });
-    windows_reactor::Element::new(crate::windows::plan::KIND)
+    let made = windows_reactor::Element::new(crate::windows::plan::KIND)
         .keyed_children(children)
         .setting(crate::windows::plan::Planned {
             placed: places.into(),
@@ -2081,7 +2102,11 @@ fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering
             pans: plan.pans,
             press,
             viewed,
-        })
+        });
+    match takes {
+        Some(takes) => made.setting(accepting(takes, lowering, true)),
+        None => made,
+    }
 }
 
 /// A ground with an edge, beneath what it holds, over what it casts on its page: its shadow

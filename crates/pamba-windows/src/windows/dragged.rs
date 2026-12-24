@@ -209,7 +209,12 @@ fn hear(shared: &Rc<Shared>) -> Result<Vec<windows_core::EventRevoker>> {
                 // to take what it carries.
                 follow(shared, (0.0, 0.0));
                 let (down, by) = (shared.down.get(), total.unwrap_or((0.0, 0.0)));
-                crate::windows::accepting::dropped(&*carried, (down.0 + by.0, down.1 + by.1));
+                let (at, within) = ((down.0 + by.0, down.1 + by.1), shared.within.get());
+                crate::windows::accepting::dropped(
+                    &*carried,
+                    at,
+                    (at.0 - within.0, at.1 - within.1),
+                );
             }
             tell(shared, hold.ended(total, true));
             // From here the newest drawing is what is told.
