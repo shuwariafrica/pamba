@@ -98,6 +98,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   ground is nothing at all, and the press of each solid stood over it as an outlined box.
 - A bare button that holds nothing draws nothing in any theme: it is a place that takes a
   press where something else is drawn.
+- A scene is two stops of the Tab key, however many things stand in it: its ground, where the
+  arrows turn it, and its things, where an arrow takes the keyboard to the nearest thing that
+  way on the glass and the eye follows it out of sight. Before, each thing was a stop of its
+  own, two hundred bays two hundred stops, and an arrow on a thing turned the scene under it.
+  The scene's name is said as the keyboard comes to its ground.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's

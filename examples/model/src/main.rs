@@ -162,7 +162,7 @@ fn view(model: &Model) -> Window<Message> {
         } else {
             Camera::FIRST
         })
-        .name("The model. Turn it with the arrow keys.")
+        .name("The model. The arrow keys turn it, and Tab goes on to its parts.")
         .grow(1.0);
     let said = model
         .chosen

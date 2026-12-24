@@ -690,7 +690,8 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         Kind::Plan(plan) => placed(id, plan_of(*plan, plan_takes.as_ref(), lowering)),
         Kind::Scene(scene) => {
             let moves = said.and_then(|said| said.motion);
-            placed(id, scene_of(*scene, moves, lowering))
+            let name = said.and_then(|said| said.name.as_deref().map(Rc::from));
+            placed(id, scene_of(*scene, moves, name, lowering))
         }
         Kind::Text(text) => {
             let moves = said.and_then(|said| said.motion);
@@ -2118,6 +2119,7 @@ fn reach_of(
 fn scene_of<M: 'static>(
     scene: crate::view::scene::SceneSpec<M>,
     motion: Option<crate::view::Motion>,
+    name: Option<Rc<str>>,
     lowering: &Lowering<M>,
 ) -> Engine {
     use crate::windows::composed::colour;
@@ -2211,6 +2213,7 @@ fn scene_of<M: 'static>(
         rests: scene.rests,
         reach,
         viewed,
+        name,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| crate::windows::composed::moving::Travel {

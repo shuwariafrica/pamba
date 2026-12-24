@@ -221,7 +221,15 @@ element! {
 /// **Her hand.** She turns the scene by dragging its ground with a mouse, a pen or a finger,
 /// and it goes on turning a little after she lets go. She draws near by the wheel or by Ctrl
 /// with plus and minus, towards what her pointer stands on, and moves across it with the right
-/// button or with Shift. While the keyboard stands on the ground the arrows turn it, and Home
+/// button or with Shift.
+///
+/// **By keys alone** a scene is two stops of the Tab key, however many things stand in it. The
+/// first is its ground: the arrows turn it, and its [name](super::Element::name) is said as
+/// the keyboard comes to it. The second is its things: the keyboard comes to the first of
+/// them, and an arrow takes it to the nearest thing that way on the glass, as she sees them,
+/// whichever way the scene is turned; the eye goes with it where that thing stands out of
+/// sight. Enter and the space bar press what it stands on, and Tab leaves the scene. From
+/// anywhere in it, Ctrl with an arrow turns it, Ctrl with plus and minus draws near, and Home
 /// brings back the sight the program gave. Her hand tips it no flatter than a sixth of a
 /// quarter turn above the ground, where a place can still be read. The scene keeps the camera
 /// she has made: nothing passes through the program while she turns it, so it turns as fast

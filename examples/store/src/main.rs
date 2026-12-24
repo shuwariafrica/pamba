@@ -449,7 +449,7 @@ fn view(store: &Store) -> Window<Message> {
             if store.open.is_some() { 332.0 } else { 0.0 },
             0.0,
         ))
-        .name("The store. Turn it with the arrow keys.")
+        .name("The store. The arrow keys turn it, and Tab goes on to its bays.")
         .grow(1.0);
     let said = if after.is_empty() {
         format!("{} bays", store.bays.len())

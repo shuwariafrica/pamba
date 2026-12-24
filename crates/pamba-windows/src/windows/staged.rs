@@ -11,7 +11,7 @@ use windows_reactor::{
 use crate::logic::scene::Seen;
 use crate::view::{Camera, Stance};
 use crate::windows::composed::solids::{Around, Body, Lamp};
-use crate::windows::composed::stage::{AROUND, Bodies, Ground, Stage, Stood, Told};
+use crate::windows::composed::stage::{AROUND, Bodies, Ground, OneStop, Stage, Stood, Told};
 
 /// One flat thing of a scene, as a drawing gives it.
 #[derive(Clone, PartialEq)]
@@ -59,6 +59,8 @@ pub(crate) struct Given {
     pub(crate) viewed: Option<crate::windows::composed::stage::Viewed>,
     /// How the scene is brought to another camera, where the program says.
     pub(crate) brought: Option<crate::windows::composed::moving::Travel>,
+    /// What the scene is called.
+    pub(crate) name: Option<Rc<str>>,
 }
 
 impl PartialEq for Given {
@@ -127,7 +129,7 @@ impl Component for Staged {
                 .horizontal_alignment(HorizontalAlignment::Center)
                 .vertical_alignment(VerticalAlignment::Center)
                 .keyed_children(things)
-                .into()
+                .setting(OneStop)
         };
         let mut layers = vec![KeyedView::new("under", centre(under))];
         if let Some(stage) = &self.stage {
@@ -158,6 +160,7 @@ impl Component for Staged {
                 reach: given.reach,
                 viewed: given.viewed.clone(),
                 brought: given.brought,
+                name: given.name.clone(),
             }),
             None => ground.into(),
         }
