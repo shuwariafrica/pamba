@@ -561,6 +561,13 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
             said.description = more_of(Some(&words), said.description.as_deref());
         }
     }
+    // That a press cannot be undone is said straight after what it is called by.
+    if let Kind::Button(button) = &kind
+        && let Some(cannot) = &button.irreversible
+    {
+        let said = attrs.get_or_insert_default();
+        said.description = more_of(Some(cannot), said.description.as_deref());
+    }
     // Windows puts its own word for busy before the name of a bar that moves without end, with no
     // space between them.
     if let (Kind::Progress(progress), Some(said)) = (&kind, attrs.as_deref_mut())
@@ -843,8 +850,20 @@ fn pressed<M: 'static>(
     }
     let mut words = String::new();
     crate::outline::words_of(&button.content, &mut words);
-    let content = view_of(button.content, lowering);
+    let warned = button.irreversible.is_some() && button.style != crate::view::ButtonStyle::Bare;
+    let content = view_of(
+        if warned {
+            warned_of(button.content)
+        } else {
+            button.content
+        },
+        lowering,
+    );
     let mut control = windows_reactor::Button::new().content(content);
+    if let Some(cannot) = &button.irreversible {
+        // How the layer knows the press from others: see `xaml::cannot_be_undone`.
+        control = control.automation_full_description(cannot);
+    }
     // Where the program asked for square corners, a button's are square: see `plain`.
     let square = |overrides: windows_reactor::ResourceOverrides| {
         if plain() {
@@ -899,6 +918,32 @@ fn pressed<M: 'static>(
     }
 }
 
+/// `content` behind the sign of an act that cannot be undone.
+fn warned_of<M>(content: View<M>) -> View<M> {
+    use crate::view::{Element as _, Sign, icon, row};
+    row((
+        icon(Sign::WARNING)
+            .size(14.0)
+            .paint(ThemeColor::Critical)
+            .align_y(Align::Center),
+        content,
+    ))
+    .spacing(8.0)
+    .into()
+}
+
+/// A dialog's `content` with what is said of its act beneath, where that cannot be undone.
+pub(crate) fn cannot_be_undone<M: 'static>(content: View<M>, cannot: &str) -> View<M> {
+    use crate::view::{Element as _, Text, column, text};
+    let cannot: Text<M> = text(cannot);
+    column((
+        content,
+        warned_of(cannot.paint(ThemeColor::Critical).into()).align_x(Align::Start),
+    ))
+    .spacing(12.0)
+    .into()
+}
+
 /// Words she presses that take her somewhere.
 fn link_of<M: 'static>(
     button: crate::view::control::ButtonSpec<M>,
@@ -908,8 +953,15 @@ fn link_of<M: 'static>(
 ) -> Engine {
     let mut words = String::new();
     crate::outline::words_of(&button.content, &mut words);
-    let mut control =
-        windows_reactor::HyperlinkButton::new().content(view_of(button.content, lowering));
+    let content = if button.irreversible.is_some() {
+        warned_of(button.content)
+    } else {
+        button.content
+    };
+    let mut control = windows_reactor::HyperlinkButton::new().content(view_of(content, lowering));
+    if let Some(cannot) = &button.irreversible {
+        control = control.automation_full_description(cannot);
+    }
     if !named && !words.is_empty() {
         control = control.automation_name(words);
     }
@@ -1220,13 +1272,19 @@ fn menu_of<M: 'static>(
                     MenuLine::Item {
                         words,
                         press: Some(press),
+                        irreversible,
                     } => {
                         sends.push((key.clone(), press));
-                        windows_reactor::MenuItem::item(key, &*words)
+                        match irreversible {
+                            Some(cannot) => {
+                                windows_reactor::MenuItem::irreversible(key, &*words, &*cannot)
+                            }
+                            None => windows_reactor::MenuItem::item(key, &*words),
+                        }
                     }
-                    MenuLine::Item { words, press: None } => {
-                        windows_reactor::MenuItem::disabled(key, &*words)
-                    }
+                    MenuLine::Item {
+                        words, press: None, ..
+                    } => windows_reactor::MenuItem::disabled(key, &*words),
                     MenuLine::Separator => windows_reactor::MenuItem::separator(key),
                     MenuLine::Submenu { words, lines } => {
                         let inner = items(lines, &format!("{key}/"), sends);

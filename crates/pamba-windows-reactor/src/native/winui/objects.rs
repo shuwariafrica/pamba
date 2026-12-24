@@ -274,6 +274,13 @@ impl WinUiAdapter {
             (PropertyId::KeyboardAccelerators, Some(PropertyValue::KeyAccelerators(value))) => {
                 Some(self.set_key_accelerators(object, value))
             }
+            (PropertyId::PrimaryButtonIrreversible, value) => {
+                let cannot = match value {
+                    Some(PropertyValue::String(cannot)) => Some(&**cannot),
+                    _ => None,
+                };
+                Some(self.set_primary_irreversible(object, cannot))
+            }
             (PropertyId::Style, None) if kind == ObjectType::Button => {
                 Some(self.set_button_style(object, None))
             }

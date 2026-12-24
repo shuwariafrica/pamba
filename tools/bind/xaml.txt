@@ -375,3 +375,7 @@ Windows.Foundation.Numerics.Vector3
 // from, which the whole window is then laid out from.
 Microsoft.UI.Xaml.FrameworkElement::{put_Language, put_FlowDirection}
 Microsoft.UI.Xaml.FlowDirection
+
+// A press that cannot be undone, by the words said of it: the keyboard is not brought to it by a window that opens or by
+// what held the keyboard going.
+Microsoft.UI.Xaml.Automation.AutomationProperties::GetFullDescription

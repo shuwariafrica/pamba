@@ -188,6 +188,27 @@ fn written<M>(json: &mut String, at: usize, thing: &Thing<M>) {
         json.push_str(",\"wrong\":");
         string(json, wrong);
     }
+    if let Some(cannot) = &thing.irreversible {
+        json.push_str(",\"irreversible\":");
+        string(json, cannot);
+    }
+    let mut warned = thing
+        .menu
+        .iter()
+        .filter_map(|act| Some((act, thing.irreversible_act(act)?)))
+        .peekable();
+    if warned.peek().is_some() {
+        json.push_str(",\"irreversible_acts\":{");
+        for (at, (act, cannot)) in warned.enumerate() {
+            if at > 0 {
+                json.push(',');
+            }
+            string(json, act);
+            json.push(':');
+            string(json, cannot);
+        }
+        json.push('}');
+    }
     for (called, words) in [("options", &thing.options), ("menu", &thing.menu)] {
         if !words.is_empty() {
             let _ = write!(json, ",\"{called}\":[");

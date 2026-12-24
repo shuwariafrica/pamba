@@ -165,7 +165,17 @@ fn stands_around<M: 'static>(around: Around<M>, lowering: &Lowering<M>) {
     ) {
         for line in given {
             match line {
-                MenuLine::Item { words, press } => {
+                MenuLine::Item {
+                    words,
+                    press,
+                    irreversible,
+                } => {
+                    // Windows' own menu there draws words alone, so what is said of the act
+                    // stands among them.
+                    let words = match irreversible {
+                        Some(cannot) => format!("{words}: {cannot}").into(),
+                        None => words,
+                    };
                     into.push(Line::Act(format!("{under}{words}"), press.map(does)));
                 }
                 MenuLine::Separator => into.push(Line::Separator),
@@ -232,12 +242,17 @@ fn asked<M: 'static>(
     use windows_reactor::{
         ContentDialog, ContentDialogButton, ContentDialogExt as _, ContentDialogResult,
     };
+    let asks = match &dialog.irreversible {
+        Some(cannot) => lower::cannot_be_undone(dialog.content, cannot),
+        None => dialog.content,
+    };
     let mut made = ContentDialog::new()
         .is_open(true)
         .title(&*dialog.title)
-        .content(lower::view(dialog.content, lowering))
+        .content(lower::view(asks, lowering))
         .close_button_text(&*dialog.close.0)
-        .default_button(if dialog.primary.is_some() {
+        // Enter never takes what cannot be undone: the keyboard begins on the way out.
+        .default_button(if dialog.primary.is_some() && dialog.irreversible.is_none() {
             ContentDialogButton::Primary
         } else {
             ContentDialogButton::Close
@@ -246,6 +261,9 @@ fn asked<M: 'static>(
         made = made
             .primary_button_text(&**words)
             .is_primary_button_enabled(press.is_some());
+    }
+    if let Some(cannot) = &dialog.irreversible {
+        made = made.primary_button_irreversible(cannot);
     }
     if let Some((words, press)) = &dialog.secondary {
         made = made

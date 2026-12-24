@@ -9,6 +9,8 @@ pub(crate) enum MenuLine<M> {
     Item {
         words: Box<str>,
         press: Option<Sends<M>>,
+        /// What is said of the act, where it cannot be undone.
+        irreversible: Option<Box<str>>,
     },
     Separator,
     Submenu {
@@ -72,6 +74,33 @@ impl<M> Menu<M> {
         self.lines.push(MenuLine::Item {
             words: words.as_ref().into(),
             press: Some(Rc::new(move || message.clone())),
+            irreversible: None,
+        });
+        self
+    }
+
+    /// An act that cannot be undone, by the `words` she reads, with what says so in the
+    /// program's own language, and what the program is sent when she takes it:
+    /// `irreversible("Delete", "This cannot be undone", Message::Delete)`.
+    ///
+    /// It is drawn with a warning sign, a screen reader says `cannot` after its words, and it
+    /// stands in what a model is told of the window. See
+    /// [`Button::irreversible`](super::Button::irreversible).
+    #[must_use]
+    pub fn irreversible(
+        mut self,
+        words: impl AsRef<str>,
+        cannot: impl AsRef<str>,
+        message: impl Into<M>,
+    ) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.lines.push(MenuLine::Item {
+            words: words.as_ref().into(),
+            press: Some(Rc::new(move || message.clone())),
+            irreversible: Some(cannot.as_ref().into()),
         });
         self
     }
@@ -89,6 +118,7 @@ impl<M> Menu<M> {
         self.lines.push(MenuLine::Item {
             words: words.as_ref().into(),
             press: None,
+            irreversible: None,
         });
         self
     }
@@ -115,7 +145,7 @@ impl<M> Menu<M> {
     pub(crate) fn taken(&self, act: &str) -> Option<M> {
         fn find<M>(lines: &[MenuLine<M>], under: &str, act: &str) -> Option<M> {
             lines.iter().find_map(|line| match line {
-                MenuLine::Item { words, press } => (format!("{under}{words}") == act)
+                MenuLine::Item { words, press, .. } => (format!("{under}{words}") == act)
                     .then(|| press.as_ref().map(|press| press()))
                     .flatten(),
                 MenuLine::Separator => None,

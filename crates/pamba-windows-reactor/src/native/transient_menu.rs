@@ -283,9 +283,13 @@ fn build_menu_items(
                 key,
                 label,
                 enabled,
+                irreversible,
             } => {
                 let item = MenuFlyoutItem::new()?;
                 item.SetText(label)?;
+                if let Some(cannot) = irreversible {
+                    warned(&item, cannot)?;
+                }
                 item.cast::<IControl>()?.SetIsEnabled(*enabled)?;
                 let callback = callback.clone();
                 let key = key.clone();

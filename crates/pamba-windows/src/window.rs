@@ -168,11 +168,11 @@ impl<M> Tray<M> {
 ///     Window::new("Clients", "").dialog(deleting.map(|who| {
 ///         Dialog::new(
 ///             format!("Delete {who}?"),
-///             "Her visits and what she owes go with her. This cannot be undone.",
+///             "Her visits and what she owes go with her.",
 ///             "Keep",
 ///             Message::Keep,
 ///         )
-///         .primary("Delete", Message::Delete)
+///         .irreversible("Delete", "This cannot be undone", Message::Delete)
 ///     }))
 /// }
 /// # let _ = view(Some("Asha Mwangi"));
@@ -182,6 +182,8 @@ pub struct Dialog<M> {
     pub(crate) title: Box<str>,
     pub(crate) content: View<M>,
     pub(crate) primary: Option<(Box<str>, Option<Sends<M>>)>,
+    /// What is said of the primary press, where it cannot be undone.
+    pub(crate) irreversible: Option<Box<str>>,
     pub(crate) secondary: Option<(Box<str>, Option<Sends<M>>)>,
     pub(crate) close: (Box<str>, Sends<M>),
 }
@@ -204,13 +206,15 @@ impl<M> Dialog<M> {
             title: title.as_ref().into(),
             content: content.into(),
             primary: None,
+            irreversible: None,
             secondary: None,
             close: (close.as_ref().into(), Rc::new(move || message.clone())),
         }
     }
 
     /// The press the dialog most asks for, drawn in her accent, which Enter also takes: its
-    /// words and what the program is sent.
+    /// words and what the program is sent. A press that cannot be undone is
+    /// [`irreversible`](Self::irreversible) in place of this.
     pub fn primary(mut self, words: impl AsRef<str>, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,
@@ -220,6 +224,28 @@ impl<M> Dialog<M> {
             words.as_ref().into(),
             Some(Rc::new(move || message.clone())),
         ));
+        self.irreversible = None;
+        self
+    }
+
+    /// The press the dialog asks about, where it cannot be undone: its words, what says so in
+    /// the program's own language, and what the program is sent.
+    ///
+    /// `cannot` stands beneath the dialog's content with a warning sign, so the content need not
+    /// say it, and a screen reader says it of the press too. The keyboard begins on the press
+    /// that puts the dialog down, which Enter takes: Enter pressed twice on what opened the
+    /// question changes nothing. See [`Button::irreversible`](crate::view::Button::irreversible).
+    pub fn irreversible(
+        mut self,
+        words: impl AsRef<str>,
+        cannot: impl AsRef<str>,
+        message: impl Into<M>,
+    ) -> Self
+    where
+        M: Clone + 'static,
+    {
+        self = self.primary(words, message);
+        self.irreversible = Some(cannot.as_ref().into());
         self
     }
 
@@ -238,6 +264,7 @@ impl<M> Dialog<M> {
             return self.primary(words, message);
         }
         self.primary = Some((words.as_ref().into(), None));
+        self.irreversible = None;
         self
     }
 

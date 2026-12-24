@@ -164,6 +164,7 @@ pub(crate) fn stands(reached: fn()) {
         }
         if let Some(getting) = getting.as_ref() {
             kept_inside(getting);
+            passes_over(getting);
         }
         // First, so that what follows hears the element the keyboard now gets.
         if let Some(getting) = getting.as_ref() {
@@ -488,9 +489,12 @@ fn nearest(stops: &[Vec<i32>], spot: &[i32], after: bool) -> Option<usize> {
 /// shown.
 fn stops_in(part: Option<&str>, content: &UIElement) -> Vec<(Vec<i32>, UIElement)> {
     let top = part.map_or_else(|| Some(content.clone()), tagged);
-    let Some(top) = top.and_then(|top| top.cast::<DependencyObject>().ok()) else {
-        return Vec::new();
-    };
+    top.and_then(|top| top.cast::<DependencyObject>().ok())
+        .map_or_else(Vec::new, stops_under)
+}
+
+/// The stops under `top`, as [`stops_in`] gives them.
+fn stops_under(top: DependencyObject) -> Vec<(Vec<i32>, UIElement)> {
     let mut stops = Vec::new();
     let mut ahead = vec![(top, Vec::new())];
     while let Some((element, path)) = ahead.pop() {
@@ -842,6 +846,50 @@ fn holds_nothing(window: &XamlRoot, content: &UIElement, from: Option<&UIElement
     })
 }
 
+/// Whether `stop` is a press that cannot be undone, by the words said of it, which nothing else in
+/// the layer is described by: the keyboard is brought to none that she has not gone to, so that
+/// Enter alone never presses one.
+fn cannot_be_undone(stop: &UIElement) -> bool {
+    stop.cast::<DependencyObject>()
+        .and_then(|stop| AutomationProperties::GetFullDescription(&stop))
+        .is_ok_and(|said| !said.is_empty())
+}
+
+/// A flyout or a dialog opens and XAML gives the keyboard to its first stop: where that is a press
+/// that cannot be undone, the first stop there that is none takes it.
+fn passes_over(getting: &GettingFocusEventArgs) {
+    if getting.FocusState().ok() != Some(FocusState::Programmatic) || seen::carrying_out() {
+        return;
+    }
+    let Some(to) = getting.NewFocusedElement().ok() else {
+        return;
+    };
+    if !to.cast::<UIElement>().is_ok_and(|to| cannot_be_undone(&to)) {
+        return;
+    }
+    let shown = root().and_then(|root| {
+        open_popups(&root)
+            .into_iter()
+            .map(|(shown, _)| shown)
+            .find(|shown| beneath(&to, shown))
+    });
+    // One she stands in already is hers to move about in.
+    let Some(shown) = shown.filter(|shown| {
+        !getting
+            .OldFocusedElement()
+            .is_ok_and(|from| beneath(&from, shown))
+    }) else {
+        return;
+    };
+    let other = stops_under(shown)
+        .into_iter()
+        .find(|(_, stop)| !cannot_be_undone(stop))
+        .and_then(|(_, stop)| stop.cast::<DependencyObject>().ok());
+    if let Some(other) = other {
+        let _ = getting.TrySetNewFocusedElement(&other);
+    }
+}
+
 /// Whether the keyboard has come to `source` because the window opened, which nobody asked for:
 /// what holds it stands where the program drew it. Answers so once.
 pub(crate) fn opened_on(source: &IInspectable) -> bool {
@@ -870,7 +918,8 @@ fn first_stop(content: &UIElement) -> Option<Weak<UIElement>> {
         }
         false
     };
-    let stops = stops_in(None, content);
+    let mut stops = stops_in(None, content);
+    stops.retain(|(_, stop)| !cannot_be_undone(stop));
     let first = stops.iter().find(|(_, stop)| !in_bar(stop));
     let (_, first) = first.or_else(|| stops.first())?;
     first.downgrade().ok()
@@ -1022,7 +1071,8 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
         }
         Landing::NextInPart | Landing::PreviousInPart => {
             let took = left.began.spot.as_ref().is_some_and(|spot| {
-                let stops = stops_in(spot.part.as_deref(), &left.content);
+                let mut stops = stops_in(spot.part.as_deref(), &left.content);
+                stops.retain(|(_, stop)| !cannot_be_undone(stop));
                 let places: Vec<Vec<i32>> = stops.iter().map(|(place, _)| place.clone()).collect();
                 let asking = seen::asking();
                 let took = nearest(&places, &spot.path, *landing == Landing::NextInPart)

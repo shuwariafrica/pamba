@@ -119,7 +119,14 @@ fn said<M>(outline: &Outline<M>) -> Vec<Thing> {
                 name: thing.name.clone(),
                 value,
                 options: (!thing.options.is_empty()).then(|| thing.options.clone()),
-                more: thing.wrong.clone().or(shown).unwrap_or_default(),
+                more: thing
+                    .wrong
+                    .iter()
+                    .chain(&thing.irreversible)
+                    .chain(&shown)
+                    .cloned()
+                    .collect::<Vec<String>>()
+                    .join(" "),
                 usable: thing.enabled,
             }
         })

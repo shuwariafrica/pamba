@@ -116,6 +116,8 @@ pub struct Thing<M> {
     /// What its menu offers, by the words of each act; an act inside another's list is written
     /// after it with ` > ` between.
     pub menu: Vec<String>,
+    /// What is said of its press, where that cannot be undone.
+    pub irreversible: Option<String>,
     /// Whether it can be used now.
     pub enabled: bool,
     /// Whether it stands behind a flyout: it is read, and nothing can be done to it until the
@@ -156,6 +158,8 @@ pub struct Thing<M> {
     copy: Option<Rc<dyn Fn(usize) -> String>>,
     /// What each act of `menu` sends, in the same order; none for one that cannot be taken now.
     acts: Vec<Option<Sent<(), M>>>,
+    /// What is said of each act of `menu` that cannot be undone, in the same order.
+    warned: Vec<Option<String>>,
 }
 
 /// What an act on a thing sends.
@@ -393,6 +397,13 @@ impl<M> Thing<M> {
         .into_iter()
         .filter_map(|(can, act)| can.then_some(act))
         .collect()
+    }
+
+    /// What is said of the act of its menu called `act`, where that cannot be undone.
+    #[must_use]
+    pub fn irreversible_act(&self, act: &str) -> Option<&str> {
+        let at = self.menu.iter().position(|words| words == act)?;
+        self.warned.get(at)?.as_deref()
     }
 
     /// Whether a press does anything to it.
@@ -735,7 +746,8 @@ impl<M> Outline<M> {
     }
 
     /// The first thing inside the flyout or the dialog that stands in front that the keyboard
-    /// can stand on: where Windows puts the keyboard as it opens.
+    /// can stand on, passing over a press that cannot be undone: where the keyboard stands as it
+    /// opens.
     pub(crate) fn first_in_front(&self) -> Option<&Thing<M>> {
         let at = self
             .things
@@ -746,7 +758,7 @@ impl<M> Outline<M> {
             .iter()
             .skip(at + 1)
             .take_while(|thing| thing.depth > depth)
-            .find(|thing| thing.takes_keyboard())
+            .find(|thing| thing.takes_keyboard() && thing.irreversible.is_none())
     }
 
     /// How many flyouts and dialogs stand, one in front of another.
@@ -789,6 +801,10 @@ impl<M> Outline<M> {
                     .wrong
                     .as_deref()
                     .is_some_and(|wrong| wrong.contains(words))
+                || thing
+                    .irreversible
+                    .as_deref()
+                    .is_some_and(|cannot| cannot.contains(words))
         })
     }
 
@@ -915,18 +931,24 @@ impl<M> fmt::Display for Outline<M> {
             if let Some(wrong) = &thing.wrong {
                 write!(formatter, " wrong: {wrong:?}")?;
             }
+            if let Some(cannot) = &thing.irreversible {
+                write!(formatter, " irreversible: {cannot:?}")?;
+            }
             writeln!(formatter)?;
-            for (act, press) in thing.menu.iter().zip(&thing.acts) {
-                write!(formatter, "{:width$}", "", width = 4 + 2 * thing.depth)?;
-                writeln!(
+            for ((act, press), cannot) in thing.menu.iter().zip(&thing.acts).zip(&thing.warned) {
+                write!(
                     formatter,
-                    "menu {act:?}{}",
-                    if press.is_some() {
-                        ""
-                    } else {
-                        " (not available)"
-                    }
+                    "{:width$}menu {act:?}",
+                    "",
+                    width = 4 + 2 * thing.depth
                 )?;
+                if press.is_none() {
+                    write!(formatter, " (not available)")?;
+                }
+                if let Some(cannot) = cannot {
+                    write!(formatter, " irreversible: {cannot:?}")?;
+                }
+                writeln!(formatter)?;
             }
         }
         Ok(())
@@ -1104,7 +1126,8 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
         depth,
         within: at.within.clone(),
         options: Vec::new(),
-        menu: menu.iter().map(|(words, _)| words.clone()).collect(),
+        menu: menu.iter().map(|(words, ..)| words.clone()).collect(),
+        irreversible: None,
         press: None,
         change: None,
         submit: None,
@@ -1137,7 +1160,8 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
         select: None,
         open: None,
         copy: None,
-        acts: menu.iter().map(|(_, press)| press.clone()).collect(),
+        acts: menu.iter().map(|(_, press, _)| press.clone()).collect(),
+        warned: menu.iter().map(|(.., cannot)| cannot.clone()).collect(),
     };
     // A container a program names is a group a screen reader says; one it does not is only its
     // children. What it holds stands inside it, by its id where it has one.
@@ -1519,19 +1543,22 @@ fn asked<M: 'static>(dialog: &crate::window::Dialog<M>, things: &mut Vec<Thing<M
         within: None,
     };
     walk(&dialog.content, &inside, &mut |thing| things.push(thing));
+    let cannot = dialog.irreversible.as_deref();
+    things.extend(cannot.map(|cannot| blank(Role::Text, cannot, 1)));
     let presses = [
         dialog
             .primary
             .as_ref()
-            .map(|(words, press)| (words, press.clone())),
+            .map(|(words, press)| (words, press.clone(), cannot)),
         dialog
             .secondary
             .as_ref()
-            .map(|(words, press)| (words, press.clone())),
-        Some((&dialog.close.0, Some(Rc::clone(&dialog.close.1)))),
+            .map(|(words, press)| (words, press.clone(), None)),
+        Some((&dialog.close.0, Some(Rc::clone(&dialog.close.1)), None)),
     ];
-    for (words, press) in presses.into_iter().flatten() {
+    for (words, press, cannot) in presses.into_iter().flatten() {
         let mut met = blank(Role::Button, words, 1);
+        met.irreversible = cannot.map(str::to_owned);
         met.enabled = press.is_some();
         met.press = press.map(|press| -> Sent<(), M> { Rc::new(move |()| press()) });
         things.push(met);
@@ -1547,6 +1574,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         wrong: None,
         options: Vec::new(),
         menu: Vec::new(),
+        irreversible: None,
         enabled: true,
         behind: false,
         id: None,
@@ -1576,6 +1604,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         open: None,
         copy: None,
         acts: Vec::new(),
+        warned: Vec::new(),
     }
 }
 
@@ -1605,21 +1634,30 @@ fn walk_inside<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
     });
 }
 
+/// An act a menu offers: its words, what it sends where it can be taken now, and what is said of
+/// it where it cannot be undone.
+type Offered<M> = (String, Option<Sent<(), M>>, Option<String>);
+
 /// What a menu offers, each act by its words with what it sends, an act inside another's list
 /// written after it.
 fn offered<M: 'static>(
     lines: &[crate::view::menu::MenuLine<M>],
     under: &str,
-    into: &mut Vec<(String, Option<Sent<(), M>>)>,
+    into: &mut Vec<Offered<M>>,
 ) {
     use crate::view::menu::MenuLine;
     for line in lines {
         match line {
-            MenuLine::Item { words, press } => into.push((
+            MenuLine::Item {
+                words,
+                press,
+                irreversible,
+            } => into.push((
                 format!("{under}{words}"),
                 press
                     .clone()
                     .map(|press| -> Sent<(), M> { Rc::new(move |()| press()) }),
+                irreversible.as_deref().map(str::to_owned),
             )),
             MenuLine::Separator => {}
             MenuLine::Submenu { words, lines } => {
@@ -1648,6 +1686,7 @@ fn pressed<M: 'static>(
         }
         None => met.name = shown,
     }
+    met.irreversible = button.irreversible.as_deref().map(str::to_owned);
     // A button that opens a menu is used by its menu, and one she moves by her moving it.
     met.enabled = button.press.is_some()
         || !met.menu.is_empty()
@@ -1718,6 +1757,8 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         within: thing.within,
         options: thing.options,
         menu: thing.menu,
+        irreversible: thing.irreversible,
+        warned: thing.warned,
         press: through(thing.press, wrap),
         change: through(thing.change, wrap),
         submit: through(thing.submit, wrap),
@@ -1768,7 +1809,10 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
 #[cfg(test)]
 mod tests {
     use super::Outline;
-    use crate::view::{Element as _, Sign, View, badge, button, card, icon, list, row, text};
+    use crate::view::{
+        Element as _, Menu, Sign, View, badge, button, card, column, icon, list, row, text,
+    };
+    use crate::{Dialog, Window};
 
     /// What the one thing of `view` is called and holds.
     fn met(view: impl Into<View<()>>) -> (String, Option<String>) {
@@ -1814,5 +1858,51 @@ mod tests {
         });
         let outline = Outline::<()>::of_view(&rows.into());
         assert!(outline.to_string().contains("Late Table 4"), "{outline}");
+    }
+
+    #[test]
+    fn what_cannot_be_undone_is_said_of_the_act_wherever_it_stands() {
+        let clear = button::<()>("Clear")
+            .on_press(())
+            .irreversible("It all goes");
+        let acts = Menu::new()
+            .item("Print", ())
+            .irreversible("Delete", "It cannot come back", ());
+        let window: Window<()> = Window::new("Bill", column((clear, text("Asha").menu(acts))));
+        let outline = Outline::of(&window);
+        let clear = outline
+            .find("Clear")
+            .and_then(|clear| clear.irreversible.as_deref());
+        assert_eq!(clear, Some("It all goes"));
+        let asha = outline.find("Asha");
+        let said = |act| asha.and_then(|asha| asha.irreversible_act(act));
+        assert_eq!(
+            (said("Print"), said("Delete")),
+            (None, Some("It cannot come back"))
+        );
+        assert!(outline.says("It all goes"));
+        let json = outline.to_json();
+        assert!(json.contains(r#""irreversible":"It all goes""#), "{json}");
+        assert!(
+            json.contains(r#""irreversible_acts":{"Delete":"It cannot come back"}"#),
+            "{json}"
+        );
+    }
+
+    #[test]
+    fn the_keyboard_begins_on_what_changes_nothing_where_the_act_cannot_be_undone() {
+        let begins = |dialog: Dialog<()>| {
+            let window = Window::new("Clients", "").dialog(Some(dialog));
+            let outline = Outline::of(&window);
+            outline.first_in_front().map(|first| first.name.clone())
+        };
+        let question = || Dialog::new("Delete Asha?", "Her visits go too.", "Keep", ());
+        let deletes = question().irreversible("Delete", "It cannot be undone", ());
+        assert_eq!(begins(deletes).as_deref(), Some("Keep"));
+        // Of a press nothing is said of, the first has the keyboard.
+        assert_eq!(
+            begins(question().primary("Save", ())).as_deref(),
+            Some("Save")
+        );
     }
 }

@@ -6328,6 +6328,15 @@ impl ContentDialog {
         );
         self
     }
+    /// Pamba's addition: the primary press cannot be undone, and `cannot` says so: it is drawn with
+    /// a warning sign, and a screen reader says the words after its own.
+    pub fn primary_button_irreversible(mut self, cannot: impl AsRef<str>) -> Self {
+        self.0 = self.0.property(
+            PropertyId::PrimaryButtonIrreversible,
+            PropertyValue::String(Rc::from(cannot.as_ref())),
+        );
+        self
+    }
     pub fn secondary_button_text(mut self, secondary_button_text: impl AsRef<str>) -> Self {
         self.0 = self.0.property(
             PropertyId::SecondaryButtonText,

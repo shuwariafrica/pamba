@@ -29,6 +29,8 @@ pub(crate) struct ButtonSpec<M> {
     pub(crate) content: View<M>,
     pub(crate) press: Option<Sends<M>>,
     pub(crate) style: ButtonStyle,
+    /// What is said of the press, where it cannot be undone.
+    pub(crate) irreversible: Option<Box<str>>,
 }
 
 element! {
@@ -64,6 +66,7 @@ pub fn button<M>(content: impl Into<View<M>>) -> Button<M> {
             content: content.into(),
             press: None,
             style: ButtonStyle::Standard,
+            irreversible: None,
         },
     }
 }
@@ -86,6 +89,25 @@ impl<M> Button<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// The press does what cannot be undone, and `words` say so, in the program's own language:
+    /// `button("Delete").on_press(Message::Delete).irreversible("This cannot be undone")`.
+    ///
+    /// It is said once, here, and the rest follows. The button is drawn with a warning sign in
+    /// Windows' colour for what is wrong, but for a [bare](ButtonStyle::Bare) one, which the
+    /// program draws itself. A screen reader says the words after its name, and they
+    /// stand in what a model is told of the window. The keyboard is never brought to it as a
+    /// window or a flyout opens, or as what held the keyboard goes: Enter alone does not press
+    /// what she has not gone to. She goes to it by Tab, by a pointer, or where the program
+    /// itself asks the keyboard there.
+    ///
+    /// The same is said of an act in a menu with [`Menu::irreversible`](super::Menu::irreversible)
+    /// and of a dialog's with [`Dialog::irreversible`](crate::Dialog::irreversible). A button
+    /// that only opens the question is none: nothing is done yet.
+    pub fn irreversible(mut self, words: impl AsRef<str>) -> Self {
+        self.spec.irreversible = Some(words.as_ref().into());
         self
     }
 
