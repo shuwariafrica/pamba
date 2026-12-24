@@ -206,6 +206,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   answers before she lets go, and the thing goes back to where the scene draws it. Until now a
   thing of a scene that `carries` dimmed where it stood and nothing came with her hand, since
   Windows does not know where a scene's compositor draws its things.
+- Of the flat things of a scene, one that stands higher above its page (`Surface::depth`) is
+  painted over one that stands lower, wherever each stands in the scene: a card that has opened
+  beside a thing is no longer painted over by a nearer thing's name. Of two that stand as high,
+  the nearer is painted over the further, as before.
 - A scene's eye is said as a lens: `Scene::lens(angle)` is the angle her eye takes the scene's
   room in from top to bottom, and it holds whatever room the scene is given, so the same place
   is the same picture on a small screen and at 4K. It is 13 degrees where a scene says none, a

@@ -1801,6 +1801,7 @@ impl<M: 'static> Sorted<'_, M> {
             under: false,
             passes: true,
             scaled: true,
+            forward: 0,
         });
     }
 
@@ -2020,6 +2021,9 @@ impl<M: 'static> Sorted<'_, M> {
                     };
                     self.flats.push(crate::windows::staged::Flat {
                         key,
+                        // What stands higher above its page is painted over what stands
+                        // lower, wherever each stands in the scene.
+                        forward: forward(&child),
                         drawn: stand(child, self.lowering, centred),
                         place,
                         stance,
