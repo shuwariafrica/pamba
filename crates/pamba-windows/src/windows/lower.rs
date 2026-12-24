@@ -156,6 +156,12 @@ pub(crate) fn brush(paint: &Paint) -> Brush {
                 .first()
                 .map_or(EngineColor::transparent(), |(_, first)| colour(*first)),
         ),
+        // What the program states for a key of the theme stands in Windows' place.
+        Paint::Theme(theme)
+            if let Some(own) = crate::windows::own::colour(theme.key(), APPEARANCE.get()) =>
+        {
+            Brush::Solid(own)
+        }
         Paint::Theme(theme) => match theme {
             ThemeColor::Text => ThemeBrush::PrimaryText.into(),
             ThemeColor::TextSecondary => fill(FillColor::TextSecondary),

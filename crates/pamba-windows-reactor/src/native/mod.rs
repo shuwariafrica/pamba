@@ -47,6 +47,7 @@ mod transient_menu;
 mod winui;
 
 pub use app::*;
+pub use app_shim::merge_resources;
 pub use winui::*;
 
 struct PhysicalCoordinates(bindings::DPI_AWARENESS_CONTEXT);

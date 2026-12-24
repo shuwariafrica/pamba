@@ -65,6 +65,17 @@ pub(super) fn create_application(
     Application::compose(ReactorApplicationOverrides::new(on_launched))
 }
 
+/// Pamba's addition: takes the resources `markup` writes, a `ResourceDictionary` in XAML, into
+/// the running application's own after everything taken in before, so that a key stated in both
+/// is read from `markup`. Called on the window's thread once the application has launched.
+pub fn merge_resources(markup: &str) -> Result<()> {
+    let resources: ResourceDictionary = XamlReader::Load(markup)?.cast()?;
+    Application::Current()?
+        .Resources()?
+        .MergedDictionaries()?
+        .Append(&resources)
+}
+
 pub(super) fn install_xaml_controls_resources(application: &Application) -> Result<()> {
     let controls = XamlControlsResources::new()?;
     let resources: ResourceDictionary = controls.cast()?;

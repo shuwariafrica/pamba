@@ -67,6 +67,16 @@ fn lowered<M: 'static>(
             ])
             .into();
     }
+    // A program that states the window's own ground has it drawn beneath everything, in place
+    // of Windows' backdrop.
+    let ground =
+        crate::windows::own::colour(crate::view::ThemeColor::Ground.key(), lower::appearance());
+    if let Some(ground) = ground {
+        content = windows_reactor::Border::new()
+            .background(windows_reactor::Brush::Solid(ground))
+            .content(content)
+            .into();
+    }
     let content = keyed(content, window.shortcuts, lowering.presses());
     let content = squared(content);
     let content = match window.dialog {
@@ -445,6 +455,7 @@ where
         costs,
         identity,
         square,
+        theme,
     } = said;
     // A program Windows knows by an identity runs once: a later start hands its words to the
     // one that runs, and ends here.
@@ -457,6 +468,7 @@ where
         return Ok(());
     }
     lower::draw_plainly(square);
+    crate::windows::own::state(theme);
     let view = Rc::new(view);
     let timed = crate::windows::times::asked(costs);
     // One callback for the window's life: each thing it finds, in the vocabulary's words.
@@ -464,6 +476,9 @@ where
         windows_reactor::Callback::new(move |told: crate::windows::Told| log(&trouble(told)))
     });
     host::run(program, effects, performer, move |program, messages| {
+        // The program's own colours stand in the application's resources before anything is
+        // drawn by them.
+        crate::windows::own::take_in();
         if timed {
             let began = std::time::Instant::now();
             let drawn = view(program);

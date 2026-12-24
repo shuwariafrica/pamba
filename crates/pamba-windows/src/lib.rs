@@ -113,6 +113,7 @@ pub mod logic;
 mod outline;
 mod request;
 pub mod test;
+mod theme;
 mod trouble;
 pub mod view;
 mod window;
@@ -160,5 +161,6 @@ pub use request::{
     ByWindow, Notification, Request, Sound, WindowEffect, announce, copy, copy_private, focus,
     hide, notify, open_file, print, quit, save_file, scroll_to, show, sound, withdraw,
 };
+pub use theme::Theme;
 pub use trouble::Trouble;
 pub use window::{Backdrop, Dialog, Placement, Tray, Window};

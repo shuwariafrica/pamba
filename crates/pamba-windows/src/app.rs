@@ -62,6 +62,7 @@ pub struct App<P: Program, W = ByWindow> {
     costs: Option<Costs>,
     identity: Option<Identity>,
     square: bool,
+    theme: crate::Theme,
 }
 
 /// What one drawing of a program's window cost: how long each part of it took, and how much
@@ -118,6 +119,7 @@ pub(crate) struct Said<'a> {
     pub(crate) costs: Option<Costs>,
     pub(crate) identity: Option<&'a Identity>,
     pub(crate) square: bool,
+    pub(crate) theme: crate::Theme,
 }
 
 /// A program as Windows knows it: its identifier and the name people call it.
@@ -304,6 +306,7 @@ pub fn app<P: Program>(program: P, view: impl Fn(&P) -> Window<P::Message> + 'st
         costs: None,
         identity: None,
         square: false,
+        theme: crate::Theme::new(),
     }
 }
 
@@ -332,6 +335,7 @@ impl<P: Program, W> App<P, W> {
             costs: self.costs,
             identity: self.identity,
             square: self.square,
+            theme: self.theme,
         }
     }
 
@@ -362,6 +366,14 @@ impl<P: Program, W> App<P, W> {
     /// With nothing said, corners are as Windows draws them everywhere.
     pub fn square_corners(mut self, square: bool) -> Self {
         self.square = square;
+        self
+    }
+
+    /// The program's own colours for the theme's keys, and how round its corners are, for the
+    /// whole program: see [`Theme`](crate::Theme). With nothing said, everything is drawn in
+    /// Windows' own theme.
+    pub fn theme(mut self, theme: crate::Theme) -> Self {
+        self.theme = theme;
         self
     }
 
@@ -509,6 +521,7 @@ where
                     costs: self.costs,
                     identity: self.identity.as_ref(),
                     square: self.square,
+                    theme: self.theme,
                 },
             )
         }
@@ -523,6 +536,7 @@ where
                 costs: _,
                 identity: _,
                 square: _,
+                theme: _,
             } = self;
             Err(Fault::NotWindows)
         }

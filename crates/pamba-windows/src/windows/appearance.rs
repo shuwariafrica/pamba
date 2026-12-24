@@ -128,6 +128,27 @@ impl FillColor {
         Self::DividerStroke,
     ];
 
+    /// The name of the brush Windows' theme holds for this colour, as its resources name it.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::SystemSuccess => "SystemFillColorSuccessBrush",
+            Self::SystemCaution => "SystemFillColorCautionBrush",
+            Self::SystemNeutral => "SystemFillColorNeutralBrush",
+            Self::SystemSolidNeutral => "SystemFillColorSolidNeutralBrush",
+            Self::SystemSuccessBackground => "SystemFillColorSuccessBackgroundBrush",
+            Self::SystemCautionBackground => "SystemFillColorCautionBackgroundBrush",
+            Self::SystemNeutralBackground => "SystemFillColorNeutralBackgroundBrush",
+            Self::SystemSolidNeutralBackground => "SystemFillColorSolidNeutralBackgroundBrush",
+            Self::TextSecondary => "TextFillColorSecondaryBrush",
+            Self::TextTertiary => "TextFillColorTertiaryBrush",
+            Self::TextDisabled => "TextFillColorDisabledBrush",
+            Self::SolidBackgroundSecondary => "SolidBackgroundFillColorSecondaryBrush",
+            Self::SolidBackgroundTertiary => "SolidBackgroundFillColorTertiaryBrush",
+            Self::DividerStroke => "DividerStrokeColorDefaultBrush",
+        }
+    }
+
     /// The colour as Windows states it.
     const fn stated(self) -> Stated {
         let (light, dark, role) = match self {
@@ -216,10 +237,14 @@ impl Appearance {
         }
     }
 
-    /// The brush that draws `colour` now: Windows' own colour for the mode, and under a contrast
+    /// The brush that draws `colour` now: the program's own colour for it where its
+    /// [`Theme`](crate::Theme) states one, else Windows' own for the mode; and under a contrast
     /// theme what Windows itself puts in that colour's place.
     #[must_use]
-    pub const fn brush(self, colour: FillColor) -> Brush {
+    pub fn brush(self, colour: FillColor) -> Brush {
+        if let Some(own) = crate::windows::own::colour(colour.key(), self) {
+            return Brush::Solid(own);
+        }
         let stated = colour.stated();
         match (self, stated.role) {
             (Self::Light, _) => Brush::Solid(stated.light),
@@ -233,9 +258,21 @@ impl Appearance {
     /// The accent as the ground of a filled mark, and the words on it, as Windows draws its own
     /// filled marks now: the person's accent beneath Windows' colour for words on it
     /// (`TextOnAccentFillColorPrimary`, white in her light colours and black in her dark ones),
-    /// and under a contrast theme the theme's own pair for what is selected.
+    /// and under a contrast theme the theme's own pair for what is selected. A program whose
+    /// [`Theme`](crate::Theme) states an accent, or the words on one, has its own drawn.
     #[must_use]
-    pub const fn accent(self) -> Accent {
+    pub fn accent(self) -> Accent {
+        use crate::view::ThemeColor;
+        let own = |color: ThemeColor| crate::windows::own::colour(color.key(), self);
+        let windows = self.windows_accent();
+        Accent {
+            fill: own(ThemeColor::Accent).map_or(windows.fill, Brush::Solid),
+            words: own(ThemeColor::OnAccent).map_or(windows.words, Brush::Solid),
+        }
+    }
+
+    /// The accent and the words on it as Windows itself draws them now.
+    const fn windows_accent(self) -> Accent {
         match self {
             Self::Light => Accent {
                 fill: Brush::Theme(ThemeBrush::Accent),
