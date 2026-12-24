@@ -74,10 +74,62 @@ fn finite(value: f64, otherwise: f64) -> f64 {
 /// From how many units off one unit of a scene is as many effective pixels as the scene says.
 pub const FOCAL: f64 = 12.0;
 
-/// How far her eye stands from the glass, in the scene's units, where the scene does not say:
-/// far enough that uprights stay upright and a thing's far side is only a little smaller, as a
-/// place is drawn and not as a wide lens sees it.
+/// How far her eye stands from the glass, in the scene's units, before the scene's room is
+/// known.
 pub const EYE: f64 = 40.0;
+
+/// The angle her eye takes a scene's room in from top to bottom, in degrees, where the scene
+/// does not say: narrow, so that uprights stay upright, a room stays a rectangle and a thing's
+/// far side is only a little smaller, as a place is drawn and not as a wide lens sees it.
+pub const LENS: f64 = 13.0;
+
+/// From where a scene's eye sees, as the scene says it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Eye {
+    /// It takes the scene's room in at this angle from top to bottom, in degrees, whatever
+    /// room the scene is given.
+    Lens(f64),
+    /// It stands this many effective pixels from the glass.
+    Pixels(f64),
+}
+
+impl Default for Eye {
+    fn default() -> Self {
+        Self::Lens(LENS)
+    }
+}
+
+impl Eye {
+    /// How far the eye stands from the glass, in effective pixels, where the scene's room is
+    /// `high` effective pixels high and a unit is `unit` of them. Before the room is known,
+    /// and for a distance that is none, it stands [`EYE`] units off.
+    #[must_use]
+    pub fn pixels(self, high: f64, unit: f64) -> f64 {
+        match self {
+            Self::Lens(lens) if high.is_finite() && high > 0.0 => eye_for(lens, high),
+            Self::Pixels(pixels) if pixels.is_finite() && pixels >= 1.0 => pixels,
+            Self::Lens(_) | Self::Pixels(_) => EYE * unit,
+        }
+    }
+}
+
+/// How far an eye stands from the glass, in effective pixels, that takes a room `high`
+/// effective pixels high in at an angle of `lens` degrees from top to bottom. At no angle
+/// it stands so far that nothing narrows at all: lines that run side by side stay so.
+#[must_use]
+pub fn eye_for(lens: f64, high: f64) -> f64 {
+    /// From where nothing is seen to narrow.
+    const FAR: f64 = 1.0e7;
+    let lens = if lens.is_finite() {
+        lens.clamp(0.0, 120.0)
+    } else {
+        LENS
+    };
+    if lens < 0.05 || !high.is_finite() || high <= 0.0 {
+        return FAR;
+    }
+    (high / 2.0 / (lens.to_radians() / 2.0).tan()).clamp(1.0, FAR)
+}
 
 /// The flattest her hand tips a scene, in degrees above the ground: flatter, the ground closes
 /// to a line and nothing on it can be told from what stands behind it.
@@ -360,7 +412,14 @@ pub fn drawn_at(matrix: &Matrix, at: (f64, f64)) -> (f64, f64) {
 /// that says no measure of its own fills the room it is given, on a small screen and on a
 /// large one. One where nothing stands, or with no room, is drawn at its own size.
 #[must_use]
-pub fn fit(camera: Camera, unit: f64, least: [f64; 3], most: [f64; 3], room: (f64, f64)) -> f64 {
+pub fn fit(
+    camera: Camera,
+    unit: f64,
+    eye: Option<f64>,
+    least: [f64; 3],
+    most: [f64; 3],
+    room: (f64, f64),
+) -> f64 {
     /// How much of the room what stands may take: a margin is left about it.
     const TAKES: f64 = 0.9;
     let whole = Seen::new(
@@ -369,7 +428,8 @@ pub fn fit(camera: Camera, unit: f64, least: [f64; 3], most: [f64; 3], room: (f6
             ..camera
         },
         unit,
-    );
+    )
+    .seen_from(eye);
     let (mut across, mut down) = (0.0_f64, 0.0_f64);
     for corner in 0..8_u8 {
         let pick = |axis: usize| {
@@ -732,15 +792,37 @@ mod sight {
     }
 
     #[test]
+    fn a_lens_holds_whatever_room_the_scene_is_given() {
+        use super::{Eye, eye_for};
+        // The same angle in twice the room: the eye stands twice as far, so the same place
+        // is the same picture, twice as large.
+        let (small, large) = (eye_for(13.0, 700.0), eye_for(13.0, 1400.0));
+        assert!(close(large, 2.0 * small));
+        assert!(small > 3000.0 && small < 3150.0, "{small}");
+        // A wider lens stands nearer; no angle at all narrows nothing.
+        assert!(eye_for(50.0, 700.0) < 800.0);
+        assert!(eye_for(0.0, 700.0) >= 1.0e7);
+        // Before the room is known the eye stands forty units off, and a distance said in
+        // pixels is that distance in every room.
+        assert!(close(Eye::default().pixels(0.0, 48.0), 40.0 * 48.0));
+        assert!(close(Eye::Pixels(600.0).pixels(900.0, 48.0), 600.0));
+        assert!(close(
+            Eye::Pixels(f64::NAN).pixels(900.0, 48.0),
+            40.0 * 48.0
+        ));
+    }
+
+    #[test]
     fn a_scene_that_fits_is_drawn_as_large_as_its_room_allows() {
         let (least, most) = ([-4.0, 0.0, -2.0], [4.0, 1.0, 2.0]);
-        let small = fit(Camera::FIRST, 48.0, least, most, (683.0, 384.0));
-        let large = fit(Camera::FIRST, 48.0, least, most, (1366.0, 768.0));
+        let small = fit(Camera::FIRST, 48.0, None, least, most, (683.0, 384.0));
+        let large = fit(Camera::FIRST, 48.0, None, least, most, (1366.0, 768.0));
         // Twice the room, twice as large; twice as much standing, half as large.
         assert!(close(large, 2.0 * small));
         let more = fit(
             Camera::FIRST,
             48.0,
+            None,
             least.map(|at| at * 2.0),
             most.map(|at| at * 2.0),
             (1366.0, 768.0),
@@ -759,11 +841,18 @@ mod sight {
         }
         // Nothing standing, or no room, and the scene is drawn at its own size.
         assert!(close(
-            fit(Camera::FIRST, 48.0, [0.0; 3], [0.0; 3], (800.0, 600.0)),
+            fit(
+                Camera::FIRST,
+                48.0,
+                None,
+                [0.0; 3],
+                [0.0; 3],
+                (800.0, 600.0)
+            ),
             1.0
         ));
         assert!(close(
-            fit(Camera::FIRST, 48.0, least, most, (0.0, 600.0)),
+            fit(Camera::FIRST, 48.0, None, least, most, (0.0, 600.0)),
             1.0
         ));
     }

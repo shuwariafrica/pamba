@@ -327,7 +327,7 @@ impl House {
     fn eye(&self) -> Camera {
         let whole = Camera::FIRST
             .turned(Angle::ZERO)
-            .tilted(Angle::degrees(54.0));
+            .tilted(Angle::degrees(57.0));
         match self.near.and_then(|at| self.rooms.get(at)) {
             Some(room) => whole
                 .looking_at(
@@ -525,7 +525,7 @@ fn view(house: &House) -> Window<Message> {
         each(plates),
         each(names),
     ))
-    .ground(Color::hex(0xE9_E6_E0))
+    .ground(Color::hex(0xC8_C3_B9))
     .camera(house.eye())
     .motion(Motion::travel(Duration::from_millis(520)).ease(Ease::SETTLES))
     .still()

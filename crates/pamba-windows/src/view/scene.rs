@@ -118,6 +118,8 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) ground: Option<Paint>,
     /// How far her eye stands from the glass, in effective pixels, where the scene says.
     pub(crate) eye: Option<f64>,
+    /// The angle her eye takes the scene's room in from top to bottom, where the scene says.
+    pub(crate) lens: Option<Angle>,
     /// How many equal parts of a turn the scene comes to rest on, where it says.
     pub(crate) rests: Option<u32>,
     /// What the program is told of the room the scene stands in.
@@ -248,6 +250,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             clear: Edges::NONE,
             ground: None,
             eye: None,
+            lens: None,
             rests: None,
             viewed: None,
         },
@@ -316,11 +319,25 @@ impl<M> Scene<M> {
         self
     }
 
-    /// How far her eye stands from the glass, in effective pixels: what is further from her is
-    /// drawn the smaller the nearer her eye stands. It is forty [units](Self::unit) unless this
-    /// says otherwise, from where uprights stay upright and a thing's far side is only a little
-    /// smaller. A near eye, as 600, sees as a wide lens does: what stands at the edge leans and
-    /// what is near is much the larger.
+    /// The angle her eye takes the scene's room in, from its top to its bottom: how much
+    /// what is further from her is drawn the smaller. It is 13 degrees unless this says
+    /// otherwise, a narrow lens from far off, as a place is drawn: uprights stay upright, a
+    /// room stays a rectangle, and what stands over a thing stays over it. At no angle
+    /// nothing narrows at all, and lines that run side by side stay so. A wide lens, as 50
+    /// degrees, sees as a camera held near does: what stands at the edge leans, and what is
+    /// near is much the larger.
+    ///
+    /// The lens holds whatever room the scene is given: on a small screen and on a large one
+    /// the same place is the same picture.
+    pub fn lens(mut self, angle: Angle) -> Self {
+        self.spec.lens = Some(angle);
+        self
+    }
+
+    /// How far her eye stands from the glass, in effective pixels, in place of a
+    /// [`lens`](Self::lens): for a scene drawn to a measure of the program's own, whose eye
+    /// stands at one distance whatever room it is given. A near eye, as 600, sees as a wide
+    /// lens does.
     pub fn eye(mut self, pixels: f64) -> Self {
         self.spec.eye = Some(pixels);
         self

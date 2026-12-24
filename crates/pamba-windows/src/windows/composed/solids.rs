@@ -48,6 +48,10 @@ const BENEATH: f64 = 1.5;
 /// effective pixels.
 const BETWEEN: f64 = 0.75;
 
+/// How high a thing's shadow is for each unit the thing is high: as good as nothing, and not
+/// nothing.
+const FLAT: f64 = 1.0 / 1024.0;
+
 /// How far a shadow falls from a thing for each unit the thing is high.
 const REACH: f64 = 0.55;
 
@@ -371,29 +375,6 @@ fn sheet(least: (f64, f64), most: (f64, f64)) -> Mesh {
     mesh
 }
 
-/// What draws a thing the smaller the further it stands from an eye `eye` effective pixels
-/// from the glass.
-fn narrowing(eye: f64) -> b::Matrix4x4 {
-    b::Matrix4x4 {
-        M11: 1.0,
-        M12: 0.0,
-        M13: 0.0,
-        M14: 0.0,
-        M21: 0.0,
-        M22: 1.0,
-        M23: 0.0,
-        M24: 0.0,
-        M31: 0.0,
-        M32: 0.0,
-        M33: 1.0,
-        M34: float(-1.0 / eye.max(1.0)),
-        M41: 0.0,
-        M42: 0.0,
-        M43: 0.0,
-        M44: 1.0,
-    }
-}
-
 fn text(words: &str) -> HSTRING {
     HSTRING::from(words)
 }
@@ -508,13 +489,12 @@ pub(crate) struct Solids {
 
 impl Solids {
     /// Hangs Windows' scene renderer on `host`, drawn by the camera's values in `camera`, with
-    /// nothing standing in it yet. `eye` is how far her eye stands from the glass.
+    /// nothing standing in it yet.
     pub(crate) fn raise(
         compositor: &b::Compositor,
         camera: &b::CompositionPropertySet,
         host: &b::UIElement,
         unit: f64,
-        eye: f64,
     ) -> Result<Self> {
         let c = compositor;
         let visual = b::SceneVisual::Create(c)?;
@@ -525,7 +505,17 @@ impl Solids {
             Y: 0.5,
             Z: 0.0,
         })?;
-        as_visual.SetTransformMatrix(narrowing(eye))?;
+        // What is further from her eye is drawn the smaller, by as much as the camera says:
+        // how far her eye stands follows the room the scene is given.
+        let narrowed = c.CreateExpressionAnimationWithExpression(&text(
+            "Matrix4x4(1,0,0,0, 0,1,0,0, 0,0,1,c.narrows, 0,0,0,1)",
+        ))?;
+        narrowed
+            .cast::<b::CompositionAnimation>()?
+            .SetReferenceParameter(&text("c"), camera)?;
+        as_visual
+            .cast::<b::CompositionObject>()?
+            .StartAnimation(&text("TransformMatrix"), &narrowed)?;
         // Tipped and sized, then turned, then moved from what the camera looks at: each a node
         // of its own, drawn by the camera's values.
         let follows = |transform: &b::SceneModelTransform, what: &str, expression: &str| {
@@ -641,7 +631,11 @@ impl Solids {
             .Transform()?
             .SetOrientation(quaternion(about([0.0, 0.0, 1.0], -REACH.atan())))?;
         let transform = outer.Transform()?;
-        transform.SetScale(vector([REACH.hypot(1.0), 0.0, 1.0]))?;
+        // Pressed all but flat. Pressed wholly flat, a face that stands upright is left with
+        // no way to look, the renderer reckons no colour for it, and it is drawn black
+        // wherever it comes out in front of the faces that lie over it at the same depth:
+        // which it does or does not by how the camera is tipped.
+        transform.SetScale(vector([REACH.hypot(1.0), FLAT, 1.0]))?;
         transform.SetRotationAxis(upright)?;
         follows(&transform, &format!("c.turn - ({FALLS})"))?;
         middle.Children()?.Append(&inner)?;
