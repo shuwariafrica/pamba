@@ -17,6 +17,15 @@ use crate::logic::moment;
 /// gives the same drawing, and the bar or the ring that shows it goes on by itself while the
 /// program does nothing and draws nothing.
 ///
+/// **Whose clock.** The window reckons how far a share has come by the time it is, and unless
+/// the program says otherwise that is this computer's clock. Where the moments a program
+/// hands over come from somewhere else, as an order's from the office's server, the two
+/// clocks may stand apart: a computer whose battery has died may be minutes or days out, and
+/// a ring then shows a wait nobody had. A program whose times come from elsewhere says what
+/// time it is there, once it knows and again whenever it hears: see
+/// [`time_is`](crate::time_is). The window's log is told where it can see that the clocks
+/// stand apart ([`Trouble::ClockBehind`](crate::Trouble::ClockBehind)).
+///
 /// ```
 /// use std::time::{Duration, SystemTime};
 ///
@@ -75,8 +84,15 @@ impl Share {
         }
     }
 
-    /// The share as it is now.
+    /// The share as it is now. A stretch that began after now, or of which more is left than
+    /// the whole, says that the program's clock and this window's stand apart: see
+    /// [`time_is`](crate::time_is).
     pub(crate) fn now(self) -> f64 {
+        match self.0 {
+            Held::Fills { began, .. } => drop(moment::since(began)),
+            Held::Drains { ends, lasts } => drop(moment::until(ends, lasts)),
+            Held::Stands(_) => {}
+        }
         self.at(moment::now())
     }
 
@@ -266,7 +282,7 @@ impl Follows {
     pub(crate) fn words(&self) -> String {
         match self {
             Self::Figure(value, write) => write(*value),
-            Self::Since(began, write) => write(moment::between(*began, moment::now())),
+            Self::Since(began, write) => write(moment::since(*began)),
             Self::Until(ends, write) => write(moment::between(moment::now(), *ends)),
         }
     }
@@ -321,7 +337,8 @@ pub fn figure<M>(value: impl Into<f64>, write: impl Fn(f64) -> String + 'static)
 }
 
 /// How long it is since `began`, as `write` writes it: the words change by themselves as time
-/// goes, a second at a time, and the program draws nothing for it.
+/// goes, a second at a time, and the program draws nothing for it. The time it is is this
+/// computer's unless the program has said what it is: see [`time_is`](crate::time_is).
 ///
 /// ```
 /// use std::time::SystemTime;
@@ -338,7 +355,8 @@ pub fn elapsed<M>(began: SystemTime, write: impl Fn(Duration) -> String + 'stati
 }
 
 /// How long it is until `ends`, as `write` writes it, and nought once it has come: the words
-/// change by themselves as time goes.
+/// change by themselves as time goes. The time it is is this computer's unless the program has
+/// said what it is: see [`time_is`](crate::time_is).
 pub fn remaining<M>(ends: SystemTime, write: impl Fn(Duration) -> String + 'static) -> Text<M> {
     following(Follows::Until(ends, Rc::new(write)))
 }

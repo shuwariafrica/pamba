@@ -70,6 +70,8 @@ pub enum Request {
     Withdraw(String),
     /// Windows plays one of its own sounds: see [`sound`].
     Sound(Sound),
+    /// It is this time now, by the clock the program trusts: see [`time_is`].
+    TimeIs(std::time::SystemTime),
 }
 
 /// One of the sounds Windows plays for every program, as she has set them: what a program has
@@ -339,6 +341,10 @@ impl Request {
             Some(Self::Notify(notification)) => crate::windows::around::notify(&notification),
             Some(Self::Withdraw(tag)) => crate::windows::around::withdraw(&tag),
             Some(Self::Sound(sound)) => crate::windows::around::sound(sound),
+            Some(Self::TimeIs(now)) => {
+                crate::logic::moment::say(now);
+                crate::windows::pulse::now();
+            }
             None => {}
         }
         #[cfg(not(windows))]
@@ -372,6 +378,66 @@ pub fn scroll_to(id: impl Hash + Eq + Debug + 'static) -> Request {
 /// uses no screen reader is told nothing by this, so what it says also stands in the window.
 pub fn announce(words: impl Into<String>) -> Request {
     Request::Announce(words.into())
+}
+
+/// Says that it is `now`, by the clock the program trusts: what shows time in the window, a
+/// [`dial`](crate::view::dial) or a [`level`](crate::view::level) of a
+/// [`Share`](crate::view::Share) of time, [`elapsed`](crate::view::elapsed) and
+/// [`remaining`](crate::view::remaining), runs by that time from here on, and no longer by
+/// this computer's clock.
+///
+/// A program whose moments come from somewhere else needs it: an order is stamped by the
+/// office's server, and the ring that shows how long it has waited is reckoned on a computer
+/// at the counter, whose clock may be minutes or days out. Whatever the program hears the
+/// other clock from, an answer's own date among them, it says here, as often as it hears it.
+/// Between two sayings the time goes on by the computer's steady clock, which a change of
+/// its date and its sleep leave alone.
+///
+/// ```
+/// use std::time::{Duration, SystemTime};
+///
+/// use pamba_windows::test::Tester;
+/// use pamba_windows::view::elapsed;
+/// use pamba_windows::{Program, Request, Window, time_is};
+///
+/// struct Orders {
+///     sent: SystemTime,
+/// }
+///
+/// #[derive(Clone)]
+/// enum Message {
+///     /// The office answered, and its answer says what time it is there.
+///     Heard { office_time: SystemTime },
+/// }
+///
+/// impl Program for Orders {
+///     type Message = Message;
+///     type Effect = Request;
+///     type Subscription = !;
+///
+///     fn update(&mut self, Message::Heard { office_time }: Message) -> Vec<Request> {
+///         vec![time_is(office_time)]
+///     }
+/// }
+///
+/// fn view(orders: &Orders) -> Window<Message> {
+///     Window::new(
+///         "Orders",
+///         elapsed(orders.sent, |waited| format!("{} min", waited.as_secs() / 60)),
+///     )
+/// }
+///
+/// // The office is thirteen days ahead of this computer; the order was sent there seven
+/// // minutes ago.
+/// let office = SystemTime::now() + Duration::from_secs(13 * 24 * 3600);
+/// let sent = office - Duration::from_secs(7 * 60);
+/// let mut orders = Tester::new(Orders { sent }, view);
+/// orders.tell(Message::Heard { office_time: office })?;
+/// assert!(orders.says("7 min"));
+/// # Ok::<(), pamba_windows::test::Missed>(())
+/// ```
+pub fn time_is(now: std::time::SystemTime) -> Request {
+    Request::TimeIs(now)
 }
 
 /// Puts `text` on the clipboard as its whole content: what a menu's Copy does.

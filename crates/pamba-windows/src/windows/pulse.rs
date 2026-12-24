@@ -69,6 +69,7 @@ fn tick(of: &'static std::thread::LocalKey<RefCell<Clock>>) {
     if let Some((timer, _)) = over {
         let _ = timer.Stop();
     }
+    crate::windows::told::clock();
 }
 
 fn ask(
@@ -84,6 +85,11 @@ fn ask(
     if let Err(refused) = clock(of, every) {
         crate::windows::told::refused("a clock for what moves by itself", &refused);
     }
+}
+
+/// Has everything that shows time say it again at once: the time it is has been said anew.
+pub(crate) fn now() {
+    tick(&BEATS);
 }
 
 /// Has `moves` called once a second from now, until it says that nothing more is to come or is

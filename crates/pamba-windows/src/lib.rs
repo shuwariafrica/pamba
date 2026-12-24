@@ -159,7 +159,7 @@ pub use pamba::{
 };
 pub use request::{
     ByWindow, Notification, Request, Sound, WindowEffect, announce, copy, copy_private, focus,
-    hide, notify, open_file, print, quit, save_file, scroll_to, show, sound, withdraw,
+    hide, notify, open_file, print, quit, save_file, scroll_to, show, sound, time_is, withdraw,
 };
 pub use theme::Theme;
 pub use trouble::Trouble;

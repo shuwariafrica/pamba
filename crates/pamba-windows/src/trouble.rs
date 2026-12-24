@@ -90,6 +90,16 @@ pub enum Trouble {
         /// was still on its way there.
         stood_ms: u64,
     },
+    /// The time it is lies behind a moment the window was given to show as passed: an order
+    /// "sent" some minutes from now, or more left of a stretch than the whole of it. The clock
+    /// the program's moments come from and the clock the window reckons by stand apart, and
+    /// every ring and every count of minutes is out by as much. A program whose moments come
+    /// from elsewhere says what time it is there with [`time_is`](crate::time_is). Told once,
+    /// until the program says the time.
+    ClockBehind {
+        /// By how many seconds, at the least.
+        by_seconds: u64,
+    },
     /// A view she reaches is drawn with no name a screen reader can say.
     /// [`Outline::problems`](crate::Outline::problems) finds these in a case, before a window
     /// does.
@@ -162,6 +172,12 @@ impl fmt::Display for Trouble {
             Self::PressTooSoon { on, stood_ms } => write!(
                 formatter,
                 "a press on \"{on}\" was not taken: it had stood under her pointer for {stood_ms} ms"
+            ),
+            Self::ClockBehind { by_seconds } => write!(
+                formatter,
+                "the time it is lies {by_seconds} s behind a moment shown as passed: the clock \
+                 the program's times come from and this computer's stand apart; say what time \
+                 it is with `time_is`"
             ),
             Self::Nameless { what, within } => write!(
                 formatter,

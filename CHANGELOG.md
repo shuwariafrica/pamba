@@ -193,6 +193,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   can carry alike, and a program needs no deafness of its own. A list whose members come and
   go gives each a `key`, by which the row that comes into another's place is known for
   another.
+- `time_is(now)` says what time it is by the clock a program trusts: what shows time, a `dial`
+  or a `level` of a `Share` of time, `elapsed` and `remaining`, runs by it from then on, and
+  goes on between two sayings by the computer's steady clock, which a change of its date and
+  its sleep leave alone. A program whose moments are stamped elsewhere, as an order's by an
+  office's server, needs it: at an office thirteen days from its computer every ring read
+  nought until the time was said. A program that says nothing counts by the computer's clock
+  as before. Where a moment shown as passed lies after the time it is, or more is left of a
+  stretch than the whole of it, by more than five seconds, the program's log is told once
+  (`Trouble::ClockBehind`). In a `Tester` the time stands where the program said it is.
 - A view that layout moves travels there from where it stood, where its `motion` gives a
   travel: a row that moves up into the place of one taken away, a card that goes to another
   cell of a grid. Until now only a change of its `transform` was travelled to, and a view that

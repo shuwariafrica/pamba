@@ -413,6 +413,8 @@ where
                     .notifications
                     .retain(|stands| stands.tag.as_deref() != Some(tag.as_str())),
                 Request::Sound(sound) => self.sounds.push(sound),
+                // The time stands where the program said it is, until the case sets another.
+                Request::TimeIs(now) => self.time = Some(now),
             }
         }
         self.printed.append(&mut ask::printed());
