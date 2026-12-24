@@ -65,8 +65,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   installed. It then runs once, and a later start hands its words to the one that runs
   (`Window::on_launch`); a notification is headed by the program's name, has buttons, and
   starts the program again where it is pressed after the program has ended
-  (`Window::on_notification`); the taskbar's button lists the tasks the window gives
-  (`Window::tasks`); its window opens where she left it; and `folder(id)` is a folder of its
+  (`Window::on_notification`); the taskbar's button is called by the program's name and lists the
+  tasks the window gives (`Window::tasks`); its window opens where she left it, brought into
+  sight where the screen it stood on has gone or become smaller; and `folder(id)` is a folder of its
   own under her account. The links a notification and a task start the program by carry a
   secret kept in that folder, so a link anybody else wrote, as a page in a browser can hold
   one, tells the program nothing.
@@ -93,7 +94,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   that several things share is refused, and `press_id` presses the one the program names; a
   window's own key is refused while a flyout or a dialog holds the keyboard, as Windows does
   not hear it then.
-- A button that is given a `name` still says the words that stand in it, after its name.
+- A button that is given a `name` still says the words that stand in it, after its name. A button,
+  a row and a table's cell with none are called by all that stands in them, a named sign and a
+  picture too, and by nothing that is not shown.
 - `Outline` is the same reading as a value. `Outline::problems` finds what stops a person, such
   as a control with no name or a width that is no length. `Outline::to_json` and `Outline::perform` hand a window to a model
   and take back what it does, by the messages a press would send.
@@ -103,6 +106,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 
 **What changed beneath**
 
+- What a drawing takes out is let go a second later. A program that took away a page while Windows
+  was still drawing it, as one that opens, loads and draws what it loaded, could be ended by
+  Windows.
 - `pamba` is the loop alone again: no dependency. `Program::update` takes the message alone, and
   `Program::Moment` and `Performer::moment` go. A program that needs the time takes it as a
   message, from an effect or a subscription.
