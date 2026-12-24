@@ -211,7 +211,8 @@ each thing in a plan or a scene is a view. Colours of Windows' theme follow ligh
 contrast theme. A program with a look of its own states its colours for the theme's keys once,
 for light and for dark, and how round its corners are (`app(..).theme(Theme::new().color(..))`):
 its own views and Windows' controls are then drawn in them, and a contrast theme still stands
-over both. Nothing moves for somebody who has turned Windows' animations off.
+over both. A colour that belongs to one thing, as the stone of a floor, is said for both modes
+where it is used (`Paint::colors(light, dark)`), so a place is a place by night too. Nothing moves for somebody who has turned Windows' animations off.
 
 ## Testing
 

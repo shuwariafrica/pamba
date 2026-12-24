@@ -13,9 +13,9 @@
 use std::time::{Duration, SystemTime};
 
 use pamba_windows::view::{
-    Angle, Answer, Camera, Color, Element as _, KeyboardKey, Menu, Motion, Passage, SceneView,
-    Shortcut, Sign, Surface, TextStyle, ThemeColor, View, block, button, column, cylinder, divider,
-    each, elapsed, group, icon, lamp, row, scene, spacer, surface, text,
+    Angle, Answer, Camera, Color, Element as _, KeyboardKey, Menu, Motion, Paint, Passage,
+    SceneView, Shortcut, Sign, Surface, TextStyle, ThemeColor, View, block, button, column,
+    cylinder, divider, each, elapsed, group, icon, lamp, row, scene, spacer, surface, text,
 };
 use pamba_windows::{Fault, Program, Request, Window, announce, app, focus};
 
@@ -27,12 +27,16 @@ const NEAR: f64 = 7.5;
 /// How long a table may wait on her before its light is as strong as it gets.
 const LONG: Duration = Duration::from_mins(8);
 
-const FLOOR: Color = Color::hex(0xE4_E0_D8);
-const GROUND: Color = Color::hex(0xC9_C4_BA);
-const WOOD: Color = Color::hex(0xF4_F1_EB);
-/// A seat: one step darker than the floor, so that the tables speak and the seats do not.
-const SEAT: Color = Color::hex(0xCE_C9_BF);
-const TAKEN: Color = Color::hex(0x2F_38_4B);
+// The place's own materials, each said for her light colours and for her dark ones: pale stone
+// and wood by day, dark stone by night with the table tops a step lighter, so that the theme's
+// words on a top are read in both.
+const FLOOR: Paint = Paint::colors(Color::hex(0xE4_E0_D8), Color::hex(0x2A_2C_31));
+const GROUND: Paint = Paint::colors(Color::hex(0xC9_C4_BA), Color::hex(0x1E_1F_23));
+const WOOD: Paint = Paint::colors(Color::hex(0xF4_F1_EB), Color::hex(0x4A_4E_58));
+/// A seat: one step from the floor, so that the tables speak and the seats do not.
+const SEAT: Paint = Paint::colors(Color::hex(0xCE_C9_BF), Color::hex(0x3A_3D_44));
+/// A seat somebody sits on: dark on the pale floor, pale on the dark one.
+const TAKEN: Paint = Paint::colors(Color::hex(0x2F_38_4B), Color::hex(0xC9_D2_E6));
 /// The light a table that waits on her stands in.
 const POOL: Color = Color::hex(0xF5_9E_0B);
 /// What a waiting table's tag stands on, and its words.

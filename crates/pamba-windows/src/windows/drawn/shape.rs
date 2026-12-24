@@ -36,7 +36,7 @@ impl Drawn {
         let themed = [spec.fill.as_ref(), stroke]
             .into_iter()
             .flatten()
-            .any(|paint| matches!(paint, Paint::Theme(_)));
+            .any(|paint| matches!(paint, Paint::Theme(_) | Paint::Colors { .. }));
         Self {
             by: themed.then(crate::windows::lower::appearance),
             spec,

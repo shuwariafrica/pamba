@@ -171,6 +171,11 @@ pub(crate) fn of(paint: &Paint, appearance: Appearance) -> Stated {
     };
     match paint {
         Paint::Color(color) => own(color),
+        Paint::Colors { light, dark } => own(if appearance.dark_ground() {
+            dark
+        } else {
+            light
+        }),
         Paint::Theme(color) => theme(*color, appearance),
         Paint::Gradient(gradient) => gradient
             .stops
@@ -190,9 +195,17 @@ pub(crate) fn light(part: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{light, theme};
-    use crate::view::ThemeColor;
+    use super::{light, of, theme};
+    use crate::view::{Color, Paint, ThemeColor};
     use crate::windows::appearance::Appearance;
+
+    #[test]
+    fn a_colour_said_for_each_mode_is_drawn_in_hers() {
+        let stone = Paint::colors(Color::rgb(255, 0, 0), Color::rgb(0, 0, 255));
+        assert!(of(&stone, Appearance::Light)[0] > 0.9);
+        assert!(of(&stone, Appearance::Dark)[2] > 0.9);
+        assert!(of(&stone, Appearance::Dark)[0] < 0.1);
+    }
 
     #[test]
     fn a_card_is_lighter_than_the_ground_it_lies_on_in_each_mode() {

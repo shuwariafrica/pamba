@@ -237,6 +237,23 @@ impl Appearance {
         }
     }
 
+    /// Whether the window's ground is dark: in the dark mode, and under a contrast theme whose
+    /// own ground is darker than its words. It decides which of a program's two colours for
+    /// one thing is drawn ([`Paint::colors`](crate::view::Paint::colors)).
+    #[must_use]
+    pub fn dark_ground(self) -> bool {
+        match self {
+            Self::Light => false,
+            Self::Dark => true,
+            Self::Contrast(theme) => {
+                let weight = |of: Color| {
+                    0.2126 * f64::from(of.r) + 0.7152 * f64::from(of.g) + 0.0722 * f64::from(of.b)
+                };
+                weight(theme.page.ground) < weight(theme.page.words)
+            }
+        }
+    }
+
     /// The brush that draws `colour` now: the program's own colour for it where its
     /// [`Theme`](crate::Theme) states one, else Windows' own for the mode; and under a contrast
     /// theme what Windows itself puts in that colour's place.
