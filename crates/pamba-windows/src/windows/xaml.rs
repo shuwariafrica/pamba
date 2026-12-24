@@ -81,6 +81,7 @@ pub(crate) mod pasting;
 pub(crate) mod pictures;
 pub(crate) mod seen;
 pub(crate) mod table;
+pub(crate) mod things;
 pub(crate) mod tips;
 pub(crate) mod turning;
 pub(crate) mod typing;
@@ -2165,6 +2166,7 @@ fn went_down(args: &PointerRoutedEventArgs) {
             downs.push((made, (f64::from(at.X), f64::from(at.Y)), stood));
         });
     }
+    things::went_down(made, source(args));
     typing::moved(made);
     let (down, rested) = seen::pressed(args, made);
     let stopped = args

@@ -24,6 +24,8 @@
       at PX PY            the same at a place in hundredths of the front window's width and height, from its top left
       double X Y          twice, as a double click
       drag X1 Y1 X2 Y2    the left button down at the first place, across in twenty moves, up at the second
+      linger MS NAME      the left button down where ON would press, held there so long without a move, and let go:
+                          a hand that rests on a thing while the window changes under it
       across NAME         the same from just inside the left edge of the element ON finds by NAME to just inside its
                           right edge, at its middle height
       pull NAME RIGHT DOWN  the same from the middle of the element ON finds by NAME, so far to the right and down
@@ -538,6 +540,15 @@ try {
                 }
             }
             'drag' { Send-Drag -X1 $places[0] -Y1 $places[1] -X2 $places[2] -Y2 $places[3] }
+            'linger' {
+                $long, $name = $rest -split '\s+', 2
+                $x, $y = Get-Middle -Name $name
+                Assert-Front
+                Move-Pointer -X $x -Y $y
+                Send-LeftButton -Down $true
+                Start-Sleep -Milliseconds ([int] $long)
+                Send-LeftButton -Down $false
+            }
             'across' {
                 $named = Find-Named -Name $rest
                 $middle = [int]($named.Top + $named.Height / 2)

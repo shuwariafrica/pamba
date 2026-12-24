@@ -165,6 +165,30 @@ element! {
 /// A row whose place is the same from one drawing to the next is the same row: a list that is
 /// sorted or narrowed shows new rows at the old places.
 ///
+/// **Rows that come and go by themselves say which thing each is**, by a
+/// [`key`](super::Element::key) on the row's view: calls that are answered elsewhere, orders
+/// that another hand sends on. Her finger comes down on a row, the row is answered and
+/// leaves, and the row beneath slides up under the finger before it lifts. With keys the
+/// window knows that the thing she pressed is gone, and nothing is pressed; without them the
+/// press is the next row's.
+///
+/// ```
+/// use std::rc::Rc;
+///
+/// use pamba_windows::view::{Element as _, View, list, text};
+///
+/// // Each call is told apart by its number, wherever in the list it stands.
+/// fn waiting(calls: &Rc<[u32]>) -> View<usize> {
+///     let shown = Rc::clone(calls);
+///     list(calls.len(), move |at| {
+///         text(format!("Call {}", shown[at])).key(u64::from(shown[at])).into()
+///     })
+///     .on_press(|at| at)
+///     .into()
+/// }
+/// # let _ = waiting(&Rc::from(vec![41, 42]));
+/// ```
+///
 /// A view inside a row takes no [id](super::Element::id): the keyboard is asked to the list.
 pub fn list<M>(len: usize, row: impl Fn(usize) -> View<M> + 'static) -> List<M> {
     List {

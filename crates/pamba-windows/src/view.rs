@@ -919,6 +919,13 @@ pub trait Element<M>: Sized {
     /// since nothing is followed that flies slantwise across all that lies between. A
     /// [`motion`](Self::motion) says another way, and [`Motion::still`] that it stands there
     /// at once. Nothing travels for whoever has turned Windows' animations off.
+    ///
+    /// **A press belongs to the keyed thing it began on.** Her finger comes down on a thing,
+    /// the thing leaves before the finger lifts, and another comes to stand where it stood:
+    /// nothing is pressed, and that is shown where the press fell as any press not taken is.
+    /// Most views take their place in the window with them as they leave; a row of a
+    /// [`list`] or a [`table`] is built where it is in sight and is known by its place, so
+    /// such a row says its key for this to hold.
     #[must_use]
     fn key(mut self, key: impl Into<Key>) -> Self {
         self.attrs().set().key = Some(key.into());
