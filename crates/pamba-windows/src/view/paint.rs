@@ -107,6 +107,35 @@ pub enum ThemeColor {
     NeutralGround,
 }
 
+impl ThemeColor {
+    /// The name of the brush Windows' theme holds for this colour, as its resources name it.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Text => "TextFillColorPrimaryBrush",
+            Self::TextSecondary => "TextFillColorSecondaryBrush",
+            Self::TextTertiary => "TextFillColorTertiaryBrush",
+            Self::TextDisabled => "TextFillColorDisabledBrush",
+            Self::Accent => "AccentFillColorDefaultBrush",
+            Self::OnAccent => "TextOnAccentFillColorPrimaryBrush",
+            Self::AccentText => "AccentTextFillColorPrimaryBrush",
+            Self::Ground => "SolidBackgroundFillColorBaseBrush",
+            Self::GroundSecondary => "SolidBackgroundFillColorSecondaryBrush",
+            Self::Card => "CardBackgroundFillColorDefaultBrush",
+            Self::CardEdge => "CardStrokeColorDefaultBrush",
+            Self::Divider => "DividerStrokeColorDefaultBrush",
+            Self::Success => "SystemFillColorSuccessBrush",
+            Self::SuccessGround => "SystemFillColorSuccessBackgroundBrush",
+            Self::Caution => "SystemFillColorCautionBrush",
+            Self::CautionGround => "SystemFillColorCautionBackgroundBrush",
+            Self::Critical => "SystemFillColorCriticalBrush",
+            Self::CriticalGround => "SystemFillColorCriticalBackgroundBrush",
+            Self::Neutral => "SystemFillColorNeutralBrush",
+            Self::NeutralGround => "SystemFillColorNeutralBackgroundBrush",
+        }
+    }
+}
+
 /// Colours that run into one another along a line across what they fill.
 ///
 /// The line's ends are given as shares of the filled thing's own box: `(0.0, 0.0)` is its top

@@ -205,7 +205,10 @@ keyboard begins on "Keep": Enter alone never deletes her.
 
 What you draw yourself is pressed, reached by Tab and read aloud like anything else, because
 each thing in a plan or a scene is a view. Colours of Windows' theme follow light, dark and a
-contrast theme. Nothing moves for somebody who has turned Windows' animations off.
+contrast theme. A program with a look of its own states its colours for the theme's keys once,
+for light and for dark, and how round its corners are (`app(..).theme(Theme::new().color(..))`):
+its own views and Windows' controls are then drawn in them, and a contrast theme still stands
+over both. Nothing moves for somebody who has turned Windows' animations off.
 
 ## Testing
 

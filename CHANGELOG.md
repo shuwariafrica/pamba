@@ -54,6 +54,12 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   and a pen however busy the program is; let go where nothing takes it, it travels back by
   itself. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
   view, and until then moves what the view stands in.
+- `App::theme(Theme)` states a program's own colours for the theme's keys, light and dark, for
+  the whole program, and how round its corners are. `Theme::color` takes a `ThemeColor`, and
+  `Theme::resource` any key of Windows' theme by its own name, as `ButtonBackground`. What is
+  stated is drawn by every view that takes a `ThemeColor`, by what the crate draws itself, and
+  by Windows' own controls; a stated `ThemeColor::Ground` is the window's ground. Under a
+  contrast theme Windows' own colours stand.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
   state holds.
 - `flyout(Option<Flyout>)` stands a small panel beside any view for as long as the program's

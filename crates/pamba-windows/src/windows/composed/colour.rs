@@ -103,7 +103,16 @@ pub(crate) fn theme(color: ThemeColor, appearance: Appearance) -> Stated {
     }
     let dark = appearance == Appearance::Dark;
     let pick = |light: Stated, dark_one: Stated| if dark { dark_one } else { light };
-    let ground = pick(hex(0x00F3_F3F3), hex(0x0020_2020));
+    // What the program states for a key of the theme stands in Windows' place, the window's
+    // ground among them, which what lets it through is laid on.
+    let own = |color: ThemeColor| crate::windows::own::colour(color.key(), appearance).map(stated);
+    let ground = own(ThemeColor::Ground).map_or_else(
+        || pick(hex(0x00F3_F3F3), hex(0x0020_2020)),
+        |own| Stated::from([own[0], own[1], own[2], 1.0]),
+    );
+    if let Some(own) = own(color) {
+        return laid(own, ground);
+    }
     let ink = |light: f64, dark_one: f64| {
         // Black in the light mode and white in the dark, as solid as the theme says.
         let (shade, solid) = if dark { (1.0, dark_one) } else { (0.0, light) };
