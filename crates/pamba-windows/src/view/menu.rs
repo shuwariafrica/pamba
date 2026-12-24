@@ -22,7 +22,7 @@ pub(crate) enum MenuLine<M> {
 /// What can be done with a thing: a list that opens beside it. Given to any view with
 /// [`menu`](super::Element::menu), it opens by the right button, a long press of a finger,
 /// Shift+F10 and the menu key, where the pointer is or beside what holds the keyboard. Given to
-/// a button, the button's press opens it.
+/// a button that has no press of its own, the button's press opens it.
 ///
 /// ```
 /// use pamba_windows::view::{Element as _, Menu, View, text};

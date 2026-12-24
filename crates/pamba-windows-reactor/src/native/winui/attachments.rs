@@ -362,10 +362,11 @@ impl WinUiAdapter {
                 flyout.cast::<native::IFlyoutBase>()?.Hide()?;
             }
             match kind {
-                ObjectType::Button | ObjectType::DropDownButton => self
-                    .ui_element(target)?
-                    .cast::<native::IButton>()?
-                    .SetFlyout(None::<&native::FlyoutBase>)?,
+                ObjectType::Button | ObjectType::DropDownButton if !previous.menu.beside_press => {
+                    self.ui_element(target)?
+                        .cast::<native::IButton>()?
+                        .SetFlyout(None::<&native::FlyoutBase>)?;
+                }
                 ObjectType::DataItem => self.show_data_item_menu(target, None)?,
                 ObjectType::MenuBarItem => {
                     let Some(Handle::Generated(GeneratedHandle::MenuBarItem(item))) =
@@ -427,7 +428,9 @@ impl WinUiAdapter {
                 self.show_data_item_menu(target, Some(&flyout.cast()?))?;
             } else {
                 let element = self.ui_element(target)?;
-                if matches!(kind, ObjectType::Button | ObjectType::DropDownButton) {
+                if matches!(kind, ObjectType::Button | ObjectType::DropDownButton)
+                    && !menu.beside_press
+                {
                     element.cast::<native::IButton>()?.SetFlyout(&flyout)?;
                 } else {
                     element.SetContextFlyout(&flyout)?;

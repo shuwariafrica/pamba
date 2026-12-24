@@ -144,6 +144,16 @@ with the keyboard in it (`accepts_files`, `accepts_text`), and has a small panel
 while the program's state says so (`flyout`). Around the content, `Window` has a title bar of its own, keys, a dialog, a mark on
 the taskbar, an icon beside the clock, and a place to stand again where she left it.
 
+**What cannot be undone is said once, of the act**, on a button, in a menu or in a dialog:
+
+```rust
+Dialog::new("Delete Asha?", "Her visits go with her.", "Keep", Message::Keep)
+    .irreversible("Delete", "This cannot be undone", Message::Delete)
+```
+
+It is then drawn as such, by a sign and not by colour alone, a screen reader says so, and the
+keyboard begins on "Keep": Enter alone never deletes her.
+
 What you draw yourself is pressed, reached by Tab and read aloud like anything else, because
 each thing in a plan or a scene is a view. Colours of Windows' theme follow light, dark and a
 contrast theme. Nothing moves for somebody who has turned Windows' animations off.

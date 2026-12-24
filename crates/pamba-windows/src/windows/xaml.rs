@@ -125,6 +125,8 @@ struct Held {
 thread_local! {
     /// What the window that stands on this thread has of XAML; nothing where no window does.
     static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
+    /// What the open popup shows that the keyboard stands in, where it stands in one.
+    static ENTERED: RefCell<Option<Weak<DependencyObject>>> = const { RefCell::new(None) };
     /// Whether a refused ask or beginning waits for the window to change what it shows.
     static RETRY_DUE: Cell<bool> = const { Cell::new(false) };
 }
@@ -212,6 +214,7 @@ pub(crate) fn gone() {
     SPOKEN.set(Spoken::Never);
     CONTENT_MOVED.set(false);
     OPENING.set(false);
+    drop(ENTERED.take());
     drop(OPENED_ON.take());
     drop(LATER.take());
     ASK_COMING.set(false);
@@ -855,39 +858,39 @@ fn cannot_be_undone(stop: &UIElement) -> bool {
         .is_ok_and(|said| !said.is_empty())
 }
 
-/// A flyout or a dialog opens and XAML gives the keyboard to its first stop: where that is a press
-/// that cannot be undone, the first stop there that is none takes it.
+/// The keyboard comes into a flyout or a dialog that opened, which XAML gives it to its first stop:
+/// where that is a press that cannot be undone, the first stop there that is none takes it, and
+/// where there is none, the flyout itself, from which Tab goes to the press.
 fn passes_over(getting: &GettingFocusEventArgs) {
-    if getting.FocusState().ok() != Some(FocusState::Programmatic) || seen::carrying_out() {
-        return;
-    }
     let Some(to) = getting.NewFocusedElement().ok() else {
         return;
     };
-    if !to.cast::<UIElement>().is_ok_and(|to| cannot_be_undone(&to)) {
-        return;
-    }
     let shown = root().and_then(|root| {
         open_popups(&root)
             .into_iter()
             .map(|(shown, _)| shown)
-            .find(|shown| beneath(&to, shown))
+            .find(|shown| to == *shown || beneath(&to, shown))
     });
-    // One she stands in already is hers to move about in.
-    let Some(shown) = shown.filter(|shown| {
-        !getting
-            .OldFocusedElement()
-            .is_ok_and(|from| beneath(&from, shown))
-    }) else {
+    let entered = shown.as_ref().and_then(|shown| shown.downgrade().ok());
+    let before = ENTERED.replace(entered).and_then(|before| before.upgrade());
+    // One the keyboard was in already is hers to move about in, and to come back to from another
+    // program.
+    let Some(shown) = shown.filter(|shown| before.as_ref() != Some(shown)) else {
         return;
     };
+    let asked = seen::carrying_out();
+    if asked || !to.cast::<UIElement>().is_ok_and(|to| cannot_be_undone(&to)) {
+        return;
+    }
     let other = stops_under(shown)
         .into_iter()
         .find(|(_, stop)| !cannot_be_undone(stop))
         .and_then(|(_, stop)| stop.cast::<DependencyObject>().ok());
-    if let Some(other) = other {
-        let _ = getting.TrySetNewFocusedElement(&other);
-    }
+    let _ = match other {
+        Some(other) => getting.TrySetNewFocusedElement(&other),
+        // XAML then gives the keyboard to the popup.
+        None => getting.TryCancel(),
+    };
 }
 
 /// Whether the keyboard has come to `source` because the window opened, which nobody asked for:

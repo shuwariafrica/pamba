@@ -46,6 +46,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   state says so, as `Window::dialog` does a dialog: a press, a key and a model open the same
   thing, the keyboard is inside it while it stands, and Escape or a press outside it sends the
   message it was made with.
+- `irreversible` says once of an act that it cannot be undone, on a `button`, in a `Menu` and in a
+  `Dialog`, with the words that say so. The act is drawn with a warning sign, a screen reader says
+  the words after its name, and a window, a dialog and a flyout begin on what changes nothing, so
+  that Enter alone never does it.
 - `accepts_files` and `accepts_text` take what comes to a view from outside the program: files
   or words dropped on it from another program, and the same pasted while the keyboard stands in
   it, so that keys alone do what a dragging hand does. A file is told by its path and none of
@@ -124,6 +128,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   reaches the program, in the order she made them: a program that wants a second press to do
   nothing while the first is being answered says so in `update`.
 - No key and no press is taken away for coming soon after a drawing.
+- What she answers a dialog reaches the program before what she does next. It was told only once the
+  dialog's closing movement had ended, so that a key struck straight after the answer came first.
 - What she types after an Enter, or after a key the window answers, comes after it. The press is
   stepped, drawn and the keyboard moved before Windows gives the window her next key. Codes sent
   by a scanner, each with Enter, ran together while the program was busy, and always in an

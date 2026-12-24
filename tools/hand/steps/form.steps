@@ -1,4 +1,6 @@
-# A form sent with nothing in it takes her to the first thing that is wrong, and is sent once that is put right.
+# A form sent with nothing in it takes her to the first thing that is wrong, and is sent once that is put right. A button
+# with a press of its own does that alone when pressed, and opens its menu by the right button; an act there that cannot be
+# undone says so.
 program form
 keyboard Who is it for?
 on Book
@@ -6,3 +8,10 @@ keyboard Who is it for?
 keys Asha{TAB}{SPACE}
 on Book
 sees Booked
+keyboard Who is it for?
+keys Baraka
+right Book
+keyboard Book
+told Clear the form > What you have filled in goes, and cannot be brought back
+keys {DOWN}{ENTER}
+unseen Baraka

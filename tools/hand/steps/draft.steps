@@ -1,5 +1,6 @@
 # What comes from outside: words pasted into a field are the field's alone, also inside what takes words itself, and words
-# pasted with the keyboard on anything else there are taken. A file brought from Explorer is attached.
+# pasted with the keyboard on anything else there are taken. A file brought from Explorer is attached. A question asked
+# beside a press begins on what changes nothing, though the press that cannot be undone stands first in it.
 program draft
 on Message
 keys Three loaves^a^c{END}^v
@@ -10,6 +11,14 @@ keys ^v
 sees Three loaves
 keys {ENTER}
 on Clear
+keyboard Keep it
+keys {ENTER}
+keyboard Clear
+sees Three loaves
+on Clear
+keyboard Keep it
+wait 300
+on Clear it
 clear
 unseen Three loaves
 bring invoice.txt > The draft
@@ -18,5 +27,8 @@ on One more thing
 type 40 Two cakes
 keys ^a^c{DEL}
 on Clear
+keyboard Keep it
+keys {ENTER}
+keyboard Clear
 keys ^v
 sees Two cakes
