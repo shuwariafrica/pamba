@@ -792,6 +792,9 @@ where
         // The reactor applies the drawing after this returns, and the effect below runs once it
         // stands: in between, XAML moves the keyboard on from what the drawing disabled or
         // collapsed.
+        // The program's own colours stand in the application's resources before anything is
+        // drawn by them.
+        crate::windows::own::take_in();
         xaml::seen::drawing();
         xaml::drawing_begins();
         let messages = Messages {

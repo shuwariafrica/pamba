@@ -60,6 +60,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   stated is drawn by every view that takes a `ThemeColor`, by what the crate draws itself, and
   by Windows' own controls; a stated `ThemeColor::Ground` is the window's ground. Under a
   contrast theme Windows' own colours stand.
+- `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
+  before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
   state holds.
 - `flyout(Option<Flyout>)` stands a small panel beside any view for as long as the program's
