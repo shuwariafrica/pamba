@@ -159,8 +159,8 @@ struct State {
     settling: Option<(b::DispatcherQueueTimer, windows_core::EventRevoker)>,
     /// Whether she has moved the camera since the program was last told of it.
     hers: bool,
-    /// How far her eye stands from the glass, where the scene says.
-    eye: Option<f64>,
+    /// From where her eye sees the scene.
+    eye: crate::logic::scene::Eye,
     /// How many equal parts of a turn the scene comes to rest on, where it says.
     rests: Option<u32>,
     /// The sight the scene was first given: what it is fitted to its room by.
@@ -195,7 +195,11 @@ fn written(value: f64) -> String {
 impl Stage {
     /// A stage seen from `camera`, `unit` effective pixels to the unit; nothing where Windows
     /// gives no compositor.
-    pub(crate) fn new(camera: Camera, unit: f64, eye: Option<f64>) -> Option<Rc<Self>> {
+    pub(crate) fn new(
+        camera: Camera,
+        unit: f64,
+        eye: crate::logic::scene::Eye,
+    ) -> Option<Rc<Self>> {
         match Self::made(camera, unit, eye) {
             Ok(stage) => Some(stage),
             Err(refused) => {
@@ -205,11 +209,12 @@ impl Stage {
         }
     }
 
-    fn made(camera: Camera, unit: f64, eye: Option<f64>) -> Result<Rc<Self>> {
+    fn made(camera: Camera, unit: f64, eye: crate::logic::scene::Eye) -> Result<Rc<Self>> {
         let compositor = b::CompositionTarget::GetCompositorForCurrentThread()?;
         let set = compositor.CreatePropertySet()?;
         let camera = held(camera);
-        let seen = Seen::new(camera, unit).seen_from(eye);
+        // The room is not known yet: the eye stands where it does until it is.
+        let seen = Seen::new(camera, unit).seen_from(Some(eye.pixels(0.0, unit)));
         let (turn, tilt, zoom, at) = seen.drawn_by();
         set.InsertScalar(&text("turn"), float(turn))?;
         set.InsertScalar(&text("tilt"), float(tilt))?;
@@ -219,7 +224,9 @@ impl Stage {
             set.InsertMatrix4x4(&text(name), native(&IDENTITY))?;
         }
         let half = AROUND / 2.0;
-        let narrows = -1.0 / seen.eye();
+        // How much what is further is drawn the smaller: nought less one over how far her
+        // eye stands from the glass, which follows the room the scene is given.
+        set.InsertScalar(&text("narrows"), float(-1.0 / seen.eye()))?;
         // The scene turned about its upright axis, tipped towards her, drawn as large as her
         // eye is near, narrowed as it recedes, and brought to the middle of the square each
         // flat thing stands in: `logic::scene::Seen::matrix` and `about_middle`, as the
@@ -228,9 +235,7 @@ impl Stage {
              * Matrix4x4(1,0,0,0, 0,Cos(c.tilt),-Sin(c.tilt),0, 0,Sin(c.tilt),Cos(c.tilt),0, 0,0,0,1) \
              * Matrix4x4(c.zoom,0,0,0, 0,c.zoom,0,0, 0,0,c.zoom,0, 0,0,0,1)";
         let view = format!(
-            "c.world * Matrix4x4(1,0,0,0, 0,1,0,0, {lean},{lean},1,{narrows}, {half},{half},0,1)",
-            lean = written(narrows * half),
-            narrows = written(narrows),
+            "c.world * Matrix4x4(1,0,0,0, 0,1,0,0, c.narrows * {half},c.narrows * {half},1,c.narrows, {half},{half},0,1)",
             half = written(half),
         );
         // What turns a thing back by what the camera turns the scene, so that it faces her.
@@ -300,8 +305,23 @@ impl Stage {
     fn sight(&self, camera: Camera) -> Seen {
         let state = self.state.borrow();
         Seen::new(camera, state.unit)
-            .seen_from(state.eye)
+            .seen_from(Some(Self::eye(&state)))
             .fitted(state.fit)
+    }
+
+    /// How far her eye stands from the glass, in effective pixels, in the room the scene has.
+    fn eye(state: &State) -> f64 {
+        let (_, top, _, bottom) = state.clear;
+        state.eye.pixels(state.room.1 - top - bottom, state.unit)
+    }
+
+    /// Writes how far her eye stands to the compositor: the scene's room, or what the scene
+    /// says of its eye, is another.
+    fn narrow(&self) {
+        let narrows = -1.0 / Self::eye(&self.state.borrow());
+        if let Err(refused) = self.camera.InsertScalar(&text("narrows"), float(narrows)) {
+            crate::windows::told::refused("a scene's eye", &refused);
+        }
     }
 
     /// The ground has another size, or other things stand on it: a scene that fits its room
@@ -311,8 +331,9 @@ impl Stage {
             let state = self.state.borrow();
             let (left, top, right, bottom) = state.clear;
             let room = (state.room.0 - left - right, state.room.1 - top - bottom);
+            let eye = Some(Self::eye(&state));
             let fit = state.reach.map_or(1.0, |(least, most)| {
-                crate::logic::scene::fit(state.first, state.unit, least, most, room)
+                crate::logic::scene::fit(state.first, state.unit, eye, least, most, room)
             });
             if (fit - state.fit).abs() <= 1e-6 * state.fit.max(1.0) {
                 return;
@@ -333,6 +354,7 @@ impl Stage {
     /// The ground is `wide` and `high`, in effective pixels.
     fn sized(&self, wide: f64, high: f64) {
         self.state.borrow_mut().room = (wide, high);
+        self.narrow();
         self.refit();
         self.tell_view();
     }
@@ -533,6 +555,7 @@ impl Stage {
             state.told.clone_from(&asked.told);
             state.still = asked.still;
             state.clear = asked.clear;
+            state.eye = asked.eye;
             state.rests = asked.rests.filter(|parts| *parts > 0);
             state.reach = asked.reach;
             state.viewed.clone_from(&asked.viewed);
@@ -541,6 +564,7 @@ impl Stage {
             state.given = camera;
             changed
         };
+        self.narrow();
         self.refit();
         self.tell_view();
         // Another camera than the drawing before gave: the scene is brought there, as the
@@ -656,7 +680,6 @@ impl Stage {
     /// Has `element` drawn at its own size with its centre over where the place `spot` holds
     /// is drawn, on a whole pixel: the compositor reckons where that is at every frame.
     fn pin(&self, element: &b::UIElement, spot: &b::CompositionPropertySet) -> Result<()> {
-        let narrows = written(-1.0 / self.seen().eye());
         // The place as the camera has turned, tipped and sized it, from what it looks at.
         let along = |column: u8| {
             format!(
@@ -679,16 +702,15 @@ impl Stage {
             .StartAnimation(&text("s"), &turned)?;
         // What stands nearer is drawn further from the middle; what stands at her eye or
         // behind it is held far from it.
-        let drawn = format!(
-            "Matrix4x4.CreateTranslation(Vector3(\
-             Round(k.s.X / Max(1 + k.s.Z * {narrows}, 0.05)), \
-             Round(k.s.Y / Max(1 + k.s.Z * {narrows}, 0.05)), 0))"
-        );
+        let drawn = "Matrix4x4.CreateTranslation(Vector3(\
+             Round(k.s.X / Max(1 + k.s.Z * c.narrows, 0.05)), \
+             Round(k.s.Y / Max(1 + k.s.Z * c.narrows, 0.05)), 0))";
         let follows = self
             .compositor
-            .CreateExpressionAnimationWithExpression(&text(&drawn))?;
+            .CreateExpressionAnimationWithExpression(&text(drawn))?;
         let animation: b::CompositionAnimation = follows.cast()?;
         animation.SetReferenceParameter(&text("k"), spot)?;
+        animation.SetReferenceParameter(&text("c"), &self.camera)?;
         animation.SetTarget(&text("TransformMatrix"))?;
         element.StartAnimation(&follows.cast::<b::ICompositionAnimationBase>()?)
     }
@@ -1267,11 +1289,8 @@ impl Setting for Bodies {
 
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let host = native_element.cast::<b::UIElement>().ok()?;
-        let (unit, eye) = {
-            let state = self.stage.state.borrow();
-            (state.unit, self.stage.seen().eye())
-        };
-        match Solids::raise(&self.stage.compositor, &self.stage.camera, &host, unit, eye) {
+        let unit = self.stage.state.borrow().unit;
+        match Solids::raise(&self.stage.compositor, &self.stage.camera, &host, unit) {
             Ok(solids) => {
                 self.stage.state.borrow_mut().solids = Some(solids);
                 self.stage.set_bodies(&self.given, &self.lamps, self.around);
@@ -1307,6 +1326,8 @@ pub(crate) struct Ground {
     pub(crate) told: Option<Told>,
     pub(crate) still: bool,
     pub(crate) clear: (f64, f64, f64, f64),
+    /// From where her eye sees the scene.
+    pub(crate) eye: crate::logic::scene::Eye,
     /// How many equal parts of a turn the scene comes to rest on, where it says.
     pub(crate) rests: Option<u32>,
     /// The corners between which everything stands, where the scene fits its room.
@@ -1324,6 +1345,7 @@ impl PartialEq for Ground {
             && self.camera == other.camera
             && self.still == other.still
             && self.clear == other.clear
+            && self.eye == other.eye
             && self.rests == other.rests
             && self.reach == other.reach
             && self.brought == other.brought

@@ -2116,7 +2116,11 @@ fn scene_of<M: 'static>(
             scene.clear.bottom,
         ),
         around,
-        eye: scene.eye,
+        eye: match (scene.eye, scene.lens) {
+            (Some(pixels), _) => crate::logic::scene::Eye::Pixels(pixels),
+            (None, Some(lens)) => crate::logic::scene::Eye::Lens(lens.as_degrees()),
+            (None, None) => crate::logic::scene::Eye::default(),
+        },
         rests: scene.rests,
         reach,
         viewed,

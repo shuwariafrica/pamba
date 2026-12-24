@@ -46,8 +46,8 @@ pub(crate) struct Given {
     pub(crate) clear: (f64, f64, f64, f64),
     /// What lies beneath and about the solids.
     pub(crate) around: Around,
-    /// How far her eye stands from the glass, where the scene says.
-    pub(crate) eye: Option<f64>,
+    /// From where her eye sees the scene.
+    pub(crate) eye: crate::logic::scene::Eye,
     /// How many equal parts of a turn the scene comes to rest on, where it says.
     pub(crate) rests: Option<u32>,
     /// The corners between which everything stands, where the scene fits its room.
@@ -85,7 +85,9 @@ impl Component for Staged {
 
     fn view(&self, given: &Self::Input, _context: &mut ViewContext<Self>) -> View {
         let half = AROUND / 2.0;
-        let seen = Seen::new(given.camera, given.unit).seen_from(given.eye);
+        // Where no stage stands the room is not known: the eye stands where it does then.
+        let seen =
+            Seen::new(given.camera, given.unit).seen_from(Some(given.eye.pixels(0.0, given.unit)));
         let (mut under, mut over) = (Vec::new(), Vec::new());
         for flat in &given.flats {
             // A canvas alone lets a thing be larger than its room uncut.
@@ -147,6 +149,7 @@ impl Component for Staged {
                 told: given.told.clone(),
                 still: given.still,
                 clear: given.clear,
+                eye: given.eye,
                 rests: given.rests,
                 reach: given.reach,
                 viewed: given.viewed.clone(),

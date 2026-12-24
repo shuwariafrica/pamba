@@ -193,6 +193,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   can carry alike, and a program needs no deafness of its own. A list whose members come and
   go gives each a `key`, by which the row that comes into another's place is known for
   another.
+- A scene's eye is said as a lens: `Scene::lens(angle)` is the angle her eye takes the scene's
+  room in from top to bottom, and it holds whatever room the scene is given, so the same place
+  is the same picture on a small screen and at 4K. It is 13 degrees where a scene says none, a
+  narrow lens from far off, under which uprights stay upright and a room stays a rectangle;
+  until now the eye stood forty units off whatever the room, and a place as wide as a house
+  came out a trapezoid. At no angle nothing narrows at all. `Scene::eye(pixels)` still says a
+  distance outright, and a later drawing that gives another lens or eye is now followed.
+- A scene's shadows no longer turn black where the camera is tipped more than some 56 degrees
+  above the ground.
 - `time_is(now)` says what time it is by the clock a program trusts: what shows time, a `dial`
   or a `level` of a `Share` of time, `elapsed` and `remaining`, runs by it from then on, and
   goes on between two sayings by the computer's steady clock, which a change of its date and
