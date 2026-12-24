@@ -84,7 +84,9 @@ use crate::window::Window;
 const MOST_STEPS: usize = 10_000;
 
 /// Why an act a case asked for was not done.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Its `Debug` is what it says, since that is what a case that returns it with `?` prints.
+#[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Missed {
     /// Nothing in the window is called this. `stands` is the window's outline as it stood.
@@ -185,6 +187,12 @@ impl fmt::Display for Missed {
                  holds the keyboard:\n{stands}"
             ),
         }
+    }
+}
+
+impl fmt::Debug for Missed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
     }
 }
 

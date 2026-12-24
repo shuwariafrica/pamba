@@ -23,6 +23,82 @@ pub trait Performer<P: Program> {
     /// A source that goes on, as a connection or a clock does, runs on a thread of the
     /// performer's own making. [`Sender::spawn`] is for work that ends: a case that runs the
     /// program under [`Manual`](crate::Manual) runs such work to its end on the calling thread.
+    ///
+    /// A clock that ticks while something is timed. Between two timings no clock runs and the
+    /// program knows no time, so what begins is timed from the clock's first tick:
+    ///
+    /// ```
+    /// use std::sync::mpsc::{RecvTimeoutError, channel};
+    /// use std::time::{Duration, Instant};
+    ///
+    /// use pamba::{Performer, Program, Running, Sender};
+    ///
+    /// const TAKES: Duration = Duration::from_secs(60);
+    ///
+    /// enum Oven {
+    ///     Empty,
+    ///     /// Since the clock's first tick, once it has come.
+    ///     Bakes(Option<Instant>),
+    ///     Done,
+    /// }
+    ///
+    /// enum Message {
+    ///     Start,
+    ///     Now(Instant),
+    /// }
+    ///
+    /// #[derive(Debug, PartialEq)]
+    /// struct Clock;
+    ///
+    /// impl Program for Oven {
+    ///     type Message = Message;
+    ///     type Effect = !;
+    ///     type Subscription = Clock;
+    ///
+    ///     fn update(&mut self, message: Message) -> Vec<!> {
+    ///         match (message, &mut *self) {
+    ///             (Message::Start, _) => *self = Self::Bakes(None),
+    ///             (Message::Now(now), Self::Bakes(since)) => {
+    ///                 if now - *since.get_or_insert(now) >= TAKES {
+    ///                     *self = Self::Done;
+    ///                 }
+    ///             }
+    ///             (Message::Now(_), _) => {}
+    ///         }
+    ///         Vec::new()
+    ///     }
+    ///
+    ///     fn subscriptions(&self) -> Vec<Clock> {
+    ///         if matches!(self, Self::Bakes(_)) { vec![Clock] } else { Vec::new() }
+    ///     }
+    /// }
+    ///
+    /// struct Kitchen;
+    ///
+    /// impl Performer<Oven> for Kitchen {
+    ///     fn perform(&mut self, effect: !, _: &Sender<Message>) {
+    ///         effect
+    ///     }
+    ///
+    ///     fn subscribe(&mut self, _: &Clock, messages: Sender<Message>) -> Running {
+    ///         let (held, stopped) = channel::<()>();
+    ///         std::thread::spawn(move || {
+    ///             // It ticks at once and each second after, until `held` is dropped.
+    ///             while messages.send(Message::Now(Instant::now())).is_ok()
+    ///                 && stopped.recv_timeout(Duration::from_secs(1)) == Err(RecvTimeoutError::Timeout)
+    ///             {}
+    ///         });
+    ///         Running::holding(held)
+    ///     }
+    /// }
+    ///
+    /// let (mut oven, began) = (Oven::Empty, Instant::now());
+    /// oven.update(Message::Start);
+    /// oven.update(Message::Now(began));
+    /// assert_eq!(oven.subscriptions(), [Clock]);
+    /// oven.update(Message::Now(began + TAKES));
+    /// assert!(matches!(oven, Oven::Done) && oven.subscriptions().is_empty());
+    /// ```
     fn subscribe(
         &mut self,
         subscription: &P::Subscription,

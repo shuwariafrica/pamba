@@ -150,7 +150,8 @@ fn main() -> Result<(), Fault> {
 `examples/prices` is that program whole: a file opened, changed, saved and printed, and a question
 before unsaved work is lost. Work that should stop when the state no longer wants it, such as a
 connection or a clock, is a subscription the state holds, run by a
-[`Performer`](https://docs.rs/pamba-windows/latest/pamba_windows/trait.Performer.html).
+[`Performer`](https://docs.rs/pamba-windows/latest/pamba_windows/trait.Performer.html), whose page
+writes a clock out.
 
 ## What stands in a window
 
