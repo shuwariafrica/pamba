@@ -42,19 +42,24 @@ thread_local! {
 }
 
 thread_local! {
-    /// Whether Windows draws by the processor alone, asked once.
-    static PLAIN: std::cell::OnceCell<bool> = const { std::cell::OnceCell::new() };
+    /// Whether the program asked for every corner to be drawn square.
+    static PLAIN: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Whether what is drawn is drawn plainly, because Windows draws with no graphics card.
+/// From now corners are drawn square, or as Windows draws them: what the program said with
+/// `App::square_corners`.
+pub(crate) fn draw_plainly(square: bool) {
+    PLAIN.set(square);
+}
+
+/// Whether corners are drawn square, because the program asked.
 ///
-/// There Windows keeps a picture of its own for every thing drawn with round corners: measured
-/// on such a machine, three hundred buttons held 158 MB with round corners and 45 MB with
-/// square ones, and three hundred surfaces 116 MB against 33 MB. On a computer that has no
-/// graphics card, which is most often one with little memory too, corners are therefore
-/// square: buttons, surfaces and fields. Everything else is as Windows draws it.
+/// Where Windows draws with no graphics card it keeps a picture of its own for every thing
+/// drawn with round corners: measured on such a machine, three hundred buttons held 158 MB
+/// with round corners and 45 MB with square ones, and three hundred surfaces 116 MB against
+/// 33 MB.
 pub(crate) fn plain() -> bool {
-    PLAIN.with(|plain| *plain.get_or_init(pamba_host::drawing::in_software))
+    PLAIN.get()
 }
 
 /// A drawing begins: what the one before said of its fields is forgotten.
@@ -840,7 +845,7 @@ fn pressed<M: 'static>(
     crate::outline::words_of(&button.content, &mut words);
     let content = view_of(button.content, lowering);
     let mut control = windows_reactor::Button::new().content(content);
-    // Where Windows draws by the processor alone, a button's corners are square: see `plain`.
+    // Where the program asked for square corners, a button's are square: see `plain`.
     let square = |overrides: windows_reactor::ResourceOverrides| {
         if plain() {
             overrides.set("ControlCornerRadius", CornerRadius::uniform(0.0))
@@ -1882,7 +1887,7 @@ fn surface_of<M: 'static>(
     lowering: &Lowering<M>,
 ) -> Engine {
     let surface = spec.surface;
-    // Where Windows draws by the processor alone, a surface's corners are square: see `plain`.
+    // Where the program asked for square corners, a surface's are square: see `plain`.
     let corners = if plain() { 0.0 } else { surface.corners };
     let mut border = Border::new()
         .corner_radius(CornerRadius::uniform(corners))
