@@ -120,6 +120,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   inside it is seen whole: glass about what it holds.
 - `examples/sell` and `examples/tanks`: a counter of goods chosen by a quick hand, and
   something drawn by the program itself with a light, a press and a name.
+- A press belongs to the keyed thing it began on. Her finger comes down on a row of a `list`,
+  the row is answered elsewhere and leaves, and the row beneath slides up under the finger
+  before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
+  and a ring shows where the press fell. Until now the press was the next row's, since a list's
+  rows are known by their places. Every view with a key is held by the same rule.
 - `Scene::oblique(rise)` has a scene seen as a plan with height: from straight above, with each
   unit of a thing's height drawn `rise` units straight up the glass. What lies on the ground is
   where it is and as large as it is wherever it stands: a table at the far wall is as large as

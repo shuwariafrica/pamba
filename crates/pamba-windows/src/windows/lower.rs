@@ -302,6 +302,12 @@ fn common<M: 'static>(
         Some(eye) => engine.setting(Perspective { eye }),
         None => engine,
     };
+    // What a key tells apart is marked as that thing, so that a press which began on it is
+    // never given to another that came to stand in its place.
+    let engine = match &said.key {
+        Some(key) => engine.setting(crate::windows::xaml::things::Thing::of(key)),
+        None => engine,
+    };
     let engine = by_hand(engine, said, lowering, press);
     let engine = match capped {
         Some((most, false)) => Grid::new()

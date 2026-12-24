@@ -86,6 +86,38 @@ pub fn opened_under(opened: u64, made: u64, double: u64, moved: Option<u64>) -> 
     made <= opened.saturating_add(guard(double)) && moved.is_none_or(|moved| moved <= opened)
 }
 
+/// Whether a press that began on one keyed thing would be given to another: `down` is what
+/// told apart the keyed things under her pointer as it went down, and `now` the same as the
+/// press is taken, each none where no keyed thing stood there.
+///
+/// A press belongs to what stood under her finger as it came down. A row she put her finger
+/// on is answered elsewhere and leaves, and the row beneath slides up under the finger before
+/// it lifts: the press was never meant for that row, and nothing is pressed. So where the
+/// thing she pressed has gone, or another stands where it stood, the press is not taken, and
+/// that is seen as any press not taken is. What began on no keyed thing is judged by the
+/// other rules alone.
+///
+/// ```
+/// use pamba_windows::logic::arrived::another;
+///
+/// // Her finger came down on the order 41. As it lifts, 41 is still what stands there.
+/// assert!(!another(Some(41), Some(41)));
+/// // 41 was answered and left, and 42 slid up under her finger: 42 is not pressed.
+/// assert!(another(Some(41), Some(42)));
+/// // 41 left and nothing keyed stands there now: nothing is pressed.
+/// assert!(another(Some(41), None));
+/// // A button that no key tells apart is the same button.
+/// assert!(!another(None::<u64>, None));
+/// ```
+#[must_use]
+pub fn another<K: PartialEq>(down: Option<K>, now: Option<K>) -> bool {
+    match (down, now) {
+        (Some(down), Some(now)) => down != now,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
 /// A pointer's press as the one after it is judged against it: when her hand made it, the
 /// control it fell on, the kind of message it sent, where in the window it went down, and the
 /// room its control stood in then.

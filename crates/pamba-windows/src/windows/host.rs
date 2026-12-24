@@ -520,6 +520,16 @@ where
             xaml::seen::not_taken(at, None, 0);
             return;
         }
+        // A press belongs to what stood under her finger as it came down: where that keyed
+        // thing has left since, or another has come to stand in its place, nothing is
+        // pressed.
+        if let Paired::Pointer { made, .. } = &paired
+            && xaml::things::became_another(*made)
+        {
+            let at = xaml::went_down_at(*made).map(|(at, _)| at);
+            xaml::seen::not_taken(at, None, 0);
+            return;
+        }
         let fell = match &paired {
             Paired::Pointer {
                 made,
