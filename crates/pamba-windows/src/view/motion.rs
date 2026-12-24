@@ -207,6 +207,10 @@ pub struct Motion {
     pub(crate) ease: Ease,
     pub(crate) enter: Option<Passage>,
     pub(crate) leave: Option<Passage>,
+    /// How long after the drawing that asks it the movement begins.
+    pub(crate) after: Duration,
+    /// How high the way rises at its middle.
+    pub(crate) over: f64,
 }
 
 impl Motion {
@@ -219,6 +223,8 @@ impl Motion {
             ease: Ease::SETTLES,
             enter: None,
             leave: None,
+            after: Duration::ZERO,
+            over: 0.0,
         }
     }
 
@@ -231,6 +237,8 @@ impl Motion {
             ease: Ease::SETTLES,
             enter: None,
             leave: None,
+            after: Duration::ZERO,
+            over: 0.0,
         }
     }
 
@@ -239,6 +247,53 @@ impl Motion {
     #[must_use]
     pub const fn ease(mut self, ease: Ease) -> Self {
         self.ease = ease;
+        self
+    }
+
+    /// The movement begins `delay` after the drawing that asks it, and the thing stands as it
+    /// stood until then: one thing starts after another. Six plates that leave the pass in
+    /// one drawing, each 70 milliseconds after the one before, are seen to go one by one, and
+    /// an eye follows the first.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use pamba_windows::view::{Element as _, Motion, ThemeColor, View, cylinder, each, scene};
+    ///
+    /// // Each plate travels from the pass to its seat over the guests' heads, half a unit
+    /// // up at the middle of its way, one after another.
+    /// fn plates(seats: &[(f64, f64)]) -> View<()> {
+    ///     scene(each(seats.iter().enumerate().map(|(at, (right, towards))| {
+    ///         cylinder(0.14, 0.03)
+    ///             .paint(ThemeColor::Caution)
+    ///             .motion(
+    ///                 Motion::travel(Duration::from_millis(520))
+    ///                     .over(0.5)
+    ///                     .after(Duration::from_millis(70) * at as u32),
+    ///             )
+    ///             .place(*right, 0.78, *towards)
+    ///             .key(at)
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = plates(&[(0.0, 0.0)]);
+    /// ```
+    #[must_use]
+    pub const fn after(mut self, delay: Duration) -> Self {
+        self.after = delay;
+        self
+    }
+
+    /// The way rises: a thing that travels to another place goes up as it sets out and comes
+    /// down where it lands, `height` above the straight way at its middle. A plate that
+    /// travels from the pass to a seat goes over the guests and not through them; a card
+    /// that is dealt to another pile is seen to be lifted and set down. For a solid of a
+    /// [`scene`](super::scene()) `height` is in the scene's units, upwards; for any other
+    /// view it is in effective pixels, up the glass. Its shadow in a scene falls further
+    /// from it while it is up.
+    #[must_use]
+    pub const fn over(mut self, height: f64) -> Self {
+        self.over = height;
         self
     }
 

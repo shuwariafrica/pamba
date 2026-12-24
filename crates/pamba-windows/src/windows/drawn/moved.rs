@@ -119,6 +119,13 @@ pub(crate) fn drawn() {
     DRAWN.set(true);
 }
 
+/// A rise of one, for a thing of the page: an effective pixel up the glass.
+const UP: b::Vector3 = b::Vector3 {
+    X: 0.0,
+    Y: -1.0,
+    Z: 0.0,
+};
+
 /// Has `element`, which layout has just moved by `by`, be seen on its way there from where it
 /// was seen: the compositor moves it.
 fn from_where_it_stood(
@@ -139,7 +146,7 @@ fn from_where_it_stood(
         Y: rest.Y + from.1,
         Z: rest.Z,
     };
-    let way = moving::vector3_between(&c, set_out, rest, how)?;
+    let way = moving::vector3_between(&c, set_out, rest, how, Some(UP))?;
     moving::on_element(&element, "Translation", &way.cast()?)
 }
 
@@ -228,7 +235,7 @@ fn read(now: Option<u64>) {
             });
             if slantwise {
                 standing.way = None;
-                standing.until = now.saturating_add(micros(how.lasts));
+                standing.until = now.saturating_add(micros(how.whole()));
                 if let Err(refused) = comes_where_it_stands(&element, how) {
                     crate::windows::told::refused("an element's coming", &refused);
                 }
@@ -237,7 +244,7 @@ fn read(now: Option<u64>) {
             match from_where_it_stood(&element, from, standing.shift, how) {
                 Ok(()) => {
                     standing.way = Some((from, Way::begins(how.lasts, how.gait)));
-                    standing.until = now.saturating_add(micros(how.lasts));
+                    standing.until = now.saturating_add(micros(how.whole()));
                 }
                 Err(refused) => crate::windows::told::refused("an element's travel", &refused),
             }
@@ -403,11 +410,11 @@ fn send(
         Z: 1.0,
     };
     if from.shift != to.shift {
-        let way = moving::vector3_between(&c, place(from), place(to), how)?;
+        let way = moving::vector3_between(&c, place(from), place(to), how, Some(UP))?;
         moving::on_element(&element, "Translation", &way.cast()?)?;
     }
     if from.scale != to.scale {
-        let way = moving::vector3_between(&c, size(from), size(to), how)?;
+        let way = moving::vector3_between(&c, size(from), size(to), how, None)?;
         moving::on_element(&element, "Scale", &way.cast()?)?;
     }
     if from.turn != to.turn || from.about != to.about {
@@ -437,6 +444,8 @@ impl Moved {
         crate::windows::motion::shown().then_some(Travel {
             lasts,
             gait: motion.ease.0,
+            after: motion.after,
+            over: motion.over,
         })
     }
 }

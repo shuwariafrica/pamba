@@ -44,6 +44,13 @@ const CALLS: Color = Color::hex(0xFF_A0_00);
 const ON_CALLS: Color = Color::hex(0x23_16_00);
 /// A plate that is up: the same yellow from every side.
 const PLATE: Color = Color::hex(0xF5_B5_0B);
+/// A plate that has been brought: china, a cool step from the wood it lies on.
+const CHINA: Paint = Paint::colors(Color::hex(0xB9_C6_DE), Color::hex(0xE6_E8_EE));
+/// The pass, where plates stand until they are brought: where its middle lies, how long it
+/// is from back to front, and how high.
+const PASS: (f64, f64) = (-6.4, 0.0);
+const PASS_LONG: f64 = 7.0;
+const PASS_HIGH: f64 = 0.9;
 
 /// What a table waits on her for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,8 +70,10 @@ struct Table {
     guests: u32,
     seated: Option<SystemTime>,
     waits: Option<Waits>,
-    /// How many of its plates are up.
+    /// How many of its plates are up, and stand on the pass.
     up: u32,
+    /// How many plates have been brought to it.
+    brought: u32,
     /// What it has had so far, in shillings.
     spent: u32,
     /// The table pushed up to it, which stands as one with it.
@@ -170,6 +179,7 @@ impl Program for Floor {
                 to.guests += from.guests;
                 to.spent += from.spent;
                 to.up += from.up;
+                to.brought += from.brought;
                 to.seated = to.seated.or(from.seated);
                 to.waits = to.waits.or(from.waits);
                 let seats = to.seats;
@@ -195,13 +205,16 @@ impl Program for Floor {
                     parted.seated = None;
                     parted.waits = None;
                     parted.up = 0;
+                    parted.brought = 0;
                     parted.spent = 0;
                 }
                 vec![announce(format!("Tables {number} and {with} are parted"))]
             }
             Message::Seen(number) => {
+                // What it waited for is seen to: its plates that were up are brought.
                 if let Some(table) = self.table_mut(number) {
                     table.waits = None;
+                    table.brought += table.up;
                     table.up = 0;
                 }
                 Vec::new()
@@ -231,30 +244,34 @@ fn called(table: &Table) -> String {
     }
 }
 
-/// The table as a body: its top on a stem, and a seat for each place at it, dark where
-/// somebody sits.
-fn body(table: &Table) -> View<Message> {
+/// Where a seat stands about its table, from the table's middle: along its far side, along
+/// its near side, and one at each end.
+fn seat_at(table: &Table, seat: u32) -> (f64, f64) {
+    let (wide, deep) = top(table);
+    let along = (table.seats.saturating_sub(2) / 2).max(1);
+    let step = f64::from(seat % along) - f64::from(along - 1) / 2.0;
+    if seat < along {
+        (step * 0.72, -deep / 2.0 - 0.36)
+    } else if seat < 2 * along {
+        (step * 0.72, deep / 2.0 + 0.36)
+    } else if seat == 2 * along {
+        (-wide / 2.0 - 0.36, 0.0)
+    } else {
+        (wide / 2.0 + 0.36, 0.0)
+    }
+}
+
+/// The table as a body: its top on a stem, a seat for each place at it, dark where somebody
+/// sits, and its plates. `ahead` is how many plates of other tables stand on the pass before
+/// its own.
+fn body(table: &Table, ahead: u32) -> View<Message> {
     let (wide, deep) = top(table);
     let slab = if table.round && table.with.is_none() {
         cylinder(wide / 2.0, 0.07)
     } else {
         block(wide, 0.07, deep)
     };
-    // Where each seat stands about the table: along its far side, along its near side, and
-    // one at each end.
-    let along = (table.seats.saturating_sub(2) / 2).max(1);
-    let places = (0..table.seats).map(|seat| {
-        let step = f64::from(seat % along) - f64::from(along - 1) / 2.0;
-        if seat < along {
-            (step * 0.72, -deep / 2.0 - 0.36)
-        } else if seat < 2 * along {
-            (step * 0.72, deep / 2.0 + 0.36)
-        } else if seat == 2 * along {
-            (-wide / 2.0 - 0.36, 0.0)
-        } else {
-            (wide / 2.0 + 0.36, 0.0)
-        }
-    });
+    let places = (0..table.seats).map(|seat| seat_at(table, seat));
     // A seat is a low slab that casts nothing: dark where somebody sits.
     let seats = places.enumerate().map(|(seat, (right, towards))| {
         let taken = u32::try_from(seat).unwrap_or(u32::MAX) < table.guests;
@@ -264,17 +281,36 @@ fn body(table: &Table) -> View<Message> {
             .place(right, 0.055, towards)
             .key(seat)
     });
-    // A plate that is up lies on the table's edge, in its own colour whatever the light.
-    let up = (0..table.up).map(|plate| {
-        cylinder(0.14, 0.03)
-            .paint(PLATE)
-            .exact()
-            .no_shade()
-            .place(
-                -wide / 2.0 + 0.24 + 0.34 * f64::from(plate),
-                TOP + 0.02,
-                deep / 2.0 - 0.2,
+    // A plate that has been brought lies before a seat; one that is up stands on the pass,
+    // in its own yellow whatever the light. Brought, it travels from the pass to its seat
+    // over the guests' heads and not through them, each a moment after the one before, so
+    // that an eye follows the first and sees the rest arrive.
+    let dishes = (0..table.brought + table.up).map(|plate| {
+        let brought = plate < table.brought;
+        let (right, up, towards) = if brought {
+            let (right, towards) = seat_at(table, plate % table.seats.max(1));
+            (right * 0.42, TOP + 0.015, towards * 0.42)
+        } else {
+            let slot = f64::from(ahead + plate - table.brought);
+            (
+                PASS.0 - table.at.0,
+                PASS_HIGH + 0.015,
+                PASS.1 - PASS_LONG / 2.0 + 0.5 + 0.42 * slot - table.at.1,
             )
+        };
+        let plate_of = cylinder(0.15, 0.03);
+        let plate_of = if brought {
+            plate_of.paint(CHINA)
+        } else {
+            plate_of.paint(PLATE).exact()
+        };
+        plate_of
+            .motion(
+                Motion::travel(Duration::from_millis(520))
+                    .over(0.8)
+                    .after(Duration::from_millis(70) * plate),
+            )
+            .place(right, up, towards)
             .key(100 + plate)
     });
     group((
@@ -284,7 +320,7 @@ fn body(table: &Table) -> View<Message> {
             .no_shade()
             .place(0.0, (TOP - 0.07) / 2.0, 0.0),
         each(seats),
-        each(up),
+        each(dishes),
     ))
     .place(table.at.0, 0.0, table.at.1)
     .key(table.number)
@@ -312,15 +348,12 @@ fn plate(floor: &Floor, table: &Table) -> View<Message> {
         .seen
         .map_or(figure, |seen| seen.fitted(figure, high * 0.62));
     let both = (figure + 12.0) * 1.33 * letters <= high + 4.0;
-    // Plates that are up lie along the top's near edge, where this second line would stand
-    // on the glass, and the tag over the table says how long they have waited.
-    let state =
-        (across >= 40.0 && both && table.up == 0).then(|| match (table.guests, table.seated) {
-            (0, _) | (_, None) => text("free").caption().secondary(),
-            (_, Some(seated)) => elapsed(seated, |sat| format!("{} min", sat.as_secs() / 60))
-                .caption()
-                .secondary(),
-        });
+    let state = (across >= 40.0 && both).then(|| match (table.guests, table.seated) {
+        (0, _) | (_, None) => text("free").caption().secondary(),
+        (_, Some(seated)) => elapsed(seated, |sat| format!("{} min", sat.as_secs() / 60))
+            .caption()
+            .secondary(),
+    });
     let waits = table
         .waits
         .map_or(String::new(), |waits| format!(", waits {}", waits.what));
@@ -550,6 +583,27 @@ const ROOMS: [Room; 3] = [
     },
 ];
 
+/// The pass, and each table that stands by itself as a body with its plates: those that are
+/// up stand along the pass, each table's after those of the tables before it.
+fn pass_and_bodies(floor: &Floor) -> (View<Message>, Vec<View<Message>>) {
+    let mut on_pass = 0;
+    let bodies = floor
+        .tables
+        .iter()
+        .filter(|table| !table.away)
+        .map(|table| {
+            let ahead = on_pass;
+            on_pass += table.up;
+            body(table, ahead)
+        })
+        .collect();
+    let pass = block(0.5, PASS_HIGH, PASS_LONG)
+        .paint(SEAT)
+        .place(PASS.0, PASS_HIGH / 2.0, PASS.1)
+        .name("The pass");
+    (pass.into(), bodies)
+}
+
 fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
     let standing = || floor.tables.iter().filter(|table| !table.away);
     let rooms = ROOMS.iter().map(|room| {
@@ -571,11 +625,13 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
     });
     let opened = floor.open.and_then(|number| floor.table(number));
     let whole_floor = Camera::FIRST.turned(Angle::ZERO);
+    let (pass, bodies) = pass_and_bodies(floor);
     let place = scene((
         each(rooms),
         each(names),
         each(standing().filter_map(|table| table.waits.map(|waits| pool(table, waits, now)))),
-        each(standing().map(body)),
+        pass,
+        each(bodies),
         each(standing().map(|table| plate(floor, table))),
         each(standing().filter_map(|table| table.waits.map(|waits| tag(floor, table, waits)))),
         opened.map(whole),
@@ -688,6 +744,7 @@ fn friday(now: SystemTime) -> Floor {
                     since: ago(minutes),
                 }),
                 up: if number == 17 { 3 } else { 0 },
+                brought: 0,
                 spent: guests * (650 + 140 * (number % 7)),
                 with: None,
                 away: false,
