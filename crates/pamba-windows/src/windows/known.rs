@@ -76,6 +76,9 @@ struct Known {
     window: Option<PathBuf>,
     /// Where the window stood at the end of the run before this one.
     stood: Option<Placement>,
+    /// What every link the program writes carries, so that it knows its own: empty where her
+    /// account gave no folder to keep one in, and then no link is taken.
+    secret: String,
 }
 
 /// Where the window last stood in this run: written to its file at each change, a line of a
@@ -101,6 +104,11 @@ pub(crate) enum Begun {
 /// The identifier the program is known by, where it has said one.
 fn id() -> Option<&'static str> {
     KNOWN.get().map(|known| known.id.as_str())
+}
+
+/// The secret the program's own links carry: empty where it has none.
+fn secret() -> &'static str {
+    KNOWN.get().map_or("", |known| known.secret.as_str())
 }
 
 /// Says the program's identity to Windows and finds whether it runs already.
@@ -138,6 +146,10 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
         door,
         window,
         stood,
+        secret: folder
+            .as_ref()
+            .and_then(|folder| pamba_host::door::secret(&folder.join("secret")).ok())
+            .unwrap_or_default(),
     });
     // A start by a notification's press or by a task carries its words in a link.
     if !given.is_empty() {
@@ -245,7 +257,10 @@ pub(crate) fn taken() -> Vec<Start> {
     let starts = STARTS
         .lock()
         .map_or_else(|_| Vec::new(), |mut starts| std::mem::take(&mut *starts));
-    starts.into_iter().map(|given| started(id, given)).collect()
+    starts
+        .into_iter()
+        .map(|given| started(id, secret(), given))
+        .collect()
 }
 
 /// Writes under her own account what Windows shows a notification of the program's by, and
@@ -284,7 +299,7 @@ pub(crate) fn notify(notification: &crate::Notification) -> windows_core::Result
         return Ok(());
     };
     let document = XmlDocument::new()?;
-    document.LoadXml(&HSTRING::from(toast(id, notification)))?;
+    document.LoadXml(&HSTRING::from(toast(id, secret(), notification)))?;
     let shown = ToastNotification::CreateToastNotification(&document)?;
     shown.SetGroup(&HSTRING::from(GROUP))?;
     if let Some(tag) = &notification.tag {
@@ -314,7 +329,7 @@ pub(crate) fn tasks(tasks: &[(String, String)]) {
         .iter()
         .map(|(carried, words)| pamba_host::places::Task {
             words: words.clone(),
-            argument: link::of(id, link::Kind::Task, carried),
+            argument: link::of(id, link::Kind::Task, secret(), carried),
         })
         .collect();
     let _ = pamba_host::places::write_tasks(id, &program, &entries);
