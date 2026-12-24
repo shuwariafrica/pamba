@@ -70,6 +70,8 @@ const MOST: usize = 64;
 /// The program as Windows knows it, once said.
 struct Known {
     id: String,
+    /// What people call it.
+    name: String,
     /// Where the door's name is kept, where her account gave a folder for it.
     door: Option<PathBuf>,
     /// Where the window's standing is kept, in the same folder.
@@ -146,6 +148,7 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
         .and_then(|kept| crate::logic::known::placement(&kept));
     let _ = KNOWN.set(Known {
         id: identity.id.to_string(),
+        name: identity.name.to_string(),
         door,
         window,
         stood,
@@ -209,10 +212,14 @@ fn arrived(given: Vec<String>) {
 }
 
 /// The window stands: from now it is told of each start as it arrives, and of those that
-/// arrived before it stood.
+/// arrived before it stood, and its button on the taskbar is called by the program's name.
 pub(crate) fn stands(window: isize) {
     if WINDOW.swap(window, Ordering::AcqRel) == window {
         return;
+    }
+    if let (Some(known), Ok(program)) = (KNOWN.get(), std::env::current_exe()) {
+        // Refused, the button is called by the file's name, as a program with no identity.
+        let _ = pamba_host::places::name_window(window, &known.id, &program, &known.name);
     }
     let waiting = STARTS.lock().is_ok_and(|starts| !starts.is_empty());
     if waiting {
