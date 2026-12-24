@@ -110,7 +110,7 @@ pub use window::Window;
 pub use window_thread::{Unrun, WindowThread};
 
 /// States the program's own colours for the theme's keys, and how round its corners are, for
-/// a program run through [`run`]: see [`Theme`](crate::Theme). Call it before `run`; the theme
+/// a program run through `run`: see [`Theme`](crate::Theme). Call it before `run`; the theme
 /// is taken into the application's resources as the first window is drawn. With nothing
 /// stated, everything is drawn in Windows' own theme.
 pub fn theme(theme: crate::Theme) {
