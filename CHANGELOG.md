@@ -138,7 +138,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   other view that travels it is in effective pixels up the glass.
 - `Motion::after(delay)` has a movement begin so long after the drawing that asks it, the thing
   standing as it stood until then: six plates sent in one drawing, each 70 milliseconds after
-  the one before, are seen to go one by one. A way rises only where it leads to another place:
+  the one before, are seen to go one by one. A view that comes into a drawing (`enter`) comes
+  that much later, unseen until then: the words that belong to a thing which travels come when
+  it has landed. A way rises only where it leads to another place:
   what grows, turns, comes or goes where it stands does so straight. It holds for whatever a `Motion` moves: a place,
   a size, a turn, a paint, a solid that rises where it is new.
 - `examples/tables` has a pass: a table's plates stand on it while they are up, and are brought
