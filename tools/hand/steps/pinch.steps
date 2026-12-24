@@ -1,5 +1,7 @@
 # Two fingers bring the hours nearer about the hour between them, on a full day too, where one of them lands on a visit.
+# The day opens at the hour the program says, though the keyboard stands on a visit then.
 program day
+sees 120 pixels to the hour, from 07:30
 pinch The day 200 300
 sees 180 pixels to the hour, from 09:02
 sees Client 4, Fitting, 10:15 to 12:00

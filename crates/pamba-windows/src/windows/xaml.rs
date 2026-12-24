@@ -211,6 +211,7 @@ pub(crate) fn gone() {
     SPOKEN.set(Spoken::Never);
     CONTENT_MOVED.set(false);
     OPENING.set(false);
+    drop(OPENED_ON.take());
     drop(LATER.take());
     ASK_COMING.set(false);
     drop(AFTER_ASK.take());
@@ -529,6 +530,8 @@ thread_local! {
     static CONTENT_MOVED: Cell<bool> = const { Cell::new(false) };
     /// Whether the window opens and its first stop has not taken the keyboard yet.
     static OPENING: Cell<bool> = const { Cell::new(false) };
+    /// The stop a window opened with the keyboard on, until what holds it has heard of that.
+    static OPENED_ON: RefCell<Option<Weak<UIElement>>> = const { RefCell::new(None) };
     /// The part a part's beginning is asked for inside, and the beginning.
     static INSIDE: RefCell<Option<(Weak<UIElement>, Begins)>> = const { RefCell::new(None) };
     /// Beginnings asked again at the dispatcher's next turn, once the reactor holds what they name.
@@ -816,7 +819,9 @@ pub(crate) fn ask_ended(arrived: bool) {
     // Nothing was held before: the window opens, and stands laid out before its first stop is read.
     let to = if held.from.is_none() && begin.is_none() {
         lay_out();
-        first_stop(&content).or(held.to)
+        let first = first_stop(&content).or(held.to);
+        OPENED_ON.set(first.clone());
+        first
     } else {
         held.to
     };
@@ -834,6 +839,17 @@ fn holds_nothing(window: &XamlRoot, content: &UIElement, from: Option<&UIElement
         from.and_then(|from| from.cast::<DependencyObject>().ok())
             .zip(content.cast::<DependencyObject>().ok())
             .is_some_and(|(from, content)| from == focused && !still_drawn(&from, &content))
+    })
+}
+
+/// Whether the keyboard has come to `source` because the window opened, which nobody asked for:
+/// what holds it stands where the program drew it. Answers so once.
+pub(crate) fn opened_on(source: &IInspectable) -> bool {
+    let first = OPENED_ON.take().and_then(|first| first.upgrade());
+    first.is_some_and(|first| {
+        source
+            .cast::<UIElement>()
+            .is_ok_and(|source| source == first)
     })
 }
 
