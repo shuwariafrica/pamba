@@ -1,7 +1,8 @@
 //! An element drawn moved, scaled and turned from where layout put it, a perspective over what
 //! stands inside an element, and movement between two drawings.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -13,6 +14,202 @@ use crate::view::{Axis, Motion, Passage, Transform};
 use crate::windows::composed::bindings as b;
 use crate::windows::composed::moving::{self, Travel};
 use crate::windows::pulse::Way;
+
+/// An element that travels to where a drawing puts it.
+struct Travels {
+    element: windows_core::Weak<bindings::UIElement>,
+    /// How it travels from where layout had it to where layout moves it; none where only its
+    /// transform is travelled to.
+    how: Option<Travel>,
+    /// How far its transform draws it from where layout has it.
+    shift: (f64, f64, f64),
+    /// Where layout last had it in what holds it; none until a drawing has stood since it came.
+    laid: Option<(f32, f32)>,
+    /// The way layout last set it on: how far from its place it was seen as it set out.
+    way: Option<((f32, f32), Way)>,
+    /// Until when it is on its way, in microseconds of the window's clock.
+    until: u64,
+}
+
+thread_local! {
+    /// Each element that travels, by its identity. Layout tells nobody that it has moved a
+    /// thing, so where each stood is kept here and read again once a drawing is laid out: one
+    /// that layout has moved is then seen on its way from where it stood. It is also what a
+    /// press is judged by, since a thing on its way to a place has not yet come to stand there.
+    static TRAVELS: RefCell<HashMap<usize, Travels>> = RefCell::new(HashMap::new());
+    /// A drawing stands that has not been laid out and read here yet: what layout moves until
+    /// then, the drawing moved.
+    static DRAWN: Cell<bool> = const { Cell::new(false) };
+}
+
+fn identity(element: &bindings::UIElement) -> usize {
+    element
+        .cast::<windows_core::IUnknown>()
+        .map_or(0, |unknown| unknown.as_raw() as usize)
+}
+
+fn micros(time: Duration) -> u64 {
+    u64::try_from(time.as_micros()).unwrap_or(u64::MAX)
+}
+
+/// `element` travels as `how` says to where layout moves it from now on, or no longer does;
+/// its transform draws it `shift` from there.
+fn travels(element: &bindings::UIElement, how: Option<Travel>, shift: (f64, f64, f64)) {
+    let known = identity(element);
+    TRAVELS.with_borrow_mut(|travels| match travels.get_mut(&known) {
+        Some(standing) => {
+            standing.how = how;
+            standing.shift = shift;
+        }
+        None => {
+            if let (Some(_), Ok(weak)) = (how, element.downgrade()) {
+                travels.insert(
+                    known,
+                    Travels {
+                        element: weak,
+                        how,
+                        shift,
+                        laid: None,
+                        way: None,
+                        until: 0,
+                    },
+                );
+            }
+        }
+    });
+}
+
+/// `element` has set out, now, on a way of `lasts` to where its transform puts it.
+fn set_out(element: &bindings::UIElement, lasts: Duration, shift: (f64, f64, f64)) {
+    let known = identity(element);
+    let until = crate::windows::clock::now().0.saturating_add(micros(lasts));
+    TRAVELS.with_borrow_mut(|travels| match travels.get_mut(&known) {
+        Some(standing) => {
+            standing.until = standing.until.max(until);
+            standing.shift = shift;
+            // Its transform's way stands in place of the one layout set it on.
+            standing.way = None;
+        }
+        None => {
+            if let Ok(weak) = element.downgrade() {
+                travels.insert(
+                    known,
+                    Travels {
+                        element: weak,
+                        how: None,
+                        shift,
+                        laid: None,
+                        way: None,
+                        until,
+                    },
+                );
+            }
+        }
+    });
+}
+
+/// A drawing stands: what layout moves until it has been read here, the drawing moved.
+pub(crate) fn drawn() {
+    DRAWN.set(true);
+}
+
+/// Has `element`, which layout has just moved by `by`, be seen on its way there from where it
+/// was seen: the compositor moves it.
+fn from_where_it_stood(
+    element: &bindings::UIElement,
+    from: (f32, f32),
+    shift: (f64, f64, f64),
+    how: Travel,
+) -> Result<()> {
+    let c = b::CompositionTarget::GetCompositorForCurrentThread()?;
+    let element: b::UIElement = element.cast()?;
+    let rest = b::Vector3 {
+        X: float(shift.0, 0.0),
+        Y: float(shift.1, 0.0),
+        Z: float(shift.2, 0.0),
+    };
+    let set_out = b::Vector3 {
+        X: rest.X + from.0,
+        Y: rest.Y + from.1,
+        Z: rest.Z,
+    };
+    let way = moving::vector3_between(&c, set_out, rest, how)?;
+    moving::on_element(&element, "Translation", &way.cast()?)
+}
+
+/// A drawing has been laid out, at `now`: each element that travels to where layout moves it,
+/// and that layout has moved since it was last read, is seen on its way there from where it
+/// stood, and is on its way from now for as long as that takes. An element gone from the
+/// window is forgotten.
+pub(crate) fn laid(now: u64) {
+    read(Some(now));
+}
+
+/// A layout pass has ended that no drawing waits on, as where the window changes size: where
+/// each element that travels stands now is kept, and nothing travels for it.
+pub(crate) fn laid_out() {
+    if !DRAWN.get() {
+        read(None);
+    }
+}
+
+/// Reads where layout has each element that travels; with `now`, as a drawing is laid out.
+fn read(now: Option<u64>) {
+    if now.is_some() {
+        DRAWN.set(false);
+    }
+    TRAVELS.with_borrow_mut(|travels| {
+        travels.retain(|_, standing| {
+            let Some(element) = standing.element.upgrade() else {
+                return false;
+            };
+            let Some(how) = standing.how else {
+                // Kept while it is on a way its transform set it on.
+                return now.is_none_or(|now| standing.until > now);
+            };
+            let Ok(at) = element.ActualOffset() else {
+                return true;
+            };
+            let at = (at.X, at.Y);
+            let moved = standing
+                .laid
+                .filter(|was| (was.0 - at.0).abs() >= 1.0 || (was.1 - at.1).abs() >= 1.0);
+            standing.laid = Some(at);
+            let (Some(was), Some(now)) = (moved, now) else {
+                return true;
+            };
+            // From where it is seen now, which may itself be on a way layout set it on before.
+            let seen = standing.way.map_or((0.0, 0.0), |(from, way)| {
+                let (share, ended) = way.share();
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "a share of a way, between nought and one"
+                )]
+                let left = if ended { 0.0 } else { 1.0 - share as f32 };
+                (from.0 * left, from.1 * left)
+            });
+            let from = (was.0 - at.0 + seen.0, was.1 - at.1 + seen.1);
+            match from_where_it_stood(&element, from, standing.shift, how) {
+                Ok(()) => {
+                    standing.way = Some((from, Way::begins(how.lasts, how.gait)));
+                    standing.until = now.saturating_add(micros(how.lasts));
+                }
+                Err(refused) => crate::windows::told::refused("an element's travel", &refused),
+            }
+            true
+        });
+    });
+}
+
+/// How much longer, from `now`, the element of the identity `known` is on its way to where it
+/// will stand, in microseconds: nought where it stands there.
+pub(crate) fn on_its_way(known: usize, now: u64) -> u64 {
+    TRAVELS.with_borrow(|travels| {
+        travels
+            .get(&known)
+            .map_or(0, |standing| standing.until.saturating_sub(now))
+    })
+}
 
 #[allow(
     clippy::cast_possible_truncation,
@@ -40,6 +237,13 @@ pub(crate) struct Stood {
 
 impl Drop for Stood {
     fn drop(&mut self) {
+        let known = identity(&self.element);
+        // Not while the record is read: an element that goes may let go of another.
+        let _ = TRAVELS.try_with(|travels| {
+            if let Ok(mut travels) = travels.try_borrow_mut() {
+                travels.remove(&known);
+            }
+        });
         let _ = write(&Transform::new(), &self.element);
         if self.asked.motion.is_some() {
             let _ = travel(&Motion::still(), &self.element, false);
@@ -183,6 +387,7 @@ impl Setting for Moved {
         {
             crate::windows::told::refused("an element's movement", &refused);
         }
+        travels(&element, self.how(), self.transform.shift);
         Some(Stood {
             element,
             origin,
@@ -209,6 +414,7 @@ impl Setting for Moved {
         {
             crate::windows::told::refused("an element's movement", &refused);
         }
+        travels(&stood.element, self.how(), self.transform.shift);
         if was.transform == self.transform {
             return Some(stood);
         }
@@ -220,6 +426,7 @@ impl Setting for Moved {
         let moved = write(&self.transform, &stood.element).and_then(|()| match self.how() {
             Some(how) => {
                 stood.way = Some((seen, Way::begins(how.lasts, how.gait)));
+                set_out(&stood.element, how.lasts, self.transform.shift);
                 send(&seen, &self.transform, how, &stood.element)
             }
             None => Ok(()),
@@ -284,28 +491,11 @@ fn travel(motion: &Motion, element: &bindings::UIElement, shown: bool) -> Result
             })
             .transpose()?;
         element.SetOpacityTransition(scalar.as_ref())?;
+        // Where layout moves the element, it travels there from where it stood: see `laid`.
+        // Windows runs no movement of its own for it, since an element that is given a
+        // transform no longer has its place written where a movement could be hung on it.
         let visual = bindings::ElementCompositionPreview::GetElementVisual(element)?;
         let compositor = visual.cast::<bindings::CompositionObject>()?.Compositor()?;
-        // Where layout moves the element, it travels there from where it stood.
-        let moved = travel
-            .map(|lasts| {
-                let how = Travel {
-                    lasts,
-                    gait: motion.ease.0,
-                };
-                let offset = moving::wherever(&compositor.cast::<b::Compositor>()?, how)?;
-                offset
-                    .cast::<bindings::CompositionAnimation>()?
-                    .SetTarget(&HSTRING::from("Offset"))?;
-                let moved = compositor.CreateImplicitAnimationCollection()?;
-                moved.Insert(
-                    &HSTRING::from("Offset"),
-                    &offset.cast::<bindings::ICompositionAnimationBase>()?,
-                )?;
-                Ok::<_, windows_core::Error>(moved)
-            })
-            .transpose()?;
-        visual.SetImplicitAnimations(moved.as_ref())?;
         let passing = |by: Option<Passage>, coming: bool| {
             by.filter(|_| shown)
                 .map(|by| passage(&compositor, by, coming))

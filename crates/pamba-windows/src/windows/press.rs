@@ -21,10 +21,9 @@
 //! where it fell on the control that holds the keyboard, else nothing, which makes it an invoke
 //! whose control is not known.
 //!
-//! Beside that, whether a press lands on what she can have seen is judged from when the control
-//! under her hand came there and what put it there: her own move, the step of an input of hers, or
-//! news; whether she typed into it since; for a resting pointer, whether it rested there when the
-//! control came; and for any pointer, when a drawing made or moved the control it fell on.
+//! Beside that, whether a pointer's press lands on what she can have seen is judged by the rule of
+//! [`arrived`](crate::logic::arrived): from when the control under her pointer had come to stand
+//! there, what put it there, and whether the pointer has moved on purpose since.
 
 /// An instant on the computer's performance counter, in microseconds since the computer started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -151,39 +150,6 @@ pub(crate) struct Came {
     pub(crate) by: Put,
 }
 
-/// What a press on a control that came under her hand by the step of a press of hers says of her
-/// having seen it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Since {
-    /// A pointer's press: whether the pointer rested where it presses when the control came there,
-    /// and has not moved since.
-    Pointer { rested: bool },
-}
-
-/// Whether a press she made at `made`, within `grain`, falls on a control she cannot have seen: one
-/// that `came` under her hand by no input of hers less than `double` microseconds, her
-/// double-press time, before. Where her own press's step put it there, a key of hers that typed
-/// into it, and her pointer's moving to it, make it hers sooner; where news put it there, nothing
-/// but her own move of the keyboard does. Where the grain leaves it in doubt, the press is too
-/// soon: the rule errs to not taking.
-pub(crate) fn unseen(came: Came, made: At, grain: u64, double: u64, since: Since) -> bool {
-    let soon = made.0 <= came.at.0.saturating_add(double).saturating_add(grain);
-    soon && match (came.by, since) {
-        (Put::Her, _) => false,
-        (Put::Step, Since::Pointer { rested }) => rested,
-        (Put::News, _) => true,
-    }
-}
-
-/// Whether a pointer's press she made at `made` falls on a control that a drawing made, or moved
-/// under the press's point, at `drawn`, less than `double` microseconds, her double-press time,
-/// before, with the pointer resting where it was when the control came: a press she cannot have
-/// aimed at it, by mouse, finger or pen alike. `moved` is when the pointer last came to rest
-/// somewhere new; a pointer that did so after the control came was aimed at it.
-pub(crate) fn drawn_under(drawn: At, made: At, double: u64, moved: Option<At>) -> bool {
-    made.0 <= drawn.0.saturating_add(double) && moved.is_none_or(|moved| moved <= drawn)
-}
-
 /// Whether what stands at the pointer's resting place is to be read now as her move left it: she
 /// came to rest at `rested`, it has not been read since (`read`), and every drawing that stood
 /// unread (`unread`) stood before she came to rest. What such a read finds came there by her move,
@@ -192,98 +158,15 @@ pub(crate) fn rest_as_left(rested: Option<At>, read: bool, unread: Option<At>) -
     !read && rested.is_some_and(|rested| unread.is_none_or(|unread| unread <= rested))
 }
 
-/// What she reads of a control: what a screen reader calls it, the words and signs drawn in it,
-/// whether it takes a press, and the state it shows.
-#[derive(Clone, Debug)]
-pub(crate) struct Look {
-    pub(crate) name: Option<String>,
-    pub(crate) words: Vec<String>,
-    pub(crate) signs: Vec<Sign>,
-    pub(crate) enabled: bool,
-    pub(crate) shows: Option<Shows>,
-}
-
-/// A sign drawn in a control: a font's glyph, or one of Windows' symbols by its number.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Sign {
-    Glyph(String),
-    Symbol(i32),
-}
-
-/// The state a control shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Shows {
-    /// Ticked or chosen, or neither; none where it shows itself in between.
-    Checked(Option<bool>),
-    On(bool),
-}
-
-impl Look {
-    /// Whether she reads `self` and `other` alike: each thing she reads of a control the same.
-    fn reads_as(&self, other: &Self) -> bool {
-        self.name == other.name
-            && self.words == other.words
-            && self.signs == other.signs
-            && self.enabled == other.enabled
-            && self.shows == other.shows
-    }
-}
-
-/// When the control a read of the resting place `found`, as she reads it, came there: when the
-/// control read there before came, where it is that control and she reads it as she read it then;
-/// else as the read says, `new`. A drawing that changes what she reads of a control gives her
-/// another control, wherever it stands.
-pub(crate) fn came_at_read<C: PartialEq>(
-    was: Option<(&C, &Look, Came)>,
-    found: (&C, &Look),
-    new: Came,
-) -> Came {
+/// When the control a read of the resting place `found` came there: when the control read there
+/// before came, where it is that control; else as the read says, `new`. A control is the same
+/// thing whatever a drawing changes of its words: a button that counts is pressed again, and
+/// a thing that is another thing is another control, which a list tells by its
+/// [keys](crate::view::Key).
+pub(crate) fn came_at_read<C: PartialEq>(was: Option<(&C, Came)>, found: &C, new: Came) -> Came {
     match was {
-        Some((control, read, came)) if control == found.0 && read.reads_as(found.1) => came,
+        Some((control, came)) if control == found => came,
         _ => new,
-    }
-}
-
-/// The presses stopped before their control heard them, of controls whose press fires a click,
-/// each kept by its pointer until it ends: released on its control, it is that control's click.
-#[derive(Debug)]
-pub(crate) struct Stopped<C> {
-    kept: Vec<(u32, C)>,
-}
-
-impl<C> Default for Stopped<C> {
-    fn default() -> Self {
-        Self { kept: Vec::new() }
-    }
-}
-
-impl<C: PartialEq> Stopped<C> {
-    /// `pointer` went down on `control` and its press was stopped. A pointer heard going down
-    /// again before it was heard to end is down once, on what it went down on last.
-    pub(crate) fn stopped(&mut self, pointer: u32, control: C) {
-        self.ended(pointer);
-        self.kept.push((pointer, control));
-    }
-
-    /// `pointer` was released on `on`: whether that is the click of a press stopped on `on`. The
-    /// press ends either way.
-    pub(crate) fn released(&mut self, pointer: u32, on: &C) -> bool {
-        let clicked = self
-            .kept
-            .iter()
-            .any(|(kept, control)| *kept == pointer && control == on);
-        self.ended(pointer);
-        clicked
-    }
-
-    /// `pointer` ended off any control it was stopped on, or was cancelled: its press is no click.
-    pub(crate) fn ended(&mut self, pointer: u32) {
-        self.kept.retain(|(kept, _)| *kept != pointer);
-    }
-
-    /// The window has gone.
-    pub(crate) fn forget(&mut self) {
-        self.kept.clear();
     }
 }
 
@@ -519,8 +402,7 @@ impl<C: PartialEq + Clone> Pairing<C> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Asking, At, Came, Code, Key, Look, Mark, Paired, Pairing, Put, Shown, Shows, Sign, Since,
-        Stopped, came_at_read, drawn_under, rest_as_left, unseen,
+        Asking, At, Came, Code, Key, Mark, Paired, Pairing, Put, Shown, came_at_read, rest_as_left,
     };
 
     const HERS: Came = Came {
@@ -532,78 +414,16 @@ mod tests {
         by: Put::News,
     };
 
-    /// "Ask consent" as she read it under her resting pointer.
-    fn asked() -> Look {
-        Look {
-            name: Some("Ask consent".to_owned()),
-            words: vec!["Ask consent".to_owned()],
-            signs: vec![Sign::Glyph("\u{E8FB}".to_owned()), Sign::Symbol(57_611)],
-            enabled: true,
-            shows: Some(Shows::Checked(Some(false))),
-        }
-    }
-
-    /// Whether `now`, read where `asked` was read on the same control, came by the drawing.
-    fn redrawn(now: &Look) -> bool {
-        came_at_read(Some((&'a', &asked(), HERS)), (&'a', now), DRAWN) == DRAWN
-    }
-
     #[test]
-    fn a_control_read_again_as_she_read_it_keeps_its_coming() {
-        assert!(!redrawn(&asked()));
-    }
-
-    #[test]
-    fn a_control_whose_name_alone_a_drawing_changed_came_by_that_drawing() {
-        assert!(redrawn(&Look {
-            name: Some("Consent".to_owned()),
-            ..asked()
-        }));
-    }
-
-    #[test]
-    fn a_control_whose_words_alone_a_drawing_changed_came_by_that_drawing() {
-        assert!(redrawn(&Look {
-            words: vec!["I consent".to_owned()],
-            ..asked()
-        }));
-    }
-
-    #[test]
-    fn a_control_whose_sign_alone_a_drawing_changed_came_by_that_drawing() {
-        assert!(redrawn(&Look {
-            signs: vec![Sign::Glyph("\u{E8FB}".to_owned()), Sign::Symbol(57_612)],
-            ..asked()
-        }));
-    }
-
-    #[test]
-    fn a_control_a_drawing_alone_made_unable_came_by_that_drawing() {
-        assert!(redrawn(&Look {
-            enabled: false,
-            ..asked()
-        }));
-    }
-
-    #[test]
-    fn a_control_whose_shown_state_alone_a_drawing_changed_came_by_that_drawing() {
-        assert!(redrawn(&Look {
-            shows: Some(Shows::Checked(Some(true))),
-            ..asked()
-        }));
-        assert!(redrawn(&Look {
-            shows: Some(Shows::On(false)),
-            ..asked()
-        }));
+    fn a_control_read_again_keeps_its_coming_whatever_a_drawing_wrote_in_it() {
+        // A button that counts shows another number at each press and is the same thing.
+        assert_eq!(came_at_read(Some((&'a', HERS)), &'a', DRAWN), HERS);
     }
 
     #[test]
     fn another_control_at_the_rest_came_by_the_read() {
-        assert_eq!(
-            came_at_read(Some((&'a', &asked(), HERS)), (&'b', &asked()), DRAWN),
-            DRAWN
-        );
-        assert_eq!(came_at_read(None, (&'a', &asked()), DRAWN), DRAWN);
+        assert_eq!(came_at_read(Some((&'a', HERS)), &'b', DRAWN), DRAWN);
+        assert_eq!(came_at_read(None, &'a', DRAWN), DRAWN);
     }
 
     #[test]
@@ -631,55 +451,7 @@ mod tests {
         assert!(!rest_as_left(None, false, None));
     }
 
-    #[test]
-    fn a_stopped_press_released_on_its_control_is_its_click_once() {
-        let mut stopped = Stopped::default();
-        stopped.stopped(1, 'a');
-        assert!(stopped.released(1, &'a'));
-        assert!(
-            !stopped.released(1, &'a'),
-            "a release heard twice clicked twice"
-        );
-    }
-
-    #[test]
-    fn a_stopped_press_released_off_its_control_is_no_click() {
-        let mut stopped = Stopped::default();
-        stopped.stopped(1, 'a');
-        assert!(!stopped.released(1, &'b'));
-        assert!(
-            !stopped.released(1, &'a'),
-            "the press outlived its release off the control"
-        );
-    }
-
-    #[test]
-    fn a_stopped_press_ended_or_cancelled_is_no_click() {
-        let mut stopped = Stopped::default();
-        stopped.stopped(1, 'a');
-        stopped.stopped(2, 'a');
-        stopped.ended(1);
-        assert!(!stopped.released(1, &'a'));
-        assert!(
-            stopped.released(2, &'a'),
-            "another pointer's press was ended with it"
-        );
-    }
-
-    #[test]
-    fn a_pointer_down_again_is_down_on_what_it_went_down_on_last() {
-        let mut stopped = Stopped::default();
-        stopped.stopped(1, 'a');
-        stopped.stopped(1, 'b');
-        assert!(!stopped.released(1, &'a'));
-        stopped.stopped(1, 'b');
-        assert!(stopped.released(1, &'b'));
-    }
-
     const SHOWN: At = At(1_000_000);
-    /// The person's double-press time, in microseconds.
-    const DOUBLE: u64 = 500_000;
-
     const ENTER: Code = Code(13);
     const SPACE: Code = Code(32);
     const DIGIT: Code = Code(52);
@@ -958,60 +730,5 @@ mod tests {
         assert_eq!(unanswered.frame(), unanswered);
         assert_eq!(unanswered.drawn(SHOWN), unanswered);
         assert_eq!(unanswered.marked(ASKING, SHOWN), unanswered);
-    }
-
-    fn came(at: u64, by: Put) -> Came {
-        Came { at: At(at), by }
-    }
-
-    const RESTED: Since = Since::Pointer { rested: true };
-    const AIMED: Since = Since::Pointer { rested: false };
-
-    #[test]
-    fn a_pointer_resting_where_her_press_opened_something_presses_nothing_and_one_aimed_does() {
-        let under = came(1_000_000, Put::Step);
-        assert!(
-            unseen(under, At(1_180_000), 0, DOUBLE, RESTED),
-            "the second press of a double click took what came to stand under it"
-        );
-        assert!(
-            !unseen(under, At(1_180_000), 0, DOUBLE, AIMED),
-            "a press she aimed at what she opened was refused"
-        );
-    }
-
-    #[test]
-    fn a_pointer_s_press_on_what_a_drawing_made_or_moved_under_it_is_unseen_until_her_time_passed()
-    {
-        let drawn = At(1_000_000);
-        assert!(
-            drawn_under(drawn, At(1_180_000), DOUBLE, None),
-            "a double click's second press took what was drawn under it"
-        );
-        assert!(drawn_under(drawn, At(1_500_000), DOUBLE, None));
-        assert!(
-            !drawn_under(drawn, At(1_500_001), DOUBLE, None),
-            "a press after her double-press time was refused"
-        );
-        // Made before the drawing and heard after it, behind a stall: aimed at what stood there
-        // before.
-        assert!(
-            drawn_under(drawn, At(900_000), DOUBLE, None),
-            "a press made before the drawing took what it drew"
-        );
-    }
-
-    #[test]
-    fn a_pointer_moved_after_a_drawing_put_a_control_under_it_was_aimed_and_its_press_is_hers() {
-        let drawn = At(1_000_000);
-        assert!(
-            !drawn_under(drawn, At(1_300_000), DOUBLE, Some(At(1_100_000))),
-            "a press she aimed after the drawing was handed to unseen"
-        );
-        assert!(
-            drawn_under(drawn, At(1_300_000), DOUBLE, Some(At(1_000_000))),
-            "a pointer resting where it rested when the drawing came was taken as aimed"
-        );
-        assert!(drawn_under(drawn, At(1_300_000), DOUBLE, Some(At(400_000))));
     }
 }

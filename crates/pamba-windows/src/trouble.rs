@@ -79,6 +79,17 @@ pub enum Trouble {
         /// Where they were typed for: the id the keyboard was asked to, or `a field`.
         meant_for: String,
     },
+    /// A pointer's press was not taken: what it fell on had come under her pointer, by no
+    /// move of hers, too lately for the press to have been aimed at it, as the second tap of
+    /// two lands on what the first brought. She was shown so by a ring where it fell. A window
+    /// that tells this often has things arriving where her hand already is.
+    PressTooSoon {
+        /// What a screen reader calls the thing it fell on, or `something`.
+        on: String,
+        /// For how many milliseconds the thing had stood under her pointer: nought where it
+        /// was still on its way there.
+        stood_ms: u64,
+    },
     /// A view she reaches is drawn with no name a screen reader can say.
     /// [`Outline::problems`](crate::Outline::problems) finds these in a case, before a window
     /// does.
@@ -148,6 +159,10 @@ impl fmt::Display for Trouble {
                 }
                 Ok(())
             }
+            Self::PressTooSoon { on, stood_ms } => write!(
+                formatter,
+                "a press on \"{on}\" was not taken: it had stood under her pointer for {stood_ms} ms"
+            ),
             Self::Nameless { what, within } => write!(
                 formatter,
                 "a {what} at {within} has no name a screen reader can say: give it one with `name` or `label`"

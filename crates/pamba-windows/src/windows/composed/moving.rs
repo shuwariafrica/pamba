@@ -289,19 +289,6 @@ pub(crate) fn scalar_between(
     Ok(travel)
 }
 
-/// The way a visual takes to wherever layout puts it, begun by layout's putting it there.
-pub(crate) fn wherever(c: &b::Compositor, how: Travel) -> Result<b::Vector3KeyFrameAnimation> {
-    let travel = c.CreateVector3KeyFrameAnimation()?;
-    let frames: b::KeyFrameAnimation = travel.cast()?;
-    let there = HSTRING::from("this.FinalValue");
-    match how.curve(c)? {
-        Some(ease) => frames.InsertExpressionKeyFrameWithEasingFunction(1.0, &there, &ease)?,
-        None => spring(c, &frames, "this.FinalValue", how)?,
-    }
-    frames.SetDuration(how.span())?;
-    Ok(travel)
-}
-
 /// Starts `animation` on the property `what` of an element.
 pub(crate) fn on_element(
     element: &b::UIElement,

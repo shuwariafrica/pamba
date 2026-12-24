@@ -84,15 +84,27 @@ impl<M> Button<M> {
     /// must do nothing while the first is on its way holds that in its state: `update` answers
     /// the press by what the state says.
     ///
-    /// **A pointer's press she cannot have meant is not sent.** Where her press brings another
-    /// thing under her hand, as a dish where the table she tapped stood, or turns the button
-    /// into another, as "Begin" into "Finished", a second press of her mouse, pen or finger at
-    /// the same place within seven tenths of her double-press time (350 milliseconds unless she
-    /// changed it in Windows) falls on what she has not yet seen, and is not taken. Two
-    /// messages are one kind where they are the same variant of the program's message,
-    /// whatever the variant holds: so a view that goes on meaning the same thing takes every
-    /// press, and one that comes to mean another waits that moment. A hand that has moved on,
-    /// or struck a key between, is never slowed, and no key is ever held back.
+    /// **A pointer's press she cannot have aimed is not sent.** A thing that has come to stand
+    /// under her mouse, pen or finger, by a drawing and by no move of hers, takes no press of
+    /// that pointer until it has stood there six tenths of her double-press time: 300
+    /// milliseconds unless she changed it in Windows. So the second tap of two on a table does
+    /// not order the dish that came where the table stood, and a row that slides up into the
+    /// place of the one she took away is not taken away with it. The time runs from when the
+    /// thing has come to stand: a thing that travels to its place, as its
+    /// [`motion`](super::Element::motion) says, takes no press on its way nor for that time
+    /// after. A press that is not taken is seen not to be: a ring opens where it fell, and the
+    /// program's log is told ([`Trouble::PressTooSoon`](crate::Trouble::PressTooSoon)).
+    ///
+    /// What is hers is never slowed: the same thing pressed again, whatever a drawing wrote
+    /// in it; a pointer that moved on to the thing, by more than 12 effective pixels, which
+    /// was aimed at it; what her own wheel brought under her pointer; every key. One thing
+    /// more is held for that time: the same view sending another kind of message, as "Begin"
+    /// turned "Finished" under a finger that taps twice. Two messages are one kind where they
+    /// are the same variant of the program's message, whatever the variant holds.
+    ///
+    /// A thing is told from another by its view: give each member of a list that comes, goes
+    /// or changes order a [`key`](super::Element::key), and the row that comes into another's
+    /// place is known for another row.
     pub fn on_press(mut self, message: impl Into<M>) -> Self
     where
         M: Clone + 'static,

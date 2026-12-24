@@ -428,6 +428,10 @@ fn trouble(told: crate::windows::Told) -> crate::Trouble {
             enter: lost.lost.taking,
             meant_for: lost.place,
         },
+        Told::TooSoon(soon) => Trouble::PressTooSoon {
+            on: soon.on.unwrap_or_else(|| "something".to_owned()),
+            stood_ms: u64::try_from(soon.stood.as_millis()).unwrap_or(u64::MAX),
+        },
         Told::Unwritten(unwritten) => Trouble::Windows {
             what: unwritten.what.to_owned(),
             code: unwritten.code,

@@ -503,12 +503,23 @@ where
     /// Takes a press: its message is stepped, and what her hand types from the instant she made
     /// it is kept until the keyboard has come where the press's step asks it.
     fn press(&mut self, message: P::Message, paired: Paired<Control>, ran: At) {
-        // A press that fell on what the press before it had just brought under her hand is not
-        // hers, and is not taken: the second tap of two on a table does not order the dish that
-        // came where the table stood. The press before it stays the one the next is held
-        // against, so that a third tap is judged from the first.
+        // A press that fell on what had just come under her hand is not hers, and is not
+        // taken: the second tap of two on a table does not order the dish that came where the
+        // table stood. Most such presses never reach here: a control is kept from hearing
+        // them. What is judged here is a press on a control that heard it for all that, and a
+        // press on what the press before it made of the thing under her hand. The press
+        // before stays the one the next is held against, so that a third tap is judged from
+        // the first.
         // A pointer's press alone is judged so. A key is never held back: what she types
         // ahead is hers, and a screen reader's or a voice's invoke is no hand's.
+        if let Paired::Pointer {
+            made, unseen: true, ..
+        } = &paired
+        {
+            let at = xaml::went_down_at(*made).map(|(at, _)| at);
+            xaml::seen::not_taken(at, None, 0);
+            return;
+        }
         let fell = match &paired {
             Paired::Pointer {
                 made,
@@ -530,11 +541,13 @@ where
             Paired::Key { .. } | Paired::Invoke => None,
         };
         if let Some((fell, between)) = fell {
-            let by_accident = self
+            let before = self
                 .fell
                 .as_ref()
-                .is_some_and(|before| arrived_under(before, &fell, between, clock::double_press()));
-            if by_accident {
+                .filter(|before| arrived_under(before, &fell, between, clock::double_press()));
+            if let Some(before) = before {
+                let stood = fell.made.saturating_sub(before.made);
+                xaml::seen::not_taken(Some(fell.at), None, stood);
                 return;
             }
             self.fell = Some(fell);
@@ -672,10 +685,7 @@ where
         let sender = context.sender();
         named::stands(move |asked, came| {
             match came {
-                Came::Carried => {
-                    typing::carried();
-                    xaml::seen::scrolling();
-                }
+                Came::Carried => typing::carried(),
                 Came::Arrived => typing::arrived(asked),
                 Came::GivenUp | Came::Unreached => typing::given_up(Some(asked)),
             }
