@@ -239,6 +239,18 @@ impl NativeContentDialogScheduler {
         Ok(())
     }
 
+    /// Pamba's addition: whether what `dialog` was answered is to be told now, and then not again
+    /// once it has closed. One the program itself takes away was answered nothing.
+    fn answered(&mut self, dialog: ObjectId) -> bool {
+        let Some(state) = self.dialogs.get_mut(&dialog) else {
+            return false;
+        };
+        let tells = state.pending_generation.is_some()
+            && state.suppress_generation != state.pending_generation;
+        state.suppress_generation = state.pending_generation;
+        tells
+    }
+
     fn closed(
         &mut self,
         dialog: ObjectId,
@@ -474,6 +486,36 @@ impl WinUiAdapter {
             value.Hide()?;
         }
         Ok(())
+    }
+
+    /// Pamba's addition: tells what she answered `dialog` as she gives it, through the callback
+    /// `closed` holds. Windows gives the keyboard back to the window then, and says that the
+    /// dialog has closed only once its closing movement has ended: told of the answer there, a
+    /// program would hear what she did next before it. Where Windows closes a dialog without
+    /// asking it first, as it takes the window down, [`Self::content_dialog_closed`] tells.
+    pub(super) fn content_dialog_answered(
+        value: &native::ContentDialog,
+        closed: &Rc<RefCell<NativeContentDialogResultEvent>>,
+        event_queue: &Rc<NativeEventQueue>,
+        dialog: ObjectId,
+    ) -> Result<windows_core::EventRevoker, WinUiError> {
+        let closed = Rc::clone(closed);
+        let event_queue = Rc::clone(event_queue);
+        Ok(value
+            .cast::<items::ContentDialog>()?
+            .Closing(local::handler(
+                move |_, args: windows_core::InRef<'_, items::ContentDialogClosingEventArgs>| {
+                    if !event_queue.content_dialogs.borrow_mut().answered(dialog) {
+                        return;
+                    }
+                    let result = match args.unwrap().Result().unwrap() {
+                        items::ContentDialogResult::Primary => ContentDialogResult::Primary,
+                        items::ContentDialogResult::Secondary => ContentDialogResult::Secondary,
+                        _ => ContentDialogResult::None,
+                    };
+                    Self::dispatch(&closed, &event_queue, dialog, EventId::Closed, None, result);
+                },
+            ))?)
     }
 
     pub(super) fn content_dialog_closed(

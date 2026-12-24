@@ -50,6 +50,11 @@ Microsoft.UI.Xaml.DependencyProperty::{}
 Microsoft.UI.Xaml.XamlRoot::get_Content
 Microsoft.UI.Xaml.FrameworkElement::{get_FlowDirection, put_FlowDirection, get_Language, put_Language}
 Microsoft.UI.Xaml.FlowDirection
+// What she answers a dialog, as she gives it: Windows gives the keyboard back then, and says that the dialog has closed
+// only once its closing movement has ended.
+Microsoft.UI.Xaml.Controls.ContentDialog::{add_Closing, remove_Closing}
+Microsoft.UI.Xaml.Controls.ContentDialogClosingEventArgs::get_Result
+Microsoft.UI.Xaml.Controls.ContentDialogResult
 // An act that cannot be undone: the words said after its own, in a menu and on a dialog's press, whose style the dialog
 // is given.
 Microsoft.UI.Xaml.Automation.AutomationProperties::SetHelpText
