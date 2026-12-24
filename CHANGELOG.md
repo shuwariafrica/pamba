@@ -103,6 +103,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   way on the glass and the eye follows it out of sight. Before, each thing was a stop of its
   own, two hundred bays two hundred stops, and an arrow on a thing turned the scene under it.
   The scene's name is said as the keyboard comes to its ground.
+- What the window moves by itself, it moves while an eye could follow: where a program draws
+  more than three times within a second, what changes with nothing said of how stands at
+  once, and moves again a second after the drawings have thinned out. A `Motion` given to a
+  view is done whatever the rate. A board of two hundred figures with twenty readings a
+  second, drawn in software, took two thirds of one processor before and takes a tenth now.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's

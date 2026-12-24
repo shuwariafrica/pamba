@@ -180,6 +180,14 @@ impl Ease {
 /// stands at once, with nothing for the program to ask or do. So what a program shows by moving,
 /// it also shows standing still.
 ///
+/// **What the window moves by itself, it moves while an eye could follow.** One thing that is
+/// seen to travel is noticed; twenty that travel every second are noise, restless to work
+/// before all day and dear on a computer with small graphics. So where a program draws more
+/// than three times within a second, as a board of live figures does, what changes with
+/// nothing said of how stands at once, and moves again a second after the drawings have
+/// thinned out. A `Motion` given to a view is done whatever the rate: say one on the one thing
+/// whose movement is the point.
+///
 /// ```
 /// use std::time::Duration;
 ///

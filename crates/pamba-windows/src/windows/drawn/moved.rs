@@ -21,6 +21,9 @@ struct Travels {
     /// How it travels from where layout had it to where layout moves it; none where only its
     /// transform is travelled to.
     how: Option<Travel>,
+    /// Whether the program said how it travels: what the window moves by itself stands at
+    /// once while the program draws oftener than an eye follows.
+    said: bool,
     /// How far its transform draws it from where layout has it.
     shift: (f64, f64, f64),
     /// Where layout last had it in what holds it; none until a drawing has stood since it came.
@@ -54,12 +57,13 @@ fn micros(time: Duration) -> u64 {
 
 /// `element` travels as `how` says to where layout moves it from now on, or no longer does;
 /// its transform draws it `shift` from there.
-fn travels(element: &bindings::UIElement, how: Option<Travel>, shift: (f64, f64, f64)) {
+fn travels(element: &bindings::UIElement, how: Option<Travel>, shift: (f64, f64, f64), said: bool) {
     let known = identity(element);
     TRAVELS.with_borrow_mut(|travels| match travels.get_mut(&known) {
         Some(standing) => {
             standing.how = how;
             standing.shift = shift;
+            standing.said = said;
         }
         None => {
             if let (Some(_), Ok(weak)) = (how, element.downgrade()) {
@@ -68,6 +72,7 @@ fn travels(element: &bindings::UIElement, how: Option<Travel>, shift: (f64, f64,
                     Travels {
                         element: weak,
                         how,
+                        said,
                         shift,
                         laid: None,
                         way: None,
@@ -97,6 +102,7 @@ fn set_out(element: &bindings::UIElement, lasts: Duration, shift: (f64, f64, f64
                     Travels {
                         element: weak,
                         how: None,
+                        said: true,
                         shift,
                         laid: None,
                         way: None,
@@ -180,6 +186,7 @@ fn read(now: Option<u64>) {
     }
     // Nothing travels for whoever has turned Windows' animations off.
     let now = now.filter(|_| crate::windows::motion::shown());
+    let by_itself = crate::windows::motion::by_itself();
     TRAVELS.with_borrow_mut(|travels| {
         travels.retain(|_, standing| {
             let Some(element) = standing.element.upgrade() else {
@@ -200,6 +207,11 @@ fn read(now: Option<u64>) {
             let (Some(was), Some(now)) = (moved, now) else {
                 return true;
             };
+            if !standing.said && !by_itself {
+                // It stands where layout put it, at once.
+                standing.way = None;
+                return true;
+            }
             // From where it is seen now, which may itself be on a way layout set it on before.
             let seen = standing.way.map_or((0.0, 0.0), |(from, way)| {
                 let (share, ended) = way.share();
@@ -260,7 +272,7 @@ impl Setting for Travelling {
 
     fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
-        travels(&element, Some(Travel::USUAL), (0.0, 0.0, 0.0));
+        travels(&element, Some(Travel::USUAL), (0.0, 0.0, 0.0), false);
         Some(Read(identity(&element)))
     }
 
@@ -455,7 +467,7 @@ impl Setting for Moved {
         {
             crate::windows::told::refused("an element's movement", &refused);
         }
-        travels(&element, self.how(), self.transform.shift);
+        travels(&element, self.how(), self.transform.shift, true);
         Some(Stood {
             element,
             origin,
@@ -482,7 +494,7 @@ impl Setting for Moved {
         {
             crate::windows::told::refused("an element's movement", &refused);
         }
-        travels(&stood.element, self.how(), self.transform.shift);
+        travels(&stood.element, self.how(), self.transform.shift, true);
         if was.transform == self.transform {
             return Some(stood);
         }
