@@ -929,7 +929,9 @@ pub trait Element<M>: Sized {
     }
 
     /// What a screen reader calls the view. A view that shows words is called by them unless
-    /// this says otherwise; a control that shows none needs this.
+    /// this says otherwise; a control that shows none needs this. A button that is given a
+    /// name still says the words that stand in it, after its name: the name says what a press
+    /// does, as "Beef ribs is up, table 4", and the words what is on the plate.
     #[must_use]
     fn name(mut self, name: impl AsRef<str>) -> Self {
         self.attrs().set().name = Some(name.as_ref().into());

@@ -101,6 +101,28 @@ unsafe extern "system" {
 /// `bcrypt/mod.rs:59`.
 type GenRandom = unsafe extern "system" fn(*mut c_void, *mut u8, u32, u32) -> i32;
 
+/// The secret kept in `file` as 32 hexadecimal digits, or one drawn now and written there where
+/// the file holds none.
+pub(super) fn secret(file: &Path) -> Result<String, Refused> {
+    let kept = std::fs::read_to_string(file).ok();
+    let whole = |kept: &&str| kept.len() == 32 && kept.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if let Some(kept) = kept.as_deref().map(str::trim).filter(whole) {
+        return Ok(kept.to_owned());
+    }
+    let mut drawn = String::with_capacity(32);
+    for byte in random()? {
+        let _ = write!(drawn, "{byte:02x}");
+    }
+    std::fs::write(file, &drawn).map_err(|error| {
+        refused(
+            error
+                .raw_os_error()
+                .map_or(-1, |code| hresult(code.cast_unsigned())),
+        )
+    })?;
+    Ok(drawn)
+}
+
 /// 16 bytes from the system's preferred generator.
 fn random() -> Result<[u8; 16], Refused> {
     let bcrypt = Library::system("bcrypt.dll").ok_or_else(last)?;
