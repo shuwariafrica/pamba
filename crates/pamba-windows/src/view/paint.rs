@@ -210,10 +210,43 @@ pub enum Paint {
     /// A colour of the program's own. It is the same in every mode, so the program answers for
     /// its contrast; under a contrast theme Windows may put the theme's colour in its place.
     Color(Color),
+    /// A colour of the program's own for each mode, as [`Paint::colors`] gives it.
+    Colors {
+        /// What it is where her colours are light.
+        light: Color,
+        /// What it is where her colours are dark.
+        dark: Color,
+    },
     /// A colour of Windows' theme.
     Theme(ThemeColor),
     /// Colours that run into one another along a line. Words take the first of them.
     Gradient(Gradient),
+}
+
+impl Paint {
+    /// A colour of the program's own, said once for each mode: `light` where her colours are
+    /// light and `dark` where they are dark. The window follows her as she changes between
+    /// them while the program runs.
+    ///
+    /// It is how a place keeps its own materials by day and by night. A floor that is pale
+    /// stone by day is dark stone by night, and the theme's words on it are read in both; a
+    /// floor said as one [`Color`] stays a pale slab in a dark window, with the theme's white
+    /// words lost on it.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Color, Paint};
+    ///
+    /// const FLOOR: Paint = Paint::colors(Color::hex(0xE4_E0_D8), Color::hex(0x2B_2D_31));
+    /// const WOOD: Paint = Paint::colors(Color::hex(0xF4_F1_EB), Color::hex(0x3A_3D_44));
+    /// # let _ = (FLOOR, WOOD);
+    /// ```
+    ///
+    /// Under a contrast theme the one nearer her theme's own ground is taken, and Windows may
+    /// put the theme's colour in its place.
+    #[must_use]
+    pub const fn colors(light: Color, dark: Color) -> Self {
+        Self::Colors { light, dark }
+    }
 }
 
 impl From<Gradient> for Paint {

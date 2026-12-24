@@ -149,6 +149,11 @@ pub(crate) fn brush(paint: &Paint) -> Brush {
     let fill = |fill| APPEARANCE.get().brush(fill);
     match paint {
         Paint::Color(color) => Brush::Solid(colour(*color)),
+        Paint::Colors { light, dark } => Brush::Solid(colour(if APPEARANCE.get().dark_ground() {
+            *dark
+        } else {
+            *light
+        })),
         // What cannot be drawn in colours that run takes the first of them.
         Paint::Gradient(gradient) => Brush::Solid(
             gradient

@@ -15,9 +15,9 @@
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Angle, Camera, Color, Ease, Element as _, Group, Mesh, Motion, SceneView, Surface, TextStyle,
-    ThemeColor, View, block, choice, column, cylinder, each, group, row, scene, slider, solid,
-    spacer, surface, text,
+    Angle, Camera, Color, Ease, Element as _, Group, Mesh, Motion, Paint, SceneView, Surface,
+    TextStyle, ThemeColor, View, block, choice, column, cylinder, each, group, row, scene, slider,
+    solid, spacer, surface, text,
 };
 use pamba_windows::{Fault, Program, Window, run};
 
@@ -26,7 +26,7 @@ struct Room {
     name: &'static str,
     corner: (f64, f64),
     size: (f64, f64),
-    floor: Color,
+    floor: Paint,
     /// What it has taken today.
     taken: u32,
     /// What it holds beside people: tables, by where each stands in the room.
@@ -95,17 +95,23 @@ impl Program for House {
     }
 }
 
-const WALL: Color = Color::hex(0xC9_C3_B8);
-const TABLE: Color = Color::hex(0xF1_EE_E8);
-const CLIENT: Color = Color::hex(0x2F_38_4B);
+// The house's own materials, each said for her light colours and for her dark ones.
+const WALL: Paint = Paint::colors(Color::hex(0xC9_C3_B8), Color::hex(0x3B_3E_46));
+const TABLE: Paint = Paint::colors(Color::hex(0xF1_EE_E8), Color::hex(0x4A_4E_58));
+/// A client: dark on the pale floors, pale on the dark ones.
+const CLIENT: Paint = Paint::colors(Color::hex(0x2F_38_4B), Color::hex(0xC9_D2_E6));
+const SLAB: Paint = Paint::colors(Color::hex(0xD6_D1_C7), Color::hex(0x22_23_27));
+const PLANT: Paint = Paint::colors(Color::hex(0x7F_96_78), Color::hex(0x4F_6B_4A));
+const GROUND: Paint = Paint::colors(Color::hex(0xC8_C3_B9), Color::hex(0x1B_1C_1F));
 
 /// The rooms: each by its name, its far left corner and its size on the floor in metres, its
-/// floor's colour, what it has taken today, and where its tables stand in it.
+/// floor's colour by day and by night, what it has taken today, and where its tables stand in
+/// it.
 type RoomSaid = (
     &'static str,
     (f64, f64),
     (f64, f64),
-    u32,
+    (u32, u32),
     u32,
     &'static [(f64, f64)],
 );
@@ -114,7 +120,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Garden room",
         (-9.0, -5.0),
         (4.8, 3.8),
-        0xCD_D9_C6,
+        (0xCD_D9_C6, 0x2A_33_28),
         9_600,
         &[],
     ),
@@ -122,7 +128,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Salt room",
         (-4.2, -5.0),
         (2.6, 3.8),
-        0xE9_D4_CD,
+        (0xE9_D4_CD, 0x38_2B_2A),
         6_400,
         &[(0.7, 1.6), (1.9, 1.6)],
     ),
@@ -130,7 +136,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Warm room",
         (-1.6, -5.0),
         (2.6, 3.8),
-        0xE4_E0_D8,
+        (0xE4_E0_D8, 0x2A_2C_31),
         3_200,
         &[(1.3, 1.6)],
     ),
@@ -138,7 +144,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Room 3",
         (1.0, -5.0),
         (4.6, 3.8),
-        0xE4_E0_D8,
+        (0xE4_E0_D8, 0x2A_2C_31),
         0,
         &[(2.6, 1.7)],
     ),
@@ -146,7 +152,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Room 1",
         (-9.0, -0.2),
         (4.0, 5.2),
-        0xE4_E0_D8,
+        (0xE4_E0_D8, 0x2A_2C_31),
         4_800,
         &[(1.9, 2.4)],
     ),
@@ -154,7 +160,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Room 2",
         (-5.0, -0.2),
         (3.6, 5.2),
-        0xCB_D7_E3,
+        (0xCB_D7_E3, 0x28_31_3C),
         2_400,
         &[(1.6, 2.4)],
     ),
@@ -162,7 +168,7 @@ const ROOMS: [RoomSaid; 7] = [
         "Reception",
         (-1.4, -0.2),
         (7.6, 5.2),
-        0xE4_E0_D8,
+        (0xE4_E0_D8, 0x2A_2C_31),
         1_530,
         &[],
     ),
@@ -253,7 +259,7 @@ impl House {
                     name,
                     corner,
                     size,
-                    floor: Color::hex(floor),
+                    floor: Paint::colors(Color::hex(floor.0), Color::hex(floor.1)),
                     taken,
                     tables,
                 })
@@ -396,7 +402,7 @@ fn built(at: usize, room: &Room) -> Group<Message> {
     group((
         // The room's floor, which takes the shadows of what stands in the room.
         block(wide, 0.04, deep)
-            .paint(room.floor)
+            .paint(room.floor.clone())
             .floor()
             .place(wide / 2.0, 0.0, deep / 2.0),
         each(walls),
@@ -453,7 +459,7 @@ fn pieces(house: &House) -> Vec<View<Message>> {
             let piece = solid(&house.piece)
                 .paint(match person.role {
                     Role::Client => CLIENT,
-                    Role::Works(colour) => colour,
+                    Role::Works(colour) => colour.into(),
                 })
                 .seen_through(pale)
                 .motion(walks)
@@ -511,12 +517,10 @@ fn view(house: &House) -> Window<Message> {
     let (people, names) = (pieces(house), named(house));
     // The slab the house stands on, a pillar of the passage and a plant by the door.
     let slab = block(18.6, 0.06, 10.8)
-        .paint(Color::hex(0xD6_D1_C7))
+        .paint(SLAB)
         .floor()
         .place(0.0, -0.1, 0.0);
-    let plant = cylinder(0.32, 0.9)
-        .paint(Color::hex(0x7F_96_78))
-        .place(-1.0, 0.45, -0.7);
+    let plant = cylinder(0.32, 0.9).paint(PLANT).place(-1.0, 0.45, -0.7);
     let place = scene((
         slab,
         each(rooms),
@@ -525,7 +529,7 @@ fn view(house: &House) -> Window<Message> {
         each(plates),
         each(names),
     ))
-    .ground(Color::hex(0xC8_C3_B9))
+    .ground(GROUND)
     .camera(house.eye())
     .motion(Motion::travel(Duration::from_millis(520)).ease(Ease::SETTLES))
     .still()

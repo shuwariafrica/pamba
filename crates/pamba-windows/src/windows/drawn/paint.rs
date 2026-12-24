@@ -38,7 +38,7 @@ pub(crate) fn theme(paint: &Paint) -> Option<&'static str> {
             Brush::Theme(brush) => Some(brush.resource_key()),
             Brush::Solid(_) => None,
         },
-        Paint::Color(_) | Paint::Gradient(_) => None,
+        Paint::Color(_) | Paint::Colors { .. } | Paint::Gradient(_) => None,
     }
 }
 
@@ -51,10 +51,12 @@ pub(crate) fn brush(paint: &Paint) -> Result<Option<bindings::Brush>> {
     };
     match paint {
         Paint::Gradient(gradient) => linear(gradient).map(Some),
-        Paint::Color(_) | Paint::Theme(_) => match crate::windows::lower::brush(paint) {
-            Brush::Theme(_) => Ok(None),
-            Brush::Solid(colour) => solid(colour),
-        },
+        Paint::Color(_) | Paint::Colors { .. } | Paint::Theme(_) => {
+            match crate::windows::lower::brush(paint) {
+                Brush::Theme(_) => Ok(None),
+                Brush::Solid(colour) => solid(colour),
+            }
+        }
     }
 }
 

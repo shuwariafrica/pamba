@@ -83,6 +83,8 @@ impl Shadow {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SurfacePaint {
     Color(super::Color),
+    /// A colour for the light mode and one for the dark.
+    Colors(super::Color, super::Color),
     Theme(ThemeColor),
 }
 
@@ -90,6 +92,7 @@ impl From<SurfacePaint> for Paint {
     fn from(paint: SurfacePaint) -> Self {
         match paint {
             SurfacePaint::Color(color) => Self::Color(color),
+            SurfacePaint::Colors(light, dark) => Self::Colors { light, dark },
             SurfacePaint::Theme(color) => Self::Theme(color),
         }
     }
@@ -142,6 +145,14 @@ impl Surface {
         self
     }
 
+    /// What the surface is filled with, as colours of the program's own: `light` where her
+    /// colours are light and `dark` where they are dark. See [`Paint::colors`].
+    #[must_use]
+    pub const fn ground_colors(mut self, light: super::Color, dark: super::Color) -> Self {
+        self.ground = Some(SurfacePaint::Colors(light, dark));
+        self
+    }
+
     /// The line around the surface, and how thick it is.
     #[must_use]
     pub const fn edge(mut self, paint: ThemeColor, thickness: f64) -> Self {
@@ -153,6 +164,19 @@ impl Surface {
     #[must_use]
     pub const fn edge_color(mut self, color: super::Color, thickness: f64) -> Self {
         self.edge = Some((SurfacePaint::Color(color), thickness));
+        self
+    }
+
+    /// The line around the surface as colours of the program's own, `light` where her colours
+    /// are light and `dark` where they are dark, and how thick it is.
+    #[must_use]
+    pub const fn edge_colors(
+        mut self,
+        light: super::Color,
+        dark: super::Color,
+        thickness: f64,
+    ) -> Self {
+        self.edge = Some((SurfacePaint::Colors(light, dark), thickness));
         self
     }
 
