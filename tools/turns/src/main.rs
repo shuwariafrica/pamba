@@ -4,7 +4,7 @@
 //! the keyboard goes to the line that comes into its place.
 //!
 //! ```text
-//! turns <what> <milliseconds between turns> <turns>
+//! turns <what> <milliseconds between turns> <turns> [milliseconds the program takes over each]
 //! ```
 //!
 //! `what` is one of:
@@ -13,6 +13,9 @@
 //! - `leaving`: the same, each seen to go over three seconds;
 //! - `feed`: forty lines known by their numbers, of which each turn brings one, lets the oldest
 //!   go and changes what every other says;
+//! - `service`: a floor of twenty tables, a dozen tickets and what waits for her, as a restaurant's
+//!   evening changes them: at each turn three tables say something else and one thing that waits
+//!   is another, and at every other turn the oldest ticket is seen to go and a new one to come;
 //! - `lines`: ten lines, each with a press that takes it away, which turn by nothing else.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -20,8 +23,8 @@
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Element as _, Motion, Passage, Track, View, button, checkbox, column, each, grid, row, spacer,
-    text,
+    Element as _, Motion, Passage, Sign, Surface, ThemeColor, Track, View, badge, button, card,
+    checkbox, column, each, grid, icon, plan, row, scroll, spacer, surface, text,
 };
 use pamba_windows::{Fault, Program, Window, app};
 
@@ -30,6 +33,7 @@ enum What {
     Pages,
     Leaving,
     Feed,
+    Service,
     Lines,
 }
 
@@ -37,6 +41,8 @@ struct Turns {
     what: What,
     turn: usize,
     most: usize,
+    /// How long the program holds the window's thread at each turn, as on a slow computer.
+    slow: Duration,
     /// The lines that stand, of `lines`.
     lines: Vec<usize>,
 }
@@ -59,6 +65,7 @@ impl Program for Turns {
     fn update(&mut self, message: Message) -> Vec<Wait> {
         match message {
             Message::Turn => {
+                std::thread::sleep(self.slow);
                 self.turn += 1;
                 if self.turn < self.most {
                     vec![Wait]
@@ -104,6 +111,93 @@ fn feed(turn: usize) -> View<Message> {
     column(each(lines)).into()
 }
 
+/// What stands on a table, and since when, after `turn` turns: a few tables change at each.
+fn table(at: usize, turn: usize) -> View<Message> {
+    // One table in seven changes at each turn.
+    let changed = turn.saturating_sub((at + turn) % 7);
+    let (ground, says) = match (at + changed / 7) % 4 {
+        0 => (ThemeColor::Card, "Free"),
+        1 => (ThemeColor::NeutralGround, "Seated"),
+        2 => (ThemeColor::CautionGround, "Waits for food"),
+        _ => (ThemeColor::SuccessGround, "Wants to pay"),
+    };
+    let stands = column((
+        text(format!("Table {}", at + 1)).strong(),
+        text(says).caption(),
+        text(format!("since turn {changed}")).caption().secondary(),
+    ));
+    let across = u32::try_from(at % 5).map_or(0.0, f64::from);
+    let down = u32::try_from(at / 5).map_or(0.0, f64::from);
+    button(surface(Surface::CARD.ground(ground), stands))
+        .bare()
+        .on_press(Message::Kept)
+        .frame(across, down, 0.9, 0.9)
+        .key(at)
+        .into()
+}
+
+/// A ticket at the pass: its table, what is wanted, and a press for each dish that is up.
+fn ticket(number: usize) -> View<Message> {
+    let dishes = (0..=number % 3).map(|dish| {
+        let different = (number + dish).is_multiple_of(4).then(|| {
+            row((
+                icon(Sign::WARNING).name("Different"),
+                text("No chilli").strong(),
+            ))
+        });
+        button(column((
+            text(format!("Dish {dish} of {number}")),
+            different,
+        )))
+        .on_press(Message::Kept)
+        .key(dish)
+    });
+    card(column((
+        text(format!("Ticket {number}")).strong(),
+        each(dishes),
+    )))
+    .motion(
+        Motion::travel(Duration::from_millis(250))
+            .enter(Passage::Fade)
+            .leave(Passage::Fade),
+    )
+    .key(number)
+    .into()
+}
+
+/// A restaurant's evening after `turn` turns.
+fn service(turn: usize) -> View<Message> {
+    let floor = plan(each((0..20).map(|at| table(at, turn))))
+        .scale(130.0, 90.0)
+        .name("The floor")
+        .width(660.0)
+        .height(370.0);
+    let first = turn / 2;
+    let tickets = row(each((first..first + 12).map(ticket)))
+        .wrap()
+        .spacing(8.0);
+    let waits = (0..6).map(|at| {
+        let what = if turn % 6 == at {
+            turn
+        } else {
+            turn - (turn + 6 - at) % 6 % (turn + 1)
+        };
+        row((
+            badge(u32::try_from(at + 1).unwrap_or(0)),
+            text(format!("Something from turn {what}")),
+            button("See to it").on_press(Message::Kept),
+        ))
+        .spacing(8.0)
+        .key(at)
+    });
+    row((
+        column((floor, column(each(waits)).spacing(4.0))).spacing(8.0),
+        scroll(tickets).grow(1.0),
+    ))
+    .spacing(12.0)
+    .into()
+}
+
 /// Each line that stands, with the press that takes it away. No line has an id.
 fn lines(stand: &[usize]) -> View<Message> {
     let lines = stand.iter().map(|&line| {
@@ -128,6 +222,7 @@ fn view(turns: &Turns) -> Window<Message> {
         What::Pages => page(turns.turn, false),
         What::Leaving => page(turns.turn, true),
         What::Feed => feed(turns.turn),
+        What::Service => service(turns.turn),
         What::Lines => lines(&turns.lines),
     };
     Window::new(
@@ -144,6 +239,7 @@ fn main() -> Result<(), Fault> {
     let what = match given.next().as_deref() {
         Some("leaving") => What::Leaving,
         Some("feed") => What::Feed,
+        Some("service") => What::Service,
         Some("lines") => What::Lines,
         _ => What::Pages,
     };
@@ -155,11 +251,13 @@ fn main() -> Result<(), Fault> {
     };
     let every = Duration::from_millis(number(150));
     let most = usize::try_from(number(20)).unwrap_or(usize::MAX);
+    let slow = Duration::from_millis(number(0));
     app(
         Turns {
             what,
             turn: 0,
             most,
+            slow,
             lines: (1..=10).collect(),
         },
         view,
