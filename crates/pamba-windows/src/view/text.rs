@@ -73,6 +73,8 @@ pub(crate) struct TextSpec {
     pub(crate) style: TextStyle,
     pub(crate) size: Option<f64>,
     pub(crate) weight: Option<Weight>,
+    /// The typeface the letters are set in, by the name Windows knows it by; `None` is Windows' own.
+    pub(crate) typeface: Option<Box<str>>,
     pub(crate) paint: Option<Paint>,
     /// The most lines the words take; `None` wraps to as many as they need.
     pub(crate) lines: Option<u32>,
@@ -109,6 +111,7 @@ pub fn text<M>(words: impl AsRef<str>) -> Text<M> {
             style: TextStyle::Body,
             size: None,
             weight: None,
+            typeface: None,
             paint: None,
             lines: None,
             selectable: None,
@@ -143,6 +146,16 @@ impl<M> Text<M> {
     /// The weight of the letters, in place of the style's own.
     pub fn weight(mut self, weight: Weight) -> Self {
         self.spec.weight = Some(weight);
+        self
+    }
+
+    /// The typeface the letters are set in, by the name Windows knows it by, in place of the one
+    /// Windows gives a program's words: figures that stand in columns read better in a face made
+    /// for figures, such as `"Bahnschrift"`, which every Windows 11 computer has. Where the
+    /// computer has no typeface of that name Windows draws the words in its own, so a face that
+    /// does not ship with Windows is a wish and never something a drawing may rest on.
+    pub fn typeface(mut self, name: impl AsRef<str>) -> Self {
+        self.spec.typeface = Some(name.as_ref().into());
         self
     }
 
