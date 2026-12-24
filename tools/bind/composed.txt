@@ -5,7 +5,7 @@
 
 // The compositor an element is drawn by, and visuals of the layer's own hung on an element.
 Microsoft.UI.Xaml.Hosting.ElementCompositionPreview::{GetElementVisual, SetElementChildVisual, GetElementChildVisual, GetPointerPositionPropertySet, SetIsTranslationEnabled}
-Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual, get_XamlRoot}
+Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual, get_XamlRoot, put_XamlRoot, put_TabFocusNavigation, put_XYFocusKeyboardNavigation}
 Microsoft.UI.Xaml.XamlRoot::{get_Content}
 Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged, get_ActualWidth, get_ActualHeight, add_Loaded, remove_Loaded, add_Unloaded, remove_Unloaded}
 Microsoft.UI.Xaml.SizeChangedEventHandler
@@ -176,4 +176,15 @@ Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
 Windows.UI.Core.CoreVirtualKeyStates
 
 // Words that tell time, or run to a new figure, by themselves.
-Microsoft.UI.Xaml.Controls.TextBlock::{put_Text}
+Microsoft.UI.Xaml.Controls.TextBlock::{CreateInstance, put_Text, put_Foreground, put_FontSize}
+
+// What a place answers while she carries a thing over it: words beside her hand, on a small ground, over
+// everything else in the window.
+Microsoft.UI.Xaml.Controls.Primitives.Popup::{CreateInstance, put_Child, put_IsOpen}
+Microsoft.UI.Xaml.Controls.Border::{CreateInstance, put_Child, put_Background, put_BorderBrush, put_BorderThickness, put_CornerRadius, put_Padding}
+Microsoft.UI.Xaml.Thickness
+Microsoft.UI.Xaml.CornerRadius
+
+// A scene as one stop of the Tab key, with the arrows going from one thing in it to the next.
+Microsoft.UI.Xaml.Input.KeyboardNavigationMode
+Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode

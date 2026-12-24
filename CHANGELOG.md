@@ -64,6 +64,16 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   and a pen however busy the program is; let go where nothing takes it, it travels back by
   itself. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
   view, and until then moves what the view stands in.
+- A place answers before she lets go. What `accepts` and `accepts_at` are given is asked at
+  every move of her hand while she carries a thing over the view, and what it answers is shown:
+  the view is outlined in her accent where it would take the thing, and an `Answer` says more.
+  `Answer::takes(message).stands(across, down, width, height)` outlines the room the thing
+  would stand in, in the view's own measure, and the outline goes from one such room to the
+  next as she moves; `.says("10:45 with Rama")` stands beside her hand; `Answer::not_here(why)`
+  says why the thing cannot stand here, and it goes back if she lets go there. Let go where
+  the place named a room, the thing travels into it. `Some(message)` and `None` still answer
+  as they did. `Tester::carried_over` gives a case the answer without letting go, and a carry
+  onto a place that refuses fails as `Missed::NotHere` with the place's own words.
 - `App::theme(Theme)` states a program's own colours for the theme's keys, light and dark, for
   the whole program, and how round its corners are. `Theme::color` takes a `ThemeColor`, and
   `Theme::resource` any key of Windows' theme by its own name, as `ButtonBackground`. What is

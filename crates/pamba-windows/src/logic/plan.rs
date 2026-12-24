@@ -147,6 +147,19 @@ impl Sight {
         )
     }
 
+    /// Where a room of the plan lies on the screen: `room` gives its top left corner and its
+    /// extent in the plan's own measure, and what comes back is the same in effective pixels
+    /// from the plan's top left corner.
+    #[must_use]
+    pub fn room_of(&self, room: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+        (
+            (room.0 - self.origin.0) * self.scale.0,
+            (room.1 - self.origin.1) * self.scale.1,
+            room.2 * self.scale.0,
+            room.3 * self.scale.1,
+        )
+    }
+
     /// The sight made `by` times nearer about `point` of the screen, each way her hand may make
     /// it so: the unit under the point stays under it. A way with no limits keeps its scale.
     #[must_use]

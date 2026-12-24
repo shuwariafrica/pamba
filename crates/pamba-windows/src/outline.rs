@@ -325,10 +325,22 @@ impl<M> Thing<M> {
     /// carries there.
     #[must_use]
     pub fn carry_to(&self, onto: &Self, landed: crate::view::Landed) -> Option<M> {
+        self.carried_over(onto, landed)?.message
+    }
+
+    /// What `onto` answers while this is carried over it with its top left corner at `landed`,
+    /// in `onto`'s own measure, before she lets go: where it would stand, what is said beside
+    /// her hand, or why not here. None where this is not carried, or `onto` takes nothing.
+    #[must_use]
+    pub fn carried_over(
+        &self,
+        onto: &Self,
+        landed: crate::view::Landed,
+    ) -> Option<crate::view::Answer<M>> {
         let carried = self.carried.as_deref()?;
         onto.accepts
             .as_ref()
-            .and_then(|accepts| accepts(carried, landed))
+            .map(|accepts| accepts(carried, landed))
     }
 
     /// The message a press of its row at `at` sends, where it is a list whose rows are pressed

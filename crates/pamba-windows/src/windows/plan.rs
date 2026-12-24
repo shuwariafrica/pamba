@@ -113,6 +113,17 @@ pub(crate) fn unit_at(panel: &IInspectable, point: (f64, f64)) -> Option<(f64, f
     Some(sight.unit_at(point))
 }
 
+/// Where a room of the plan of the panel `panel` lies in the panel, in effective pixels from
+/// its top left corner, as the plan stands in view now; none where `panel` is no plan's.
+pub(crate) fn room_of(
+    panel: &IInspectable,
+    room: (f64, f64, f64, f64),
+) -> Option<(f64, f64, f64, f64)> {
+    let state = PLANS.with_borrow(|plans| plans.get(&identity(panel)).and_then(Weak::upgrade))?;
+    let sight = state.try_borrow().ok()?.sight();
+    Some(sight.room_of(room))
+}
+
 pub(crate) const KIND: ElementKind = ElementKind {
     name: "pamba.plan",
     make: composed,

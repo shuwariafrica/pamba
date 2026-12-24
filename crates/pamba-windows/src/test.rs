@@ -126,6 +126,16 @@ pub enum Missed {
         /// The window as it stood.
         stands: String,
     },
+    /// The place called this says that what was carried onto it cannot stand there, and `why`
+    /// is what it says beside her hand. `stands` is the window's outline as it stood.
+    NotHere {
+        /// What was carried, and onto what, as the case named them.
+        name: String,
+        /// What the place says of it.
+        why: String,
+        /// The window as it stood.
+        stands: String,
+    },
     /// The program was still stepping after ten thousand steps.
     Unsettled,
     /// The keyboard stands on nothing that takes what the case typed. `asked` is what the
@@ -166,6 +176,9 @@ impl fmt::Display for Missed {
                 "{times} things are called {name:?}, and the name alone does not say which: \
                  press by the thing's id, or give each a name of its own:\n{stands}"
             ),
+            Self::NotHere { name, why, stands } => {
+                write!(formatter, "{name:?} cannot stand there: {why}\n{stands}")
+            }
             Self::Unsettled => {
                 formatter.write_str("the program was still stepping after ten thousand steps")
             }
@@ -1175,13 +1188,87 @@ where
     /// # Errors
     ///
     /// [`Missed`] where nothing is called by either name, where `from` is not carried or
-    /// `onto` does not take what it carries there, or where the program does not settle.
+    /// `onto` does not take what it carries there, where `onto` says that it cannot stand
+    /// there ([`Missed::NotHere`], with why), or where the program does not settle.
     pub fn carry_to(
         &mut self,
         from: &str,
         onto: &str,
         landed: crate::view::Landed,
     ) -> Result<(), Missed> {
+        let answer = self.carried_over(from, onto, landed)?;
+        let named = || format!("{from} onto {onto}");
+        if answer.refuses() {
+            return Err(Missed::NotHere {
+                name: named(),
+                why: answer.said().unwrap_or_default().to_owned(),
+                stands: self.outline().to_string(),
+            });
+        }
+        let sent = answer.message.ok_or_else(|| Missed::Unable {
+            name: named(),
+            stands: self.outline().to_string(),
+        })?;
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
+    }
+
+    /// What the thing called `onto` answers while the thing called `from` is carried over it
+    /// with its top left corner at `landed`, before she lets go: where it would stand, what
+    /// is said beside her hand, or why not here. Nothing is sent to the program.
+    ///
+    /// ```
+    /// use pamba_windows::test::Tester;
+    /// use pamba_windows::view::{Answer, Element as _, Landed, button, plan};
+    /// use pamba_windows::{Program, Window};
+    ///
+    /// struct Day;
+    /// impl Program for Day {
+    ///     type Message = f64;
+    ///     type Effect = !;
+    ///     type Subscription = !;
+    ///     fn update(&mut self, _: f64) -> Vec<!> {
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// // A day that is shut from one o'clock.
+    /// fn day(_: &Day) -> Window<f64> {
+    ///     let visit = button("Asha").carries(1_u8).frame(9.0, 0.0, 1.0, 1.0);
+    ///     Window::new(
+    ///         "Day",
+    ///         plan(visit)
+    ///             .accepts_at(|_: &u8, landed: Landed| {
+    ///                 let hour = landed.corner.0.round();
+    ///                 if hour >= 13.0 {
+    ///                     Answer::not_here("Shut from 13:00")
+    ///                 } else {
+    ///                     Answer::takes(hour).stands(hour, 0.0, 1.0, 1.0).says(format!("{hour}:00"))
+    ///                 }
+    ///             })
+    ///             .name("The day"),
+    ///     )
+    /// }
+    ///
+    /// let tester = Tester::new(Day, day);
+    /// let over = tester.carried_over("Asha", "The day", Landed::at(10.8, 0.0))?;
+    /// assert_eq!(over.said(), Some("11:00"));
+    /// assert_eq!(over.room(), Some((11.0, 0.0, 1.0, 1.0)));
+    /// assert!(tester.carried_over("Asha", "The day", Landed::at(14.0, 0.0))?.refuses());
+    /// # Ok::<(), pamba_windows::test::Missed>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called by either name, or where `from` is not carried or
+    /// `onto` takes nothing.
+    pub fn carried_over(
+        &self,
+        from: &str,
+        onto: &str,
+        landed: crate::view::Landed,
+    ) -> Result<crate::view::Answer<P::Message>, Missed> {
         let outline = self.outline();
         let missing = |name: &str| Missed::NotThere {
             name: name.to_owned(),
@@ -1189,16 +1276,12 @@ where
         };
         let carried = outline.find(from).ok_or_else(|| missing(from))?;
         let target = outline.find(onto).ok_or_else(|| missing(onto))?;
-        let sent = carried
-            .carry_to(target, landed)
+        carried
+            .carried_over(target, landed)
             .ok_or_else(|| Missed::Unable {
                 name: format!("{from} onto {onto}"),
                 stands: outline.to_string(),
-            })?;
-        drop(outline);
-        let ((), asked) = ask::hearing(|| self.running.step(sent));
-        self.heard(asked);
-        self.settle()
+            })
     }
 
     /// Brings `files` to the thing called `name` from outside the program, as a drop of them

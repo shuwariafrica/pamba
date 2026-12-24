@@ -26,6 +26,7 @@ use windows_reactor::Setting;
 
 use crate::logic::drag::{Hold, Pointer, SLACK, takes};
 use crate::view::Drag;
+use crate::windows::composed::held::Fate;
 use crate::windows::drawn::{Ui, bindings, element};
 use crate::windows::xaml::agile::boxed;
 
@@ -168,6 +169,18 @@ fn moved(shared: &Shared, total: (f64, f64)) {
                 }
             }
         }
+        // The place under her hand is asked what it makes of the thing, and its answer is
+        // shown before she lets go: where it would stand, or why not here.
+        let carried = shared.asked.borrow().carried.clone();
+        if let (Some(carried), Some(in_hand)) = (carried, hand.as_ref()) {
+            let within = shared.within.get();
+            let over = crate::windows::accepting::over(
+                &*carried,
+                pointer,
+                (pointer.0 - within.0, pointer.1 - within.1),
+            );
+            in_hand.answer(over.as_ref(), pointer);
+        }
     }
 }
 
@@ -199,16 +212,25 @@ fn let_go(shared: &Rc<Shared>, total: Option<(f64, f64)>, landed: bool) {
         // her hand goes where that takes it, or back.
         let (down, by) = (shared.down.get(), total.unwrap_or((0.0, 0.0)));
         let (at, within) = ((down.0 + by.0, down.1 + by.1), shared.within.get());
-        let took = landed
-            && crate::windows::accepting::dropped(
-                &*carried,
-                at,
-                (at.0 - within.0, at.1 - within.1),
-            );
+        let over = landed
+            .then(|| {
+                crate::windows::accepting::over(&*carried, at, (at.0 - within.0, at.1 - within.1))
+            })
+            .flatten();
+        // Where the place said the thing will stand, the picture travels into that place.
+        let lands = over
+            .as_ref()
+            .filter(|over| over.placed && !over.refused)
+            .map(|over| (over.room.0, over.room.1));
+        let took = over.is_some_and(crate::windows::accepting::Over::taken);
+        let fate = match (took, lands) {
+            (true, Some(corner)) => Fate::Lands(corner),
+            (true, None) => Fate::Taken,
+            (false, _) => Fate::Back,
+        };
         let in_hand = shared.hand.borrow_mut().take();
         if let Some(in_hand) = in_hand {
-            use crate::windows::composed::held::Fate;
-            in_hand.let_go(at, if took { Fate::Taken } else { Fate::Back });
+            in_hand.let_go(at, fate);
         }
     }
     tell(shared, hold.ended(total, landed));
