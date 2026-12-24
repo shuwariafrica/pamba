@@ -61,6 +61,7 @@ pub struct App<P: Program, W = ByWindow> {
     log: Option<Log>,
     costs: Option<Costs>,
     identity: Option<Identity>,
+    square: bool,
 }
 
 /// What one drawing of a program's window cost: how long each part of it took, and how much
@@ -110,6 +111,15 @@ impl Cost {
 /// What is told each drawing's cost.
 pub(crate) type Costs = std::rc::Rc<dyn Fn(&Cost)>;
 
+/// What a program said of how it is run, beside its rules, its performer and its drawing.
+#[cfg_attr(not(windows), allow(dead_code, reason = "read by the window alone"))]
+pub(crate) struct Said<'a> {
+    pub(crate) log: Option<Log>,
+    pub(crate) costs: Option<Costs>,
+    pub(crate) identity: Option<&'a Identity>,
+    pub(crate) square: bool,
+}
+
 /// A program as Windows knows it: its identifier and the name people call it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Identity {
@@ -131,10 +141,10 @@ impl Identity {
     }
 }
 
-/// Whether her computer draws with no graphics card: by its processor alone, as an old
-/// computer does. Pamba itself then draws corners square, which saves most of what a window
-/// of many things holds. A program asks where it would choose for itself: a scene in depth
-/// that it shows as a list there, a movement it leaves out. False off Windows.
+/// Whether her computer draws with no graphics card: by its processor alone, as a virtual
+/// machine and a desk reached from afar most often do. A program asks where it would choose
+/// for itself: a scene in depth that it shows as a list there, a movement it leaves out,
+/// [corners drawn square](App::square_corners). False off Windows.
 #[must_use]
 pub fn draws_in_software() -> bool {
     pamba_host::drawing::in_software()
@@ -293,6 +303,7 @@ pub fn app<P: Program>(program: P, view: impl Fn(&P) -> Window<P::Message> + 'st
         log: None,
         costs: None,
         identity: None,
+        square: false,
     }
 }
 
@@ -320,7 +331,38 @@ impl<P: Program, W> App<P, W> {
             log: self.log,
             costs: self.costs,
             identity: self.identity,
+            square: self.square,
         }
+    }
+
+    /// Draws every corner in the window square where `square` is true: buttons, fields,
+    /// surfaces, and the other controls Windows draws with round corners.
+    ///
+    /// On a computer that draws with no graphics card, Windows keeps a picture of its own for
+    /// every thing it draws with round corners, some 300 KB each: measured there, three
+    /// hundred buttons held 158 MB with round corners and 45 MB with square ones. A program
+    /// that stands on such computers, as on desks reached from afar, and shows hundreds of
+    /// things at once, says so:
+    ///
+    /// ```no_run
+    /// # use pamba_windows::{Fault, Program, Window, app, draws_in_software};
+    /// # struct Floor;
+    /// # impl Program for Floor {
+    /// #     type Message = ();
+    /// #     type Effect = !;
+    /// #     type Subscription = !;
+    /// #     fn update(&mut self, (): ()) -> Vec<!> { Vec::new() }
+    /// # }
+    /// # fn view(_: &Floor) -> Window<()> { Window::new("Floor", "") }
+    /// fn main() -> Result<(), Fault> {
+    ///     app(Floor, view).square_corners(draws_in_software()).run()
+    /// }
+    /// ```
+    ///
+    /// With nothing said, corners are as Windows draws them everywhere.
+    pub fn square_corners(mut self, square: bool) -> Self {
+        self.square = square;
+        self
     }
 
     /// Has `told` called after every drawing of the window with what it [cost](Cost), on the
@@ -459,9 +501,12 @@ where
                 self.begin,
                 self.performer,
                 self.view,
-                self.log,
-                self.costs,
-                self.identity.as_ref(),
+                Said {
+                    log: self.log,
+                    costs: self.costs,
+                    identity: self.identity.as_ref(),
+                    square: self.square,
+                },
             )
         }
         #[cfg(not(windows))]
@@ -474,6 +519,7 @@ where
                 log: _,
                 costs: _,
                 identity: _,
+                square: _,
             } = self;
             Err(Fault::NotWindows)
         }

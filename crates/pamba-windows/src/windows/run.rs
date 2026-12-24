@@ -68,6 +68,7 @@ fn lowered<M: 'static>(
             .into();
     }
     let content = keyed(content, window.shortcuts, lowering.presses());
+    let content = squared(content);
     let content = match window.dialog {
         Some(dialog) => asked(content, dialog, &lowering),
         None => content,
@@ -273,6 +274,24 @@ fn asked<M: 'static>(
     content.content_dialog(made)
 }
 
+/// `content` as it is drawn where the program asked for square corners: every control in it
+/// reads square corners from the theme (see `lower::plain`). What stands in a popup of its
+/// own, as a flyout or a picker's list does, reads the theme's own. Elsewhere, `content`.
+fn squared(content: windows_reactor::View) -> windows_reactor::View {
+    if !lower::plain() {
+        return content;
+    }
+    let square = windows_reactor::CornerRadius::uniform(0.0);
+    windows_reactor::Border::new()
+        .resource_overrides(
+            windows_reactor::ResourceOverrides::new()
+                .set("ControlCornerRadius", square)
+                .set("OverlayCornerRadius", square),
+        )
+        .content(content)
+        .into()
+}
+
 /// `content` with the window's own keys heard before whatever holds the keyboard hears them.
 fn keyed<M: 'static>(
     content: windows_reactor::View,
@@ -395,9 +414,7 @@ pub(crate) fn run<P, W, V>(
     effects: Vec<P::Effect>,
     performer: W,
     view: V,
-    log: Option<crate::app::Log>,
-    costs: Option<crate::app::Costs>,
-    identity: Option<&crate::app::Identity>,
+    said: crate::app::Said<'_>,
 ) -> Result<(), Fault>
 where
     P: Program + 'static,
@@ -405,9 +422,15 @@ where
     W: Performer<P> + 'static,
     V: Fn(&P) -> Window<P::Message> + 'static,
 {
+    let crate::app::Said {
+        log,
+        costs,
+        identity,
+        square,
+    } = said;
     // A program Windows knows by an identity runs once: a later start hands its words to the
     // one that runs, and ends here.
-    if let Some(identity) = identity.as_ref()
+    if let Some(identity) = identity
         && matches!(
             crate::windows::known::begin(identity),
             crate::windows::known::Begun::Handed
@@ -415,6 +438,7 @@ where
     {
         return Ok(());
     }
+    lower::draw_plainly(square);
     let view = Rc::new(view);
     let timed = crate::windows::times::asked(costs);
     // One callback for the window's life: each thing it finds, in the vocabulary's words.
