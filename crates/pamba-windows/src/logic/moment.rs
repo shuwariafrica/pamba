@@ -2,17 +2,53 @@
 //! another: the rules, with no platform in them.
 
 use std::cell::Cell;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 thread_local! {
     /// The time a test has set, in place of the computer's.
     static SET: Cell<Option<SystemTime>> = const { Cell::new(None) };
+    /// The time the program said it was, and the instant of the computer's steady clock at
+    /// which it said so.
+    static SAID: Cell<Option<(SystemTime, Instant)>> = const { Cell::new(None) };
+    /// How far a moment shown as passed has been found to lie after the time it is.
+    static BEHIND: Cell<Behind> = const { Cell::new(Behind::Unseen) };
 }
 
-/// The time it is: the computer's, unless a test has set another.
+/// What is known of the time it is against the moments the window is given.
+#[derive(Clone, Copy)]
+enum Behind {
+    /// Nothing says that the clocks stand apart.
+    Unseen,
+    /// A moment shown as passed lay this far after now, at the furthest.
+    Found(Duration),
+    /// It was found and has been told: it is not told again until the time is said.
+    Told,
+}
+
+/// A moment shown as passed lay `by` after the time it is.
+fn found(by: Duration) {
+    if by <= APART {
+        return;
+    }
+    match BEHIND.get() {
+        Behind::Unseen => BEHIND.set(Behind::Found(by)),
+        Behind::Found(kept) if kept < by => BEHIND.set(Behind::Found(by)),
+        Behind::Found(_) | Behind::Told => {}
+    }
+}
+
+/// The time it is: what a test has set; else the time the program said it was, gone on by the
+/// computer's steady clock since, which neither a change of the computer's date nor its sleep
+/// disturbs; else the computer's own.
 #[must_use]
 pub fn now() -> SystemTime {
-    SET.get().unwrap_or_else(SystemTime::now)
+    if let Some(set) = SET.get() {
+        return set;
+    }
+    match SAID.get() {
+        Some((said, at)) => said + at.elapsed(),
+        None => SystemTime::now(),
+    }
 }
 
 /// From now it is `time` on this thread, until it is set again; with none, the computer's.
@@ -20,10 +56,60 @@ pub fn set(time: Option<SystemTime>) {
     SET.set(time);
 }
 
+/// The program says that it is `time` now: what shows time on this thread runs from there.
+pub fn say(time: SystemTime) {
+    SAID.set(Some((time, Instant::now())));
+    BEHIND.set(Behind::Unseen);
+}
+
 /// How long it is from `one` to `other`; nought where `other` is not after `one`.
 #[must_use]
 pub fn between(one: SystemTime, other: SystemTime) -> Duration {
     other.duration_since(one).unwrap_or(Duration::ZERO)
+}
+
+/// How far two clocks may stand apart before a moment that lies after now is taken for a sign
+/// that they do: computers that keep their time from a network stand within a second or two.
+pub const APART: Duration = Duration::from_secs(5);
+
+/// How long it is since `began`, by the time it is. A moment that has passed cannot lie after
+/// now: where `began` does, by more than [`APART`], the clock the program's times come from
+/// and the clock that says what time it is here stand apart, and how far is kept for
+/// [`behind`].
+#[must_use]
+pub fn since(began: SystemTime) -> Duration {
+    match now().duration_since(began) {
+        Ok(passed) => passed,
+        Err(after) => {
+            found(after.duration());
+            Duration::ZERO
+        }
+    }
+}
+
+/// How long it is until `ends`, of a stretch that lasts `lasts`. More cannot be left of a
+/// stretch than the whole of it: where more is, by more than [`APART`], the clocks stand
+/// apart, as for [`since`].
+#[must_use]
+pub fn until(ends: SystemTime, lasts: Duration) -> Duration {
+    let left = between(now(), ends);
+    if let Some(by) = left.checked_sub(lasts) {
+        found(by);
+    }
+    left
+}
+
+/// The furthest the time it is has been found behind the program's own moments, the first
+/// time this is asked after it was found: it is told once, until the program says the time.
+#[must_use]
+pub fn behind() -> Option<Duration> {
+    match BEHIND.get() {
+        Behind::Found(by) => {
+            BEHIND.set(Behind::Told);
+            Some(by)
+        }
+        Behind::Unseen | Behind::Told => None,
+    }
 }
 
 /// How a movement gets from where it begins to where it ends, as shares of the way by shares of
@@ -94,8 +180,56 @@ impl Gait {
 
 #[cfg(test)]
 mod tests {
-    use super::{Gait, between, now, set};
+    use super::{Gait, behind, between, now, say, set, since, until};
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn it_is_the_time_the_program_said_and_goes_on_from_there() {
+        // The office's clock stands thirteen days ahead of this computer's.
+        let office = SystemTime::now() + Duration::from_hours(13 * 24);
+        say(office);
+        let told = now();
+        assert!(told >= office && told < office + Duration::from_secs(5));
+        // An order sent a minute ago by the office's clock has waited a minute.
+        let waited = since(office - Duration::from_mins(1));
+        assert!(waited >= Duration::from_mins(1) && waited < Duration::from_secs(65));
+        assert_eq!(behind(), None);
+        // What a test sets stands over what the program said.
+        let noon = SystemTime::UNIX_EPOCH + Duration::from_hours(12);
+        set(Some(noon));
+        assert_eq!(now(), noon);
+        set(None);
+    }
+
+    #[test]
+    fn a_moment_shown_as_passed_that_lies_after_now_says_the_clocks_stand_apart() {
+        let noon = SystemTime::UNIX_EPOCH + Duration::from_hours(12);
+        set(Some(noon));
+        say(noon);
+        // An order "sent" twenty minutes from now: this computer's clock is behind.
+        assert_eq!(since(noon + Duration::from_mins(20)), Duration::ZERO);
+        assert_eq!(behind(), Some(Duration::from_mins(20)));
+        // Told once, however often it is found again, until the program says the time.
+        assert_eq!(since(noon + Duration::from_mins(20)), Duration::ZERO);
+        assert_eq!(behind(), None);
+        say(noon);
+        // A second or two is how far honest clocks stand apart.
+        assert_eq!(since(noon + Duration::from_secs(2)), Duration::ZERO);
+        assert_eq!(behind(), None);
+        // A quarter of an hour of which twenty-five minutes are left.
+        let quarter = Duration::from_mins(15);
+        assert_eq!(
+            until(noon + Duration::from_mins(25), quarter),
+            Duration::from_mins(25)
+        );
+        assert_eq!(behind(), Some(Duration::from_mins(10)));
+        say(noon);
+        // What ends tomorrow of a stretch as long is as it should be.
+        let day = Duration::from_hours(24);
+        assert_eq!(until(noon + day, day), day);
+        assert_eq!(behind(), None);
+        set(None);
+    }
 
     #[test]
     fn a_movement_begins_at_nought_and_ends_at_the_whole() {

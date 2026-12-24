@@ -71,6 +71,8 @@ pub enum Told {
     /// A pointer's press that was not taken, since what it fell on had only just come under
     /// the pointer.
     TooSoon(TooSoon),
+    /// The time it is lies so far behind a moment the window was given to show as passed.
+    ClockBehind(std::time::Duration),
 }
 
 /// A pointer's press that was not taken: what it fell on had come under her pointer, by no
@@ -197,6 +199,11 @@ impl fmt::Display for Told {
             Self::Waiting(waiting) => waiting.fmt(formatter),
             Self::Unwritten(unwritten) => unwritten.fmt(formatter),
             Self::TooSoon(soon) => soon.fmt(formatter),
+            Self::ClockBehind(by) => write!(
+                formatter,
+                "the time it is lies {} s behind a moment shown as passed",
+                by.as_secs()
+            ),
         }
     }
 }
@@ -235,6 +242,14 @@ pub(crate) fn now(told: Told) {
     let callback = NOW.with_borrow(Clone::clone);
     if let Some(callback) = callback {
         callback.call(told);
+    }
+}
+
+/// Tells the program, once, where what the window shows of time has been found to lie behind
+/// the moments it was given.
+pub(crate) fn clock() {
+    if let Some(by) = crate::logic::moment::behind() {
+        now(Told::ClockBehind(by));
     }
 }
 

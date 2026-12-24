@@ -878,6 +878,7 @@ where
                 xaml::seen::drawn();
                 xaml::letters::drawn();
                 xaml::drawing_stood();
+                crate::windows::told::clock();
                 None
             },
         );

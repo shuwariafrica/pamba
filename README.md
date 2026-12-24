@@ -241,7 +241,14 @@ The same `app(..)` that `main` runs is what a case tests, with `app(..).test()`.
 
 What a program asks of its window is a value `update` returns: `focus`, `scroll_to`,
 `announce`, `copy`, and `hide`, `show`, `quit` and `notify` for a program that stays beside
-the clock when its window is shut and tells her of something while she works elsewhere. What
+the clock when its window is shut and tells her of something while she works elsewhere.
+
+**A program whose times come from elsewhere says what time it is there.** A ring that shows
+how long an order has waited is reckoned on the computer at the counter, and that computer's
+clock may be minutes or days out. `time_is(now)` says the time by the clock the program trusts,
+as often as it hears it, and every ring, bar and count of minutes runs by it from then on. A
+program that says nothing counts by the computer's clock, and its log is told where the window
+can see that the two stand apart. What
 has an outcome is a call from what performs the program's effects, and the outcome comes back
 as a message: `print`, `open_file`, `save_file`.
 

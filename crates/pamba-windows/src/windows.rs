@@ -54,7 +54,7 @@ mod pictures;
 mod plan;
 mod press;
 mod printers;
-mod pulse;
+pub(crate) mod pulse;
 mod received;
 mod refusal;
 pub(crate) mod run;
