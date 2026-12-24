@@ -14,7 +14,9 @@
 //! - `all`: the same, of which every one changes;
 //! - `plan`: a plan of a hundred lanes and twelve hundred bars, of which one moves;
 //! - `texts`, `plain`, `bare`, `cards`: three hundred of one kind standing still, for what each
-//!   kind holds: words alone, a button of words, a bare button of words, a card of words.
+//!   kind holds: words alone, a button of words, a bare button of words, a card of words;
+//! - `flat`, `round`, `edged`: the same of a surface with a ground alone, with round corners,
+//!   and with an edge, to tell which part of a card is the heavy one.
 //!
 //! Each line of the file is one drawing: how long the program's own drawing took, the making of
 //! what is compared, the comparing and the writing to Windows, in microseconds; how many
@@ -35,9 +37,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Date, Element as _, Path, Severity, Sign, ThemeColor, Track, View, badge, button, card,
-    checkbox, choice, column, date_field, divider, each, expander, grid, icon, link, notice,
-    number_field, picker, plan, progress, row, shape, slider, spacer, switch, tabs, text,
+    Date, Element as _, Path, Severity, Sign, Surface, ThemeColor, Track, View, badge, button,
+    card, checkbox, choice, column, date_field, divider, each, expander, grid, icon, link, notice,
+    number_field, picker, plan, progress, row, shape, slider, spacer, surface, switch, tabs, text,
     text_field, toggle_button,
 };
 use pamba_windows::{
@@ -90,6 +92,9 @@ enum Kind {
     Plain,
     Bare,
     Cards,
+    Flat,
+    Round,
+    Edged,
 }
 
 struct Measured {
@@ -250,6 +255,19 @@ fn still(kind: Kind) -> View<Message> {
             Kind::Plain => button(words).on_press(Message::Nothing).into(),
             Kind::Bare => button(words).bare().on_press(Message::Nothing).into(),
             Kind::Cards => card(text(words)).into(),
+            Kind::Flat => surface(Surface::new().ground(ThemeColor::Card), text(words)).into(),
+            Kind::Round => surface(
+                Surface::new().ground(ThemeColor::Card).corners(8.0),
+                text(words),
+            )
+            .into(),
+            Kind::Edged => surface(
+                Surface::new()
+                    .ground(ThemeColor::Card)
+                    .edge(ThemeColor::CardEdge, 1.0),
+                text(words),
+            )
+            .into(),
         }
     });
     grid(std::iter::repeat_n(Track::Fill(1.0), 15), each(cells))
@@ -441,6 +459,9 @@ fn main() -> Result<(), Fault> {
         Some("plain") => What::Still(Kind::Plain),
         Some("bare") => What::Still(Kind::Bare),
         Some("cards") => What::Still(Kind::Cards),
+        Some("flat") => What::Still(Kind::Flat),
+        Some("round") => What::Still(Kind::Round),
+        Some("edged") => What::Still(Kind::Edged),
         _ => What::Pages,
     };
     let turns = given

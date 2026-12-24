@@ -830,9 +830,13 @@ fn pressed<M: 'static>(
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch),
     };
-    // A press whose words are drawn as views of their own is still called by them.
+    // A press whose words are drawn as views of their own is still called by them. One the
+    // program names is called by its name, and the words that stand in it are said after:
+    // what the program says more of it, where it says more, takes their place.
     if !named && !words.is_empty() {
         control = control.automation_name(words);
+    } else if named && !words.is_empty() {
+        control = control.automation_help_text(words);
     }
     control = match button.press {
         Some(press) => {
