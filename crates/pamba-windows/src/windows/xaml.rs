@@ -380,15 +380,16 @@ struct HeldBack {
     to: Option<Weak<UIElement>>,
 }
 
-/// Where in a deck part the control holding the keyboard stands: the part's tag, and the place
-/// of each element on the way down from the part to the control among its parent's children.
+/// Where the control holding the keyboard stands: the tag of the innermost deck part it stands in,
+/// or none where it stands in none and its place is told from the window's content; and the place
+/// of each element on the way down from there to the control among its parent's children.
 struct Spot {
-    part: Rc<str>,
+    part: Option<Rc<str>>,
     path: Vec<i32>,
 }
 
 /// What held the keyboard as a drawing began: the mark of the layer's that names it, and where it
-/// stood in a deck part.
+/// stood.
 #[derive(Default)]
 struct Began {
     mark: Option<String>,
@@ -403,8 +404,8 @@ thread_local! {
 /// A drawing begins: what holds the keyboard is read now, before the drawing changes the window,
 /// for a drawing that takes the holder out. By the time Windows tells of the holder's leaving, the
 /// drawing has taken it from its parent's children, and a list it stood in has closed with its
-/// control. Costs the holder's depth, and in a deck part the places before it among its parent's
-/// children at each step.
+/// control. Costs the holder's depth, and the places before it among its parent's children at each
+/// step.
 pub(crate) fn drawing_begins() {
     let began = root()
         .and_then(|window| {
@@ -414,7 +415,7 @@ pub(crate) fn drawing_begins() {
                 .ok()?;
             Some(Began {
                 mark: mark_of(&window, &focused),
-                spot: spot_of(focused),
+                spot: spot_of(focused, &window.Content().ok()?.cast().ok()?),
             })
         })
         .unwrap_or_default();
@@ -439,14 +440,17 @@ fn mark_of(window: &XamlRoot, holder: &DependencyObject) -> Option<String> {
     }
 }
 
-/// Where `holder` stands in the innermost deck part it stands in, if any. The climb to a part reads
-/// one identifier a step, and the places among siblings are read only where a part is found.
-fn spot_of(holder: DependencyObject) -> Option<Spot> {
+/// Where `holder` stands in the innermost deck part it stands in, else in `content`, the window's:
+/// none where it stands in neither, as in a flyout. The climb reads one identifier a step.
+fn spot_of(holder: DependencyObject, content: &DependencyObject) -> Option<Spot> {
     let mut chain = vec![holder];
     let part = loop {
         let at = chain.last()?;
         if let Some(part) = deck::part_tag_of(at) {
-            break part;
+            break Some(part);
+        }
+        if at == content {
+            break None;
         }
         let parent = VisualTreeHelper::GetParent(at).ok()?;
         chain.push(parent);
@@ -477,10 +481,12 @@ fn nearest(stops: &[Vec<i32>], spot: &[i32], after: bool) -> Option<usize> {
     }
 }
 
-/// The stops of the deck part tagged `part`, each with its place, in the tree's order: the
-/// controls that are Tab stops, take input and are shown.
-fn stops_in(part: &str) -> Vec<(Vec<i32>, UIElement)> {
-    let Some(top) = tagged(part).and_then(|part| part.cast::<DependencyObject>().ok()) else {
+/// The stops of the deck part tagged `part`, or of `content`, the window's, where there is none,
+/// each with its place, in the tree's order: the controls that are Tab stops, take input and are
+/// shown.
+fn stops_in(part: Option<&str>, content: &UIElement) -> Vec<(Vec<i32>, UIElement)> {
+    let top = part.map_or_else(|| Some(content.clone()), tagged);
+    let Some(top) = top.and_then(|top| top.cast::<DependencyObject>().ok()) else {
         return Vec::new();
     };
     let mut stops = Vec::new();
@@ -844,9 +850,10 @@ enum Landing {
     WindowBegins,
     /// Where the part in front of the holder's deck begins, else its first stop.
     FrontPart,
-    /// The first stop after the holder in the part it stood in that still stands there.
+    /// The first stop after the holder in the part it stood in that still stands there, or in the
+    /// window where it stood in none: what has come into the place of a line taken away.
     NextInPart,
-    /// The nearest stop before the holder in the part it stood in that still stands there.
+    /// The nearest stop before the holder there.
     PreviousInPart,
     /// Where the part the holder stood in begins, else its first stop.
     HolderPart,
@@ -855,8 +862,9 @@ enum Landing {
 }
 
 /// The landings tried, in order, for a holder the keyboard came to as `put` says: one the program
-/// put it on goes where the program begins her again; one she brought it to herself stays in the
-/// part she works in.
+/// put it on goes where the program begins her again, where it says; one she brought it to herself
+/// stays in the part she works in. Either goes to what stands beside the holder's place before it
+/// goes to the window's first stop.
 fn landings(put: Option<Put>) -> &'static [Landing] {
     match put {
         Some(Put::Her) => &[
@@ -871,6 +879,8 @@ fn landings(put: Option<Put>) -> &'static [Landing] {
             Landing::Named,
             Landing::WindowBegins,
             Landing::FrontPart,
+            Landing::NextInPart,
+            Landing::PreviousInPart,
             Landing::Windows,
         ],
     }
@@ -956,7 +966,7 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
         }
         Landing::NextInPart | Landing::PreviousInPart => {
             let took = left.began.spot.as_ref().is_some_and(|spot| {
-                let stops = stops_in(&spot.part);
+                let stops = stops_in(spot.part.as_deref(), &left.content);
                 let places: Vec<Vec<i32>> = stops.iter().map(|(place, _)| place.clone()).collect();
                 let asking = seen::asking();
                 let took = nearest(&places, &spot.path, *landing == Landing::NextInPart)
@@ -2367,11 +2377,14 @@ mod tests {
     }
 
     #[test]
-    fn a_holder_the_program_put_the_keyboard_on_lands_on_its_name_else_where_the_program_begins() {
+    fn a_holder_the_program_put_the_keyboard_on_lands_on_its_name_else_where_the_program_begins_else_beside_it()
+     {
         let program = [
             Landing::Named,
             Landing::WindowBegins,
             Landing::FrontPart,
+            Landing::NextInPart,
+            Landing::PreviousInPart,
             Landing::Windows,
         ];
         assert_eq!(landings(Some(Put::Step)), program);

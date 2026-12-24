@@ -1,6 +1,7 @@
 //! A window that takes away what it drew before Windows has done drawing it: a page that is
 //! replaced as its day is loaded, a view still seen to leave, a list that follows a feed. It turns
-//! by itself so many times, and then says so.
+//! by itself so many times, and then says so. Or she takes away a line of ten by its own press, and
+//! the keyboard goes to the line that comes into its place.
 //!
 //! ```text
 //! turns <what> <milliseconds between turns> <turns>
@@ -11,14 +12,16 @@
 //! - `pages`: sixty check boxes, their ticks still being drawn, all taken away for sixty others;
 //! - `leaving`: the same, each seen to go over three seconds;
 //! - `feed`: forty lines known by their numbers, of which each turn brings one, lets the oldest
-//!   go and changes what every other says.
+//!   go and changes what every other says;
+//! - `lines`: ten lines, each with a press that takes it away, which turn by nothing else.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Element as _, Motion, Passage, Track, View, checkbox, column, each, grid, row, spacer, text,
+    Element as _, Motion, Passage, Track, View, button, checkbox, column, each, grid, row, spacer,
+    text,
 };
 use pamba_windows::{Fault, Program, Window, app};
 
@@ -27,18 +30,22 @@ enum What {
     Pages,
     Leaving,
     Feed,
+    Lines,
 }
 
 struct Turns {
     what: What,
     turn: usize,
     most: usize,
+    /// The lines that stand, of `lines`.
+    lines: Vec<usize>,
 }
 
 #[derive(Clone)]
 enum Message {
     Turn,
     Kept,
+    Taken(usize),
 }
 
 /// The next turn is waited for.
@@ -60,6 +67,10 @@ impl Program for Turns {
                 }
             }
             Message::Kept => Vec::new(),
+            Message::Taken(line) => {
+                self.lines.retain(|stands| *stands != line);
+                Vec::new()
+            }
         }
     }
 }
@@ -93,11 +104,31 @@ fn feed(turn: usize) -> View<Message> {
     column(each(lines)).into()
 }
 
+/// Each line that stands, with the press that takes it away. No line has an id.
+fn lines(stand: &[usize]) -> View<Message> {
+    let lines = stand.iter().map(|&line| {
+        row((
+            text(format!("Line {line}")),
+            button("Take away")
+                .on_press(Message::Taken(line))
+                .name(format!("Take away line {line}")),
+        ))
+        .spacing(8.0)
+        .key(line)
+    });
+    column((
+        button("Close the bill").on_press(Message::Kept),
+        each(lines),
+    ))
+    .into()
+}
+
 fn view(turns: &Turns) -> Window<Message> {
     let stands = match turns.what {
         What::Pages => page(turns.turn, false),
         What::Leaving => page(turns.turn, true),
         What::Feed => feed(turns.turn),
+        What::Lines => lines(&turns.lines),
     };
     Window::new(
         "Turns",
@@ -113,6 +144,7 @@ fn main() -> Result<(), Fault> {
     let what = match given.next().as_deref() {
         Some("leaving") => What::Leaving,
         Some("feed") => What::Feed,
+        Some("lines") => What::Lines,
         _ => What::Pages,
     };
     let mut number = |otherwise| {
@@ -128,6 +160,7 @@ fn main() -> Result<(), Fault> {
             what,
             turn: 0,
             most,
+            lines: (1..=10).collect(),
         },
         view,
     )
@@ -137,6 +170,10 @@ fn main() -> Result<(), Fault> {
             Message::Turn
         });
     })
-    .begin_with(vec![Wait])
+    .begin_with(if matches!(what, What::Lines) {
+        Vec::new()
+    } else {
+        vec![Wait]
+    })
     .run()
 }
