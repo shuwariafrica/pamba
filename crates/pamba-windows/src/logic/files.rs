@@ -10,7 +10,7 @@ use std::path::PathBuf;
 /// end in, each without its dot.
 ///
 /// ```
-/// use pamba_windows::logic::FileType;
+/// use pamba_windows::FileType;
 ///
 /// let csv = FileType::new("Comma-separated values", ["csv"]);
 /// assert_eq!(csv.extensions(), ["csv"]);
@@ -63,7 +63,7 @@ impl FileType {
 /// that is already there is hers to confirm replacing before it is chosen.
 ///
 /// ```
-/// use pamba_windows::logic::{FileType, Save};
+/// use pamba_windows::{FileType, Save};
 ///
 /// let save = Save::new("Journal 2026-12.csv")
 ///     .file_type(FileType::new("Comma-separated values", ["csv"]));
@@ -108,7 +108,7 @@ impl Save {
 /// A file to open that she chooses, read whole where it is no larger than `most` bytes.
 ///
 /// ```
-/// use pamba_windows::logic::{FileType, Open};
+/// use pamba_windows::{FileType, Open};
 ///
 /// let open = Open::new(10 * 1024 * 1024).file_type(FileType::new("PDF", ["pdf"]));
 /// assert_eq!(open.most(), 10_485_760);
