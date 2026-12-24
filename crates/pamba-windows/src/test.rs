@@ -111,6 +111,19 @@ pub enum Missed {
         /// The window as it stood.
         stands: String,
     },
+    /// More than one thing is called this, and a name alone does not say which the case
+    /// means: the first would have been taken without a word. The case presses by the
+    /// program's own id for the thing, with [`press_id`](Tester::press_id), or the program
+    /// gives each a name of its own, which whoever hears the screen needs too. `stands` is the
+    /// window's outline as it stood.
+    Shared {
+        /// The name the case gave.
+        name: String,
+        /// How many things are called so.
+        times: usize,
+        /// The window as it stood.
+        stands: String,
+    },
     /// The program was still stepping after ten thousand steps.
     Unsettled,
     /// The keyboard stands on nothing that takes what the case typed. `asked` is what the
@@ -142,6 +155,15 @@ impl fmt::Display for Missed {
                     "{name:?} stands behind a flyout, which Escape puts down first:\n{stands}"
                 )
             }
+            Self::Shared {
+                name,
+                times,
+                stands,
+            } => write!(
+                formatter,
+                "{times} things are called {name:?}, and the name alone does not say which: \
+                 press by the thing's id, or give each a name of its own:\n{stands}"
+            ),
             Self::Unsettled => {
                 formatter.write_str("the program was still stepping after ten thousand steps")
             }
@@ -784,6 +806,11 @@ where
                 name: name.to_owned(),
                 stands: outline.to_string(),
             }),
+            Some(_) if outline.called(name) > 1 => Err(Missed::Shared {
+                name: name.to_owned(),
+                times: outline.called(name),
+                stands: outline.to_string(),
+            }),
             Some(thing) if thing.behind => Err(Missed::Behind {
                 name: name.to_owned(),
                 stands: outline.to_string(),
@@ -820,6 +847,109 @@ where
     /// program does not settle after it.
     pub fn press(&mut self, name: &str) -> Result<(), Missed> {
         self.act(name, Thing::press)
+    }
+
+    /// Presses the thing the program calls `id`, with [`id`](crate::view::Element::id): what
+    /// a case presses where several things share a name.
+    ///
+    /// ```
+    /// use pamba_windows::test::{Missed, Tester};
+    /// use pamba_windows::view::{Element as _, button, column, each, text};
+    /// use pamba_windows::{Program, Window};
+    ///
+    /// // What a cook reads at a grill: two plates of ribs for one table, one without chilli.
+    /// struct Grill {
+    ///     plates: Vec<(u32, &'static str)>,
+    /// }
+    ///
+    /// #[derive(Clone)]
+    /// struct Up(u32);
+    ///
+    /// #[derive(Debug, PartialEq, Eq, Hash)]
+    /// struct Plate(u32);
+    ///
+    /// impl Program for Grill {
+    ///     type Message = Up;
+    ///     type Effect = !;
+    ///     type Subscription = !;
+    ///
+    ///     fn update(&mut self, Up(number): Up) -> Vec<!> {
+    ///         self.plates.retain(|(plate, _)| *plate != number);
+    ///         Vec::new()
+    ///     }
+    /// }
+    ///
+    /// fn view(grill: &Grill) -> Window<Up> {
+    ///     Window::new(
+    ///         "Grill",
+    ///         column(each(grill.plates.iter().map(|(number, wants)| {
+    ///             button(column((text("Beef ribs"), text(*wants).strong())))
+    ///                 .name("Beef ribs is up, table 4")
+    ///                 .on_press(Up(*number))
+    ///                 .id(Plate(*number))
+    ///                 .key(*number)
+    ///         }))),
+    ///     )
+    /// }
+    ///
+    /// let plates = vec![(1, "As it comes"), (2, "No chilli")];
+    /// let mut grill = Tester::new(Grill { plates }, view);
+    /// // The name says what a press does, and what stands on each plate is still said.
+    /// assert!(grill.says("No chilli"));
+    /// // Two things share the name: a press by it is refused, and by the plate's id it is hers.
+    /// assert!(matches!(
+    ///     grill.press("Beef ribs is up, table 4"),
+    ///     Err(Missed::Shared { times: 2, .. })
+    /// ));
+    /// grill.press_id(Plate(2))?;
+    /// assert!(grill.says("As it comes") && !grill.says("No chilli"));
+    /// # Ok::<(), Missed>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where the drawing gives the id to nothing, where the thing cannot be pressed
+    /// now, or where the program does not settle after it.
+    #[allow(
+        clippy::needless_pass_by_value,
+        reason = "an id is given here as it is given to `focus` and to `id`: as itself"
+    )]
+    pub fn press_id<T: std::hash::Hash + Eq + fmt::Debug + 'static>(
+        &mut self,
+        id: T,
+    ) -> Result<(), Missed> {
+        let outline = self.outline();
+        let said = format!("{id:?}");
+        let sent = match outline.find_id(&id) {
+            None => Err(Missed::NotThere {
+                name: said,
+                stands: outline.to_string(),
+            }),
+            Some(thing) if thing.behind => Err(Missed::Behind {
+                name: said,
+                stands: outline.to_string(),
+            }),
+            Some(thing) => thing.press().ok_or_else(|| Missed::Unable {
+                name: said,
+                stands: outline.to_string(),
+            }),
+        };
+        let pressed = outline
+            .find_id(&id)
+            .filter(|thing| thing.takes_keyboard())
+            .map(|thing| Keyboard::Pressed {
+                id: thing.id.clone(),
+                role: thing.role,
+                name: thing.name.clone(),
+            });
+        drop(outline);
+        let sent = sent?;
+        if let Some(pressed) = pressed {
+            self.keyboard = pressed;
+        }
+        let ((), asked) = ask::hearing(|| self.running.step(sent));
+        self.heard(asked);
+        self.settle()
     }
 
     /// Presses the field called `name` and makes its text be `text`, as a pointer's press on it

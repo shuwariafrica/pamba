@@ -703,6 +703,27 @@ impl<M> Outline<M> {
             .or_else(|| called().next())
     }
 
+    /// How many things [`find`](Self::find) could mean by `name`: the things called exactly
+    /// so that a person can act on and that stand behind no flyout, or where there is none
+    /// such, the things of any kind called so. More than one, and a name alone does not say
+    /// which.
+    #[must_use]
+    pub fn called(&self, name: &str) -> usize {
+        let called = || self.things.iter().filter(|thing| thing.name == name);
+        let reached = || called().filter(|thing| !thing.behind);
+        [
+            reached()
+                .filter(|thing| thing.takes_keyboard_kind())
+                .count(),
+            reached().count(),
+            called().filter(|thing| thing.takes_keyboard_kind()).count(),
+            called().count(),
+        ]
+        .into_iter()
+        .find(|&count| count > 0)
+        .unwrap_or(0)
+    }
+
     /// The flyout or the dialog that stands in front, where one does: what her Escape puts
     /// down.
     #[must_use]
@@ -1574,20 +1595,25 @@ fn offered<M: 'static>(
     }
 }
 
-/// A button as a person meets it: called by the name it was given, or else by its words.
+/// A button as a person meets it: called by the name it was given, or else by its words. One
+/// given a name still holds the words that stand in it, which are read after its name: a name
+/// says what a press does, and must not hide what the thing pressed says.
 fn pressed<M: 'static>(
     button: &crate::view::control::ButtonSpec<M>,
     name: Option<&str>,
     mut met: Thing<M>,
 ) -> Thing<M> {
-    met.name = name.map_or_else(
-        || {
-            let mut said = String::new();
-            words(&button.content, &mut said);
-            said
-        },
-        str::to_owned,
-    );
+    let mut shown = String::new();
+    words(&button.content, &mut shown);
+    match name {
+        Some(name) => {
+            name.clone_into(&mut met.name);
+            if !shown.is_empty() && shown != name {
+                met.value = Some(shown);
+            }
+        }
+        None => met.name = shown,
+    }
     // A button that opens a menu is used by its menu, and one she moves by her moving it.
     met.enabled = button.press.is_some()
         || !met.menu.is_empty()

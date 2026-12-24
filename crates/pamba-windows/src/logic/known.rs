@@ -1,6 +1,12 @@
 //! What a program that Windows knows by an identity says to Windows and reads back: the link a
 //! notification's press and a task start the program by, what a start's words are a start of,
 //! and a notification written as Windows reads one.
+//!
+//! A link's scheme is registered for her whole account, so a page in a browser, a mail or a
+//! document can hold a link of the program's scheme with any words. Every link the program
+//! writes therefore carries a secret that only the program's own folder holds, and a link
+//! without it is a stranger's: it starts the program, or brings it forward, and tells it
+//! nothing.
 
 use std::fmt::Write as _;
 
@@ -82,27 +88,45 @@ pub mod link {
         String::from_utf8_lossy(&read).into_owned()
     }
 
-    /// The link that starts the program known as `id` for `kind`, carrying `carried`.
+    /// The link that starts the program known as `id` for `kind`, carrying `carried`, with
+    /// the program's `secret` in it.
     #[must_use]
-    pub fn of(id: &str, kind: Kind, carried: &str) -> String {
-        format!("{}:{}?{}", scheme(id), kind.words(), kept(carried))
+    pub fn of(id: &str, kind: Kind, secret: &str, carried: &str) -> String {
+        format!("{}:{}?{secret}.{}", scheme(id), kind.words(), kept(carried))
     }
 
-    /// What `link` starts the program known as `id` for, and the words it carries, where it
-    /// is a link of that program's.
+    /// Whether `word` is a link of the scheme of the program known as `id`, whoever wrote it.
     #[must_use]
-    pub fn parsed(id: &str, link: &str) -> Option<(Kind, String)> {
-        let (scheme_given, rest) = link.split_once(':')?;
-        if !scheme_given.eq_ignore_ascii_case(id) {
+    pub fn of_scheme(id: &str, word: &str) -> bool {
+        word.split_once(':')
+            .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case(id))
+    }
+
+    /// What `link` starts the program known as `id` for, and the words it carries, where the
+    /// program itself wrote it: where it is of the program's scheme, of a kind it knows, and
+    /// carries `secret`. A program with no secret wrote no link.
+    #[must_use]
+    pub fn parsed(id: &str, secret: &str, link: &str) -> Option<(Kind, String)> {
+        if secret.is_empty() || !of_scheme(id, link) {
             return None;
         }
+        let (_, rest) = link.split_once(':')?;
         // Windows may write a link it was given with slashes after the scheme.
         let (kind, carried) = rest.trim_start_matches('/').split_once('?')?;
         let kind = [Kind::Notification, Kind::Task].into_iter().find(|known| {
             kind.trim_end_matches('/')
                 .eq_ignore_ascii_case(known.words())
         })?;
-        Some((kind, read(carried)))
+        let (given, carried) = carried.split_once('.')?;
+        // Every byte is compared, so that how long the comparing took says nothing of where
+        // a guess went wrong.
+        let same = given.len() == secret.len()
+            && given
+                .bytes()
+                .zip(secret.bytes())
+                .fold(0, |differ, (one, other)| differ | (one ^ other))
+                == 0;
+        same.then(|| (kind, read(carried)))
     }
 
     /// The most letters Windows takes for a notification's tag.
@@ -127,17 +151,22 @@ pub mod link {
     }
 }
 
-/// What the words `given` to a start of the program known as `id` are a start of.
+/// What the words `given` to a start of the program known as `id`, whose secret is `secret`,
+/// are a start of.
+///
+/// A start that names a link of the program's scheme was made by whatever opened that link,
+/// which may be a page or a document of a stranger's. It is what the link says where the
+/// program itself wrote the link, and else a start with no words: nothing a stranger wrote
+/// reaches the program, neither as a press nor as words it was started with.
 #[must_use]
-pub fn started(id: &str, given: Vec<String>) -> Start {
-    let linked = match given.as_slice() {
-        [one] => link::parsed(id, one),
-        _ => None,
+pub fn started(id: &str, secret: &str, given: Vec<String>) -> Start {
+    let Some(link) = given.iter().find(|word| link::of_scheme(id, word)) else {
+        return Start::Launch(given);
     };
-    match linked {
+    match link::parsed(id, secret, link) {
         Some((link::Kind::Notification, carried)) => Start::Notification(carried),
         Some((link::Kind::Task, carried)) => Start::Task(carried),
-        None => Start::Launch(given),
+        None => Start::Launch(Vec::new()),
     }
 }
 
@@ -184,15 +213,13 @@ fn written(words: &str, into: &mut String) {
 }
 
 /// `notification` as Windows reads one, for the program known as `id`: its press and each of
-/// its buttons start the program by a link that carries their words.
+/// its buttons start the program by a link that carries their words and the program's
+/// `secret`.
 #[must_use]
-pub fn toast(id: &str, notification: &crate::Notification) -> String {
+pub fn toast(id: &str, secret: &str, notification: &crate::Notification) -> String {
+    let link = |carried: &str| link::of(id, link::Kind::Notification, secret, carried);
     let mut xml = String::from("<toast activationType=\"protocol\" launch=\"");
-    xml.push_str(&link::of(
-        id,
-        link::Kind::Notification,
-        &notification.carried,
-    ));
+    xml.push_str(&link(&notification.carried));
     xml.push_str("\"><visual><binding template=\"ToastGeneric\"><text>");
     written(&notification.title, &mut xml);
     xml.push_str("</text><text>");
@@ -206,7 +233,7 @@ pub fn toast(id: &str, notification: &crate::Notification) -> String {
             let _ = write!(
                 xml,
                 "\" activationType=\"protocol\" arguments=\"{}\"/>",
-                link::of(id, link::Kind::Notification, carried)
+                link(carried)
             );
         }
         xml.push_str("</actions>");
@@ -221,6 +248,7 @@ mod tests {
     use super::{Start, started, toast};
 
     const ID: &str = "africa.example.Floor";
+    const SECRET: &str = "00112233445566778899aabbccddeeff";
 
     #[test]
     fn what_a_link_carries_is_read_back_whatever_it_holds() {
@@ -231,10 +259,11 @@ mod tests {
             "Chai ya tangawizi \u{1f375}",
             "100%",
             "%zz\n",
+            "a.b.c",
         ] {
-            let made = link::of(ID, Kind::Task, carried);
+            let made = link::of(ID, Kind::Task, SECRET, carried);
             assert_eq!(
-                link::parsed(ID, &made),
+                link::parsed(ID, SECRET, &made),
                 Some((Kind::Task, carried.to_owned())),
                 "{made}"
             );
@@ -245,24 +274,71 @@ mod tests {
     #[test]
     fn a_link_is_the_programs_own_by_its_identifier_in_any_case_and_with_slashes() {
         assert_eq!(
-            link::parsed(ID, "AFRICA.EXAMPLE.FLOOR://notification/?tell%3A3"),
+            link::parsed(
+                ID,
+                SECRET,
+                &format!("AFRICA.EXAMPLE.FLOOR://notification/?{SECRET}.tell%3A3")
+            ),
             Some((Kind::Notification, "tell:3".to_owned()))
         );
-        assert_eq!(link::parsed(ID, "africa.example.till:task?x"), None);
-        assert_eq!(link::parsed(ID, "africa.example.floor:other?x"), None);
-        assert_eq!(link::parsed(ID, r"C:\orders\today.csv"), None);
+        let made = |link: &str| link::parsed(ID, SECRET, link);
+        assert_eq!(made(&format!("africa.example.till:task?{SECRET}.x")), None);
+        assert_eq!(
+            made(&format!("africa.example.floor:other?{SECRET}.x")),
+            None
+        );
+        assert_eq!(made(r"C:\orders\today.csv"), None);
+    }
+
+    /// What a page in a browser, a mail or a document can hold: a link of the program's
+    /// scheme with any words. None of it reaches the program.
+    #[test]
+    fn a_link_anybody_else_wrote_tells_the_program_nothing() {
+        let strangers = [
+            "africa.example.floor:notification?approve%3A57".to_owned(),
+            "africa.example.floor:notification?.approve%3A57".to_owned(),
+            format!(
+                "africa.example.floor:notification?{}.approve",
+                "0".repeat(32)
+            ),
+            format!(
+                "africa.example.floor:notification?{}.approve",
+                SECRET.get(..31).unwrap_or_default()
+            ),
+            format!("africa.example.floor:notification?{SECRET}0.approve"),
+            format!("africa.example.floor:notification?{SECRET}"),
+            "africa.example.floor:anything".to_owned(),
+            "africa.example.floor:".to_owned(),
+        ];
+        for link in strangers {
+            assert_eq!(link::parsed(ID, SECRET, &link), None, "{link}");
+            assert_eq!(
+                started(ID, SECRET, vec![link.clone()]),
+                Start::Launch(Vec::new()),
+                "{link}"
+            );
+            // A quote in the link may have broken it into further words: none is taken.
+            assert_eq!(
+                started(ID, SECRET, vec![link.clone(), "--close-the-day".to_owned()]),
+                Start::Launch(Vec::new()),
+                "{link}"
+            );
+        }
+        // A program that could keep no secret wrote no link, and takes none.
+        let made = link::of(ID, Kind::Task, "", "day");
+        assert_eq!(started(ID, "", vec![made]), Start::Launch(Vec::new()));
     }
 
     #[test]
-    fn a_start_with_one_link_is_what_the_link_says_and_any_other_is_a_launch() {
-        let link = link::of(ID, Kind::Notification, "room:3");
+    fn a_start_with_the_programs_own_link_is_what_it_says_and_any_other_is_a_launch() {
+        let link = link::of(ID, Kind::Notification, SECRET, "room:3");
         assert_eq!(
-            started(ID, vec![link.clone()]),
+            started(ID, SECRET, vec![link]),
             Start::Notification("room:3".to_owned())
         );
-        let files = vec!["a.csv".to_owned(), link];
-        assert_eq!(started(ID, files.clone()), Start::Launch(files));
-        assert_eq!(started(ID, Vec::new()), Start::Launch(Vec::new()));
+        let files = vec!["a.csv".to_owned(), "b.csv".to_owned()];
+        assert_eq!(started(ID, SECRET, files.clone()), Start::Launch(files));
+        assert_eq!(started(ID, SECRET, Vec::new()), Start::Launch(Vec::new()));
     }
 
     #[test]
@@ -271,12 +347,15 @@ mod tests {
             .carries("room:3")
             .button("Tell the guest", "tell:3");
         assert_eq!(
-            toast(ID, &shown),
-            "<toast activationType=\"protocol\" launch=\"africa.example.floor:notification?room%3A3\">\
-             <visual><binding template=\"ToastGeneric\"><text>Room 3 &amp; 4 &lt;ready&gt;</text>\
-             <text>Say &quot;karibu&quot;</text></binding></visual><actions>\
-             <action content=\"Tell the guest\" activationType=\"protocol\" \
-             arguments=\"africa.example.floor:notification?tell%3A3\"/></actions></toast>"
+            toast(ID, SECRET, &shown),
+            format!(
+                "<toast activationType=\"protocol\" \
+                 launch=\"africa.example.floor:notification?{SECRET}.room%3A3\">\
+                 <visual><binding template=\"ToastGeneric\"><text>Room 3 &amp; 4 &lt;ready&gt;</text>\
+                 <text>Say &quot;karibu&quot;</text></binding></visual><actions>\
+                 <action content=\"Tell the guest\" activationType=\"protocol\" \
+                 arguments=\"africa.example.floor:notification?{SECRET}.tell%3A3\"/></actions></toast>"
+            )
         );
     }
 

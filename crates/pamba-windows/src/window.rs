@@ -495,6 +495,11 @@ impl<M> Window<M> {
     ///
     /// Where the program has an [identity](crate::App::identity), a press made after the
     /// program has ended starts it again, and this is sent as its window opens.
+    ///
+    /// The words are the program's own, as it gave them to the notification: the link a
+    /// press starts the program by carries a secret that only the program's own folder
+    /// holds, and a link of anybody else's writing, as a page in a browser may hold one,
+    /// tells the program nothing and only brings its window forward.
     pub fn on_notification(mut self, message: impl Fn(&str) -> M + 'static) -> Self {
         self.notification = Some(Rc::new(move |carried: String| message(&carried)));
         self
@@ -507,7 +512,9 @@ impl<M> Window<M> {
     /// is sent as its window opens.
     ///
     /// It needs the program's [identity](crate::App::identity): without one no list is shown.
-    /// The list stays as the latest drawing gave it after the program ends.
+    /// The list stays as the latest drawing gave it after the program ends. As with a
+    /// [notification](Self::on_notification), the words are the program's own and nobody
+    /// else's link is taken for a task.
     ///
     /// ```
     /// use pamba_windows::Window;
@@ -541,6 +548,10 @@ impl<M> Window<M> {
     /// was given, without the program's own path. A program with an
     /// [identity](crate::App::identity) runs once: the later start hands its words to the one
     /// that runs and ends. With none said here, a later start shows the window.
+    ///
+    /// The words are whatever that start was given, by her or by any program of hers: take
+    /// them as a file opened from anywhere. A start by a link of the program's scheme that
+    /// the program did not write comes with no words at all.
     pub fn on_launch(mut self, message: impl Fn(&[String]) -> M + 'static) -> Self {
         self.launch = Some(Rc::new(move |given: Vec<String>| message(&given)));
         self
