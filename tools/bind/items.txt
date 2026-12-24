@@ -45,3 +45,8 @@ Microsoft.UI.Xaml.Controls.ItemCollection
 // opens a way, where every arrow would open the next.
 Microsoft.UI.Xaml.Controls.ListViewBase::get_SingleSelectionFollowsFocusProperty
 Microsoft.UI.Xaml.DependencyProperty::{}
+// A dialog stands outside the window's content and takes nothing from it: the way the window is written and the language
+// its words are in are given to it as it is shown.
+Microsoft.UI.Xaml.XamlRoot::get_Content
+Microsoft.UI.Xaml.FrameworkElement::{get_FlowDirection, put_FlowDirection, get_Language, put_Language}
+Microsoft.UI.Xaml.FlowDirection

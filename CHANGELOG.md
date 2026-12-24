@@ -83,7 +83,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   what is compared, the comparing and the writing to Windows took, and how many changes were
   written.
 - `Window::language` says what language the window's words are in, for a screen reader, and
-  lays the window out from the right where that language is written so. `languages()` gives
+  lays the window out from the right where that language is written so, its flyouts and dialogs
+  too. `languages()` gives
   the languages she has set Windows to, and `collate` orders two words as her language does.
 - `Window::placement` and `on_placement` keep where she left the window; `on_size` and
   `on_active` tell how large it is and whether she works in it; `shortcut` gives it a key of its

@@ -433,7 +433,8 @@ impl<M> Window<M> {
     /// what a program that speaks several languages says of the one it now draws in. A screen
     /// reader then says the words as that language's. Where the language is written from the
     /// right, the whole window is laid out from the right: a [`row`](crate::view::row) runs
-    /// from the right, and [`Align::Start`](crate::view::Align::Start) is the right.
+    /// from the right, and [`Align::Start`](crate::view::Align::Start) is the right. A flyout and a
+    /// dialog are written as the window is.
     ///
     /// With none said, the words are taken to be in the language she has set Windows to, and
     /// the window is laid out from the left. [`languages`](crate::languages) gives the
