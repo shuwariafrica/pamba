@@ -440,7 +440,9 @@ impl<P: Program, W> App<P, W> {
         self
     }
 
-    /// The effects the program's making asked for, performed as it starts.
+    /// The effects the program's making asked for, performed as it starts. Where none of them asks
+    /// for the keyboard, the window opens with it on the first thing beneath the title bar that
+    /// takes it.
     pub fn begin_with(mut self, effects: Vec<P::Effect>) -> Self {
         self.begin = effects;
         self

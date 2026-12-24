@@ -559,6 +559,9 @@ impl RealizedShell {
             &native::Control::HorizontalContentAlignmentProperty()?,
             &alignment,
         )?;
+        // Pamba's addition: the row's own container takes the keyboard. This one holds what is
+        // drawn, and would be a second stop for Tab, with no name, in every list.
+        control.cast::<native::IUIElement>()?.SetIsTabStop(false)?;
         let identity = com_identity(&control)?;
         Ok(Self { control, identity })
     }

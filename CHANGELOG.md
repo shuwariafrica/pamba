@@ -71,6 +71,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   own under her account. The links a notification and a task start the program by carry a
   secret kept in that folder, so a link anybody else wrote, as a page in a browser can hold
   one, tells the program nothing.
+- A window opens with the keyboard on the first thing beneath its title bar, where the program asks
+  for nothing. Where the view that holds the keyboard is taken away, the keyboard goes to what
+  comes into its place, as to the next line of a bill, and not to the window's first thing.
 - `sound(Sound::Error)` has Windows play one of its own sounds, as she has set them.
 - `App::square_corners(true)` draws every corner square. On a computer that draws with no
   graphics card Windows keeps some 300 KB for every thing it draws with round corners: three

@@ -181,7 +181,7 @@ impl fmt::Display for Missed {
                 formatter,
                 "the keyboard stands on nothing that takes this. A case presses a thing first, \
                  or the program asks the keyboard somewhere: `app(..).begin_with(vec![focus(id)])` \
-                 has a window open ready to be typed in, where Windows alone would choose what \
+                 has a window open ready to be typed in, where otherwise the first thing in it \
                  holds the keyboard:\n{stands}"
             ),
         }
