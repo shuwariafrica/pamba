@@ -251,6 +251,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "model"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "pamba"
 version = "0.5.0-alpha.16"
 

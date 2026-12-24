@@ -1843,15 +1843,25 @@ impl<M: 'static> Sorted<'_, M> {
                         Rc::new(move || pressed(press()))
                     });
                     let named = attrs.get().is_some_and(|said| said.name.is_some());
-                    let room = solid.form.room();
+                    let look = Look {
+                        form: solid.form,
+                        place,
+                        turn: and_then(turn_of(solid.turn, solid.lean), frame.turn),
+                        colour,
+                        polish: solid.polish,
+                        casts: solid.casts,
+                    };
+                    // Where the room it takes stands, and how far it reaches from there.
+                    let (middle, reach) = (look.middle(), look.reach());
                     if pressed.is_some() || named {
-                        self.met(&key, attrs, written, solid.press, place, room);
+                        let room = (2.0 * reach.0, 2.0 * reach.1, 2.0 * reach.2);
+                        self.met(&key, attrs, written, solid.press, middle, room);
                     }
                     if let Some(lamp) = &solid.lamp {
                         self.lamps.push(Lamp {
                             key: key.clone(),
-                            at: (place.0, place.2),
-                            reach: room.0.hypot(room.2) / 2.0 + 0.9,
+                            at: (middle.0, middle.2),
+                            reach: reach.0.hypot(reach.2) + 0.9,
                             colour: colour::of(lamp, self.appearance),
                         });
                     }
@@ -1864,14 +1874,7 @@ impl<M: 'static> Sorted<'_, M> {
                     };
                     self.bodies.push(Body {
                         key,
-                        look: Look {
-                            form: solid.form,
-                            place,
-                            turn: and_then(turn_of(solid.turn, solid.lean), frame.turn),
-                            colour,
-                            polish: solid.polish,
-                            casts: solid.casts,
-                        },
+                        look,
                         press,
                         thing,
                     });
@@ -1899,7 +1902,8 @@ impl<M: 'static> Sorted<'_, M> {
                     // turned.
                     let (mut least, mut most) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
                     for body in self.bodies.get(first..).unwrap_or_default() {
-                        let at = [body.look.place.0, body.look.place.1, body.look.place.2];
+                        let at = body.look.middle();
+                        let at = [at.0, at.1, at.2];
                         let reach = body.look.reach();
                         let reach = [reach.0, reach.1, reach.2];
                         for axis in 0..3 {
@@ -2016,7 +2020,7 @@ fn scene_of<M: 'static>(scene: crate::view::scene::SceneSpec<M>, lowering: &Lowe
             }
         };
         for body in &bodies {
-            takes(body.look.place, body.look.reach());
+            takes(body.look.middle(), body.look.reach());
         }
         for flat in flats.iter().filter(|flat| !flat.scaled) {
             takes(flat.place, (0.0, 0.0, 0.0));

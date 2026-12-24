@@ -73,14 +73,52 @@ impl Look {
         self.colour[3] > 0.0
     }
 
-    /// How far it reaches from its middle to her right, up and towards her, turned as it
+    /// The room its form takes about its own place, before it is turned: where the room's
+    /// middle lies, and half its width, height and depth. A form of the program's own need not
+    /// stand about its own middle: each part of a model keeps the model's.
+    fn own_room(&self) -> ([f64; 3], [f64; 3]) {
+        if let Form::Mesh(mesh) = &self.form {
+            let (least, most) = mesh.0.reach();
+            let part = |axis: usize| {
+                (
+                    least.get(axis).copied().unwrap_or(0.0),
+                    most.get(axis).copied().unwrap_or(0.0),
+                )
+            };
+            let (x, y, z) = (part(0), part(1), part(2));
+            (
+                [
+                    f64::midpoint(x.0, x.1),
+                    f64::midpoint(y.0, y.1),
+                    f64::midpoint(z.0, z.1),
+                ],
+                [(x.1 - x.0) / 2.0, (y.1 - y.0) / 2.0, (z.1 - z.0) / 2.0],
+            )
+        } else {
+            let (wide, high, deep) = self.form.room();
+            ([0.0; 3], [wide / 2.0, high / 2.0, deep / 2.0])
+        }
+    }
+
+    /// Where the middle of the room it takes stands, turned as it stands.
+    pub(crate) fn middle(&self) -> (f64, f64, f64) {
+        let (middle, _) = self.own_room();
+        let turned = gathered::turned(self.turn, middle);
+        (
+            self.place.0 + turned[0],
+            self.place.1 + turned[1],
+            self.place.2 + turned[2],
+        )
+    }
+
+    /// How far it reaches from that middle to her right, up and towards her, turned as it
     /// stands.
     pub(crate) fn reach(&self) -> (f64, f64, f64) {
-        let (wide, high, deep) = self.form.room();
+        let (_, half) = self.own_room();
         let sides = [
-            gathered::turned(self.turn, [wide / 2.0, 0.0, 0.0]),
-            gathered::turned(self.turn, [0.0, high / 2.0, 0.0]),
-            gathered::turned(self.turn, [0.0, 0.0, deep / 2.0]),
+            gathered::turned(self.turn, [half[0], 0.0, 0.0]),
+            gathered::turned(self.turn, [0.0, half[1], 0.0]),
+            gathered::turned(self.turn, [0.0, 0.0, half[2]]),
         ];
         let along = |axis: usize| -> f64 {
             sides
@@ -1246,13 +1284,14 @@ impl Solids {
         );
         for body in &self.standing {
             let (right, _, towards) = body.look.reach();
+            let middle = body.look.middle();
             least = (
-                least.0.min(body.look.place.0 - right - 1.0),
-                least.1.min(body.look.place.2 - towards - 1.0),
+                least.0.min(middle.0 - right - 1.0),
+                least.1.min(middle.2 - towards - 1.0),
             );
             most = (
-                most.0.max(body.look.place.0 + right + 1.0),
-                most.1.max(body.look.place.2 + towards + 1.0),
+                most.0.max(middle.0 + right + 1.0),
+                most.1.max(middle.2 + towards + 1.0),
             );
         }
         let mut hasher = DefaultHasher::new();

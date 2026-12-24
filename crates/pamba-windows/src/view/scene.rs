@@ -388,6 +388,15 @@ impl Mesh {
     pub fn triangles(&self) -> usize {
         self.0.triangles()
     }
+
+    /// The two corners between which the mesh stands, about its own middle: the least and
+    /// the most it reaches to her right, up and towards her. It is what a program stands a
+    /// brought form on the ground by, and sizes what the form lies on.
+    #[must_use]
+    pub fn reach(&self) -> ((f64, f64, f64), (f64, f64, f64)) {
+        let (least, most) = self.0.reach();
+        ((least[0], least[1], least[2]), (most[0], most[1], most[2]))
+    }
 }
 
 /// The form of a [`Solid`], in the scene's units.
