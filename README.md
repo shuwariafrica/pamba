@@ -304,7 +304,9 @@ keyboard sent where the next thing goes), `receive` (a delivery counted in by a 
 after code), `draft` (files and words dropped or pasted from outside), `rows` (a hundred thousand
 rows found in, ordered, chosen and copied), `desk` (a working window whole: a list beside what it
 shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day drawn as time),
-`drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures), `store` (two
+`drawn` (shapes, depth and movement), `figures` (a board of two hundred live figures, twenty
+changing each second, the one that is wrong standing forward), `floor` (a scene in depth with
+live figures), `store` (two
 hundred bays as a place: found in, turned, drawn near and pressed), `model` (a form another
 program modelled, brought as it is, each part pressed and named), `house` (rooms as one lit
 place: people walk to where the hour has them, and a room says more the larger it stands),
