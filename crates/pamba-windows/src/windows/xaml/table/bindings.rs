@@ -3922,6 +3922,275 @@ windows_core::imp::define_winrt_interface!(
 pub struct IProcessKeyboardAcceleratorEventArgs_Vtbl {
     pub base__: windows_core::IInspectable_Vtbl,
 }
+windows_core::imp::define_winrt_interface!(
+    IRangeValueProvider,
+    IRangeValueProvider_Vtbl,
+    0x729ae414_1e8f_5020_82bb_bb574d145fd8,
+    b"Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider"
+);
+windows_core::imp::interface_hierarchy!(
+    IRangeValueProvider,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl IRangeValueProvider {
+    pub fn IsReadOnly(&self) -> windows_core::Result<bool> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).IsReadOnly)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn LargeChange(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).LargeChange)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Maximum(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Maximum)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Minimum(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Minimum)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SmallChange(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).SmallChange)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn Value(&self) -> windows_core::Result<f64> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Value)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .map(|| result__)
+        }
+    }
+    pub fn SetValue(&self, value: f64) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetValue)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+}
+impl windows_core::RuntimeName for IRangeValueProvider {
+    const NAME: &'static str = "Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider";
+}
+pub trait IRangeValueProvider_Impl: windows_core::IUnknownImpl {
+    fn IsReadOnly(&self) -> windows_core::Result<bool>;
+    fn LargeChange(&self) -> windows_core::Result<f64>;
+    fn Maximum(&self) -> windows_core::Result<f64>;
+    fn Minimum(&self) -> windows_core::Result<f64>;
+    fn SmallChange(&self) -> windows_core::Result<f64>;
+    fn Value(&self) -> windows_core::Result<f64>;
+    fn SetValue(&self, value: f64) -> windows_core::Result<()>;
+}
+impl IRangeValueProvider_Vtbl {
+    pub const fn new<Identity: IRangeValueProvider_Impl, const OFFSET: isize>() -> Self {
+        unsafe extern "system" fn IsReadOnly<
+            Identity: IRangeValueProvider_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut bool,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRangeValueProvider_Impl::IsReadOnly(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn LargeChange<
+            Identity: IRangeValueProvider_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRangeValueProvider_Impl::LargeChange(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn Maximum<
+            Identity: IRangeValueProvider_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRangeValueProvider_Impl::Maximum(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn Minimum<
+            Identity: IRangeValueProvider_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRangeValueProvider_Impl::Minimum(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn SmallChange<
+            Identity: IRangeValueProvider_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            result__: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRangeValueProvider_Impl::SmallChange(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn Value<Identity: IRangeValueProvider_Impl, const OFFSET: isize>(
+            this: *mut core::ffi::c_void,
+            result__: *mut f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                match IRangeValueProvider_Impl::Value(this) {
+                    Ok(ok__) => {
+                        result__.write(ok__);
+                        windows_core::HRESULT(0)
+                    }
+                    Err(err) => {
+                        result__.write_bytes(0, 1);
+                        err.into()
+                    }
+                }
+            }
+        }
+        unsafe extern "system" fn SetValue<
+            Identity: IRangeValueProvider_Impl,
+            const OFFSET: isize,
+        >(
+            this: *mut core::ffi::c_void,
+            value: f64,
+        ) -> windows_core::HRESULT {
+            unsafe {
+                let this: &Identity =
+                    &*((this as *const *const ()).offset(OFFSET) as *const Identity);
+                IRangeValueProvider_Impl::SetValue(this, value).into()
+            }
+        }
+        Self {
+            base__: windows_core::IInspectable_Vtbl::new::<Identity, OFFSET>(),
+            IsReadOnly: IsReadOnly::<Identity, OFFSET>,
+            LargeChange: LargeChange::<Identity, OFFSET>,
+            Maximum: Maximum::<Identity, OFFSET>,
+            Minimum: Minimum::<Identity, OFFSET>,
+            SmallChange: SmallChange::<Identity, OFFSET>,
+            Value: Value::<Identity, OFFSET>,
+            SetValue: SetValue::<Identity, OFFSET>,
+        }
+    }
+    pub fn matches(iid: &windows_core::GUID) -> bool {
+        iid == &<IRangeValueProvider as windows_core::Interface>::IID
+    }
+}
+#[repr(C)]
+pub struct IRangeValueProvider_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub IsReadOnly:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut bool) -> windows_core::HRESULT,
+    pub LargeChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub Maximum:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub Minimum:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub SmallChange:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub Value: unsafe extern "system" fn(*mut core::ffi::c_void, *mut f64) -> windows_core::HRESULT,
+    pub SetValue: unsafe extern "system" fn(*mut core::ffi::c_void, f64) -> windows_core::HRESULT,
+}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IRawElementProviderSimple(windows_core::IUnknown);

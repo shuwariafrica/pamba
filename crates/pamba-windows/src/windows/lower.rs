@@ -21,7 +21,7 @@ use crate::view::{
     Weight,
 };
 use crate::windows::appearance::{Appearance, FillColor};
-use crate::windows::drawn::moved::{Perspective, Posed, Travelling};
+use crate::windows::drawn::moved::{Moved, Perspective};
 use crate::windows::named::{Nameable, named_at};
 use crate::windows::native::{Hidden, Padded};
 
@@ -221,15 +221,16 @@ struct Stood {
     down: Option<Align>,
     /// Whether what holds the child lays its children beside one another.
     beside: bool,
+    /// How far forward the child is painted among its neighbours: what stands higher above its
+    /// page stands over them, and its shadow falls on them.
+    forward: i32,
 }
 
 /// What every view takes, written to the element `engine` declares.
-/// `lift` is how far its kind stands it above what is beneath it.
 fn common<M: 'static>(
     engine: Engine,
     attrs: Option<&AttrSet<M>>,
     stood: Stood,
-    lift: f64,
     lowering: &Lowering<M>,
     press: Option<crate::view::Sends<M>>,
 ) -> Engine {
@@ -258,7 +259,7 @@ fn common<M: 'static>(
         .or(stood.down)
         .or(shortened.then_some(Align::Start));
     let nothing = attrs.is_none()
-        && lift <= 0.0
+        && stood.forward == 0
         && align_x.is_none()
         && align_y.is_none()
         && stood.row.is_none()
@@ -273,16 +274,13 @@ fn common<M: 'static>(
         Some(words) => engine.tooltip(words),
         None => engine,
     };
-    let engine = match (said.transform, lift > 0.0) {
-        (None, false) => engine,
-        (transform, _) => engine.setting(Posed {
-            transform: transform.unwrap_or_default(),
-            lift,
-        }),
-    };
-    let engine = match said.motion {
-        Some(motion) => engine.setting(Travelling(motion)),
-        None => engine,
+    let engine = if said.transform.is_some() || said.motion.is_some() {
+        engine.setting(Moved {
+            transform: said.transform.unwrap_or_default(),
+            motion: said.motion,
+        })
+    } else {
+        engine
     };
     let engine = match said.perspective {
         Some(eye) => engine.setting(Perspective { eye }),
@@ -493,7 +491,36 @@ fn held(
     if let Some(columns) = stood.columns {
         element = element.grid_column_span(columns);
     }
+    if stood.forward > 0 {
+        element = element.canvas_z_index(stood.forward);
+    }
     element
+}
+
+/// How far forward `view` is painted among its neighbours, by how high the surface it is, or
+/// that its press shows, stands above its page.
+pub(crate) fn forward<M>(view: &View<M>) -> i32 {
+    match &view.kind {
+        Kind::Surface(spec) => {
+            let surface = &spec.surface;
+            let above = if surface.depth.is_finite() {
+                surface.depth.clamp(0.0, 128.0)
+            } else {
+                0.0
+            };
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "held between nought and 128 before it is narrowed"
+            )]
+            let above = above.ceil() as i32;
+            above + i32::from(surface.lamp.is_some() || surface.shadow.is_some())
+        }
+        Kind::Button(button) if button.style == crate::view::ButtonStyle::Bare => {
+            forward(&button.content)
+        }
+        Kind::Mapped(mapped) => mapped.forward(),
+        _ => 0,
+    }
 }
 
 const fn heading(level: u8) -> windows_reactor::AutomationHeadingLevel {
@@ -550,6 +577,7 @@ pub(crate) fn view<M: 'static>(view: View<M>, lowering: &Lowering<M>) -> Engine 
     reason = "one arm for each kind of view, in one match that is whole, so that a kind added is a kind drawn"
 )]
 fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) -> Engine {
+    stood.forward = forward(&view);
     let View { attrs, kind, .. } = view;
     let mut attrs = attrs.0;
     // A field stands inside other elements, and only the field itself is what a screen reader
@@ -584,6 +612,13 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     {
         said.name = said.name.take().map(|name| format!(" {name}").into());
     }
+    // A ring is as high as it is wide, and 36 across where nothing is said.
+    if matches!(&kind, Kind::Level(level) if level.lies == crate::view::live::Lies::Round) {
+        let said = attrs.get_or_insert_default();
+        let across = said.width.or(said.height).unwrap_or(36.0);
+        said.width.get_or_insert(across);
+        said.height.get_or_insert(across);
+    }
     let menu = attrs.as_deref_mut().and_then(|said| said.menu.take());
     let flyout = attrs.as_deref_mut().and_then(|said| said.flyout.take());
     let opens = menu.is_some();
@@ -592,7 +627,6 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     let presses = matches!(&kind, Kind::Button(button) if button.press.is_some());
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
-    let lift = 0.0;
     // The press of a button she can also move is heard with the drag, which knows the one from
     // the other.
     let mut moved_press = None;
@@ -600,13 +634,20 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         // A solid is drawn by the scene it stands in, face by face: alone it is nothing.
         Kind::Empty | Kind::Solid(_) => Border::new().width(0.0).height(0.0).into(),
         Kind::Shape(shape) => {
-            let drawn = crate::windows::drawn::shape::lowered(*shape);
+            let moves = said.and_then(|said| said.motion);
+            let drawn = crate::windows::drawn::shape::lowered(
+                *shape,
+                travels(moves, crate::windows::composed::moving::Travel::USUAL),
+            );
             let named = said.is_some_and(|said| said.name.is_some());
             placed(id, if named { picture(drawn) } else { drawn })
         }
         Kind::Plan(plan) => placed(id, plan_of(*plan, lowering)),
         Kind::Scene(scene) => placed(id, scene_of(*scene, lowering)),
-        Kind::Text(text) => placed(id, words(&text)),
+        Kind::Text(text) => {
+            let moves = said.and_then(|said| said.motion);
+            placed(id, words(&text, moves))
+        }
         Kind::Button(mut button) => {
             let named = said.is_some_and(|said| said.name.is_some());
             let by_hand = |said: &AttrSet<M>| said.drag.is_some() || said.carried.is_some();
@@ -632,6 +673,10 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         Kind::Date(field) => placed(id, date_of(*field, lowering)),
         Kind::Number(field) => number_of(*field, id, lowering),
         Kind::Progress(progress) => placed(id, progress_of(progress)),
+        Kind::Level(level) => {
+            let moves = said.and_then(|said| said.motion);
+            placed(id, level_of(*level, moves, lowering))
+        }
         Kind::Icon(icon) => {
             let mut sign = FontIcon::new()
                 .glyph(icon.sign.0.to_string())
@@ -798,7 +843,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         }
         None => made,
     };
-    common(made, said, stood, lift, lowering, moved_press)
+    common(made, said, stood, lowering, moved_press)
 }
 
 /// `drawn` as something a screen reader calls by the name it is given.
@@ -816,7 +861,7 @@ fn key_of<M>(child: &View<M>) -> Option<&Key> {
 }
 
 /// Words.
-fn words(text: &crate::view::text::TextSpec) -> Engine {
+fn words(text: &crate::view::text::TextSpec, motion: Option<crate::view::Motion>) -> Engine {
     let mut block = TextBlock::new()
         .text(&*text.words)
         .font_size(text.size.unwrap_or(text.style.size()))
@@ -843,7 +888,119 @@ fn words(text: &crate::view::text::TextSpec) -> Engine {
     if text.centered {
         block = block.text_alignment(TextAlignment::Center);
     }
-    block.into()
+    match &text.follows {
+        Some(follows) => block.setting(crate::windows::follows::Following {
+            follows: follows.clone(),
+            words: text.words.clone(),
+            travel: travels(motion, crate::windows::composed::moving::Travel::READ),
+        }),
+        None => block.into(),
+    }
+}
+
+/// How what changes of a view that moves by itself gets there: as its `motion` says, `usual`
+/// where it says nothing, and at once where she has turned movement off or it is told to.
+fn travels(
+    motion: Option<crate::view::Motion>,
+    usual: crate::windows::composed::moving::Travel,
+) -> Option<crate::windows::composed::moving::Travel> {
+    use crate::windows::composed::moving::Travel;
+    let how = match motion {
+        None => usual,
+        Some(motion) => Travel {
+            lasts: motion.travel?,
+            gait: motion.ease.0,
+        },
+    };
+    crate::windows::motion::shown().then_some(how)
+}
+
+/// How much of a whole there is, as a bar or a ring: an element read as a bar of progress, with
+/// the drawing behind and what stands within a ring in its middle.
+fn level_of<M: 'static>(
+    level: crate::view::live::LevelSpec<M>,
+    motion: Option<crate::view::Motion>,
+    lowering: &Lowering<M>,
+) -> Engine {
+    use crate::view::live::Lies;
+    use crate::windows::composed::colour;
+    use crate::windows::composed::level::Drawn;
+    use crate::windows::composed::moving::Travel;
+    const KIND: ElementKind = ElementKind {
+        name: "pamba.level",
+        make: crate::windows::xaml::table::composed_level,
+    };
+    let appearance = APPEARANCE.get();
+    let contrast = matches!(appearance, Appearance::Contrast(_));
+    let round = level.lies == Lies::Round;
+    let thick = if level.thick.is_finite() {
+        level.thick.max(1.0)
+    } else {
+        4.0
+    };
+    // Under a contrast theme no colour of the program's is drawn: what there is stands in the
+    // theme's words, and the whole it is of is a thin line.
+    let (paint, full, track) = if contrast {
+        let words = colour::theme(ThemeColor::Text, appearance);
+        let page = colour::theme(ThemeColor::Ground, appearance);
+        (words, None, if round { words } else { page })
+    } else {
+        (
+            colour::of(&level.paint, appearance),
+            level.full.as_ref().map(|full| colour::of(full, appearance)),
+            colour::of(&level.track, appearance),
+        )
+    };
+    let mut bar = Border::new().setting(Drawn {
+        share: level.share,
+        lies: level.lies,
+        paint,
+        full,
+        track,
+        track_thick: if contrast { 1.0 } else { thick },
+        thick,
+        mark: level.mark.filter(|_| !round),
+        mark_paint: colour::theme(ThemeColor::Text, appearance),
+        travel: travels(motion, Travel::READ),
+    });
+    bar = match level.lies {
+        Lies::Across => bar.common(|bar| {
+            bar.height(thick)
+                .vertical_alignment(VerticalAlignment::Center)
+        }),
+        Lies::Upright => bar.common(|bar| {
+            bar.width(thick)
+                .horizontal_alignment(HorizontalAlignment::Center)
+        }),
+        Lies::Round => bar,
+    };
+    let mut parts = vec![KeyedView::new("drawn", bar)];
+    if contrast && !round {
+        let edge = Border::new()
+            .border_brush(brush(&Paint::Theme(ThemeColor::Text)))
+            .border_thickness(Thickness::uniform(1.0));
+        let edge: Engine = if level.lies == Lies::Upright {
+            edge.width(thick)
+                .horizontal_alignment(HorizontalAlignment::Center)
+                .into()
+        } else {
+            edge.height(thick)
+                .vertical_alignment(VerticalAlignment::Center)
+                .into()
+        };
+        parts.push(KeyedView::new("edge", edge));
+    }
+    if let Some(content) = level.content {
+        let within = Stood {
+            across: Some(Align::Center),
+            down: Some(Align::Center),
+            ..Stood::default()
+        };
+        parts.push(KeyedView::new("within", stand(content, lowering, within)));
+    }
+    Element::new(KIND)
+        .keyed_children(parts)
+        .setting(crate::windows::xaml::table::Shows(level.share))
 }
 
 /// Something she presses. `named` says whether the program gave it a name of its own, and
@@ -902,13 +1059,16 @@ fn pressed<M: 'static>(
             squared(control.style(windows_reactor::ButtonStyle::Subtle))
         }
         // Windows' own padding is taken off by the resource its style reads, which a button's
-        // own setting of it does not do.
+        // own setting of it does not do. Its corners are square: Windows cuts what a button
+        // with round corners holds at its edge, and what a bare button holds may cast a
+        // shadow and a light beyond it.
         crate::view::ButtonStyle::Bare => control
             .style(windows_reactor::ButtonStyle::Subtle)
-            .resource_overrides(square(
+            .resource_overrides(
                 windows_reactor::ResourceOverrides::new()
-                    .set("ButtonPadding", Thickness::uniform(0.0)),
-            ))
+                    .set("ButtonPadding", Thickness::uniform(0.0))
+                    .set("ControlCornerRadius", CornerRadius::uniform(0.0)),
+            )
             .padding(Thickness::uniform(0.0))
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch),
@@ -2018,10 +2178,14 @@ fn surface_of<M: 'static>(
         ground: solid.unwrap_or_else(|| colour::theme(ThemeColor::Ground, appearance)),
         corners,
     };
+    // What comes to stand higher is seen to rise: once, and then it rests at its own size.
+    let rises = crate::windows::composed::moving::Rises(
+        surface.depth.max(0.0) + if surface.lamp.is_some() { 1.0 } else { 0.0 },
+    );
     Grid::new()
         .keyed_children([
-            KeyedView::new("cast", Border::new().setting(cast)),
-            KeyedView::new("face", drawn),
+            KeyedView::new("cast", Border::new().setting(cast).setting(rises)),
+            KeyedView::new("face", drawn.setting(rises)),
         ])
         .into()
 }

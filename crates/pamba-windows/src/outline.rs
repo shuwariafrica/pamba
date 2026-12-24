@@ -995,6 +995,14 @@ fn words<M>(view: &View<M>, into: &mut String) {
         Kind::Icon(_) | Kind::Shape(_) | Kind::Solid(_) | Kind::Progress(_) => {
             add(name.unwrap_or_default());
         }
+        // How much there is, and what stands within a ring.
+        Kind::Level(level) => {
+            add(name.unwrap_or_default());
+            add(&level.said());
+            if let Some(content) = &level.content {
+                words(content, into);
+            }
+        }
         // Each is a thing of its own, met apart from what it stands in.
         Kind::TextField(_)
         | Kind::Choice(_)
@@ -1335,6 +1343,14 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
             let mut met = thing(Role::Progress, name.unwrap_or_default().to_owned());
             met.value = progress.share().map(|done| format!("{:.0}%", done * 100.0));
             each(met);
+        }
+        Kind::Level(level) => {
+            let mut met = thing(Role::Progress, name.unwrap_or_default().to_owned());
+            met.value = Some(level.said());
+            each(met);
+            if let Some(content) = &level.content {
+                walk(content, at, each);
+            }
         }
         Kind::Notice(notice) => {
             let mut met = thing(Role::Notice, name.unwrap_or(&notice.title).to_owned());

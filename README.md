@@ -166,6 +166,7 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | What she types | `text_field` (label, placeholder, what is wrong beneath it, what it offers), `secret_field`, `number_field`, `date_field` |
 | What she sets | `checkbox`, `switch`, `choice`, `picker`, `slider` |
 | What she reads at a glance | `progress`, `icon`, `badge`, `picture`, `notice`, `divider` |
+| What shows a fact live | `level` and `dial`, a bar and a ring of how much there is; `figure`, a number that runs to its new value; `elapsed` and `remaining`, words that tell time by themselves |
 | Where things stand | `row`, `column`, `grid`, `layers`, `spacer`, `scroll`, `surface`, `card`, `expander`, `tabs`, `split` with an edge she moves |
 | Many rows | `list` and `table`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
 | What you draw | `shape` over a `Path` (lines, curves, arcs, rings), filled or stroked with a colour, a colour of Windows' theme or a `Gradient` |
@@ -290,7 +291,8 @@ keyboard sent where the next thing goes), `receive` (a delivery counted in by a 
 after code), `draft` (files and words dropped or pasted from outside), `rows` (a hundred thousand
 rows found in, ordered, chosen and copied), `desk` (a working window whole: a list beside what it
 shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day drawn as time),
-`drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures) and `inbox` (a
+`drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures), `kitchen` (an
+evening's orders, each with how long it has waited and how far it has got) and `inbox` (a
 program that is there when its window is shut, and tells her when something comes).
 
 ## Verifying a release

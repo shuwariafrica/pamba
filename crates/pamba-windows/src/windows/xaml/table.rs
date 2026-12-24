@@ -62,10 +62,11 @@ use self::bindings::{
     DependencyObject, FrameworkElement, FrameworkElementAutomationPeer, Grid, GridLength,
     GridUnitType, IAutomationPeerOverrides, IAutomationPeerProtected, IGridItemProvider,
     IGridItemProvider_Impl, IGridProvider, IGridProvider_Impl, IItemContainerMapping,
-    IItemsControl, IListViewBase, IRawElementProviderSimple, ITableItemProvider,
-    ITableItemProvider_Impl, ITableProvider, ITableProvider_Impl, IUIElement, IUIElementOverrides,
-    KeyboardNavigationMode, ListView, ListViewAutomationPeer, Panel, PatternInterface,
-    RowDefinition, RowOrColumnMajor, Selector, TextBlock, UIElement, VisualTreeHelper,
+    IItemsControl, IListViewBase, IRangeValueProvider, IRangeValueProvider_Impl,
+    IRawElementProviderSimple, ITableItemProvider, ITableItemProvider_Impl, ITableProvider,
+    ITableProvider_Impl, IUIElement, IUIElementOverrides, KeyboardNavigationMode, ListView,
+    ListViewAutomationPeer, Panel, PatternInterface, RowDefinition, RowOrColumnMajor, Selector,
+    TextBlock, UIElement, VisualTreeHelper,
 };
 
 /// Windows' code for a call made where what it needs is not there.
@@ -208,6 +209,53 @@ enum Role {
     Landmark,
     /// Something drawn that tells what its name says: a grid of one child, read as an image.
     Picture,
+    /// How much of a whole there is: a grid read as a bar of progress, whose value is told by the
+    /// share its drawing gave it, as it is at the moment it is asked for.
+    Level,
+}
+
+thread_local! {
+    /// The share each level's element shows, by the element.
+    static SHARES: RefCell<HashMap<usize, crate::view::Share>> = RefCell::new(HashMap::new());
+}
+
+/// The element's own number for as long as it stands.
+fn number(element: &impl Interface) -> Result<usize> {
+    Ok(element.cast::<windows_core::IUnknown>()?.as_raw() as usize)
+}
+
+/// How much of a whole an element shows, told to whoever reads it: asked of a level's element.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Shows(pub(crate) crate::view::Share);
+
+/// A share told of an element, forgotten when the element goes.
+pub(crate) struct Shown(usize);
+
+impl Drop for Shown {
+    fn drop(&mut self) {
+        let _ = SHARES.try_with(|shares| shares.borrow_mut().remove(&self.0));
+    }
+}
+
+impl windows_reactor::Setting for Shows {
+    type Held = Option<Shown>;
+
+    fn apply(&self, native: &IInspectable) -> Self::Held {
+        let number = number(native).ok()?;
+        SHARES.with_borrow_mut(|shares| shares.insert(number, self.0));
+        Some(Shown(number))
+    }
+
+    fn change(&self, native: &IInspectable, held: Self::Held) -> Self::Held {
+        match held {
+            // The element is the one it was: its share is written over.
+            Some(shown) => {
+                SHARES.with_borrow_mut(|shares| shares.insert(shown.0, self.0));
+                Some(shown)
+            }
+            None => self.apply(native),
+        }
+    }
 }
 
 /// What a list read as a table knows of itself: the table that names it, how many rows and columns
@@ -375,6 +423,11 @@ pub(crate) fn composed_picture() -> Result<IInspectable> {
     element(Role::Picture)?.cast()
 }
 
+/// What a bar or a ring stands in to be read as a bar of progress with its value.
+pub(crate) fn composed_level() -> Result<IInspectable> {
+    element(Role::Level)?.cast()
+}
+
 /// A list view of Pamba's own, which the reactor makes each list view as.
 pub(crate) fn composed_list() -> Result<IInspectable> {
     let base = Arc::new(Base::default());
@@ -392,7 +445,7 @@ impl Role {
             Self::Head { layout, .. } | Self::Cell { layout, .. } => layout
                 .upgrade()
                 .ok_or_else(|| Error::from_hresult(UNEXPECTED)),
-            Self::List | Self::Listed(_) | Self::Landmark | Self::Picture => {
+            Self::List | Self::Listed(_) | Self::Landmark | Self::Picture | Self::Level => {
                 Err(Error::from_hresult(UNEXPECTED))
             }
         }
@@ -434,6 +487,7 @@ impl Element_Impl {
             let peer = Peer {
                 base: Arc::clone(&base),
                 role: Role::Listed(Arc::new(listed)),
+                of: 0,
             };
             return composed(peer, &base, |peer| {
                 ListViewAutomationPeer::CreateInstanceWithOwner_compose(&list, peer)
@@ -444,6 +498,7 @@ impl Element_Impl {
         let peer = Peer {
             base: Arc::clone(&base),
             role: self.role.clone(),
+            of: number(&owner)?,
         };
         composed(peer, &base, |peer| {
             FrameworkElementAutomationPeer::CreateInstanceWithOwner_compose(&owner, peer)
@@ -459,11 +514,14 @@ impl Element_Impl {
     ITableProvider,
     IGridItemProvider,
     ITableItemProvider,
+    IRangeValueProvider,
     Compose = true
 )]
 struct Peer {
     base: Arc<Base>,
     role: Role,
+    /// The number of the element the peer reads.
+    of: usize,
 }
 
 impl Peer {
@@ -479,6 +537,7 @@ impl Peer {
             Role::List => AutomationControlType::List,
             Role::Landmark => AutomationControlType::Group,
             Role::Picture => AutomationControlType::Image,
+            Role::Level => AutomationControlType::ProgressBar,
         }
     }
 
@@ -490,6 +549,7 @@ impl Peer {
             Role::List => "ListView",
             Role::Landmark => "PambaLandmark",
             Role::Picture => "PambaPicture",
+            Role::Level => "PambaLevel",
         })
     }
 
@@ -533,6 +593,9 @@ impl Peer_Impl {
             }
             (Role::Cell { .. }, PatternInterface::GridItem) => {
                 Some(self.to_interface::<IGridItemProvider>().cast()?)
+            }
+            (Role::Level, PatternInterface::RangeValue) => {
+                Some(self.to_interface::<IRangeValueProvider>().cast()?)
             }
             (Role::Cell { .. }, PatternInterface::TableItem) => {
                 Some(self.to_interface::<ITableItemProvider>().cast()?)
@@ -611,9 +674,12 @@ impl IGridItemProvider_Impl for Peer_Impl {
     fn Column(&self) -> Result<i32> {
         match self.role {
             Role::Cell { column, .. } | Role::Head { column, .. } => Ok(column),
-            Role::Table(_) | Role::List | Role::Listed(_) | Role::Landmark | Role::Picture => {
-                Err(Error::from_hresult(UNEXPECTED))
-            }
+            Role::Table(_)
+            | Role::List
+            | Role::Listed(_)
+            | Role::Landmark
+            | Role::Picture
+            | Role::Level => Err(Error::from_hresult(UNEXPECTED)),
         }
     }
 
@@ -636,6 +702,41 @@ impl IGridItemProvider_Impl for Peer_Impl {
             .upgrade()
             .ok_or_else(|| Error::from_hresult(UNEXPECTED))?;
         self.provider(&table)
+    }
+}
+
+impl IRangeValueProvider_Impl for Peer_Impl {
+    fn Value(&self) -> Result<f64> {
+        SHARES
+            .try_with(|shares| shares.borrow().get(&self.of).copied())
+            .ok()
+            .flatten()
+            .map(crate::view::Share::now)
+            .ok_or_else(|| Error::from_hresult(UNEXPECTED))
+    }
+
+    fn Minimum(&self) -> Result<f64> {
+        Ok(0.0)
+    }
+
+    fn Maximum(&self) -> Result<f64> {
+        Ok(1.0)
+    }
+
+    fn IsReadOnly(&self) -> Result<bool> {
+        Ok(true)
+    }
+
+    fn SmallChange(&self) -> Result<f64> {
+        Ok(0.0)
+    }
+
+    fn LargeChange(&self) -> Result<f64> {
+        Ok(0.0)
+    }
+
+    fn SetValue(&self, _value: f64) -> Result<()> {
+        Err(Error::from_hresult(UNEXPECTED))
     }
 }
 

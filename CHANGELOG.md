@@ -27,6 +27,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     A screen reader hears a `table`'s heads as she moves across it.
   - What you draw: `shape` over a `Path` (lines, curves, arcs, rings, sectors), filled or stroked
     with a `Color`, a `ThemeColor` or a `Gradient`.
+  - What shows a fact live: `level` and `dial`, a bar and a ring of how much there is, with a
+    `mark` for what it should be and another paint `once_full`; `figure`, a number that runs to
+    its new value; `elapsed` and `remaining`, words that tell time. A `Share` of time is given
+    as when it began and how long it lasts, so a ring goes on with the clock by itself and the
+    program draws nothing for it. Each is read by a screen reader as how much there is, and
+    `Tester::set_time` says what time it is in a case.
+  - What stands above its page: `Surface::depth` casts a shadow by how high a surface stands,
+    `Surface::shadow` says one whole, and `Surface::lamp` lights what calls from beneath. Each
+    travels to what a later drawing gives, inside a press as well as outside one.
   - Things placed by measure: `plan`, in units of the program's own under a scale and an origin.
     She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
     the program is told once, when her hand rests.

@@ -43,6 +43,7 @@ pub(crate) mod input;
 mod keys;
 pub(crate) mod layout;
 pub(crate) mod list;
+pub(crate) mod live;
 pub(crate) mod menu;
 mod motion;
 mod paint;
@@ -69,8 +70,9 @@ pub use layout::{
     Grid, Layers, Line, Scroll, Spacer, Track, column, grid, layers, row, scroll, spacer,
 };
 pub use list::{List, Selection, list};
+pub use live::{Level, Share, dial, elapsed, figure, level, remaining};
 pub use menu::Menu;
-pub use motion::{Axis, Motion, Passage, Transform};
+pub use motion::{Axis, Ease, Motion, Passage, Transform};
 pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
@@ -112,6 +114,7 @@ pub(crate) enum Kind<M> {
     Date(Box<input::DateSpec<M>>),
     Number(Box<input::NumberSpec<M>>),
     Progress(show::ProgressSpec),
+    Level(Box<live::LevelSpec<M>>),
     Icon(Box<show::IconSpec>),
     Divider,
     Badge(u32),
@@ -212,6 +215,7 @@ impl<M> Debug for View<M> {
             Kind::Date(_) => "Date",
             Kind::Number(_) => "Number",
             Kind::Progress(_) => "Progress",
+            Kind::Level(_) => "Level",
             Kind::Icon(_) => "Icon",
             Kind::Divider => "Divider",
             Kind::Badge(_) => "Badge",
@@ -273,6 +277,10 @@ pub(crate) trait Mapped<M> {
     where
         M: 'static;
 
+    /// How far forward the part is painted among its neighbours.
+    #[cfg(windows)]
+    fn forward(&self) -> i32;
+
     /// The part's view made the engine's, its messages wrapped on their way to `sink`.
     #[cfg(windows)]
     fn lower(
@@ -298,6 +306,11 @@ impl<N: 'static, M: 'static> Mapped<M> for Map<N, M> {
         crate::outline::walk(&self.view, at, &mut |thing| {
             each(crate::outline::wrapped(thing, &self.wrap));
         });
+    }
+
+    #[cfg(windows)]
+    fn forward(&self) -> i32 {
+        crate::windows::lower::forward(&self.view)
     }
 
     #[cfg(windows)]
