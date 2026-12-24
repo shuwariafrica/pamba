@@ -579,6 +579,9 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     let menu = attrs.as_deref_mut().and_then(|said| said.menu.take());
     let flyout = attrs.as_deref_mut().and_then(|said| said.flyout.take());
     let opens = menu.is_some();
+    // One press does one thing: a button with a press of its own opens its menu as any other view
+    // does.
+    let presses = matches!(&kind, Kind::Button(button) if button.press.is_some());
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
     let mut lift = 0.0;
@@ -772,7 +775,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     };
     // A menu is the element's own: it opens beside what she pressed.
     let made = match menu {
-        Some(menu) => made.menu(menu_of(menu, lowering)),
+        Some(menu) => made.menu(menu_of(menu, lowering).beside_press(presses)),
         None => made,
     };
     // What stands beside it while the program gives it, shown and shut by the drawing. Her
@@ -853,7 +856,10 @@ fn pressed<M: 'static>(
     let warned = button.irreversible.is_some() && button.style != crate::view::ButtonStyle::Bare;
     let content = view_of(
         if warned {
-            warned_of(button.content)
+            // On her accent, and where it cannot be pressed, the button's own colour is the one
+            // that is legible.
+            let plain = button.style == crate::view::ButtonStyle::Accent || button.press.is_none();
+            warned_of(button.content, (!plain).then_some(ThemeColor::Critical))
         } else {
             button.content
         },
@@ -918,27 +924,26 @@ fn pressed<M: 'static>(
     }
 }
 
-/// `content` behind the sign of an act that cannot be undone.
-fn warned_of<M>(content: View<M>) -> View<M> {
+/// `content` behind the sign of an act that cannot be undone, both in `colour` where one is given:
+/// words the program painted itself keep their own.
+fn warned_of<M>(mut content: View<M>, colour: Option<ThemeColor>) -> View<M> {
     use crate::view::{Element as _, Sign, icon, row};
-    row((
-        icon(Sign::WARNING)
-            .size(14.0)
-            .paint(ThemeColor::Critical)
-            .align_y(Align::Center),
-        content,
-    ))
-    .spacing(8.0)
-    .into()
+    let mut sign = icon(Sign::WARNING).size(14.0).align_y(Align::Center);
+    if let Some(colour) = colour {
+        sign = sign.paint(colour);
+        if let Kind::Text(text) = &mut content.kind {
+            text.paint.get_or_insert_with(|| colour.into());
+        }
+    }
+    row((sign, content)).spacing(8.0).into()
 }
 
 /// A dialog's `content` with what is said of its act beneath, where that cannot be undone.
 pub(crate) fn cannot_be_undone<M: 'static>(content: View<M>, cannot: &str) -> View<M> {
-    use crate::view::{Element as _, Text, column, text};
-    let cannot: Text<M> = text(cannot);
+    use crate::view::{Element as _, column, text};
     column((
         content,
-        warned_of(cannot.paint(ThemeColor::Critical).into()).align_x(Align::Start),
+        warned_of(text(cannot).into(), Some(ThemeColor::Critical)).align_x(Align::Start),
     ))
     .spacing(12.0)
     .into()
@@ -954,7 +959,8 @@ fn link_of<M: 'static>(
     let mut words = String::new();
     crate::outline::words_of(&button.content, &mut words);
     let content = if button.irreversible.is_some() {
-        warned_of(button.content)
+        let colour = button.press.is_some().then_some(ThemeColor::Critical);
+        warned_of(button.content, colour)
     } else {
         button.content
     };

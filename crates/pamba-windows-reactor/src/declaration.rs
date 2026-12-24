@@ -824,11 +824,21 @@ impl MenuItem {
 pub struct Menu {
     pub(crate) items: Rc<Vec<MenuItem>>,
     pub(crate) on_click: Callback<Key>,
+    /// Pamba's addition: see [`Self::beside_press`].
+    pub(crate) beside_press: bool,
 }
 
 impl Menu {
     pub(crate) fn same_content(&self, other: &Self) -> bool {
-        self.items == other.items
+        self.items == other.items && self.beside_press == other.beside_press
+    }
+
+    /// Pamba's addition: the button the menu is given to has a press of its own, so the menu
+    /// opens as another visual's context menu does and not by that press, which would do both.
+    #[must_use]
+    pub const fn beside_press(mut self, beside: bool) -> Self {
+        self.beside_press = beside;
+        self
     }
 
     pub fn new(
@@ -838,6 +848,7 @@ impl Menu {
         Self {
             items: Rc::new(items.into_iter().collect()),
             on_click: on_click.into_payload_callback(),
+            beside_press: false,
         }
     }
 }

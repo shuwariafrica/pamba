@@ -8,8 +8,8 @@
 use std::path::PathBuf;
 
 use pamba_windows::view::{
-    Element as _, Sign, TextStyle, View, button, card, column, each, icon, row, spacer, text,
-    text_field,
+    Element as _, Flyout, Sign, TextStyle, View, button, card, column, each, icon, row, spacer,
+    text, text_field,
 };
 use pamba_windows::{App, Fault, Program, Request, Window, announce, app};
 
@@ -21,6 +21,8 @@ struct Order {
     lines: Vec<(String, String)>,
     /// One more thing, being typed.
     typed: String,
+    /// Whether she is asked if all of what is ordered is to go.
+    clearing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +34,9 @@ enum Message {
     Rows(String),
     Typed(String),
     Add,
+    AskClear,
     Clear,
+    Keep,
 }
 
 impl Program for Order {
@@ -75,7 +79,12 @@ impl Program for Order {
                 let thing = std::mem::take(&mut self.typed);
                 self.lines.push((thing, "1".to_owned()));
             }
-            Message::Clear => self.lines.clear(),
+            Message::AskClear => self.clearing = true,
+            Message::Keep => self.clearing = false,
+            Message::Clear => {
+                self.lines.clear();
+                self.clearing = false;
+            }
         }
         Vec::new()
     }
@@ -121,6 +130,20 @@ fn draft(order: &Order) -> View<Message> {
     .into()
 }
 
+/// Asked beside the press: what is ordered was typed and gathered, and goes at once.
+fn clear() -> Flyout<Message> {
+    let asks = column((
+        text("Clear all that is ordered?"),
+        row((
+            button("Clear it")
+                .on_press(Message::Clear)
+                .irreversible("What is ordered goes, and cannot be brought back"),
+            button("Keep it").on_press(Message::Keep),
+        )),
+    ));
+    Flyout::new(asks, Message::Keep)
+}
+
 fn ordered(order: &Order) -> View<Message> {
     let lines = order.lines.iter().map(|(thing, many)| {
         row((text(thing), spacer(), text(many).secondary())).key(thing.clone())
@@ -131,8 +154,8 @@ fn ordered(order: &Order) -> View<Message> {
                 text("Ordered").style(TextStyle::Subtitle),
                 spacer(),
                 button("Clear")
-                    .on_press(Message::Clear)
-                    .irreversible("What is ordered goes, and cannot be brought back"),
+                    .on_press(Message::AskClear)
+                    .flyout(order.clearing.then(clear)),
             )),
             order.lines.is_empty().then(|| {
                 text("Copy rows in a spreadsheet and paste them here, or drop them").secondary()
@@ -210,7 +233,12 @@ mod tests {
             order.drop_text("The draft", "Flour"),
             Err(Missed::Unable { .. })
         ));
+        // Enter alone clears nothing: the question begins on the way out.
         order.press("Clear")?;
+        order.enter()?;
+        assert!(order.says("Yeast"));
+        order.press("Clear")?;
+        order.press("Clear it")?;
         assert!(order.says("Copy rows in a spreadsheet"));
         Ok(())
     }

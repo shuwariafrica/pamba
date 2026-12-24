@@ -217,7 +217,8 @@ impl WinUiAdapter {
                      <FontIcon Glyph='&#xE7BA;' FontSize='14' \
                      Foreground='{{ThemeResource SystemFillColorCriticalBrush}}' \
                      AutomationProperties.AccessibilityView='Raw'/>\
-                     <TextBlock Text='{{Binding}}'/></StackPanel>\
+                     <TextBlock Text='{{Binding}}' \
+                     Foreground='{{ThemeResource SystemFillColorCriticalBrush}}'/></StackPanel>\
                      </DataTemplate></Setter.Value></Setter></Style>",
                     attribute(cannot)
                 ))?
