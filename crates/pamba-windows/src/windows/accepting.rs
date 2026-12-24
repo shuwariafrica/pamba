@@ -12,16 +12,21 @@ use windows_reactor::Setting;
 
 use crate::windows::drawn::{bindings, element};
 
-/// What a view that accepts makes of a thing dropped on it: what is done where it takes it.
-pub(crate) type Takes = Rc<dyn Fn(&dyn Any) -> Option<Box<dyn FnOnce()>>>;
+/// What a view that accepts makes of a thing dropped on it at a place of it: what is done
+/// where it takes it.
+pub(crate) type Takes = Rc<dyn Fn(&dyn Any, crate::view::Landed) -> Option<Box<dyn FnOnce()>>>;
 
 /// What a view she may drop a thing on asks of its element.
 #[derive(Clone)]
-pub(crate) struct Accepting(pub(crate) Takes);
+pub(crate) struct Accepting {
+    pub(crate) takes: Takes,
+    /// Whether the view is a plan, which is told a place in its own units.
+    pub(crate) plan: bool,
+}
 
 impl PartialEq for Accepting {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.0, &other.0)
+        Rc::ptr_eq(&self.takes, &other.takes) && self.plan == other.plan
     }
 }
 
@@ -29,6 +34,7 @@ impl PartialEq for Accepting {
 pub(crate) struct Target {
     element: bindings::UIElement,
     takes: RefCell<Takes>,
+    plan: bool,
 }
 
 thread_local! {
@@ -54,9 +60,25 @@ impl Target {
     }
 }
 
-/// She let go of `carried` at `at` in the window: the smallest accepting view there that takes
-/// it does what it makes of it. Says whether any took it.
-pub(crate) fn dropped(carried: &dyn Any, at: (f64, f64)) -> bool {
+impl Target {
+    /// A place of the window in the view's own measure: effective pixels from its corner, and
+    /// for a plan its units as it stands in view now.
+    fn measure(&self, corner: (f64, f64), at: (f64, f64)) -> (f64, f64) {
+        let within = (at.0 - corner.0, at.1 - corner.1);
+        if !self.plan {
+            return within;
+        }
+        windows_core::Interface::cast::<IInspectable>(&self.element)
+            .ok()
+            .and_then(|panel| crate::windows::plan::unit_at(&panel, within))
+            .unwrap_or(within)
+    }
+}
+
+/// She let go of `carried` with her pointer at `at` in the window and the carried view's own
+/// top left corner at `corner`: the smallest accepting view under the pointer that takes it
+/// does what it makes of it. Says whether any took it.
+pub(crate) fn dropped(carried: &dyn Any, at: (f64, f64), corner: (f64, f64)) -> bool {
     let targets: Vec<Rc<Target>> = TARGETS.with_borrow_mut(|targets| {
         targets.retain(|target| target.strong_count() > 0);
         targets.iter().filter_map(Weak::upgrade).collect()
@@ -70,7 +92,11 @@ pub(crate) fn dropped(carried: &dyn Any, at: (f64, f64)) -> bool {
                 return None;
             }
             let takes = Rc::clone(&target.takes.borrow());
-            takes(carried).map(|taken| (width * height, taken))
+            let landed = crate::view::Landed {
+                corner: target.measure((left, top), corner),
+                pointer: target.measure((left, top), at),
+            };
+            takes(carried, landed).map(|taken| (width * height, taken))
         })
         .collect();
     // A view inside another is the smaller, and is what she aimed at.
@@ -90,17 +116,20 @@ impl Setting for Accepting {
     fn apply(&self, native: &IInspectable) -> Self::Held {
         let target = Rc::new(Target {
             element: element(native)?,
-            takes: RefCell::new(Rc::clone(&self.0)),
+            takes: RefCell::new(Rc::clone(&self.takes)),
+            plan: self.plan,
         });
         TARGETS.with_borrow_mut(|targets| targets.push(Rc::downgrade(&target)));
         Some(target)
     }
 
     fn change(&self, native: &IInspectable, held: Self::Held) -> Self::Held {
-        let Some(target) = held else {
-            return self.apply(native);
-        };
-        target.takes.replace(Rc::clone(&self.0));
-        Some(target)
+        match held {
+            Some(target) if target.plan == self.plan => {
+                target.takes.replace(Rc::clone(&self.takes));
+                Some(target)
+            }
+            _ => self.apply(native),
+        }
     }
 }

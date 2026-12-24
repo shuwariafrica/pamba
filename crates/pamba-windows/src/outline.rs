@@ -313,11 +313,22 @@ impl<M> Thing<M> {
     }
 
     /// The message `onto` sends where she carries this thing onto it and lets go: none where
-    /// this is not carried, or `onto` does not take what it carries.
+    /// this is not carried, or `onto` does not take what it carries. Where `onto` is told
+    /// [where](crate::view::Landed) she let go, it is told its own top left corner.
     #[must_use]
     pub fn carry_onto(&self, onto: &Self) -> Option<M> {
+        self.carry_to(onto, crate::view::Landed::default())
+    }
+
+    /// The message `onto` sends where she carries this thing onto it and lets go at `landed`,
+    /// in `onto`'s own measure: none where this is not carried, or `onto` does not take what it
+    /// carries there.
+    #[must_use]
+    pub fn carry_to(&self, onto: &Self, landed: crate::view::Landed) -> Option<M> {
         let carried = self.carried.as_deref()?;
-        onto.accepts.as_ref().and_then(|accepts| accepts(carried))
+        onto.accepts
+            .as_ref()
+            .and_then(|accepts| accepts(carried, landed))
     }
 
     /// The message a press of its row at `at` sends, where it is a list whose rows are pressed
@@ -1817,7 +1828,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         carried: thing.carried,
         accepts: thing.accepts.map(|accepts| -> crate::view::Accepts<M> {
             let wrap = Rc::clone(wrap);
-            Rc::new(move |carried| accepts(carried).map(|message| wrap(message)))
+            Rc::new(move |carried, landed| accepts(carried, landed).map(|message| wrap(message)))
         }),
         files: through(thing.files, wrap),
         words_in: through(thing.words_in, wrap),

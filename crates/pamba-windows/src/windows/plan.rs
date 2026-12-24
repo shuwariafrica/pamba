@@ -105,6 +105,14 @@ fn identity(object: &IInspectable) -> usize {
         .map_or(0, |unknown| unknown.as_raw() as usize)
 }
 
+/// The plan's own measure at `point` of the panel `panel`, in effective pixels from its top
+/// left corner, as the plan stands in view now; none where `panel` is no plan's.
+pub(crate) fn unit_at(panel: &IInspectable, point: (f64, f64)) -> Option<(f64, f64)> {
+    let state = PLANS.with_borrow(|plans| plans.get(&identity(panel)).and_then(Weak::upgrade))?;
+    let sight = state.try_borrow().ok()?.sight();
+    Some(sight.unit_at(point))
+}
+
 pub(crate) const KIND: ElementKind = ElementKind {
     name: "pamba.plan",
     make: composed,
