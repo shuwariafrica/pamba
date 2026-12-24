@@ -124,6 +124,17 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) rests: Option<u32>,
     /// What the program is told of the room the scene stands in.
     pub(crate) viewed: Option<SendsOf<SceneView, M>>,
+    /// What the camera holds in sight, where the scene says.
+    pub(crate) frames: Option<Frames>,
+}
+
+/// What a scene's camera holds in sight: two corners of the scene, and the room left clear
+/// about them.
+#[derive(Clone, Copy)]
+pub(crate) struct Frames {
+    pub(crate) least: (f64, f64, f64),
+    pub(crate) most: (f64, f64, f64),
+    pub(crate) margins: Edges,
 }
 
 /// The room a scene stands in, and its measure there: what a program reckons by how large a
@@ -313,6 +324,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             lens: None,
             rests: None,
             viewed: None,
+            frames: None,
         },
     }
 }
@@ -368,6 +380,51 @@ impl<M> Scene<M> {
     /// the middle of what is left.
     pub fn clear(mut self, room: impl Into<Edges>) -> Self {
         self.spec.clear = room.into();
+        self
+    }
+
+    /// The camera holds in sight what stands between two corners of the scene, each so far to
+    /// her right, so far up and so far towards her: turned and tipped as the scene's
+    /// [`camera`](Self::camera) says, it stands as far off and looks at such a place that the
+    /// room between the corners fills the scene's own room, less `margins` effective pixels
+    /// at its sides, and stands in the middle of what the margins leave. What the camera says
+    /// of its distance and of what it looks at is then not asked.
+    ///
+    /// It holds in every room: on a small screen and on a large one, and as the window is
+    /// made larger and smaller, the same corners stand at the same margins. Where a later
+    /// drawing names other corners the eye goes there, as a camera given anew does: a floor
+    /// whole, then the one table that stands open with what it opened into beside it.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Angle, Camera, Element as _, Scene, block, scene};
+    ///
+    /// // A floor twenty metres by fourteen, whole; or one table of it, with room at the
+    /// // right for the card that stands open beside it.
+    /// fn floor(open: Option<(f64, f64)>) -> Scene<()> {
+    ///     let place = scene(block(20.0, 0.1, 14.0).floor().place(0.0, 0.0, 0.0))
+    ///         .camera(Camera::FIRST.turned(Angle::ZERO).tilted(Angle::degrees(52.0)));
+    ///     match open {
+    ///         Some((right, towards)) => place.frames(
+    ///             (right - 1.5, 0.0, towards - 1.5),
+    ///             (right + 1.5, 1.0, towards + 1.5),
+    ///             (24.0, 24.0, 360.0, 24.0),
+    ///         ),
+    ///         None => place.frames((-10.0, 0.0, -7.0), (10.0, 0.0, 7.0), 24.0),
+    ///     }
+    /// }
+    /// # let _ = floor(None);
+    /// ```
+    pub fn frames(
+        mut self,
+        least: (f64, f64, f64),
+        most: (f64, f64, f64),
+        margins: impl Into<Edges>,
+    ) -> Self {
+        self.spec.frames = Some(Frames {
+            least,
+            most,
+            margins: margins.into(),
+        });
         self
     }
 

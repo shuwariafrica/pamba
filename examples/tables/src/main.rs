@@ -574,7 +574,37 @@ fn view(floor: &Floor, now: SystemTime) -> Window<Message> {
         None => whole_floor.from(WHOLE),
     })
     .on_view(Message::Viewed)
+    // A floor that is pressed forty times an hour is a plan: with a lens of no angle no room
+    // leans, and a table is as large at the far wall as at the near one.
+    .lens(Angle::ZERO)
     .name("The floor");
+    // With no table open the whole floor fills the room it is given, on a small screen and
+    // on a wall: its rooms, and the names that stand behind them.
+    let place = if opened.is_some() {
+        place
+    } else {
+        let reach = |of: fn(&Room) -> f64, most: bool| {
+            ROOMS
+                .iter()
+                .map(of)
+                .fold(if most { f64::MIN } else { f64::MAX }, |held, at| {
+                    if most { held.max(at) } else { held.min(at) }
+                })
+        };
+        place.frames(
+            (
+                reach(|room| room.corner.0, false),
+                0.0,
+                reach(|room| room.corner.1, false) - 1.3,
+            ),
+            (
+                reach(|room| room.corner.0 + room.size.0, true),
+                TOP,
+                reach(|room| room.corner.1 + room.size.1, true),
+            ),
+            28.0,
+        )
+    };
     let seated: u32 = floor.tables.iter().map(|table| table.guests).sum();
     let waiting = standing().filter(|table| table.waits.is_some()).count();
     Window::new(

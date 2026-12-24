@@ -2143,6 +2143,27 @@ fn reach_of(
         .then_some((least, most))
 }
 
+/// What a scene's camera holds in sight, as the stage reckons with it: the two corners in
+/// order, and no margin less than nothing.
+fn framed_of(frames: crate::view::scene::Frames) -> crate::logic::scene::Framed {
+    let corner = |a: f64, b: f64| (a.min(b), a.max(b));
+    let (right, up, towards) = (
+        corner(frames.least.0, frames.most.0),
+        corner(frames.least.1, frames.most.1),
+        corner(frames.least.2, frames.most.2),
+    );
+    crate::logic::scene::Framed {
+        least: [right.0, up.0, towards.0],
+        most: [right.1, up.1, towards.1],
+        margins: (
+            frames.margins.left.max(0.0),
+            frames.margins.top.max(0.0),
+            frames.margins.right.max(0.0),
+            frames.margins.bottom.max(0.0),
+        ),
+    }
+}
+
 /// Things placed in depth: solids, which Windows' scene renderer draws, and flat things among
 /// them, each a view in a square of its own that the scene's camera draws.
 fn scene_of<M: 'static>(
@@ -2243,6 +2264,7 @@ fn scene_of<M: 'static>(
         reach,
         viewed,
         name,
+        frames: scene.frames.map(framed_of),
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| crate::windows::composed::moving::Travel {

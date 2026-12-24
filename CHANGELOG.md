@@ -120,6 +120,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   inside it is seen whole: glass about what it holds.
 - `examples/sell` and `examples/tanks`: a counter of goods chosen by a quick hand, and
   something drawn by the program itself with a light, a press and a name.
+- `Scene::frames(least, most, margins)` has the camera hold in sight what stands between two
+  corners of the scene: turned and tipped as the scene's camera says, it stands as far off and
+  looks at such a place that the corners fill the scene's room less the margins, in every
+  room and as the window is resized. Other corners at a later drawing bring the eye there.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
