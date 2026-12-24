@@ -41,6 +41,22 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+thread_local! {
+    /// Whether Windows draws by the processor alone, asked once.
+    static PLAIN: std::cell::OnceCell<bool> = const { std::cell::OnceCell::new() };
+}
+
+/// Whether what is drawn is drawn plainly, because Windows draws with no graphics card.
+///
+/// There Windows keeps a picture of its own for every thing drawn with round corners: measured
+/// on such a machine, three hundred buttons held 158 MB with round corners and 45 MB with
+/// square ones, and three hundred surfaces 116 MB against 33 MB. On a computer that has no
+/// graphics card, which is most often one with little memory too, corners are therefore
+/// square: buttons, surfaces and fields. Everything else is as Windows draws it.
+pub(crate) fn plain() -> bool {
+    PLAIN.with(|plain| *plain.get_or_init(pamba_host::drawing::in_software))
+}
+
 /// A drawing begins: what the one before said of its fields is forgotten.
 pub(crate) fn begins() {
     TABLES.set(0);
@@ -813,19 +829,38 @@ fn pressed<M: 'static>(
     crate::outline::words_of(&button.content, &mut words);
     let content = view_of(button.content, lowering);
     let mut control = windows_reactor::Button::new().content(content);
+    // Where Windows draws by the processor alone, a button's corners are square: see `plain`.
+    let square = |overrides: windows_reactor::ResourceOverrides| {
+        if plain() {
+            overrides.set("ControlCornerRadius", CornerRadius::uniform(0.0))
+        } else {
+            overrides
+        }
+    };
+    let squared = |control: windows_reactor::Button| {
+        if plain() {
+            control.resource_overrides(square(windows_reactor::ResourceOverrides::new()))
+        } else {
+            control
+        }
+    };
     control = match button.style {
         // A link is drawn by `link_of`, which returned above.
-        crate::view::ButtonStyle::Standard | crate::view::ButtonStyle::Link => control,
-        crate::view::ButtonStyle::Accent => control.style(windows_reactor::ButtonStyle::Accent),
-        crate::view::ButtonStyle::Subtle => control.style(windows_reactor::ButtonStyle::Subtle),
+        crate::view::ButtonStyle::Standard | crate::view::ButtonStyle::Link => squared(control),
+        crate::view::ButtonStyle::Accent => {
+            squared(control.style(windows_reactor::ButtonStyle::Accent))
+        }
+        crate::view::ButtonStyle::Subtle => {
+            squared(control.style(windows_reactor::ButtonStyle::Subtle))
+        }
         // Windows' own padding is taken off by the resource its style reads, which a button's
         // own setting of it does not do.
         crate::view::ButtonStyle::Bare => control
             .style(windows_reactor::ButtonStyle::Subtle)
-            .resource_overrides(
+            .resource_overrides(square(
                 windows_reactor::ResourceOverrides::new()
                     .set("ButtonPadding", Thickness::uniform(0.0)),
-            )
+            ))
             .padding(Thickness::uniform(0.0))
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch),
@@ -1840,8 +1875,10 @@ fn surface_of<M: 'static>(
     lowering: &Lowering<M>,
 ) -> Engine {
     let surface = spec.surface;
+    // Where Windows draws by the processor alone, a surface's corners are square: see `plain`.
+    let corners = if plain() { 0.0 } else { surface.corners };
     let mut border = Border::new()
-        .corner_radius(CornerRadius::uniform(surface.corners))
+        .corner_radius(CornerRadius::uniform(corners))
         .padding(thickness(surface.padding))
         .content(view_of(spec.content, lowering));
     if let Some(ground) = surface.ground {
@@ -1999,6 +2036,9 @@ fn text_box<M: 'static>(
     let mut control = TextBox::new()
         .text(&*field.value)
         .is_read_only(field.read_only);
+    if plain() {
+        control = control.corner_radius(CornerRadius::uniform(0.0));
+    }
     if field.lines {
         control = control
             .accepts_return(true)
