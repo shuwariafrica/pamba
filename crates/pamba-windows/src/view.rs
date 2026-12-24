@@ -77,8 +77,8 @@ pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
 pub use scene::{
-    Camera, Group, Mesh, Scene, SceneView, Solid, Stance, ball, block, cone, cylinder, group,
-    prism, ring, scene, solid,
+    Camera, Group, Lamp, Mesh, Scene, SceneView, Solid, Stance, ball, block, cone, cylinder, group,
+    lamp, prism, ring, scene, solid,
 };
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
@@ -136,6 +136,7 @@ pub(crate) enum Kind<M> {
     Scene(Box<scene::SceneSpec<M>>),
     Solid(Box<scene::SolidSpec<M>>),
     Group(Box<scene::GroupSpec<M>>),
+    Lamp(Box<scene::LampSpec>),
     Shape(Box<shape::ShapeSpec>),
     Surface(Box<surface::SurfaceSpec<M>>),
     /// A view of a part's own messages, each made a message of the whole's.
@@ -238,6 +239,7 @@ impl<M> Debug for View<M> {
             Kind::Scene(_) => "Scene",
             Kind::Solid(_) => "Solid",
             Kind::Group(_) => "Group",
+            Kind::Lamp(_) => "Lamp",
             Kind::Shape(_) => "Shape",
             Kind::Surface(_) => "Surface",
             Kind::Mapped(_) => "Mapped",
@@ -1233,6 +1235,9 @@ pub trait Element<M>: Sized {
     /// once it has heard her take hold. Let go where nothing takes it, it travels back by
     /// itself. Where she has turned Windows' animations off it neither lifts nor travels, and
     /// stands where it lands at once.
+    ///
+    /// A thing that stands in a [`scene`] is carried the same way, and takes what is carried
+    /// onto it: the top of a table carried onto another table's.
     ///
     /// Whoever uses keys alone cannot carry: give the same act another way, as a
     /// [menu](Self::menu) or a [key](Self::on_key). [`Outline::problems`](crate::Outline::problems)

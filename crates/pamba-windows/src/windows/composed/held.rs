@@ -585,12 +585,22 @@ impl Held {
         // where it will stand is the next drawing's to say: the picture goes out where her
         // hand left it, and the view is seen at once wherever it now stands.
         let back = match fate {
+            // A thing of a scene goes back to where the scene draws it.
             Fate::Back => self
                 .element
-                .TransformToVisual(&self.root)
-                .and_then(|to_root| to_root.TransformPoint(b::Point { X: 0.0, Y: 0.0 }))
+                .ActualSize()
                 .ok()
-                .map(|corner| (f64::from(corner.X), f64::from(corner.Y))),
+                .and_then(|size| {
+                    super::stage::on_glass(&self.element, (f64::from(size.X), f64::from(size.Y)))
+                })
+                .map(|(left, top, _, _)| (left, top))
+                .or_else(|| {
+                    self.element
+                        .TransformToVisual(&self.root)
+                        .and_then(|to_root| to_root.TransformPoint(b::Point { X: 0.0, Y: 0.0 }))
+                        .ok()
+                        .map(|corner| (f64::from(corner.X), f64::from(corner.Y)))
+                }),
             // The place said where it will stand: it travels into that place.
             Fate::Lands(corner) => Some(corner),
             Fate::Taken => None,

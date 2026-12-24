@@ -1,0 +1,18 @@
+[package]
+name = "tables"
+description = "A floor of thirty tables as one lit place: one opens into all that happens at it, two are pushed together by hand"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

@@ -171,7 +171,7 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | Many rows | `list` and `table`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
 | What you draw | `shape` over a `Path` (lines, curves, arcs, rings), filled or stroked with a colour, a colour of Windows' theme or a `Gradient` |
 | Things placed by measure | `plan`: hours across and lanes down, a room in metres; she moves and scales it by wheel, touchpad and finger |
-| Things placed in depth | `scene`: a place under a camera she turns and draws near in. Solids (`block`, `cylinder`, `ball`, `cone`, `ring`, `prism`, and `solid` for any form you make or bring) take its light and cast their shadows on its ground; `group` makes one thing of several; every other view stands among them at its own size. It fits the room it is given, and is drawn the same where Windows draws in software |
+| Things placed in depth | `scene`: a place under a camera she turns and draws near in. Solids (`block`, `cylinder`, `ball`, `cone`, `ring`, `prism`, and `solid` for any form you make or bring) take its light and cast their shadows on its ground; `lamp` lays a pool of light where something calls; `group` makes one thing of several; every other view stands among them, pressed, carried and read aloud like any other. It fits the room it is given under a lens that holds at every size, and is drawn the same where Windows draws in software |
 | A document | `document`: shown as its author wrote it, able to do nothing, and printed |
 
 **What comes and goes moves nothing else.** A row and a column take a tuple of views, an `Option` of
@@ -308,8 +308,10 @@ shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day d
 hundred bays as a place: found in, turned, drawn near and pressed), `model` (a form another
 program modelled, brought as it is, each part pressed and named), `house` (rooms as one lit
 place: people walk to where the hour has them, and a room says more the larger it stands),
-`kitchen` (an
-evening's orders, each with how long it has waited and how far it has got) and `inbox` (a
+`tables` (a floor of thirty tables as one lit place: one opens into all that happens at it, two
+are pushed together by hand), `kitchen` (an evening's rail of forty orders that goes on by
+itself: every plate in full and pressed where it stands, what came back standing forward) and
+`inbox` (a
 program that is there when its window is shut, and tells her when something comes).
 
 ## Verifying a release

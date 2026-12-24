@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/board", "examples/counter", "examples/day", "examples/desk", "examples/draft", "examples/drawn", "examples/floor", "examples/form", "examples/house", "examples/inbox", "examples/kitchen", "examples/model", "examples/prices", "examples/receive", "examples/rows", "examples/store", "examples/till", "tools/accessibility", "tools/bind", "tools/codes", "tools/measure", "tools/turns"]
+members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/board", "examples/counter", "examples/day", "examples/desk", "examples/draft", "examples/drawn", "examples/floor", "examples/form", "examples/house", "examples/inbox", "examples/kitchen", "examples/model", "examples/prices", "examples/receive", "examples/rows", "examples/store", "examples/tables", "examples/till", "tools/accessibility", "tools/bind", "tools/codes", "tools/measure", "tools/turns"]
 
 [workspace.package]
 version = "0.5.0-alpha.16"
