@@ -127,7 +127,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   the row is answered elsewhere and leaves, and the row beneath slides up under the finger
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
-  rows are known by their places. Every view with a key is held by the same rule.
+  rows are known by their places. Every view with a key is held by the same rule, and so is
+  each row of the old vocabulary's `Table`, by the key the row says.
 - `Mesh::tinted(|point| colour)` gives a form of the program's own a colour at each corner, by
   where the corner stands; between corners the colours run into one another. The colour
   multiplies the solid's paint, so a solid painted white is drawn in exactly these colours,

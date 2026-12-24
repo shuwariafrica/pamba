@@ -399,8 +399,13 @@ impl Component for Drawn {
         let (rows, tag, row_widths) =
             (Rc::clone(&table.rows), Rc::clone(&self.tag), widths.clone());
         let row = move |at: usize| -> View {
+            use windows_reactor::SettingExt as _;
             let row = rows.row(places.get(at).copied().unwrap_or(at));
-            drawn_row(&tag, &columns, &row_widths, &row)
+            // Marked as the row its key says it is: Windows may give the element of one row
+            // to another, as when the rows are put in another order, and a press that began on
+            // the one is then never given to the other.
+            let thing = crate::windows::xaml::things::Thing::of_row(&row.key);
+            drawn_row(&tag, &columns, &row_widths, &row).setting(thing)
         };
         let mut list = ListView::new()
             .automation_id(&*self.tag)
