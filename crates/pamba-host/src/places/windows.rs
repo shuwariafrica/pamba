@@ -178,6 +178,21 @@ static APP_USER_MODEL_ID: PropertyKey = PropertyKey {
     id: 5,
 };
 
+/// `PKEY_AppUserModel_RelaunchCommand`, beside it: what starts the program from a window's button.
+static RELAUNCH_COMMAND: PropertyKey = PropertyKey {
+    format: Guid::of(0x9f4c_2855_9f79_4b39_a8d0_e1d4_2de1_d5f3),
+    id: 2,
+};
+/// `PKEY_AppUserModel_RelaunchDisplayNameResource`, beside it: what the program is called there.
+static RELAUNCH_NAME: PropertyKey = PropertyKey {
+    format: Guid::of(0x9f4c_2855_9f79_4b39_a8d0_e1d4_2de1_d5f3),
+    id: 4,
+};
+
+/// `shellapi/mod.rs`, `SHGetPropertyStoreForWindow`.
+type PropertyStoreForWindow =
+    unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32;
+
 /// `PROPVARIANT`: its kind, three reserved words, and its value, here a text's pointer.
 #[repr(C)]
 struct PropVariant {
@@ -523,6 +538,43 @@ pub(super) fn write_tasks(
         done((list.table().commit_list)(list.this()))?;
     }
     drop((collection, list));
+    drop(com);
+    Ok(())
+}
+
+pub(super) fn name_window(
+    window: isize,
+    identity: &str,
+    program: &Path,
+    name: &str,
+) -> Result<(), Refused> {
+    let shell32 = Library::system("shell32.dll").ok_or_else(last)?;
+    let store_of = found!(
+        shell32,
+        c"SHGetPropertyStoreForWindow",
+        PropertyStoreForWindow
+    )?;
+    let com = Com::started()?;
+    let mut store = null_mut();
+    // SAFETY: the identifier lives for the call, which writes an interface it added a reference
+    // to; a window that has gone is refused.
+    let answer = unsafe {
+        store_of(
+            std::ptr::with_exposed_provenance_mut(window.cast_unsigned()),
+            &IPROPERTY_STORE,
+            &raw mut store,
+        )
+    };
+    if answer < 0 || store.is_null() {
+        return Err(refused(answer));
+    }
+    let store = Interface::<PropertyStoreTable>(store.cast());
+    let command = format!("\"{}\"", program.display());
+    com.set_text(&store, &RELAUNCH_COMMAND, &command)?;
+    com.set_text(&store, &RELAUNCH_NAME, name)?;
+    // Windows reads the other two as the identity is set.
+    com.set_text(&store, &APP_USER_MODEL_ID, identity)?;
+    drop(store);
     drop(com);
     Ok(())
 }
