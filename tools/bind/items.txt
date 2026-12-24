@@ -50,3 +50,11 @@ Microsoft.UI.Xaml.DependencyProperty::{}
 Microsoft.UI.Xaml.XamlRoot::get_Content
 Microsoft.UI.Xaml.FrameworkElement::{get_FlowDirection, put_FlowDirection, get_Language, put_Language}
 Microsoft.UI.Xaml.FlowDirection
+// An act that cannot be undone: the words said after its own, in a menu and on a dialog's press, whose style the dialog
+// is given.
+Microsoft.UI.Xaml.Automation.AutomationProperties::SetHelpText
+Microsoft.UI.Xaml.DependencyObject::{}
+Microsoft.UI.Xaml.Controls.ContentDialog::put_PrimaryButtonStyle
+Microsoft.UI.Xaml.Style::{}
+Microsoft.UI.Xaml.Controls.MenuFlyoutItem::put_Icon
+Microsoft.UI.Xaml.Controls.IconElement::{}

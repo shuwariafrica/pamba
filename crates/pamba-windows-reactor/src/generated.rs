@@ -229,6 +229,8 @@ pub enum PropertyId {
     PointerCursor,
     PreferredPlacement,
     PrimaryButtonText,
+    /// Pamba's addition: what is said of a primary press that cannot be undone.
+    PrimaryButtonIrreversible,
     QueryIcon,
     RadiusX,
     RadiusY,
@@ -2497,6 +2499,12 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::Bool,
         }),
+        (ObjectType::ContentDialog, PropertyId::PrimaryButtonIrreversible) => {
+            Some(PropertyContract {
+                id,
+                value: ValueType::String,
+            })
+        }
         (ObjectType::ContentDialog, PropertyId::PrimaryButtonText) => Some(PropertyContract {
             id,
             value: ValueType::String,
@@ -2910,6 +2918,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::ContentDialog, PropertyId::PrimaryButtonText) => 30,
         (ObjectType::ContentDialog, PropertyId::SecondaryButtonText) => 31,
         (ObjectType::ContentDialog, PropertyId::CloseButtonText) => 32,
+        (ObjectType::ContentDialog, PropertyId::PrimaryButtonIrreversible) => 40,
         (ObjectType::ContentDialog, PropertyId::IsPrimaryButtonEnabled) => 33,
         (ObjectType::ContentDialog, PropertyId::IsSecondaryButtonEnabled) => 34,
         (ObjectType::ContentDialog, PropertyId::Title) => 35,

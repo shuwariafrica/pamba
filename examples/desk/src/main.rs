@@ -285,11 +285,11 @@ fn view(desk: &Desk) -> Window<Message> {
     .dialog(asked.map(|client| {
         Dialog::new(
             format!("Delete {}?", client.name),
-            "Her visits and what she owes go with her. This cannot be undone.",
+            "Her visits and what she owes go with her.",
             "Keep",
             Message::Keep,
         )
-        .primary("Delete", Message::Delete)
+        .irreversible("Delete", "This cannot be undone", Message::Delete)
     }))
 }
 
@@ -335,7 +335,9 @@ mod tests {
             desk.press_row("Clients", 1),
             Err(Missed::NotThere { .. })
         ));
-        desk.press("Keep")?;
+        // Enter alone deletes nobody: it takes the way out.
+        desk.enter()?;
+        assert!(!desk.says("Delete Asha Mwangi?"));
         assert_eq!(desk.program().clients.len(), 4);
         desk.press("Delete")?;
         desk.press("Delete")?;

@@ -756,6 +756,8 @@ pub enum MenuItem {
         key: Key,
         label: Rc<str>,
         enabled: bool,
+        /// Pamba's addition: what is said of an act that cannot be undone.
+        irreversible: Option<Rc<str>>,
     },
     Separator {
         key: Key,
@@ -773,6 +775,22 @@ impl MenuItem {
             key: key.into(),
             label: label.into(),
             enabled: true,
+            irreversible: None,
+        }
+    }
+
+    /// Pamba's addition: an act that cannot be undone, drawn with a warning sign and said so by
+    /// `cannot` after its label.
+    pub fn irreversible(
+        key: impl Into<Key>,
+        label: impl Into<Rc<str>>,
+        cannot: impl Into<Rc<str>>,
+    ) -> Self {
+        Self::Item {
+            key: key.into(),
+            label: label.into(),
+            enabled: true,
+            irreversible: Some(cannot.into()),
         }
     }
 
@@ -781,6 +799,7 @@ impl MenuItem {
             key: key.into(),
             label: label.into(),
             enabled: false,
+            irreversible: None,
         }
     }
 

@@ -560,6 +560,23 @@ impl WinUiAdapter {
     }
 }
 
+/// Pamba's addition: the warning sign of Windows' own font of signs, on an act that cannot be undone.
+const WARNING: &str = "\u{E7BA}";
+
+/// Pamba's addition: draws the menu's act `item` as one that cannot be undone, with a warning sign,
+/// and has `cannot` said after its words.
+pub(in crate::native) fn warned(
+    item: &native::MenuFlyoutItem,
+    cannot: &str,
+) -> windows_core::Result<()> {
+    let sign = native::FontIcon::new()?;
+    sign.SetGlyph(WARNING)?;
+    item.cast::<items::MenuFlyoutItem>()?
+        .SetIcon(&sign.cast::<items::IconElement>()?)?;
+    let act = item.cast::<items::DependencyObject>()?;
+    items::AutomationProperties::SetHelpText(&act, &HSTRING::from(cannot))
+}
+
 fn build_menu_items(
     items: &[MenuItem],
     output: &IVector<native::MenuFlyoutItemBase>,
@@ -574,9 +591,13 @@ fn build_menu_items(
                 key,
                 label,
                 enabled,
+                irreversible,
             } => {
                 let item = native::MenuFlyoutItem::new()?;
                 item.SetText(label)?;
+                if let Some(cannot) = irreversible {
+                    warned(&item, cannot)?;
+                }
                 item.cast::<native::IControl>()?.SetIsEnabled(*enabled)?;
                 let clicked_key = key.clone();
                 let clicked_queue = Rc::clone(event_queue);

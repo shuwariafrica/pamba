@@ -66,6 +66,14 @@ pub(crate) const ALL: &[Case] = &[
                 )))
                 .on_press(()),
                 button(row((text("Chips"), text("Sold out").shown(false)))).on_press(()),
+                button("Delete")
+                    .on_press(())
+                    .irreversible("This cannot be undone"),
+                button("Clear")
+                    .on_press(())
+                    .name("Clear the bill")
+                    .description("Every line of it")
+                    .irreversible("This cannot be undone"),
             ))
             .into()
         },

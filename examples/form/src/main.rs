@@ -172,6 +172,9 @@ fn wrong_beneath(wrong: Option<&'static str>) -> Option<View<Message>> {
     })
 }
 
+/// What is said of clearing the form.
+const CLEARED: &str = "What you have filled in goes, and cannot be brought back";
+
 fn view(booking: &Booking) -> Window<Message> {
     let colour = (booking.kind == Some(Kind::Colour)).then(|| {
         card(column((
@@ -241,11 +244,15 @@ fn view(booking: &Booking) -> Window<Message> {
         reminder,
         row((
             button("Book").accent().on_press(Message::Book).menu(
-                Menu::new()
-                    .item("Book", Message::Book)
-                    .item("Clear the form", Message::Clear),
+                Menu::new().item("Book", Message::Book).irreversible(
+                    "Clear the form",
+                    CLEARED,
+                    Message::Clear,
+                ),
             ),
-            button("Clear").on_press(Message::Clear),
+            button("Clear")
+                .on_press(Message::Clear)
+                .irreversible(CLEARED),
             spacer(),
         )),
     ))

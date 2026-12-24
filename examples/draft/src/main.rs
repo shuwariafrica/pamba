@@ -130,7 +130,9 @@ fn ordered(order: &Order) -> View<Message> {
             row((
                 text("Ordered").style(TextStyle::Subtitle),
                 spacer(),
-                button("Clear").on_press(Message::Clear),
+                button("Clear")
+                    .on_press(Message::Clear)
+                    .irreversible("What is ordered goes, and cannot be brought back"),
             )),
             order.lines.is_empty().then(|| {
                 text("Copy rows in a spreadsheet and paste them here, or drop them").secondary()

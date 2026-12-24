@@ -18,6 +18,7 @@ mod virtualization;
 mod window;
 
 pub(crate) use adapter::SharedWinUiAdapter;
+pub(super) use attachments::warned;
 use attachments::*;
 use automation::*;
 use content_dialog::*;

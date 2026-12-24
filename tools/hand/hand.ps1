@@ -55,6 +55,7 @@
       unseen WORDS        stops the hand where anything in the front window is called WORDS or holds them
       in-sight NAME       as SEES, for the element ON finds by NAME: it stands inside the front window, on the screen
       keyboard NAME       as SEES, for the keyboard: what holds it is called NAME
+      told NAME > WORDS   as SEES, for what a screen reader says after the name of what is called NAME and can be pressed
       copied TEXT         as SEES, for the clipboard's text, where \t is a tab and \n the end of a line
       tap NAME            a finger put down and lifted where ON would press
       rest MS NAME        a finger put down there and kept still so long before it is lifted
@@ -486,6 +487,14 @@ try {
                 Wait-Until -Otherwise "the keyboard never came there: $(Get-Focus)" -Condition {
                     $held = [Windows.Automation.AutomationElement]::FocusedElement
                     $null -ne $held -and $held.Current.Name -ceq $rest
+                }
+            }
+            'told' {
+                $name, $words = $rest -split ' > ', 2
+                Wait-Until -Otherwise 'it was never told so' -Condition {
+                    # A dialog's press may be called as what opened it is.
+                    @($script:front.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+                        Where-Object { $_.Current.Name -ceq $name -and $_.Current.HelpText -ceq $words }).Count -gt 0
                 }
             }
             'copied' {

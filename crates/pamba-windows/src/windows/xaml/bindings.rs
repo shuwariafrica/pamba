@@ -772,6 +772,20 @@ impl AutomationProperties {
             .ok()
         })
     }
+    pub fn GetFullDescription<P0>(element: P0) -> windows_core::Result<windows_core::HSTRING>
+    where
+        P0: windows_core::Param<DependencyObject>,
+    {
+        Self::IAutomationPropertiesStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).GetFullDescription)(
+                windows_core::Interface::as_raw(this),
+                element.param().abi(),
+                &mut result__,
+            )
+            .map(|| core::mem::transmute(result__))
+        })
+    }
     fn IAutomationPropertiesStatics<
         R,
         F: FnOnce(&IAutomationPropertiesStatics) -> windows_core::Result<R>,
@@ -4672,6 +4686,43 @@ pub struct IAutomationPropertiesStatics_Vtbl {
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    LiveSettingProperty: usize,
+    GetLiveSetting: usize,
+    SetLiveSetting: usize,
+    AccessibilityViewProperty: usize,
+    GetAccessibilityView: usize,
+    SetAccessibilityView: usize,
+    ControlledPeersProperty: usize,
+    GetControlledPeers: usize,
+    PositionInSetProperty: usize,
+    GetPositionInSet: usize,
+    SetPositionInSet: usize,
+    SizeOfSetProperty: usize,
+    GetSizeOfSet: usize,
+    SetSizeOfSet: usize,
+    LevelProperty: usize,
+    GetLevel: usize,
+    SetLevel: usize,
+    AnnotationsProperty: usize,
+    GetAnnotations: usize,
+    LandmarkTypeProperty: usize,
+    GetLandmarkType: usize,
+    SetLandmarkType: usize,
+    LocalizedLandmarkTypeProperty: usize,
+    GetLocalizedLandmarkType: usize,
+    SetLocalizedLandmarkType: usize,
+    IsPeripheralProperty: usize,
+    GetIsPeripheral: usize,
+    SetIsPeripheral: usize,
+    IsDataValidForFormProperty: usize,
+    GetIsDataValidForForm: usize,
+    SetIsDataValidForForm: usize,
+    FullDescriptionProperty: usize,
+    pub GetFullDescription: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
 }
 windows_core::imp::define_winrt_interface!(
