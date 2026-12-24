@@ -138,6 +138,63 @@ impl Drop for Tag {
     }
 }
 
+/// Words on a small ground over everything else in the window, at a place of it: what a scene
+/// says of a rectangle she pulls out, beside her hand. They are gone when this is let go.
+pub(crate) struct Said(Tag);
+
+impl Said {
+    /// `words` at `at` of the window that `within` stands in.
+    pub(crate) fn beside(within: &b::UIElement, at: (f64, f64), words: &str) -> Result<Self> {
+        use crate::view::ThemeColor;
+        let appearance = crate::windows::lower::appearance();
+        let brush = |color: ThemeColor| -> Result<b::SolidColorBrush> {
+            let brush = b::SolidColorBrush::new()?;
+            let of = crate::windows::composed::colour::theme(color, appearance);
+            brush.SetColor(colour(of, 1.0))?;
+            Ok(brush)
+        };
+        let written = b::TextBlock::new()?;
+        written.SetFontSize(12.0)?;
+        written.SetForeground(&brush(ThemeColor::OnAccent)?)?;
+        let ground = b::Border::new()?;
+        ground.SetChild(&written)?;
+        ground.SetPadding(b::Thickness {
+            Left: 8.0,
+            Top: 3.0,
+            Right: 8.0,
+            Bottom: 4.0,
+        })?;
+        ground.SetBackground(&brush(ThemeColor::Accent)?)?;
+        let element: b::UIElement = ground.cast()?;
+        // Her pointer passes through them to what stands beneath.
+        element.SetIsHitTestVisible(false)?;
+        let popup = b::Popup::new()?;
+        popup
+            .cast::<b::UIElement>()?
+            .SetXamlRoot(&within.XamlRoot()?)?;
+        popup.SetChild(&element)?;
+        b::ElementCompositionPreview::SetIsTranslationEnabled(&element, true)?;
+        let said = Self(Tag {
+            popup,
+            ground,
+            words: written,
+            _pointer: None,
+        });
+        said.say(at, words)?;
+        said.0.popup.SetIsOpen(true)?;
+        Ok(said)
+    }
+
+    /// Other words, at another place of the window.
+    pub(crate) fn say(&self, place: (f64, f64), words: &str) -> Result<()> {
+        self.0.words.SetText(&text(words))?;
+        self.0
+            .ground
+            .cast::<b::UIElement>()?
+            .SetTranslation(at((place.0 + 16.0, place.1 + 18.0)))
+    }
+}
+
 /// What is drawn of a place's answer while she carries.
 #[derive(Default)]
 struct Answered {

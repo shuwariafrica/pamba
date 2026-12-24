@@ -136,6 +136,15 @@ pub(crate) fn on_glass(
 /// What takes the camera she has made of a scene.
 pub(crate) type Told = Rc<dyn Fn(Camera)>;
 
+/// What a rectangle she pulls out on a scene's ground says while she pulls, what takes it when
+/// she lets go, and what it is drawn in.
+#[derive(Clone)]
+pub(crate) struct Spans {
+    pub(crate) says: Rc<dyn Fn(crate::view::Span) -> String>,
+    pub(crate) took: Rc<dyn Fn(crate::view::Span)>,
+    pub(crate) colour: [f64; 4],
+}
+
 /// What takes the room a scene stands in and its measure there.
 pub(crate) type Viewed = Rc<dyn Fn(crate::view::SceneView)>;
 
@@ -163,6 +172,8 @@ enum Hand {
         from: (f64, f64),
         across: bool,
     },
+    /// A pointer pulls a rectangle out on the ground, from this place of the ground.
+    Pulling { pointer: u32, from: (f64, f64) },
     /// A pointer turns the scene, or moves across it.
     Turning {
         pointer: u32,
@@ -222,6 +233,12 @@ struct State {
     raw: Camera,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     rise: Option<f64>,
+    /// What a rectangle she pulls out on the ground says and sends, where the scene takes one.
+    span: Option<Spans>,
+    /// Whether the pointer that is down would pull a rectangle out, were it to move.
+    pulls: bool,
+    /// The words beside her hand while she pulls.
+    said: Option<super::held::Said>,
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -351,6 +368,9 @@ impl Stage {
                 frames: None,
                 raw: camera,
                 rise,
+                span: None,
+                pulls: false,
+                said: None,
             }),
             busy: Cell::new(false),
         }))
@@ -762,6 +782,7 @@ impl Stage {
         let bring = {
             let mut state = self.state.borrow_mut();
             state.told.clone_from(&asked.told);
+            state.span.clone_from(&asked.span);
             state.still = asked.still;
             state.clear = asked.clear;
             state.eye = asked.eye;
@@ -1228,7 +1249,78 @@ impl Stage {
         )
     }
 
+    /// The rectangle she pulls out reaches from `from` of the ground to where her pointer now
+    /// stands, at `at` of the scene's own room: it is laid there, and its size said beside
+    /// her hand.
+    fn pull_to(&self, from: (f64, f64), at: (f64, f64)) -> Option<crate::view::Span> {
+        let to = self.seen().ray(self.centred(at)).meets_ground(0.0)?;
+        let span = crate::view::Span { from, to };
+        let (spans, ground) = {
+            let state = self.state.borrow();
+            (state.span.clone()?, state.ground.clone()?)
+        };
+        let words = (spans.says)(span);
+        // Where her pointer stands in the window, which the words stand beside.
+        let beside = ground
+            .TransformToVisual(None::<&b::UIElement>)
+            .and_then(|to_window| {
+                to_window.TransformPoint(b::Point {
+                    X: float(at.0),
+                    Y: float(at.1),
+                })
+            })
+            .map_or(at, |point| (f64::from(point.X), f64::from(point.Y)));
+        let mut state = self.state.borrow_mut();
+        let laid = state.solids.as_mut().map_or(Ok(()), |solids| {
+            solids.pulled(Some((from, to)), spans.colour)
+        });
+        let said = match &state.said {
+            Some(said) => said.say(beside, &words),
+            None => super::held::Said::beside(&ground, beside, &words).map(|said| {
+                state.said = Some(said);
+            }),
+        };
+        if let Err(refused) = laid.and(said) {
+            crate::windows::told::refused("a rectangle pulled out on a scene's ground", &refused);
+        }
+        Some(span)
+    }
+
+    /// She has let go of the rectangle she pulled out from `from` of the ground, at `at` of
+    /// the scene's room: it is taken from the ground, and the program is sent it where it is
+    /// one.
+    fn pulled_out(&self, from: (f64, f64), at: (f64, f64)) {
+        let span = self.pull_to(from, at);
+        self.pulled_away();
+        let took = self
+            .state
+            .borrow()
+            .span
+            .as_ref()
+            .map(|spans| Rc::clone(&spans.took));
+        if let (Some(span), Some(took)) = (span, took)
+            && span.wide() > 1e-6
+            && span.deep() > 1e-6
+        {
+            took(span);
+        }
+    }
+
+    /// The rectangle she was pulling out is taken from the ground, with its words.
+    fn pulled_away(&self) {
+        let mut state = self.state.borrow_mut();
+        state.said = None;
+        if let Some(solids) = state.solids.as_mut() {
+            let _ = solids.pulled(None, [0.0; 4]);
+        }
+    }
+
     fn pressed(self: &Rc<Self>, pointer: u32, at: (f64, f64), across: bool) -> bool {
+        // A scene that takes a rectangle has a plain drag on its ground pull one out.
+        {
+            let mut state = self.state.borrow_mut();
+            state.pulls = state.span.is_some() && !across;
+        }
         if self.state.borrow().still {
             // A scene she cannot turn still takes a press on a solid.
             self.state.borrow_mut().hand = Some(Hand::Down {
@@ -1260,8 +1352,19 @@ impl Stage {
                 across,
             }) if held == pointer => {
                 let far = (at.0 - from.0).hypot(at.1 - from.1);
-                let still = self.state.borrow().still;
-                if far > SLACK && !still {
+                let (still, pulls) = {
+                    let state = self.state.borrow();
+                    (state.still, state.pulls)
+                };
+                if far > SLACK && pulls {
+                    self.point_at(None);
+                    // From where on the ground her hand went down; off the ground, nothing.
+                    let on_ground = self.seen().ray(self.centred(from)).meets_ground(0.0);
+                    if let Some(from) = on_ground {
+                        self.state.borrow_mut().hand = Some(Hand::Pulling { pointer, from });
+                        self.pull_to(from, at);
+                    }
+                } else if far > SLACK && !still {
                     self.point_at(None);
                     let began = self.now();
                     self.state.borrow_mut().hand = Some(Hand::Turning {
@@ -1274,6 +1377,12 @@ impl Stage {
                     });
                     self.turn_to(began, from, at, across);
                 }
+            }
+            Some(Hand::Pulling {
+                pointer: held,
+                from,
+            }) if held == pointer => {
+                self.pull_to(from, at);
             }
             Some(Hand::Turning {
                 pointer: held,
@@ -1345,6 +1454,10 @@ impl Stage {
                     }
                 }
             }
+            Some(Hand::Pulling {
+                pointer: held,
+                from,
+            }) if held == pointer => self.pulled_out(from, at),
             Some(Hand::Turning {
                 pointer: held,
                 across,
@@ -1855,6 +1968,8 @@ pub(crate) struct Ground {
     pub(crate) frames: Option<crate::logic::scene::Framed>,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     pub(crate) rise: Option<f64>,
+    /// What a rectangle she pulls out on the ground says and sends, where the scene takes one.
+    pub(crate) span: Option<Spans>,
 }
 
 impl PartialEq for Ground {
@@ -1869,6 +1984,13 @@ impl PartialEq for Ground {
             && self.brought == other.brought
             && self.frames == other.frames
             && self.rise == other.rise
+            && match (&self.span, &other.span) {
+                (Some(one), Some(other)) => {
+                    Rc::ptr_eq(&one.says, &other.says) && Rc::ptr_eq(&one.took, &other.took)
+                }
+                (None, None) => true,
+                _ => false,
+            }
             && self.name == other.name
             && match (&self.viewed, &other.viewed) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
@@ -1991,12 +2113,12 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
     let let_go = ground.PointerCaptureLost(move |_, _| {
         if let Some(stage) = lost.get().and_then(|(_, stage)| stage.upgrade()) {
             alone(&stage, |stage| {
-                let turned = matches!(
-                    stage.state.borrow_mut().hand.take(),
-                    Some(Hand::Turning { .. })
-                );
-                if turned {
-                    stage.rested();
+                let hand = stage.state.borrow_mut().hand.take();
+                match hand {
+                    Some(Hand::Turning { .. }) => stage.rested(),
+                    // A rectangle whose pointer was taken away is no rectangle.
+                    Some(Hand::Pulling { .. }) => stage.pulled_away(),
+                    _ => {}
                 }
             });
         }

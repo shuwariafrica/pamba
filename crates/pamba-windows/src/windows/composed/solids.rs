@@ -574,6 +574,8 @@ pub(crate) struct Solids {
     around: Around,
     /// How many heights the floors lie at.
     levels: usize,
+    /// The rectangle she is pulling out on the ground, while she pulls.
+    pulled: Option<b::SceneNode>,
     /// Whether a drawing has stood here before: the first stands at once.
     stood: bool,
     /// How far the camera was tipped at the last drawing, in radians.
@@ -654,6 +656,7 @@ impl Solids {
                 reach: REACH,
             },
             levels: 0,
+            pulled: None,
             stood: false,
             tilt: 0.5,
         })
@@ -1081,6 +1084,41 @@ impl Solids {
         {
             crate::windows::told::refused("how far a scene's shadows fall", &refused);
         }
+    }
+
+    /// Lays the rectangle she pulls out on the ground between two corners, each so far to her
+    /// right and towards her in the scene's units, in `colour`; or takes it away, with none.
+    pub(crate) fn pulled(
+        &mut self,
+        corners: Option<((f64, f64), (f64, f64))>,
+        colour: [f64; 4],
+    ) -> Result<()> {
+        let Some((one, other)) = corners else {
+            if let Some(node) = self.pulled.take() {
+                Self::take_out(&self.lamps_node, &node);
+            }
+            return Ok(());
+        };
+        if self.pulled.is_none() {
+            let mesh = scene_mesh(&self.compositor, &sheet((-0.5, -0.5), (0.5, 0.5)), 1.0)?;
+            let material = self.unlit_stuff(colour)?;
+            self.pulled = Some(self.drawn(&self.lamps_node, &mesh, &material, 0)?.node);
+        }
+        let Some(node) = &self.pulled else {
+            return Ok(());
+        };
+        let transform = node.Transform()?;
+        // No side of it is ever nothing: a sheet of no width is no sheet to the renderer.
+        transform.SetScale(vector([
+            (other.0 - one.0).abs().max(0.001) * self.unit,
+            1.0,
+            (other.1 - one.1).abs().max(0.001) * self.unit,
+        ]))?;
+        transform.SetTranslation(vector([
+            f64::midpoint(one.0, other.0) * self.unit,
+            0.0,
+            f64::midpoint(one.1, other.1) * self.unit,
+        ]))
     }
 
     /// The lines of a line drawing are to be `line` of the scene's units thick: where they are
@@ -1962,6 +2000,9 @@ impl Solids {
             self.let_go(&apart);
         }
         for (_, Lit { node, .. }) in std::mem::take(&mut self.lit) {
+            Self::take_out(&self.lamps_node, &node);
+        }
+        if let Some(node) = self.pulled.take() {
             Self::take_out(&self.lamps_node, &node);
         }
         if let Some((_, nodes)) = self.mark.take() {
