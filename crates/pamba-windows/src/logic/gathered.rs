@@ -594,10 +594,7 @@ mod tests {
         assert_eq!(whole.tints[0], [1.0; 4]);
         assert_eq!(whole.tints[plain.points.len()], [0.5, 0.25, 1.0, 1.0]);
         // Where none says any, the whole says none.
-        assert_eq!(
-            gathered(&[stood(&plain), stood(&plain)]).tints,
-            [] as [[f64; 4]; 0]
-        );
+        assert_eq!(gathered(&[stood(&plain), stood(&plain)]).tints.len(), 0);
     }
 
     #[test]
