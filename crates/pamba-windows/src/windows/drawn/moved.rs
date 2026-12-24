@@ -137,6 +137,26 @@ fn from_where_it_stood(
     moving::on_element(&element, "Translation", &way.cast()?)
 }
 
+/// Has `element`, which layout has just moved across more than its own width and more than its
+/// own height at once, as to another line of a row that wraps, come into sight where it now
+/// stands: a thing that flies slantwise across everything between is followed by no eye, and
+/// thirty of them at once are a storm.
+fn comes_where_it_stands(element: &bindings::UIElement, how: Travel) -> Result<()> {
+    let c = b::CompositionTarget::GetCompositorForCurrentThread()?;
+    let element: b::UIElement = element.cast()?;
+    let comes = c.CreateScalarKeyFrameAnimation()?;
+    comes.InsertKeyFrame(0.0, 0.0)?;
+    let frames: b::KeyFrameAnimation = comes.cast()?;
+    // As much of it is seen at the end as the drawing says.
+    frames.InsertExpressionKeyFrame(1.0, &HSTRING::from("this.StartingValue"))?;
+    frames.SetDuration(b::TimeSpan {
+        Duration: i64::try_from(how.lasts.as_nanos() / 100)
+            .unwrap_or(i64::MAX)
+            .max(10_000),
+    })?;
+    moving::on_element(&element, "Opacity", &comes.cast()?)
+}
+
 /// A drawing has been laid out, at `now`: each element that travels to where layout moves it,
 /// and that layout has moved since it was last read, is seen on its way there from where it
 /// stood, and is on its way from now for as long as that takes. An element gone from the
@@ -158,6 +178,8 @@ fn read(now: Option<u64>) {
     if now.is_some() {
         DRAWN.set(false);
     }
+    // Nothing travels for whoever has turned Windows' animations off.
+    let now = now.filter(|_| crate::windows::motion::shown());
     TRAVELS.with_borrow_mut(|travels| {
         travels.retain(|_, standing| {
             let Some(element) = standing.element.upgrade() else {
@@ -189,6 +211,17 @@ fn read(now: Option<u64>) {
                 (from.0 * left, from.1 * left)
             });
             let from = (was.0 - at.0 + seen.0, was.1 - at.1 + seen.1);
+            let slantwise = element.ActualSize().is_ok_and(|size| {
+                size.X > 0.0 && size.Y > 0.0 && from.0.abs() > size.X && from.1.abs() > size.Y
+            });
+            if slantwise {
+                standing.way = None;
+                standing.until = now.saturating_add(micros(how.lasts));
+                if let Err(refused) = comes_where_it_stands(&element, how) {
+                    crate::windows::told::refused("an element's coming", &refused);
+                }
+                return true;
+            }
             match from_where_it_stood(&element, from, standing.shift, how) {
                 Ok(()) => {
                     standing.way = Some((from, Way::begins(how.lasts, how.gait)));
@@ -199,6 +232,41 @@ fn read(now: Option<u64>) {
             true
         });
     });
+}
+
+/// A view that travels to where layout moves it and is otherwise drawn as layout puts it:
+/// what a view with a [key](crate::view::Key) is given where it says nothing of how it moves.
+/// It is told from its neighbours between two drawings, so where a drawing gives it another
+/// place the window knows that it moved and from where, and she is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Travelling;
+
+/// What a travelling view keeps with its element: let go, it is no longer read.
+pub(crate) struct Read(usize);
+
+impl Drop for Read {
+    fn drop(&mut self) {
+        // Not while the record is read: an element that goes may let go of another.
+        let _ = TRAVELS.try_with(|travels| {
+            if let Ok(mut travels) = travels.try_borrow_mut() {
+                travels.remove(&self.0);
+            }
+        });
+    }
+}
+
+impl Setting for Travelling {
+    type Held = Option<Read>;
+
+    fn apply(&self, native: &IInspectable) -> Self::Held {
+        let element = element(native)?;
+        travels(&element, Some(Travel::USUAL), (0.0, 0.0, 0.0));
+        Some(Read(identity(&element)))
+    }
+
+    fn change(&self, _native: &IInspectable, held: Self::Held) -> Self::Held {
+        held
+    }
 }
 
 /// How much longer, from `now`, the element of the identity `known` is on its way to where it

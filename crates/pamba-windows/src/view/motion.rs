@@ -171,8 +171,10 @@ impl Ease {
 ///
 /// What Pamba draws to show something live moves with nothing said of it: a [`level`](super::level)
 /// and a [`dial`](super::dial), a [`figure`](super::figure()), a [`shape`](super::shape()), the
-/// shadow of a [`surface`](super::surface) and the solids of a [`scene`](super::scene()). A
-/// `Motion` given to one of them says how, and [`Motion::still`] that it stands there at once.
+/// shadow of a [`surface`](super::surface) and the solids of a [`scene`](super::scene()). So
+/// does every view with a [key](super::Element::key) that a drawing stands in another place:
+/// the window knows it for the same thing, and it is seen to go there. A `Motion` given to
+/// one of them says how, and [`Motion::still`] that it stands there at once.
 ///
 /// Nothing moves for a person who has turned Windows' animation effects off: each change then
 /// stands at once, with nothing for the program to ask or do. So what a program shows by moving,
