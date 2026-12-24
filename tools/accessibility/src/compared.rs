@@ -12,7 +12,8 @@ pub(crate) struct Thing {
     /// What she chooses among, where it is one of several. Read as none where Windows shows the options only as their
     /// list is opened.
     pub(crate) options: Option<Vec<String>>,
-    /// What is said more of it: of an outline, what is wrong with what it holds.
+    /// What is said more of it: of an outline, what is wrong with what it holds, or the words that stand in what she
+    /// presses where it has a name of its own.
     pub(crate) more: String,
     /// Whether it can be used.
     pub(crate) usable: bool,
@@ -116,7 +117,7 @@ fn differ(said: &Thing, read: &Thing, found: &mut Vec<String>) {
     }
     if !read.more.contains(&said.more) {
         add(
-            "fault",
+            "further words",
             format!("{:?}", said.more),
             format!("{:?}", read.more),
         );

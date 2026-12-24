@@ -933,8 +933,10 @@ impl<M> fmt::Display for Outline<M> {
     }
 }
 
-/// Every word `view` shows, in the order read, joined by spaces: what a control is called by
-/// where nothing else names it.
+/// Every word `view` says, in the order read, joined by spaces: what a control or a row is called
+/// by where nothing else names it. A sign, a picture and a drawn shape are said by the name the
+/// program gave them. A name given to words or to what she presses is said in their place, and
+/// one given to what holds other views is said before them. A view that is not shown says nothing.
 fn words<M>(view: &View<M>, into: &mut String) {
     let mut add = |said: &str| {
         if !said.is_empty() {
@@ -944,47 +946,79 @@ fn words<M>(view: &View<M>, into: &mut String) {
             into.push_str(said);
         }
     };
+    let said = view.attrs.get();
+    if said.is_some_and(|said| said.hidden) {
+        return;
+    }
+    let name = said.and_then(|said| said.name.as_deref());
     match &view.kind {
-        Kind::Text(text) => add(&text.words),
-        Kind::Button(button) => words(&button.content, into),
+        Kind::Text(text) => add(name.unwrap_or(&text.words)),
+        Kind::Toggle(toggle) => add(name.unwrap_or(&toggle.words)),
+        Kind::Picture(picture) => add(name.unwrap_or(&picture.words)),
+        Kind::Button(button) => match name {
+            Some(name) => add(name),
+            None => words(&button.content, into),
+        },
+        Kind::Badge(count) => {
+            // A count alone says nothing of what is counted.
+            if let Some(name) = name {
+                add(name);
+                add(&count.to_string());
+            }
+        }
+        Kind::Notice(notice) => {
+            add(name.unwrap_or(&notice.title));
+            add(&notice.words);
+        }
+        Kind::Icon(_) | Kind::Shape(_) | Kind::Solid(_) | Kind::Progress(_) => {
+            add(name.unwrap_or_default());
+        }
+        // Each is a thing of its own, met apart from what it stands in.
         Kind::TextField(_)
-        | Kind::Empty
-        | Kind::Spacer(_)
-        | Kind::Shape(_)
-        | Kind::Solid(_)
         | Kind::Choice(_)
         | Kind::Slider(_)
         | Kind::Date(_)
         | Kind::Number(_)
-        | Kind::Progress(_)
-        | Kind::Icon(_)
         | Kind::List(_)
         | Kind::Table(_)
-        | Kind::Picture(_)
-        | Kind::Document(_)
-        | Kind::Badge(_)
-        | Kind::Divider => {}
-        Kind::Toggle(toggle) => add(&toggle.words),
-        Kind::Notice(notice) => {
-            add(&notice.title);
-            add(&notice.words);
+        | Kind::Document(_) => {}
+        Kind::Empty | Kind::Spacer(_) | Kind::Divider => {}
+        Kind::Expander(_)
+        | Kind::Line(_)
+        | Kind::Layers(_)
+        | Kind::Grid(_)
+        | Kind::Plan(_)
+        | Kind::Scene(_)
+        | Kind::Scroll(_)
+        | Kind::Surface(_)
+        | Kind::Mapped(_) => {
+            add(name.unwrap_or_default());
+            words_within(view, into);
         }
+        #[cfg(windows)]
+        Kind::Old(_) => {}
+    }
+}
+
+/// Every word of what stands in `view`, where it holds other views.
+fn words_within<M>(view: &View<M>, into: &mut String) {
+    let mut each = |children: &[View<M>]| children.iter().for_each(|child| words(child, into));
+    match &view.kind {
         Kind::Expander(expander) => {
             words(&expander.header, into);
             if expander.open {
                 words(&expander.content, into);
             }
         }
-        Kind::Line(line) => line.children.iter().for_each(|child| words(child, into)),
-        Kind::Layers(children) => children.iter().for_each(|child| words(child, into)),
-        Kind::Grid(grid) => grid.children.iter().for_each(|child| words(child, into)),
-        Kind::Plan(plan) => plan.children.iter().for_each(|child| words(child, into)),
-        Kind::Scene(scene) => scene.children.iter().for_each(|child| words(child, into)),
+        Kind::Line(line) => each(&line.children),
+        Kind::Layers(children) => each(children),
+        Kind::Grid(grid) => each(&grid.children),
+        Kind::Plan(plan) => each(&plan.children),
+        Kind::Scene(scene) => each(&scene.children),
         Kind::Scroll(scroll) => words(&scroll.content, into),
         Kind::Surface(surface) => words(&surface.content, into),
         Kind::Mapped(mapped) => mapped.words(into),
-        #[cfg(windows)]
-        Kind::Old(_) => {}
+        _ => {}
     }
 }
 
@@ -1728,5 +1762,57 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
             .into_iter()
             .map(|press| through(press, wrap))
             .collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Outline;
+    use crate::view::{Element as _, Sign, View, badge, button, card, icon, list, row, text};
+
+    /// What the one thing of `view` is called and holds.
+    fn met(view: impl Into<View<()>>) -> (String, Option<String>) {
+        let outline = Outline::of_view(&view.into());
+        let [thing] = outline.things() else {
+            return (outline.to_string(), None);
+        };
+        (thing.name.clone(), thing.value.clone())
+    }
+
+    #[test]
+    fn what_she_presses_is_called_by_every_name_that_stands_in_it() {
+        let warned = row((icon(Sign::WARNING).name("Allergy: nuts"), text("Cake")));
+        assert_eq!(met(button(warned)).0, "Allergy: nuts Cake");
+        let priced = row((text("KES 1,200").name("1,200 shillings"), text("Pay")));
+        assert_eq!(met(button(priced)).0, "1,200 shillings Pay");
+        let counted = row((text("Orders"), badge(3).name("waiting")));
+        assert_eq!(met(button(counted)).0, "Orders waiting 3");
+        let held = card(text("10:00")).name("Asha's visit");
+        assert_eq!(met(button(held)).0, "Asha's visit 10:00");
+    }
+
+    #[test]
+    fn what_is_not_shown_is_not_said() {
+        let chips = row((text("Chips"), text("Sold out").shown(false)));
+        assert_eq!(met(button(chips)).0, "Chips");
+    }
+
+    #[test]
+    fn a_name_given_to_a_press_leaves_what_stands_in_it_to_be_read() {
+        let plate = row((icon(Sign::WARNING).name("Again"), text("No chilli")));
+        assert_eq!(
+            met(button(plate).name("Ribs are up")),
+            ("Ribs are up".to_owned(), Some("Again No chilli".to_owned()))
+        );
+        assert_eq!(met(button("Pay").name("Pay")), ("Pay".to_owned(), None));
+    }
+
+    #[test]
+    fn a_row_is_called_by_its_signs_too() {
+        let rows = list(1, |_| {
+            row((icon(Sign::WARNING).name("Late"), text("Table 4"))).into()
+        });
+        let outline = Outline::<()>::of_view(&rows.into());
+        assert!(outline.to_string().contains("Late Table 4"), "{outline}");
     }
 }

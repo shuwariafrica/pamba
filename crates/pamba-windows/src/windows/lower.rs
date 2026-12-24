@@ -529,6 +529,17 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         (Kind::TextField(_), Some(said)) => (said.name.take(), said.description.take()),
         _ => (None, None),
     };
+    // A name says what a press does. The words that stand in what is pressed are said after it,
+    // and then what the program says more of it.
+    if let (Kind::Button(button), Some(said)) = (&kind, attrs.as_deref_mut())
+        && let Some(name) = &said.name
+    {
+        let mut words = String::new();
+        crate::outline::words_of(&button.content, &mut words);
+        if !words.is_empty() && words != **name {
+            said.description = more_of(Some(&words), said.description.as_deref());
+        }
+    }
     // Windows puts its own word for busy before the name of a bar that moves without end, with no
     // space between them.
     if let (Kind::Progress(progress), Some(said)) = (&kind, attrs.as_deref_mut())
@@ -830,13 +841,9 @@ fn pressed<M: 'static>(
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch),
     };
-    // A press whose words are drawn as views of their own is still called by them. One the
-    // program names is called by its name, and the words that stand in it are said after:
-    // what the program says more of it, where it says more, takes their place.
+    // A press whose words are drawn as views of their own is still called by them.
     if !named && !words.is_empty() {
         control = control.automation_name(words);
-    } else if named && !words.is_empty() {
-        control = control.automation_help_text(words);
     }
     control = match button.press {
         Some(press) => {
@@ -1884,11 +1891,12 @@ struct Called {
     more: Option<Box<str>>,
 }
 
-/// What a screen reader says more of a field: what is wrong in it, then what the program says.
-fn more_of(wrong: Option<&str>, description: Option<&str>) -> Option<Box<str>> {
-    match (wrong, description) {
-        (Some(wrong), Some(description)) => Some(format!("{wrong} {description}").into()),
-        (wrong, description) => wrong.or(description).map(Box::from),
+/// What a screen reader says more of a control: what the window shows of it, such as what is
+/// wrong in a field, and then what the program says.
+fn more_of(shown: Option<&str>, description: Option<&str>) -> Option<Box<str>> {
+    match (shown, description) {
+        (Some(shown), Some(description)) => Some(format!("{shown} {description}").into()),
+        (shown, description) => shown.or(description).map(Box::from),
     }
 }
 
