@@ -200,6 +200,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   until now the eye stood forty units off whatever the room, and a place as wide as a house
   came out a trapezoid. At no angle nothing narrows at all. `Scene::eye(pixels)` still says a
   distance outright, and a later drawing that gives another lens or eye is now followed.
+- A stop for the keyboard that is a line, no thicker than six effective pixels one way, is its
+  own mark: it is filled with the theme's accent while the keyboard stands on it, and not
+  otherwise. Windows' own mark about such a stop was a bar nine pixels thick across its whole
+  place.
 - A scene's shadows no longer turn black where the camera is tipped more than some 56 degrees
   above the ground.
 - `time_is(now)` says what time it is by the clock a program trusts: what shows time, a `dial`

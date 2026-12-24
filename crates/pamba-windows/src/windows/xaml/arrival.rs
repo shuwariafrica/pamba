@@ -275,10 +275,86 @@ fn span(text: &str, caret: Caret) -> (i32, i32) {
     (start, length)
 }
 
+/// How thick a stop may be, in effective pixels, and still be a line: too thin to hold Windows'
+/// own mark, which is drawn three pixels outside an element's edge and three thick, and so
+/// makes of a stop three pixels high a bar of nine across its whole place.
+const LINE: f64 = 6.0;
+
+thread_local! {
+    /// The line that is filled as the keyboard's mark, while the keyboard stands on it.
+    static FILLED: RefCell<Option<Weak<crate::windows::composed::bindings::Border>>> =
+        const { RefCell::new(None) };
+}
+
+/// Takes its fill from the line that was the keyboard's mark, where one is.
+fn unfill() {
+    use crate::windows::composed::bindings as b;
+    if let Some(line) = FILLED.take().and_then(|line| line.upgrade()) {
+        // Where Windows refuses, the line stays filled until it goes.
+        let _ = line.SetBackground(None::<&b::Brush>);
+    }
+}
+
+/// Fills `element` with the theme's accent as the keyboard's mark, where it is a border no
+/// thicker than a line one way: whether it was.
+fn fill(element: &IInspectable) -> bool {
+    use crate::windows::composed::bindings as b;
+    let Ok(sized) = element.cast::<FrameworkElement>() else {
+        return false;
+    };
+    let thin = |length: windows_core::Result<f64>| {
+        length.is_ok_and(|length| length > 0.0 && length <= LINE)
+    };
+    if !(thin(sized.ActualWidth()) || thin(sized.ActualHeight())) {
+        return false;
+    }
+    let Ok(line) = element.cast::<b::Border>() else {
+        return false;
+    };
+    let hue = crate::windows::composed::colour::theme(
+        crate::view::ThemeColor::Accent,
+        crate::windows::lower::appearance(),
+    );
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "held between nought and one before it is made a byte"
+    )]
+    let byte = |part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let filled = b::SolidColorBrush::new().and_then(|brush| {
+        brush.SetColor(b::Color {
+            A: 255,
+            R: byte(hue[0]),
+            G: byte(hue[1]),
+            B: byte(hue[2]),
+        })?;
+        line.SetBackground(&brush)
+    });
+    if filled.is_err() {
+        return false;
+    }
+    FILLED.set(line.downgrade().ok());
+    true
+}
+
 /// Windows marks an element that takes the keyboard and is no control of its own as it marks a
 /// button, outside the element's edge. A control's own style decides its mark, and is left alone.
+///
+/// **A line is its own mark.** A stop no thicker than six effective pixels one way, as the
+/// rest a program keeps at the head of a place for the keyboard to stand on when nothing is in
+/// hand, is too thin to carry Windows' mark. It is filled with the theme's accent for as long
+/// as the keyboard stands on it, which under a contrast theme is that theme's own colour for
+/// what is chosen, and is not filled otherwise: she sees which place the keyboard is in as one
+/// thin line and nothing heavier.
 fn mark(element: &IInspectable) {
+    unfill();
     if !marks(element) {
+        return;
+    }
+    if fill(element) {
+        if let Ok(element) = element.cast::<UIElement>() {
+            let _ = element.SetUseSystemFocusVisuals(false);
+        }
         return;
     }
     // Where Windows refuses either, the element keeps the mark it had: none, or one drawn inside
