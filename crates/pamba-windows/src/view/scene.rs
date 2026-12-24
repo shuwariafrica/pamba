@@ -767,7 +767,19 @@ pub(crate) struct SolidSpec<M> {
     pub(crate) lamp: Option<Paint>,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
+    /// By what of it her pointer finds it.
+    pub(crate) found: Found,
     pub(crate) press: Option<Sends<M>>,
+}
+
+/// By what of a solid her pointer finds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Found {
+    /// Wherever it is drawn.
+    #[default]
+    Anywhere,
+    /// By the faces of it that look up alone.
+    Top,
 }
 
 element! {
@@ -790,6 +802,7 @@ fn of_form<M>(form: Form) -> Solid<M> {
             floor: false,
             lamp: None,
             exact: false,
+            found: Found::Anywhere,
             press: None,
         },
     }
@@ -978,6 +991,16 @@ impl<M> Solid<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// The solid is pressed by its top alone: a pointer on one of its sides presses whatever
+    /// stands behind that side, as if the side were not there. On a plan a tall thing's front
+    /// is drawn over the ground behind it and over what stands there; pressed by its top
+    /// alone, it takes no press meant for the thing behind, and each thing is pressed where
+    /// its top is seen. Her pointer marks it on its top alone too.
+    pub fn pressed_by_top(mut self) -> Self {
+        self.spec.found = Found::Top;
         self
     }
 }

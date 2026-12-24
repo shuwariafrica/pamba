@@ -203,6 +203,8 @@ pub(crate) struct Body {
     /// The thing her press on it is a press of: itself, or the group it is a part of. Her
     /// pointer on it marks every solid of that thing.
     pub(crate) thing: Option<Key>,
+    /// Whether her pointer finds it by its top alone, and passes through its sides.
+    pub(crate) by_top: bool,
 }
 
 /// What a drawing says of everything beneath and about the solids.
@@ -1235,6 +1237,7 @@ impl Solids {
                 look: look.clone(),
                 press: None,
                 thing: None,
+                by_top: false,
             };
             self.stand_apart(&body, None, Some(until), tilt, false)?;
         }
@@ -1843,8 +1846,12 @@ impl Solids {
     /// it.
     pub(crate) fn under(&mut self, ray: &Ray) -> Option<usize> {
         let mut nearest: Option<(usize, f64)> = None;
-        let looks: Vec<Look> = self.standing.iter().map(|body| body.look.clone()).collect();
-        for (number, look) in looks.iter().enumerate() {
+        let looks: Vec<(Look, bool)> = self
+            .standing
+            .iter()
+            .map(|body| (body.look.clone(), body.by_top))
+            .collect();
+        for (number, (look, by_top)) in looks.iter().enumerate() {
             let (_, mesh) = self.form(look);
             let stood = Stood {
                 mesh: &mesh,
@@ -1852,7 +1859,12 @@ impl Solids {
                 turn: turn_of(look),
                 place: [look.place.0, look.place.1, look.place.2],
             };
-            if let Some(far) = stood.met_by(ray)
+            let met = if *by_top {
+                stood.met_on_top_by(ray)
+            } else {
+                stood.met_by(ray)
+            };
+            if let Some(far) = met
                 && nearest.is_none_or(|(_, held)| far < held)
             {
                 nearest = Some((number, far));

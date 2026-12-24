@@ -152,6 +152,34 @@ impl Stood<'_> {
         };
         meets(&within, self.mesh)
     }
+
+    /// As [`met_by`](Self::met_by), by the faces of the solid that look up alone, as it
+    /// stands: a line of sight that comes on a side of it goes on through, to whatever
+    /// stands behind. It is how a tall thing is pressed by its top and by nothing else.
+    #[must_use]
+    pub fn met_on_top_by(&self, ray: &Ray) -> Option<f64> {
+        if self.scale.iter().any(|scale| scale.abs() <= f64::EPSILON) {
+            return None;
+        }
+        let back = |of: Point| {
+            let turned = turned_back(self.turn, of);
+            [
+                turned[0] / self.scale[0],
+                turned[1] / self.scale[1],
+                turned[2] / self.scale[2],
+            ]
+        };
+        let within = Ray {
+            from: back([
+                ray.from[0] - self.place[0],
+                ray.from[1] - self.place[1],
+                ray.from[2] - self.place[2],
+            ]),
+            towards: back(ray.towards),
+        };
+        // A face looks up where it looks more up than any way aside.
+        meets_where(&within, self.mesh, |looks| self.looks(looks)[1] > 0.7)
+    }
 }
 
 /// The solids of `stood` as one mesh, each written where it stands.
@@ -177,6 +205,13 @@ pub fn gathered(stood: &[Stood<'_>]) -> Mesh {
 /// comes from; nothing where it misses.
 #[must_use]
 pub fn meets(ray: &Ray, mesh: &Mesh) -> Option<f64> {
+    meets_where(ray, mesh, |_| true)
+}
+
+/// As [`meets`], by those triangles alone of which `takes` says so, given the way each looks
+/// in the mesh's own measure.
+#[must_use]
+pub fn meets_where(ray: &Ray, mesh: &Mesh, takes: impl Fn(Point) -> bool) -> Option<f64> {
     let (least, most) = mesh.reach();
     if !meets_room(ray, least, most) {
         return None;
@@ -218,7 +253,7 @@ pub fn meets(ray: &Ray, mesh: &Mesh) -> Option<f64> {
             continue;
         }
         let far = dot(ac, along) / facing;
-        if far > 0.0 && nearest.is_none_or(|held| far < held) {
+        if far > 0.0 && nearest.is_none_or(|held| far < held) && takes(cross(ab, ac)) {
             nearest = Some(far);
         }
     }
@@ -525,6 +560,34 @@ mod tests {
         // Turned a quarter, its length runs towards her and not to her right.
         assert!((stood.met_by(&down(0.0, 1.8)).unwrap_or(0.0) - 9.5).abs() < 1e-9);
         assert_eq!(stood.met_by(&down(1.8, 0.0)), None);
+    }
+
+    #[test]
+    fn a_solid_pressed_by_its_top_alone_lets_a_line_of_sight_through_its_sides() {
+        let unit = block();
+        // A tall thin bar, three units high, at the scene's middle.
+        let bar = Stood {
+            mesh: &unit,
+            scale: [1.0, 3.0, 0.4],
+            turn: about([0.0, 1.0, 0.0], 0.0),
+            place: [0.0, 1.5, 0.0],
+        };
+        // As a plan is seen, from above and before her: the line of sight that comes to the
+        // ground `z` towards her. What stands `high` is seen 0.62 of that further up the
+        // glass, which is where the line that comes to the ground that much further off
+        // passes.
+        let sight = |x: f64, z: f64| Ray {
+            from: [x, 10.0, z + 6.2],
+            towards: [0.0, -1.0, -0.62],
+        };
+        // On its top, three units up: both ways find it.
+        assert!(bar.met_by(&sight(0.0, -1.86)).is_some());
+        assert!(bar.met_on_top_by(&sight(0.0, -1.86)).is_some());
+        // On its front, half way up: it is met, and by its top alone it is not.
+        assert!(bar.met_by(&sight(0.0, -0.73)).is_some());
+        assert_eq!(bar.met_on_top_by(&sight(0.0, -0.73)), None);
+        // Beside it, neither.
+        assert_eq!(bar.met_by(&sight(2.0, -1.86)), None);
     }
 
     #[test]
