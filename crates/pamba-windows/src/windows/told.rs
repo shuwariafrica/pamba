@@ -73,6 +73,36 @@ pub enum Told {
     TooSoon(TooSoon),
     /// The time it is lies so far behind a moment the window was given to show as passed.
     ClockBehind(std::time::Duration),
+    /// Things of a scene that a list gave with no key, whose number changed.
+    Unkeyed(Unkeyed),
+}
+
+/// Things of a scene given by a list of views, as `each` gives them, that say no key, where
+/// their number is another than at the drawing before. A thing with no key is known by its
+/// number among those it was given with; so when one comes or goes, every thing after it is
+/// taken for another, and in a scene each of those is seen to sink away and rise again. Told
+/// once for a scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unkeyed {
+    /// What the scene is called, where it has a name.
+    pub scene: Option<String>,
+    /// How many such things the drawing before gave, and how many this one gives.
+    pub were: usize,
+    /// How many this drawing gives.
+    pub are: usize,
+}
+
+impl fmt::Display for Unkeyed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let scene = self.scene.as_deref().unwrap_or("a scene");
+        write!(
+            formatter,
+            "{} things of \"{scene}\" given by `each` say no key, and there were {}: each after \
+             the one that came or went is taken for another and is seen to go and come; give \
+             each a `key`",
+            self.are, self.were
+        )
+    }
 }
 
 /// A pointer's press that was not taken: what it fell on had come under her pointer, by no
@@ -199,6 +229,7 @@ impl fmt::Display for Told {
             Self::Waiting(waiting) => waiting.fmt(formatter),
             Self::Unwritten(unwritten) => unwritten.fmt(formatter),
             Self::TooSoon(soon) => soon.fmt(formatter),
+            Self::Unkeyed(unkeyed) => unkeyed.fmt(formatter),
             Self::ClockBehind(by) => write!(
                 formatter,
                 "the time it is lies {} s behind a moment shown as passed",

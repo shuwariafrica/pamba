@@ -319,8 +319,11 @@ element! {
 /// **What changes is seen to change.** A solid that is given another place, another size or
 /// another paint in a later drawing travels, grows and turns colour to it; one that is new
 /// rises where it stands, and one that is gone sinks away. Give each solid a
-/// [`key`](super::Element::key) where their number or their order changes. Nothing moves for
-/// somebody who has turned Windows' animations off: each change stands at once.
+/// [`key`](super::Element::key) where their number or their order changes: a thing with no
+/// key is known by its number among those it was given with, so when one comes or goes every
+/// thing after it is taken for another, and each of those sinks and rises. The program's log
+/// is told once where that happens. Nothing moves for somebody who has turned Windows'
+/// animations off: each change stands at once.
 ///
 /// **Under a contrast theme** the scene is a line drawing in the theme's own colours, since a
 /// shade would take from the contrast she asked for. Every solid is drawn by its edges: empty,

@@ -125,6 +125,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- A scene tells the program's log, once, where things it was given by `each` say no key and
+  their number is another than at the drawing before (`Told::Unkeyed`): each thing after the
+  one that came or went is then taken for another, and is seen to sink away and rise again.
 - `examples/yard`: pallets stacked up to four high in a yard, as a plan with no camera said. A
   stack is pressed by its top alone, and its top pallet is lifted over the others and set down
   on the dock while nothing else moves.
