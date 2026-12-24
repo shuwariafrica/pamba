@@ -1,0 +1,18 @@
+[package]
+name = "house"
+description = "A house of rooms as one lit place: people walk to where the hour has them, a room says more the larger it stands, and a lens lays money over it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

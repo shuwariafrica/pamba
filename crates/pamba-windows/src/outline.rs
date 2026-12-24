@@ -137,6 +137,8 @@ pub struct Thing<M> {
     date: Option<Sent<Option<crate::view::Date>, M>>,
     number: Option<Sent<Option<f64>, M>>,
     slide: Option<Sent<f64, M>>,
+    /// What a scene is told of the room it stands in.
+    viewed: Option<Sent<crate::view::SceneView, M>>,
     /// The keys it answers while the keyboard stands on it.
     pub keys: Vec<crate::view::Shortcut>,
     key_sends: Vec<crate::view::Sends<M>>,
@@ -242,6 +244,13 @@ impl<M> Thing<M> {
             .as_ref()
             .filter(|_| self.enabled)
             .map(|set| set(number))
+    }
+
+    /// The message it sends where it is told that it stands in the room `view`, where it is a
+    /// scene that [asks](crate::view::Scene::on_view) to be told.
+    #[must_use]
+    pub fn stands_in(&self, view: crate::view::SceneView) -> Option<M> {
+        self.viewed.as_ref().map(|viewed| viewed(view))
     }
 
     /// The message it sends where she moves it to `value`, where it is a number along a range.
@@ -1169,6 +1178,7 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
         date: None,
         number: None,
         slide: None,
+        viewed: None,
         keys: said.map_or_default(|said| said.keys.iter().map(|(shortcut, _)| *shortcut).collect()),
         key_sends: said.map_or_default(|said| {
             said.keys
@@ -1456,7 +1466,21 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
             }
         }
         Kind::Scene(scene) => {
-            let at = group(each);
+            // A scene the program names is a group that is told its room; one it does not
+            // name is only what stands in it.
+            let at = match (name, &scene.viewed) {
+                (Some(name), Some(viewed)) => {
+                    let mut met = thing(Role::Group, name.to_owned());
+                    let viewed = Rc::clone(viewed);
+                    met.viewed = Some(Rc::new(move |view| viewed(view)));
+                    each(met);
+                    At {
+                        depth: depth + 1,
+                        within: at.within.clone(),
+                    }
+                }
+                _ => group(each),
+            };
             for child in &scene.children {
                 walk(child, &at, each);
             }
@@ -1589,6 +1613,7 @@ fn behind_a_flyout<M>(things: &mut [Thing<M>]) {
             thing.date = None;
             thing.number = None;
             thing.slide = None;
+            thing.viewed = None;
             thing.keys.clear();
             thing.key_sends.clear();
             thing.drag = None;
@@ -1664,6 +1689,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         date: None,
         number: None,
         slide: None,
+        viewed: None,
         keys: Vec::new(),
         key_sends: Vec::new(),
         drag: None,
@@ -1849,6 +1875,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         date: through(thing.date, wrap),
         number: through(thing.number, wrap),
         slide: through(thing.slide, wrap),
+        viewed: through(thing.viewed, wrap),
         keys: thing.keys,
         key_sends: thing
             .key_sends

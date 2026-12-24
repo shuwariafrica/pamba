@@ -48,8 +48,13 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     stands over a `lamp`. A scene that says no `unit` fits the room it is given, on a small
     screen and on a large one. What faces her stands at its own size, so words in a scene are
     as sharp as any others. A solid that changes its place, size, turn or paint travels there,
-    a new one rises and one that is gone sinks. Each thing is a view, so it is pressed where it
-    is drawn, reached by Tab and read aloud. A thousand solids are drawn as a handful of things:
+    a new one rises and one that is gone sinks, each as its own `motion` says where it gives
+    one; a solid goes pale and comes back by `seen_through`. `Solid::floor` makes a solid part
+    of the ground, which takes the shadows of what stands on it. A drawing that gives another
+    `camera` brings the scene there, as the scene's `motion` says, and `Scene::on_view` tells
+    the program the room the scene stands in and its measure there (`SceneView`), by which a
+    thing says more where it stands larger on the glass. Each thing is a view, so it is pressed
+    where it is drawn, reached by Tab and read aloud. A thousand solids are drawn as a handful of things:
     a store of two hundred bays holds some 106 MB where Windows draws in software and uses no
     processor time while nothing changes.
   - A document shown as its author wrote it, and able to do nothing: `document`.

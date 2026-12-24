@@ -77,8 +77,8 @@ pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
 pub use scene::{
-    Camera, Group, Mesh, Scene, Solid, Stance, ball, block, cone, cylinder, group, prism, ring,
-    scene, solid,
+    Camera, Group, Mesh, Scene, SceneView, Solid, Stance, ball, block, cone, cylinder, group,
+    prism, ring, scene, solid,
 };
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{

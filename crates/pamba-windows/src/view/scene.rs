@@ -120,6 +120,43 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) eye: Option<f64>,
     /// How many equal parts of a turn the scene comes to rest on, where it says.
     pub(crate) rests: Option<u32>,
+    /// What the program is told of the room the scene stands in.
+    pub(crate) viewed: Option<SendsOf<SceneView, M>>,
+}
+
+/// The room a scene stands in, and its measure there: what a program reckons by how large a
+/// thing of the scene stands on the glass, so that the thing says as much as it has room for.
+///
+/// A thing `wide` units across, seen from a [camera](Camera) `distance` units off, stands
+/// `wide * unit * 12.0 / distance` effective pixels wide where the camera looks.
+///
+/// ```
+/// use pamba_windows::view::SceneView;
+///
+/// // A room four units wide in a scene that fits a large screen, seen from 6 units off.
+/// let view = SceneView { size: (2560.0, 1300.0), unit: 96.0 };
+/// assert_eq!(view.on_glass(4.0, 6.0), 768.0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SceneView {
+    /// How wide and how high the scene's room is, in effective pixels.
+    pub size: (f64, f64),
+    /// How many effective pixels one unit is where the camera looks, from 12 units off: what
+    /// the scene's own [`unit`](Scene::unit) says, or what fits the scene to its room.
+    pub unit: f64,
+}
+
+impl SceneView {
+    /// How many effective pixels a length of `units` takes on the glass where the camera
+    /// looks, seen from `distance` units off.
+    #[must_use]
+    pub fn on_glass(&self, units: f64, distance: f64) -> f64 {
+        if distance > 0.0 {
+            units * self.unit * 12.0 / distance
+        } else {
+            0.0
+        }
+    }
 }
 
 element! {
@@ -212,13 +249,17 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             ground: None,
             eye: None,
             rests: None,
+            viewed: None,
         },
     }
 }
 
 impl<M> Scene<M> {
     /// From where the scene is seen. It is first seen from here; where a later drawing gives
-    /// another camera than the drawing before it, the scene is brought there.
+    /// another camera than the drawing before it, the scene is brought there, by Windows'
+    /// compositor, in some two fifths of a second, or as the scene's
+    /// [`motion`](super::Element::motion) says. A camera given while it is on its way turns
+    /// it aside from where it is.
     pub fn camera(mut self, camera: Camera) -> Self {
         self.spec.camera = camera;
         self
@@ -240,6 +281,15 @@ impl<M> Scene<M> {
     /// time her hand has left it and it has come to rest.
     pub fn on_camera(mut self, message: impl Fn(Camera) -> M + 'static) -> Self {
         self.spec.turned = Some(Rc::new(message));
+        self
+    }
+
+    /// The program is sent what `message` makes of the room the scene stands in and its
+    /// measure there, as it first stands and whenever its window changes size: see
+    /// [`SceneView`]. It is how a thing of a scene says more where it stands larger, on a wide
+    /// screen and as the eye draws near, with no press.
+    pub fn on_view(mut self, message: impl Fn(SceneView) -> M + 'static) -> Self {
+        self.spec.viewed = Some(Rc::new(message));
         self
     }
 
@@ -478,6 +528,8 @@ pub(crate) struct SolidSpec<M> {
     pub(crate) lean: Option<((f64, f64, f64), Angle)>,
     /// Whether it casts its shade on the ground.
     pub(crate) casts: bool,
+    /// Whether it is part of the ground: a floor.
+    pub(crate) floor: bool,
     /// The light it stands over, where it calls.
     pub(crate) lamp: Option<Paint>,
     pub(crate) press: Option<Sends<M>>,
@@ -500,6 +552,7 @@ fn of_form<M>(form: Form) -> Solid<M> {
             turn: Angle::ZERO,
             lean: None,
             casts: true,
+            floor: false,
             lamp: None,
             press: None,
         },
@@ -643,6 +696,20 @@ impl<M> Solid<M> {
 
     /// The solid casts no shade on the ground: a thing that hangs, a mark, a light.
     pub fn no_shade(mut self) -> Self {
+        self.spec.casts = false;
+        self
+    }
+
+    /// The solid is part of the ground: the floor of a room, a rug, a road, a slab a house
+    /// stands on. It is laid flat in its paint beneath everything that stands, it casts
+    /// nothing, and what stands over it casts its shadow on it. How high it is is not seen;
+    /// of two floors one over the other, the one placed higher lies on top. It is still
+    /// pressed where it lies.
+    ///
+    /// Shadows fall on the ground and on floors alone: a thing that should carry another's
+    /// shadow is made a floor.
+    pub fn floor(mut self) -> Self {
+        self.spec.floor = true;
         self.spec.casts = false;
         self
     }
