@@ -212,7 +212,9 @@ contrast theme. A program with a look of its own states its colours for the them
 for light and for dark, and how round its corners are (`app(..).theme(Theme::new().color(..))`):
 its own views and Windows' controls are then drawn in them, and a contrast theme still stands
 over both. A colour that belongs to one thing, as the stone of a floor, is said for both modes
-where it is used (`Paint::colors(light, dark)`), so a place is a place by night too. Nothing moves for somebody who has turned Windows' animations off.
+where it is used (`Paint::colors(light, dark)`), so a place is a place by night too. Under a
+contrast theme a scene is a line drawing in the theme's colours: each solid by its edges, what
+stood out filled, what calls in a ring. Nothing moves for somebody who has turned Windows' animations off.
 
 ## Testing
 

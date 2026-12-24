@@ -387,6 +387,7 @@ impl Stage {
         }
         self.stand_at(to);
         self.rank();
+        self.reline();
     }
 
     /// The ground is `wide` and `high`, in effective pixels.
@@ -561,6 +562,7 @@ impl Stage {
     /// program is told where she left it.
     fn rested(&self) {
         self.rank();
+        self.reline();
         let tell = {
             let mut state = self.state.borrow_mut();
             let told = state.told.clone().filter(|_| state.hers);
@@ -886,8 +888,25 @@ impl Stage {
 
     // ----- Solids.
 
+    /// How thick a line of a line drawing is, in the scene's units, for it to stand a pixel and
+    /// a half on the glass where the camera rests.
+    fn line(&self) -> f64 {
+        let state = self.state.borrow();
+        let on_glass = state.unit * state.fit * 12.0 / state.rest.distance.max(0.01);
+        1.6 / on_glass.max(0.01)
+    }
+
+    /// Has the lines of a line drawing made for where the camera now rests.
+    fn reline(&self) {
+        let line = self.line();
+        if let Some(solids) = self.state.borrow_mut().solids.as_mut() {
+            solids.lined(line);
+        }
+    }
+
     /// The solids a drawing gives, with what lies about them.
-    fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, around: Around) {
+    fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, mut around: Around) {
+        around.line = self.line();
         let tilt = self.now().tilt.as_radians();
         let wait = {
             let mut state = self.state.borrow_mut();

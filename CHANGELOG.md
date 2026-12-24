@@ -89,6 +89,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   wherever a paint is, and `Surface::ground_colors` and `edge_colors` say a surface's: a place
   painted in its own materials is dark stone by night, and the theme's words on it are read
   in both. A place painted in one `Color` stays as it is in every mode, as before.
+- Under a contrast theme a scene is a line drawing in the theme's own colours. Every solid is
+  drawn by its edges, empty or filled: filled where its paint is one of the theme's that
+  stands out, where it is `exact`, and where a colour of the program's own stands out from the
+  scene's ground by day. A lamp is a ring about what calls, the ground is the theme's, and a
+  surface whose ground is a colour of the program's own is the theme's ground with an edge.
+  Before, a solid was drawn in one flat colour of the theme with no edge, which on the theme's
+  ground is nothing at all, and the press of each solid stood over it as an outlined box.
+- A bare button that holds nothing draws nothing in any theme: it is a place that takes a
+  press where something else is drawn.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's

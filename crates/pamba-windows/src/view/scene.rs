@@ -234,10 +234,17 @@ element! {
 /// [`key`](super::Element::key) where their number or their order changes. Nothing moves for
 /// somebody who has turned Windows' animations off: each change stands at once.
 ///
-/// **Under a contrast theme** every solid is drawn in its paint's colour of that theme, flat,
-/// with no light on it, no shadow and no lamp, since a shade would take from the contrast she
-/// asked for. So what a lamp or a paint says is also said in a [name](super::Element::name)
-/// and in words beside the thing.
+/// **Under a contrast theme** the scene is a line drawing in the theme's own colours, since a
+/// shade would take from the contrast she asked for. Every solid is drawn by its edges: empty,
+/// in the theme's ground, with edges of the colour of its words, or filled the other way
+/// about. A solid is filled where its paint is one of the theme's that stands out (the
+/// accent, which takes the theme's pair for what is chosen; caution, what is wrong, what is
+/// well), where it is [exact](Solid::exact), and where a colour of the program's own stands
+/// out from the scene's ground by day, three to one or more: the dark seat on the pale floor
+/// is still the filled seat among empty ones. A [lamp](lamp()) is a ring about what calls.
+/// Nothing is shaded, nothing casts, and a change stands at once. A theme has two colours
+/// and a pair, so what three paints told apart is told in a [name](super::Element::name)
+/// and in words beside the thing too.
 pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
     Scene {
         attrs: Attrs::default(),
@@ -746,8 +753,8 @@ impl<M> Solid<M> {
 
     /// A soft light of `paint` on the ground about the solid: what waits on somebody, what
     /// is sought. It comes up as a drawing gives it and goes out as one takes it away. Under
-    /// a contrast theme there is no light; say what calls in the solid's
-    /// [name](super::Element::name) and in words beside it.
+    /// a contrast theme it is a ring about the solid; say what calls in the solid's
+    /// [name](super::Element::name) too, for whoever hears the window.
     pub fn lamp(mut self, paint: impl Into<Paint>) -> Self {
         self.spec.lamp = Some(paint.into());
         self
@@ -790,8 +797,9 @@ element! {
 /// floor it reads as light, on a pale one as a warm stain. Where a later drawing gives it
 /// another place, size, paint or strength it travels there, as its
 /// [`motion`](super::Element::motion) says where it gives one; a new one comes up and one that
-/// is gone goes out. Under a contrast theme no lamp is drawn, so what one says is also said in
-/// a [name](super::Element::name) or in words.
+/// is gone goes out. Under a contrast theme it is a ring of its own size, in one flat colour
+/// of the theme; what it says is also said in a [name](super::Element::name) or in words, for
+/// whoever hears the window.
 ///
 /// ```
 /// use pamba_windows::view::{Element as _, ThemeColor, View, cylinder, lamp, scene};

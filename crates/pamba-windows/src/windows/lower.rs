@@ -1065,6 +1065,10 @@ fn pressed<M: 'static>(
     }
     let mut words = String::new();
     crate::outline::words_of(&button.content, &mut words);
+    // A bare press that holds nothing is a place that takes a press where something else is
+    // drawn, as the room of a solid: nothing of it is drawn, in any theme.
+    let unseen = button.style == crate::view::ButtonStyle::Bare
+        && matches!(button.content.kind, Kind::Empty);
     let warned = button.irreversible.is_some() && button.style != crate::view::ButtonStyle::Bare;
     let content = view_of(
         if warned {
@@ -1112,11 +1116,22 @@ fn pressed<M: 'static>(
         // shadow and a light beyond it.
         crate::view::ButtonStyle::Bare => control
             .style(windows_reactor::ButtonStyle::Subtle)
-            .resource_overrides(
-                windows_reactor::ResourceOverrides::new()
+            .resource_overrides({
+                let mut overrides = windows_reactor::ResourceOverrides::new()
                     .set("ButtonPadding", Thickness::uniform(0.0))
-                    .set("ControlCornerRadius", CornerRadius::uniform(0.0)),
-            )
+                    .set("ControlCornerRadius", CornerRadius::uniform(0.0));
+                if unseen {
+                    // Under a contrast theme Windows gives every button a face and an edge:
+                    // right for what is drawn as a press, and a black box over a solid.
+                    for state in ["", "PointerOver", "Pressed", "Disabled"] {
+                        for part in ["SubtleButtonBackground", "SubtleButtonBorderBrush"] {
+                            overrides =
+                                overrides.set(format!("{part}{state}"), EngineColor::transparent());
+                        }
+                    }
+                }
+                overrides
+            })
             .padding(Thickness::uniform(0.0))
             .horizontal_content_alignment(HorizontalAlignment::Stretch)
             .vertical_content_alignment(VerticalAlignment::Stretch),
@@ -1700,6 +1715,8 @@ fn grid_of<M: 'static>(grid: crate::view::layout::GridSpec<M>, lowering: &Loweri
 struct Sorted<'a, M> {
     lowering: &'a Lowering<M>,
     appearance: Appearance,
+    /// The ground the scene's own colours are judged against under a contrast theme.
+    against: crate::windows::composed::colour::Stated,
     unit: f64,
     flats: Vec<crate::windows::staged::Flat>,
     bodies: Vec<crate::windows::composed::solids::Body>,
@@ -1870,6 +1887,14 @@ impl<M: 'static> Sorted<'_, M> {
                         1.0
                     };
                     colour[3] *= through * seen;
+                    // Under a contrast theme it is a line drawing in the theme's own colours,
+                    // and whole wherever anything of it is seen.
+                    let lined =
+                        colour::lined(&solid.paint, solid.exact, self.appearance, self.against);
+                    let edge = lined.map(|(fill, line, filled)| {
+                        colour = [fill[0], fill[1], fill[2], f64::from(colour[3] > 0.0)];
+                        (line, filled)
+                    });
                     let pressed = solid.press.clone().map(|press| -> Rc<dyn Fn()> {
                         let pressed = Rc::clone(&self.lowering.pressed);
                         Rc::new(move || pressed(press()))
@@ -1882,6 +1907,7 @@ impl<M: 'static> Sorted<'_, M> {
                         colour,
                         polish: solid.polish,
                         exact: solid.exact,
+                        edge,
                         casts: solid.casts,
                         floor: solid.floor,
                         travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
@@ -1898,7 +1924,8 @@ impl<M: 'static> Sorted<'_, M> {
                             key: key.clone(),
                             at: (middle.0, middle.2),
                             reach: (about, about),
-                            colour: colour::of(lamp, self.appearance),
+                            colour: colour::calls(lamp, self.appearance, self.against)
+                                .unwrap_or_else(|| colour::of(lamp, self.appearance)),
                             travel: travels(
                                 motion,
                                 crate::windows::composed::moving::Travel::USUAL,
@@ -1978,7 +2005,8 @@ impl<M: 'static> Sorted<'_, M> {
                             key: key.clone(),
                             at: (middle.0, middle.2),
                             reach: (about, about),
-                            colour: colour::of(lamp, self.appearance),
+                            colour: colour::calls(lamp, self.appearance, self.against)
+                                .unwrap_or_else(|| colour::of(lamp, self.appearance)),
                             travel: travels(
                                 motion,
                                 crate::windows::composed::moving::Travel::USUAL,
@@ -1998,6 +2026,10 @@ impl<M: 'static> Sorted<'_, M> {
                     // it is said to be.
                     let mut colour = colour::of(&lamp.paint, self.appearance);
                     colour[3] *= lamp.strength.clamp(0.0, 1.0) * seen;
+                    // Under a contrast theme it is a ring, whole wherever it is lit at all.
+                    if let Some(ring) = colour::calls(&lamp.paint, self.appearance, self.against) {
+                        colour = [ring[0], ring[1], ring[2], f64::from(colour[3] > 0.0)];
+                    }
                     self.lamps.push(Lamp {
                         key: key.clone(),
                         at: (place.0, place.2),
@@ -2097,6 +2129,7 @@ fn scene_of<M: 'static>(
     let mut sorted = Sorted {
         lowering,
         appearance,
+        against: colour::against(scene.ground.as_ref()),
         unit,
         flats: Vec::new(),
         bodies: Vec::new(),
@@ -2118,9 +2151,15 @@ fn scene_of<M: 'static>(
     // A shadow on a ground is that ground's own colour a step darker, which covers; on no
     // ground it is a darkening that lets the page through.
     let dark = appearance == Appearance::Dark;
+    let contrast = matches!(appearance, Appearance::Contrast(_));
     let ground = scene.ground.map(|ground| {
         let page = colour::theme(ThemeColor::Ground, appearance);
-        colour::laid(colour::of(&ground, appearance), page)
+        // Under a contrast theme the ground is the theme's own, whatever the scene's is.
+        if contrast {
+            page
+        } else {
+            colour::laid(colour::of(&ground, appearance), page)
+        }
     });
     let shade = match ground {
         Some(ground) => {
@@ -2132,7 +2171,10 @@ fn scene_of<M: 'static>(
     let around = Around {
         ground,
         shade,
-        contrast: matches!(appearance, Appearance::Contrast(_)),
+        contrast,
+        // The stage says how thick a line is, which knows how near the camera stands.
+        line: 0.0,
+        mark: colour::mark(appearance),
     };
     let did = Rc::clone(&lowering.did);
     let told = scene
@@ -2516,8 +2558,20 @@ fn surface_of<M: 'static>(
         let page = colour::theme(ThemeColor::Ground, appearance);
         colour::laid(colour::of(&ground.into(), appearance), page)
     });
+    // Under a contrast theme a ground of the program's own colour is the theme's ground with
+    // the theme's edge about it: she asked for her theme's colours, and words on a colour
+    // that is none of them are read only on a plate Windows lays behind each.
+    let own_ground = contrast
+        && matches!(
+            surface.ground,
+            Some(
+                crate::view::surface::SurfacePaint::Color(_)
+                    | crate::view::surface::SurfacePaint::Colors(..)
+            )
+        );
     if let Some(ground) = surface.ground {
         border = border.background(match solid {
+            _ if own_ground => brush(&Paint::Theme(ThemeColor::Ground)),
             Some(solid) if !contrast && (stands || surface.lamp.is_some()) => {
                 Brush::Solid(colour::engine(solid))
             }
@@ -2528,7 +2582,7 @@ fn surface_of<M: 'static>(
         // Under a contrast theme nothing is cast: what stands above its page has a heavier
         // edge the higher it stands, and what has a lamp the heaviest, in the theme's colour
         // for what stands out.
-        (edge, true) if stands || surface.lamp.is_some() => {
+        (edge, true) if stands || surface.lamp.is_some() || own_ground => {
             let thick = edge.map_or(0.0, |(_, thick)| thick);
             let (paint, heavy) = if surface.lamp.is_some() {
                 (ThemeColor::Accent, 3.0)
