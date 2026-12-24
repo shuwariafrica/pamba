@@ -184,6 +184,98 @@ pub(crate) fn of(paint: &Paint, appearance: Appearance) -> Stated {
     }
 }
 
+/// How strongly one solid colour stands on another, to one, as WCAG 2 reckons it.
+fn stands(one: Stated, other: Stated) -> f64 {
+    let weight = |of: Stated| 0.2126 * light(of[0]) + 0.7152 * light(of[1]) + 0.0722 * light(of[2]);
+    let (one, other) = (weight(one), weight(other));
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// The ground a scene's own colours are judged against under a contrast theme: the scene's
+/// own ground where it is a colour of the program's, else the window's, each as it is by day.
+/// A place is judged in its day's colours whatever the theme's own ground is, so that it is
+/// the same drawing under a dark contrast theme and under a light one.
+pub(crate) fn against(ground: Option<&Paint>) -> Stated {
+    let window = hex(0x00F3_F3F3);
+    match ground {
+        Some(paint @ (Paint::Color(_) | Paint::Colors { .. } | Paint::Gradient(_))) => {
+            laid(of(paint, Appearance::Light), window)
+        }
+        _ => window,
+    }
+}
+
+/// What a solid painted in `paint` is as a line drawing, under a contrast theme: what it is
+/// filled with, and what its edges are drawn in. Nothing where no contrast theme is on.
+///
+/// A contrast theme has a ground, words, and a pair for what is chosen, and nothing between.
+/// A colour of Windows' theme is the theme's own for it. A colour of the program's own is the
+/// theme's words where by day it stands out from the scene's `against` (three to one or
+/// more), or is `exact`, a colour that is itself the fact; else it is the theme's ground. So
+/// what is a dark thing on a pale floor by day is a filled thing among empty ones. The edges
+/// are drawn in the other of the pair, and the last of what is given says whether the fill is
+/// the one that stands out from the page.
+pub(crate) fn lined(
+    paint: &Paint,
+    exact: bool,
+    appearance: Appearance,
+    against: Stated,
+) -> Option<(Stated, Stated, bool)> {
+    let Appearance::Contrast(held) = appearance else {
+        return None;
+    };
+    let (ground, words) = (stated(held.page.ground), stated(held.page.words));
+    let fill = match paint {
+        Paint::Theme(color) => theme(*color, appearance),
+        Paint::Color(_) | Paint::Colors { .. } | Paint::Gradient(_) => {
+            let own = laid(of(paint, Appearance::Light), against);
+            if exact || stands(own, against) >= 3.0 {
+                words
+            } else {
+                ground
+            }
+        }
+    };
+    let same = |one: Stated, other: Stated| {
+        one.iter()
+            .zip(other)
+            .take(3)
+            .all(|(one, other)| (one - other).abs() < 0.004)
+    };
+    let line = if same(fill, ground) {
+        words
+    } else if same(fill, stated(held.highlight.ground)) {
+        stated(held.highlight.words)
+    } else {
+        ground
+    };
+    Some((
+        [fill[0], fill[1], fill[2], 1.0],
+        [line[0], line[1], line[2], 1.0],
+        !same(fill, ground),
+    ))
+}
+
+/// What a light of `paint` is drawn in under a contrast theme, where it is a ring about what
+/// calls: the theme's own colour for the paint, and never its ground, on which nothing would
+/// be seen. Nothing where no contrast theme is on.
+pub(crate) fn calls(paint: &Paint, appearance: Appearance, against: Stated) -> Option<Stated> {
+    let (fill, line, stands_out) = lined(paint, true, appearance, against)?;
+    Some(if stands_out { fill } else { line })
+}
+
+/// What is laid over the thing her pointer stands on in a scene: a light veil, and under a
+/// contrast theme the theme's colour for what is chosen.
+pub(crate) fn mark(appearance: Appearance) -> Stated {
+    match appearance {
+        Appearance::Contrast(held) => {
+            let chosen = stated(held.highlight.ground);
+            [chosen[0], chosen[1], chosen[2], 0.55]
+        }
+        Appearance::Light | Appearance::Dark => [1.0, 1.0, 1.0, 0.2],
+    }
+}
+
 /// A part of a colour as a screen holds it, as the light it stands for.
 pub(crate) fn light(part: f64) -> f64 {
     if part <= 0.040_45 {
@@ -195,9 +287,64 @@ pub(crate) fn light(part: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{light, of, theme};
+    use super::{against, calls, light, lined, of, theme};
     use crate::view::{Color, Paint, ThemeColor};
     use crate::windows::appearance::Appearance;
+    use crate::windows::contrast::{Contrast, Page, Pair};
+
+    /// A dark contrast theme: pale words on a dark ground, and a pair for what is chosen.
+    const NIGHT: Appearance = Appearance::Contrast(Contrast {
+        page: Page {
+            ground: windows_reactor::Color::rgb(0, 0, 0),
+            words: windows_reactor::Color::rgb(255, 255, 255),
+            link: windows_reactor::Color::rgb(255, 255, 0),
+            inactive: windows_reactor::Color::rgb(63, 242, 63),
+        },
+        control: Pair {
+            ground: windows_reactor::Color::rgb(0, 0, 0),
+            words: windows_reactor::Color::rgb(255, 255, 255),
+        },
+        highlight: Pair {
+            ground: windows_reactor::Color::rgb(26, 235, 255),
+            words: windows_reactor::Color::rgb(0, 0, 0),
+        },
+    });
+
+    #[test]
+    fn under_a_contrast_theme_a_solid_is_one_of_the_themes_pairs() {
+        let floor = Paint::colors(Color::hex(0xE4_E0_D8), Color::hex(0x2A_2C_31));
+        let stone = against(Some(&floor));
+        let (black, white) = ([0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0]);
+        // A top a step from the floor is empty, with the words' colour for its edges.
+        let top = Paint::colors(Color::hex(0xF4_F1_EB), Color::hex(0x4A_4E_58));
+        assert_eq!(
+            lined(&top, false, NIGHT, stone),
+            Some((black, white, false))
+        );
+        // A seat somebody sits on stands out from the floor by day, and is filled.
+        let taken = Paint::colors(Color::hex(0x2F_38_4B), Color::hex(0xC9_D2_E6));
+        assert_eq!(
+            lined(&taken, false, NIGHT, stone),
+            Some((white, black, true))
+        );
+        // A colour that is itself the fact is filled however near the floor's it is.
+        assert_eq!(lined(&top, true, NIGHT, stone), Some((white, black, true)));
+        // The accent is the theme's pair for what is chosen.
+        let (fill, line, _) =
+            lined(&Paint::Theme(ThemeColor::Accent), false, NIGHT, stone).unwrap_or_default();
+        assert!(fill[2] > 0.9 && line[2] < 0.1);
+        // With no contrast theme on, nothing is a line drawing.
+        assert_eq!(lined(&top, false, Appearance::Dark, stone), None);
+    }
+
+    #[test]
+    fn a_light_is_never_drawn_in_the_grounds_colour() {
+        let stone = against(None);
+        let card = calls(&Paint::Theme(ThemeColor::Card), NIGHT, stone).unwrap_or_default();
+        assert!(card[0] > 0.9, "{card:?}");
+        let own = calls(&Paint::Color(Color::hex(0xF5_9E_0B)), NIGHT, stone).unwrap_or_default();
+        assert!(own[0] > 0.9, "{own:?}");
+    }
 
     #[test]
     fn a_colour_said_for_each_mode_is_drawn_in_hers() {

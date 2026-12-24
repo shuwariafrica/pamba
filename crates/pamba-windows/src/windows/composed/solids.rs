@@ -30,6 +30,7 @@ use super::bindings as b;
 use super::colour::light;
 use super::moving::{self, Travel, float};
 use crate::logic::gathered::{self, Stood, Turn, about};
+use crate::logic::lined::{self, Line, Lined};
 use crate::logic::solid::{self, Mesh, Ray};
 use crate::view::scene::Form;
 
@@ -59,6 +60,13 @@ const REACH: f64 = 0.55;
 /// and a little away.
 const FALLS: f64 = -0.5;
 
+/// How far a skin of a line drawing stands proud of the face it lies on, in effective pixels.
+const PROUD: f64 = 0.6;
+
+/// How far a floor's skin lies over the floor's own lines, in effective pixels: less than one
+/// floor lies over the next.
+const OVER: f64 = 0.3;
+
 /// How one solid is drawn, in the scene's units, its colours resolved for how Windows draws
 /// now.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +82,10 @@ pub(crate) struct Look {
     pub(crate) polish: f64,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
+    /// What its edges are drawn in, where it is drawn as a line drawing, under a contrast
+    /// theme: and whether its fill is what stands out from the page, and the edges of the
+    /// page's own colour.
+    pub(crate) edge: Option<([f64; 4], bool)>,
     pub(crate) casts: bool,
     /// Whether it is part of the ground: laid flat beneath what stands, under the shadows.
     pub(crate) floor: bool,
@@ -187,9 +199,13 @@ pub(crate) struct Around {
     /// What a shadow is drawn in: a colour that covers, on a ground, and a darkening that
     /// lets the page through, on none.
     pub(crate) shade: [f64; 4],
-    /// Whether a contrast theme is on: no shadow and no lamp, and each solid in its exact
-    /// colour.
+    /// Whether a contrast theme is on: no shadow, nothing shaded and nothing that travels;
+    /// each solid a line drawing in its two colours, and each lamp a ring.
     pub(crate) contrast: bool,
+    /// How thick a line of a line drawing is, in the scene's units.
+    pub(crate) line: f64,
+    /// What is laid over the thing her pointer stands on.
+    pub(crate) mark: [f64; 4],
 }
 
 /// The forms a scene has met, each made once at a size of one.
@@ -379,6 +395,27 @@ fn glow() -> Mesh {
     mesh
 }
 
+/// A ring of radius one on the ground, a fourteenth of its radius broad: what a light is where
+/// nothing is shaded, so that what calls is still seen to call.
+fn rim() -> Mesh {
+    let sides = 48_u32;
+    let mut mesh = Mesh::default();
+    for side in 0..=sides {
+        let round = std::f64::consts::TAU * f64::from(side) / f64::from(sides);
+        let (x, z) = (round.cos(), round.sin());
+        mesh.points.push([x, 0.0, z]);
+        mesh.points.push([x * 0.93, 0.0, z * 0.93]);
+        mesh.normals.extend([[0.0, 1.0, 0.0]; 2]);
+    }
+    for side in 0..sides {
+        let (out_here, in_here) = (2 * side, 2 * side + 1);
+        let (out_next, in_next) = (out_here + 2, in_here + 2);
+        mesh.order
+            .extend([out_here, in_here, in_next, out_here, in_next, out_next]);
+    }
+    mesh
+}
+
 /// A flat sheet on the ground from `least` to `most`, looking up.
 fn sheet(least: (f64, f64), most: (f64, f64)) -> Mesh {
     let mut mesh = Mesh::default();
@@ -434,6 +471,9 @@ struct Stuff {
     unlit: bool,
     /// For a floor, which of the floors' heights it lies at, the lowest first.
     level: Option<usize>,
+    /// What its edges are drawn in, where it is a line drawing, and whether it is of a filled
+    /// kind.
+    edge: Option<([u64; 4], bool)>,
 }
 
 impl Stuff {
@@ -441,6 +481,10 @@ impl Stuff {
         Self {
             colour: look.colour.map(f64::to_bits),
             polish: look.polish.to_bits(),
+            edge: look
+                .edge
+                .filter(|_| contrast)
+                .map(|(edge, filled)| (edge.map(f64::to_bits), filled)),
             unlit: contrast || look.exact,
             level: look
                 .floor
@@ -488,6 +532,8 @@ pub(crate) struct Solids {
     ground: Option<Drawn>,
     shadow: Option<Drawn>,
     gathered: HashMap<Stuff, Drawn>,
+    /// The lines of each gathering, where the solids are drawn as line drawings.
+    edges: HashMap<Stuff, Drawn>,
     apart: HashMap<Key, Apart>,
     lit: HashMap<Key, Lit>,
     lamps: Rc<[Lamp]>,
@@ -495,6 +541,8 @@ pub(crate) struct Solids {
     forms: HashMap<Shape, Rc<Mesh>>,
     meshes: HashMap<Shape, b::SceneMesh>,
     light: Option<b::SceneMesh>,
+    /// The ring a light is under a contrast theme.
+    ring: Option<b::SceneMesh>,
     shade: Option<(b::SceneMetallicRoughnessMaterial, [u64; 4])>,
     standing: Vec<Body>,
     around: Around,
@@ -596,6 +644,7 @@ impl Solids {
             ground: None,
             shadow: None,
             gathered: HashMap::new(),
+            edges: HashMap::new(),
             apart: HashMap::new(),
             lit: HashMap::new(),
             lamps: Rc::from([]),
@@ -603,12 +652,15 @@ impl Solids {
             forms: HashMap::new(),
             meshes: HashMap::new(),
             light: None,
+            ring: None,
             shade: None,
             standing: Vec::new(),
             around: Around {
                 ground: None,
                 shade: [0.0, 0.0, 0.0, 0.16],
                 contrast: false,
+                line: 0.0,
+                mark: [1.0, 1.0, 1.0, 0.2],
             },
             levels: 0,
             stood: false,
@@ -850,12 +902,28 @@ impl Solids {
         around: Around,
         tilt: f64,
     ) -> Option<Duration> {
-        let moves = crate::windows::motion::shown() && self.stood;
+        // A line drawing stands at once: its lines are made for where each solid stands.
+        let moves = crate::windows::motion::shown() && self.stood && !around.contrast;
         self.lamps = Rc::clone(lamps);
         self.tilt = tilt;
+        // A line keeps its thickness until it is a seventh off what it should be: a drawing does
+        // not make every line again for a hair.
+        let mut around = around;
+        if around.contrast && self.around.contrast && self.around.line > 0.0 && around.line > 0.0 {
+            let (was, now) = (self.around.line, around.line);
+            if (now / was).max(was / now) < 1.15 {
+                around.line = was;
+            }
+        }
         if self.around.contrast != around.contrast {
             // Every paint is another material: everything is made again.
             self.forget_gathered();
+            for (_, apart) in std::mem::take(&mut self.apart) {
+                self.let_go(&apart);
+            }
+            for (_, Lit { node, .. }) in std::mem::take(&mut self.lit) {
+                Self::take_out(&self.lamps_node, &node);
+            }
         }
         self.around = around;
         let before: HashMap<Key, Look> = std::mem::take(&mut self.standing)
@@ -877,7 +945,7 @@ impl Solids {
                 continue;
             }
             let was = before.get(&body.key).filter(|was| was.seen());
-            let pale = body.look.colour[3] < 1.0;
+            let pale = body.look.colour[3] < 1.0 && !self.around.contrast;
             let apart = self.apart.get(&body.key).map(|apart| apart.going);
             let changed = was.is_some_and(|was| *was != body.look);
             let new = was.is_none();
@@ -933,6 +1001,21 @@ impl Solids {
         self.stood = true;
         self.gather();
         self.next_rest()
+    }
+
+    /// The lines of a line drawing are to be `line` of the scene's units thick: where they are
+    /// more than a seventh off it, each is made again. Called as the camera comes to rest
+    /// nearer or further, so that a line is a line from every distance.
+    pub(crate) fn lined(&mut self, line: f64) {
+        let was = self.around.line;
+        if !self.around.contrast || !line.is_finite() || line <= 0.0 {
+            return;
+        }
+        if was > 0.0 && (line / was).max(was / line) < 1.15 {
+            return;
+        }
+        self.around.line = line;
+        self.gather();
     }
 
     /// How long it is until the next thing that travels has come to rest.
@@ -1188,7 +1271,8 @@ impl Solids {
     }
 
     fn forget_gathered(&mut self) {
-        let gathered: Vec<(Stuff, Drawn)> = self.gathered.drain().collect();
+        let gathered: Vec<(Stuff, Drawn)> =
+            self.gathered.drain().chain(self.edges.drain()).collect();
         for (stuff, drawn) in gathered {
             Self::take_out(self.holds(stuff), &drawn.node);
         }
@@ -1232,12 +1316,20 @@ impl Solids {
             .copied()
             .collect();
         for stuff in gone {
-            if let Some(drawn) = self.gathered.remove(&stuff) {
+            for drawn in [self.gathered.remove(&stuff), self.edges.remove(&stuff)]
+                .into_iter()
+                .flatten()
+            {
                 Self::take_out(self.holds(stuff), &drawn.node);
             }
         }
         for (stuff, looks) in &by_stuff {
-            if let Err(refused) = self.gather_one(*stuff, looks) {
+            let gathered = if contrast {
+                self.gather_lined(*stuff, looks)
+            } else {
+                self.gather_one(*stuff, looks)
+            };
+            if let Err(refused) = gathered {
                 crate::windows::told::refused("the solids of a scene", &refused);
             }
         }
@@ -1343,6 +1435,120 @@ impl Solids {
         Ok(())
     }
 
+    /// One solid as a line drawing, in the scene's units about its own place.
+    fn lined_of(&self, look: &Look) -> Lined {
+        let line = Line {
+            thick: self.around.line,
+            proud: PROUD / self.unit,
+            filled: look.edge.is_some_and(|(_, filled)| filled),
+        };
+        let (wide, high, deep) = look.form.room();
+        let mut lined = match &look.form {
+            Form::Block(..) => lined::block([wide, high, deep], line),
+            Form::Cylinder(..) => lined::cylinder(wide / 2.0, high, ROUND, line),
+            Form::Ring(outer, inner, _) => {
+                let (outer, inner) = (wide / 2.0, if *outer > 0.0 { inner / outer } else { 0.0 });
+                let inner = if inner.is_finite() {
+                    inner.clamp(0.0, 0.999)
+                } else {
+                    0.0
+                };
+                lined::ring(outer, outer * inner, high, ROUND, line)
+            }
+            Form::Prism(outline, _) => lined::prism(outline, high, line),
+            Form::Ball(_) => lined::rounded(
+                lined::sized(&solid::ball(ROUND), [wide / 2.0, high / 2.0, deep / 2.0]),
+                line,
+            ),
+            Form::Cone(..) => lined::rounded(
+                lined::sized(&solid::cone(ROUND), [wide / 2.0, high, deep / 2.0]),
+                line,
+            ),
+            Form::Mesh(mesh) => lined::rounded((*mesh.0).clone(), line),
+        };
+        // Laid flat, the outline about a round body lies on the body: such a floor is its
+        // fill alone.
+        if look.floor && matches!(look.form, Form::Ball(_) | Form::Cone(..) | Form::Mesh(_)) {
+            lined.lines = Mesh::default();
+        }
+        lined
+    }
+
+    /// The solids of one paint as a line drawing: what is of the fill's colour as one mesh,
+    /// and what is of the line's as another.
+    fn gather_lined(&mut self, stuff: Stuff, looks: &[&Look]) -> Result<()> {
+        let flat = stuff.level.map(|level| self.floor_at(level));
+        let laid = flat.map_or(0, f64::to_bits);
+        let made_of = Self::made_of(looks) ^ laid ^ self.around.line.to_bits().rotate_left(17);
+        if self
+            .gathered
+            .get(&stuff)
+            .or_else(|| self.edges.get(&stuff))
+            .is_some_and(|drawn| drawn.made_of == made_of)
+        {
+            return Ok(());
+        }
+        let Some(first) = looks.first() else {
+            return Ok(());
+        };
+        let drawings: Vec<Lined> = looks.iter().map(|look| self.lined_of(look)).collect();
+        let stood = |pick: fn(&Lined) -> &Mesh, over: f64| {
+            let stood: Vec<Stood<'_>> = looks
+                .iter()
+                .zip(&drawings)
+                .map(|(look, drawing)| {
+                    let mut stood = Stood {
+                        mesh: pick(drawing),
+                        scale: [self.unit; 3],
+                        turn: turn_of(look),
+                        place: self.node_place(look),
+                    };
+                    if let Some(height) = flat {
+                        stood.scale[1] = 0.0;
+                        stood.place[1] = height + over;
+                    }
+                    stood
+                })
+                .collect();
+            gathered::gathered(&stood)
+        };
+        let line_colour = first.edge.map_or(first.colour, |(edge, _)| edge);
+        let parts = [
+            (stood(|drawing| &drawing.fill, OVER), first.colour, false),
+            (stood(|drawing| &drawing.lines, 0.0), line_colour, true),
+        ];
+        for (whole, colour, edge) in parts {
+            let held = if edge {
+                self.edges.remove(&stuff)
+            } else {
+                self.gathered.remove(&stuff)
+            };
+            if whole.order.is_empty() {
+                // Nothing of this colour: a thing too thin for a skin is a line whole.
+                if let Some(drawn) = held {
+                    Self::take_out(self.holds(stuff), &drawn.node);
+                }
+                continue;
+            }
+            let mesh = scene_mesh(&self.compositor, &whole, 1.0)?;
+            let drawn = if let Some(mut drawn) = held {
+                // A mesh filled a second time draws nothing: a new one takes its place.
+                drawn.part.SetMesh(&mesh)?;
+                drawn.made_of = made_of;
+                drawn
+            } else {
+                let material = self.unlit_stuff([colour[0], colour[1], colour[2], 1.0])?;
+                self.drawn(self.holds(stuff), &mesh, &material, made_of)?
+            };
+            if edge {
+                self.edges.insert(stuff, drawn);
+            } else {
+                self.gathered.insert(stuff, drawn);
+            }
+        }
+        Ok(())
+    }
+
     fn gather_shadow(&mut self, casters: &[&Look]) -> Result<()> {
         if casters.is_empty() {
             if let Some(drawn) = self.shadow.take() {
@@ -1424,16 +1630,31 @@ impl Solids {
         Ok(())
     }
 
+    /// The form of a light, made once: a disc that fades to its rim, and under a contrast
+    /// theme a ring about what calls, in one flat colour.
+    fn light_mesh(&mut self) -> Result<b::SceneMesh> {
+        let contrast = self.around.contrast;
+        let held = if contrast { &self.ring } else { &self.light };
+        if let Some(mesh) = held {
+            return Ok(mesh.clone());
+        }
+        let form = if contrast { rim() } else { glow() };
+        let mesh = scene_mesh(&self.compositor, &form, 1.0)?;
+        if contrast {
+            self.ring = Some(mesh.clone());
+        } else {
+            self.light = Some(mesh.clone());
+        }
+        Ok(mesh)
+    }
+
     /// A light on the ground for each lamp a drawing gives. One that was lit already goes to
     /// where it now lies and to what it is now drawn in; a new one comes up from nothing, and
     /// one that is gone goes out.
     fn light_lamps(&mut self) -> Result<()> {
         let lamps = Rc::clone(&self.lamps);
-        let wanted: HashMap<&Key, &Lamp> = lamps
-            .iter()
-            .filter(|_| !self.around.contrast)
-            .map(|lamp| (&lamp.key, lamp))
-            .collect();
+        let contrast = self.around.contrast;
+        let wanted: HashMap<&Key, &Lamp> = lamps.iter().map(|lamp| (&lamp.key, lamp)).collect();
         let out: Vec<Key> = self
             .lit
             .keys()
@@ -1445,7 +1666,7 @@ impl Solids {
                 Self::take_out(&self.lamps_node, &lit.node);
             }
         }
-        let moves = crate::windows::motion::shown() && self.stood;
+        let moves = crate::windows::motion::shown() && self.stood && !contrast;
         for lamp in wanted.values() {
             let reach = (lamp.reach.0 * self.unit, lamp.reach.1 * self.unit);
             let at = [lamp.at.0 * self.unit, 0.4, lamp.at.1 * self.unit];
@@ -1496,19 +1717,15 @@ impl Solids {
                 }
                 continue;
             }
-            let mesh = if let Some(mesh) = &self.light {
-                mesh.clone()
-            } else {
-                let mesh = scene_mesh(&self.compositor, &glow(), 1.0)?;
-                self.light = Some(mesh.clone());
-                mesh
-            };
+            let mesh = self.light_mesh()?;
             let material = self.unlit_stuff(colour)?;
-            // A light is as solid as its colour says at its middle and fades to its rim by its
-            // corners, which are laid over what is beneath.
-            material
-                .cast::<b::ScenePbrMaterial>()?
-                .SetAlphaMode(b::SceneAlphaMode::Blend)?;
+            if !contrast {
+                // A light is as solid as its colour says at its middle and fades to its rim
+                // by its corners, which are laid over what is beneath.
+                material
+                    .cast::<b::ScenePbrMaterial>()?
+                    .SetAlphaMode(b::SceneAlphaMode::Blend)?;
+            }
             let drawn = self.drawn(&self.lamps_node, &mesh, &material, 0)?;
             let transform = drawn.node.Transform()?;
             transform.SetTranslation(vector(at))?;
@@ -1605,7 +1822,7 @@ impl Solids {
         for look in looks {
             let marked = (|| -> Result<b::SceneNode> {
                 let mesh = self.form_mesh(&look)?;
-                let material = self.unlit_stuff([1.0, 1.0, 1.0, 0.2])?;
+                let material = self.unlit_stuff(self.around.mark)?;
                 let drawn = self.drawn(&self.bodies, &mesh, &material, 0)?;
                 let transform = drawn.node.Transform()?;
                 transform.SetTranslation(vector(self.node_place(&look)))?;

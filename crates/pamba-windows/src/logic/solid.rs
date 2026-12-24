@@ -26,18 +26,18 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    fn corner(&mut self, point: Point, normal: Point) -> u32 {
+    pub(super) fn corner(&mut self, point: Point, normal: Point) -> u32 {
         self.points.push(point);
         self.normals.push(normal);
         u32::try_from(self.points.len() - 1).unwrap_or(u32::MAX)
     }
 
-    fn triangle(&mut self, one: u32, two: u32, three: u32) {
+    pub(super) fn triangle(&mut self, one: u32, two: u32, three: u32) {
         self.order.extend([one, two, three]);
     }
 
     /// A flat face of four corners given against the clock as seen from outside.
-    fn quad(&mut self, corners: [Point; 4], normal: Point) {
+    pub(super) fn quad(&mut self, corners: [Point; 4], normal: Point) {
         let [one, two, three, four] = corners.map(|corner| self.corner(corner, normal));
         self.triangle(one, two, three);
         self.triangle(one, three, four);
@@ -73,11 +73,11 @@ impl Mesh {
     }
 }
 
-fn length(of: Point) -> f64 {
+pub(super) fn length(of: Point) -> f64 {
     (of[0] * of[0] + of[1] * of[1] + of[2] * of[2]).sqrt()
 }
 
-fn unit(of: Point) -> Point {
+pub(super) fn unit(of: Point) -> Point {
     let long = length(of);
     if long > 0.0 {
         [of[0] / long, of[1] / long, of[2] / long]
@@ -121,14 +121,14 @@ pub fn block() -> Mesh {
 
 /// The point of a circle of radius one on the ground, `at` of `of` of the way round from her
 /// right, by towards her.
-fn round(at: u32, of: u32) -> (f64, f64) {
+pub(super) fn round(at: u32, of: u32) -> (f64, f64) {
     let turn = TAU * f64::from(at) / f64::from(of.max(1));
     (turn.cos(), turn.sin())
 }
 
 /// A disc of `sides` at the height `y`, looking up where `up` and down where not, of the radius
 /// `radius`.
-fn disc(mesh: &mut Mesh, sides: u32, y: f64, radius: f64, up: bool) {
+pub(super) fn disc(mesh: &mut Mesh, sides: u32, y: f64, radius: f64, up: bool) {
     let normal = [0.0, if up { 1.0 } else { -1.0 }, 0.0];
     let middle = mesh.corner([0.0, y, 0.0], normal);
     let rim: Vec<u32> = (0..sides)
@@ -164,7 +164,15 @@ pub fn cylinder(sides: u32) -> Mesh {
 
 /// A wall round the upright axis from the radius `foot` at the height `low` to the radius
 /// `head` at `high`, seen from outside where `outward` and from inside where not.
-fn wall(mesh: &mut Mesh, sides: u32, foot: f64, head: f64, low: f64, high: f64, outward: bool) {
+pub(super) fn wall(
+    mesh: &mut Mesh,
+    sides: u32,
+    foot: f64,
+    head: f64,
+    low: f64,
+    high: f64,
+    outward: bool,
+) {
     // How far the wall leans in as it rises tips the way it looks up or down.
     let lean = (foot - head) / (high - low).abs().max(f64::EPSILON);
     let facing = if outward { 1.0 } else { -1.0 };
@@ -283,7 +291,7 @@ pub fn ring(inner: f64, sides: u32) -> Mesh {
 
 /// Twice the area an outline on the ground bounds: above nought where it runs with the clock
 /// as seen from above, with her right as the first axis and towards her as the second.
-fn area(outline: &[(f64, f64)]) -> f64 {
+pub(super) fn area(outline: &[(f64, f64)]) -> f64 {
     let mut sum = 0.0;
     for at in 0..outline.len() {
         let (Some(here), Some(next)) = (outline.get(at), outline.get((at + 1) % outline.len()))
