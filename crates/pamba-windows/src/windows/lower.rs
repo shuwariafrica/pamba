@@ -1588,10 +1588,25 @@ fn line_of<M: 'static>(line: crate::view::layout::LineSpec<M>, lowering: &Loweri
                 ..Stood::default()
             }
         } else {
+            // What has no height of its own, as a scene, a plan, a list and what scrolls,
+            // takes the row's: in the middle of it at the height it needs, it would be
+            // drawn nowhere.
+            let roomy = matches!(
+                child.kind,
+                Kind::Scene(_)
+                    | Kind::Plan(_)
+                    | Kind::List(_)
+                    | Kind::Table(_)
+                    | Kind::Scroll(_)
+                    | Kind::Document(_)
+            ) && child.attrs.get().is_none_or(|said| said.height.is_none());
             Stood {
                 column: Some(index),
                 // What stands beside other things stands in the middle of their height.
-                down: Some(line.across.unwrap_or(Align::Center)),
+                down: Some(
+                    line.across
+                        .unwrap_or(if roomy { Align::Fill } else { Align::Center }),
+                ),
                 beside: true,
                 ..Stood::default()
             }
@@ -1897,9 +1912,18 @@ impl<M: 'static> Sorted<'_, M> {
                     // and whole wherever anything of it is seen.
                     let lined =
                         colour::lined(&solid.paint, solid.exact, self.appearance, self.against);
+                    // What is seen through is its outline there, with what it holds seen whole.
+                    let hollow = lined.is_some() && colour[3] > 0.0 && colour[3] < 1.0;
                     let edge = lined.map(|(fill, line, filled)| {
+                        use crate::windows::composed::solids::Lines;
+                        let (fill, line, how) = match (hollow, filled) {
+                            (true, true) => (line, fill, Lines::Hollow),
+                            (true, false) => (fill, line, Lines::Hollow),
+                            (false, true) => (fill, line, Lines::Filled),
+                            (false, false) => (fill, line, Lines::Empty),
+                        };
                         colour = [fill[0], fill[1], fill[2], f64::from(colour[3] > 0.0)];
-                        (line, filled)
+                        (line, how)
                     });
                     let pressed = solid.press.clone().map(|press| -> Rc<dyn Fn()> {
                         let pressed = Rc::clone(&self.lowering.pressed);

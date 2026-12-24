@@ -1,0 +1,18 @@
+[package]
+name = "tanks"
+description = "A dairy's cooling tanks, each a form of the program's own: what it holds seen through its glass, the one too warm in a light, its cooling pressed where it stands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true
