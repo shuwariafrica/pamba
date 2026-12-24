@@ -128,6 +128,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- `Mesh::tinted(|point| colour)` gives a form of the program's own a colour at each corner, by
+  where the corner stands; between corners the colours run into one another. The colour
+  multiplies the solid's paint, so a solid painted white is drawn in exactly these colours,
+  lit as any other. It holds for a solid at rest among others and for one that travels.
 - `Scene::on_span(says, message)`: she pulls out a rectangle on a scene's ground. It lies there
   from where her hand went down to where it is, what `says` makes of it (its size, in the
   program's words and measure) is written beside her hand as she pulls, and the program is sent

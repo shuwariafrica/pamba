@@ -198,6 +198,21 @@ pub fn gathered(stood: &[Stood<'_>]) -> Mesh {
             .order
             .extend(one.mesh.order.iter().map(|corner| corner + first));
     }
+    // Where any of them says a colour for each corner, the whole does: a solid that says
+    // none takes all of its paint at every corner.
+    if stood.iter().any(|one| !one.mesh.tints.is_empty()) {
+        for one in stood {
+            let corners = one.mesh.points.len();
+            whole.tints.extend(
+                one.mesh
+                    .tints
+                    .iter()
+                    .copied()
+                    .chain(std::iter::repeat([1.0; 4]))
+                    .take(corners),
+            );
+        }
+    }
     whole
 }
 
@@ -560,6 +575,29 @@ mod tests {
         // Turned a quarter, its length runs towards her and not to her right.
         assert!((stood.met_by(&down(0.0, 1.8)).unwrap_or(0.0) - 9.5).abs() < 1e-9);
         assert_eq!(stood.met_by(&down(1.8, 0.0)), None);
+    }
+
+    #[test]
+    fn solids_gathered_keep_the_colour_each_corner_was_given() {
+        let plain = block();
+        let mut tinted = block();
+        tinted.tints = vec![[0.5, 0.25, 1.0, 1.0]; tinted.points.len()];
+        let stood = |mesh| Stood {
+            mesh,
+            scale: [1.0, 1.0, 1.0],
+            turn: about([0.0, 1.0, 0.0], 0.0),
+            place: [0.0, 0.0, 0.0],
+        };
+        // One that says colours among one that says none: each corner of the whole has one.
+        let whole = gathered(&[stood(&plain), stood(&tinted)]);
+        assert_eq!(whole.tints.len(), whole.points.len());
+        assert_eq!(whole.tints[0], [1.0; 4]);
+        assert_eq!(whole.tints[plain.points.len()], [0.5, 0.25, 1.0, 1.0]);
+        // Where none says any, the whole says none.
+        assert_eq!(
+            gathered(&[stood(&plain), stood(&plain)]).tints,
+            [] as [[f64; 4]; 0]
+        );
     }
 
     #[test]

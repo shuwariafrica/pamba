@@ -745,6 +745,46 @@ impl Mesh {
         Self(Rc::new(scaled))
     }
 
+    /// The mesh with a colour of its own at each corner: `colour` is asked for each corner,
+    /// by where it stands about the mesh's own middle, so far to her right, up and towards
+    /// her. Between corners the colours run into one another. A part of a figure that is
+    /// worked on, a band by how high a thing reaches, a heat that falls off from a place.
+    ///
+    /// The colour multiplies the solid's [paint](Solid::paint), so a solid painted white is
+    /// drawn in exactly these colours, lit as any other; how solid a colour is, is not asked.
+    /// Make it once and keep it, as any mesh.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Color, Element as _, Mesh, View, scene, solid};
+    ///
+    /// // A post that is red where it stands in the ground and white above it.
+    /// fn post(form: &Mesh) -> View<()> {
+    ///     scene(solid(form).paint(Color::hex(0xFF_FF_FF)).place(0.0, 0.0, 0.0)).into()
+    /// }
+    /// let form = Mesh::turned([(0.1, 0.0), (0.1, 1.2), (0.0, 1.25)]).tinted(|(_, up, _)| {
+    ///     if up < 0.3 { Color::hex(0xC0_39_2B) } else { Color::hex(0xFF_FF_FF) }
+    /// });
+    /// # let _ = post(&form);
+    /// ```
+    #[must_use]
+    pub fn tinted(&self, colour: impl Fn((f64, f64, f64)) -> super::Color) -> Self {
+        let mut tinted = (*self.0).clone();
+        tinted.tints = tinted
+            .points
+            .iter()
+            .map(|point| {
+                let colour = colour((point[0], point[1], point[2]));
+                [
+                    f64::from(colour.red) / 255.0,
+                    f64::from(colour.green) / 255.0,
+                    f64::from(colour.blue) / 255.0,
+                    1.0,
+                ]
+            })
+            .collect();
+        Self(Rc::new(tinted))
+    }
+
     /// How many triangles the mesh holds.
     #[must_use]
     pub fn triangles(&self) -> usize {

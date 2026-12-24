@@ -359,7 +359,17 @@ fn scene_mesh(compositor: &b::Compositor, mesh: &Mesh, by: f64) -> Result<b::Sce
         let packed: Vec<u8> = mesh
             .tints
             .iter()
-            .flat_map(|tint| tint.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8))
+            .flat_map(|tint| {
+                // The renderer takes a corner's colour as light, not as a screen holds it;
+                // how solid it is, it takes as it is.
+                let byte = |part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+                [
+                    byte(light(tint[0])),
+                    byte(light(tint[1])),
+                    byte(light(tint[2])),
+                    byte(tint[3]),
+                ]
+            })
             .collect();
         made.FillMeshAttribute(
             b::SceneAttributeSemantic::Color,
