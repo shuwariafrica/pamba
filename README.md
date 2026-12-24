@@ -7,6 +7,9 @@ WinUI 3, and makes every call into Windows so that your program makes none.
 > **Status:** pre-release and under active development. The API is not yet stable.
 
 ```rust
+// On Windows, no console window opens beside the program's own.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use pamba_windows::view::{button, column, text};
 use pamba_windows::{Fault, Program, Window, run};
 
@@ -114,9 +117,40 @@ fn main() -> Result<(), Fault> {
 ```
 
 A side effect of your own (save this, send that) is a value of a type of yours, carried out by
-a function you give `app(..)`, and whatever comes of it comes back as a message. Work that
-should stop when the state no longer wants it, such as a connection or a clock, is a
-subscription the state holds.
+a function you give `app(..)`, and whatever comes of it comes back as a message:
+
+```rust
+enum Effect {
+    AskWhichToOpen,
+    Write(PathBuf, String),
+    Window(Request),
+}
+
+fn perform(effect: Effect, messages: &Sender<Message>) {
+    match effect {
+        // Windows' own dialog, and the file she chose, read whole up to a million bytes.
+        Effect::AskWhichToOpen => {
+            let open = Open::new(1_000_000).file_type(FileType::new("Prices", ["csv"]));
+            open_file(&open, messages, Message::Opened);
+        }
+        // The disk is waited for off the window's thread.
+        Effect::Write(file, lines) => messages.spawn(move || {
+            Message::Saved(std::fs::write(file, lines).map_err(|why| why.to_string()))
+        }),
+        // What the window does by itself, such as `focus` and `quit`.
+        Effect::Window(request) => request.perform(),
+    }
+}
+
+fn main() -> Result<(), Fault> {
+    app(Prices::default(), view).perform(perform).run()
+}
+```
+
+`examples/prices` is that program whole: a file opened, changed, saved and printed, and a question
+before unsaved work is lost. Work that should stop when the state no longer wants it, such as a
+connection or a clock, is a subscription the state holds, run by a
+[`Performer`](https://docs.rs/pamba-windows/latest/pamba_windows/trait.Performer.html).
 
 ## What stands in a window
 
@@ -137,6 +171,19 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | Things placed by measure | `plan`: hours across and lanes down, a room in metres; she moves and scales it by wheel, touchpad and finger |
 | Things placed in depth | `scene`: each thing at a place in three dimensions under a camera she turns, solids among them, drawn the same where Windows draws in software |
 | A document | `document`: shown as its author wrote it, able to do nothing, and printed |
+
+**What comes and goes moves nothing else.** A row and a column take a tuple of views, an `Option` of
+one, or many by `each(..)`. Each is known by where the drawing writes it, so a notice that appears
+above a field leaves her typing in it. What `each` gives can change its order, so each of those
+takes a `key`:
+
+```rust
+column((
+    said.map(|said| notice(Severity::Success, "Saved", said)),
+    each(lines.iter().map(|line| text(&line.name).key(line.number))),
+    text_field(&typed).label("One more").on_change(Message::Typed),
+))
+```
 
 Any view can be taken hold of and moved (`on_drag`), or carried onto another (`carries`,
 `accepts`). Any view takes files and words from outside the program, dropped on it or pasted
@@ -236,15 +283,14 @@ of its source where that is known. The window stands.
 | `pamba-windows-build` | every system | What a Windows program's build script calls. |
 | `pamba-host` | every system | What a program asks of its computer with no window: its places on disk, other processes, one running instance. |
 
-The examples under `examples/` are whole programs: `counter` (a first window), `form`
-(questions that depend on her answers), `till` (the keyboard sent where the next thing goes),
-`receive` (a delivery counted in by a scanner, code after code), `draft` (files and words
-dropped or pasted from outside),
-`rows` (a hundred thousand rows found in, ordered, chosen and copied), `desk` (a working window
-whole: a list beside what it shows, tabs, a dialog), `board` (jobs carried from lane to lane),
-`day` (a day drawn as time), `drawn` (shapes, depth and movement), `floor` (a scene in depth with
-live figures) and `inbox` (a program that is there when its window is shut, and tells her when
-something comes).
+The examples under `examples/` are whole programs: `counter` (a first window), `form` (questions
+that depend on her answers), `prices` (a file opened, changed, saved and printed), `till` (the
+keyboard sent where the next thing goes), `receive` (a delivery counted in by a scanner, code
+after code), `draft` (files and words dropped or pasted from outside), `rows` (a hundred thousand
+rows found in, ordered, chosen and copied), `desk` (a working window whole: a list beside what it
+shows, tabs, a dialog), `board` (jobs carried from lane to lane), `day` (a day drawn as time),
+`drawn` (shapes, depth and movement), `floor` (a scene in depth with live figures) and `inbox` (a
+program that is there when its window is shut, and tells her when something comes).
 
 ## Verifying a release
 
