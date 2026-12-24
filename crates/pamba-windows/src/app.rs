@@ -131,6 +131,15 @@ impl Identity {
     }
 }
 
+/// Whether her computer draws with no graphics card: by its processor alone, as an old
+/// computer does. Pamba itself then draws corners square, which saves most of what a window
+/// of many things holds. A program asks where it would choose for itself: a scene in depth
+/// that it shows as a list there, a movement it leaves out. False off Windows.
+#[must_use]
+pub fn draws_in_software() -> bool {
+    pamba_host::drawing::in_software()
+}
+
 /// The folder of the program's own under her account, for what it keeps from one run to the
 /// next: made where it is not yet, and kept to her alone. `id` is the identifier the program
 /// is [known by](App::identity). On Windows it is a folder of that name among her local
