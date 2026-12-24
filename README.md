@@ -177,7 +177,8 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 **What comes and goes moves nothing else.** A row and a column take a tuple of views, an `Option` of
 one, or many by `each(..)`. Each is known by where the drawing writes it, so a notice that appears
 above a field leaves her typing in it. What `each` gives can change its order, so each of those
-takes a `key`:
+takes a `key`, and a view with a key is seen to go where a later drawing moves it, with nothing
+said of how:
 
 ```rust
 column((

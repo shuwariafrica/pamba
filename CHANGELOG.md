@@ -215,10 +215,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   as before. Where a moment shown as passed lies after the time it is, or more is left of a
   stretch than the whole of it, by more than five seconds, the program's log is told once
   (`Trouble::ClockBehind`). In a `Tester` the time stands where the program said it is.
-- A view that layout moves travels there from where it stood, where its `motion` gives a
-  travel: a row that moves up into the place of one taken away, a card that goes to another
-  cell of a grid. Until now only a change of its `transform` was travelled to, and a view that
-  layout moved stood in its new place at once whatever its `motion` said.
+- A view that a drawing moves travels there from where it stood: a row that moves up into the
+  place of one taken away, a card that goes to another cell of a grid, a visit that goes to
+  another hour. Every view with a `key` does so with nothing said, in a little over a quarter
+  of a second, since the window knows it for the same thing; a `motion` says another way, and
+  `Motion::still()` that it stands there at once. A view that moves across more than its own
+  width and its own height at once, as to another line of a row that wraps, comes into sight
+  where it now stands and does not fly across what lies between. Until now only a change of a
+  view's `transform` was travelled to, and a view that layout moved stood in its new place at
+  once whatever its `motion` said.
 - What comes, goes or grows in a drawing leaves the views written after it as they stand: a view with
   no key is known by where the drawing writes it, and an absent `Option` or a longer list moves none
   of the rest. The things of a `scene` are known by their keys too.

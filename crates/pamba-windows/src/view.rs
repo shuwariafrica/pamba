@@ -908,6 +908,15 @@ pub trait Element<M>: Sized {
     fn attrs(&mut self) -> &mut Attrs<M>;
 
     /// What tells this view from its neighbours between one drawing and the next: see [`Key`].
+    ///
+    /// **A view with a key is seen to go where a drawing moves it.** The window knows that it
+    /// is the same thing, so where a later drawing stands it elsewhere, as a ticket that moves
+    /// up a rail when the one before it leaves, or a job that goes to another lane, it travels
+    /// there from where it stood, in a little over a quarter of a second, with nothing said. One
+    /// that goes to another line of a row that wraps comes into sight where it now stands,
+    /// since nothing is followed that flies slantwise across all that lies between. A
+    /// [`motion`](Self::motion) says another way, and [`Motion::still`] that it stands there
+    /// at once. Nothing travels for whoever has turned Windows' animations off.
     #[must_use]
     fn key(mut self, key: impl Into<Key>) -> Self {
         self.attrs().set().key = Some(key.into());

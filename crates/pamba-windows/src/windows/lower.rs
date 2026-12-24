@@ -285,6 +285,10 @@ fn common<M: 'static>(
             transform: said.transform.unwrap_or_default(),
             motion: said.motion,
         })
+    } else if said.key.is_some() {
+        // A view told from its neighbours by a key is seen to go where a drawing moves it,
+        // with nothing said: the window knows that it moved, and from where.
+        engine.setting(crate::windows::drawn::moved::Travelling)
     } else {
         engine
     };
