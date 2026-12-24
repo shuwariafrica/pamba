@@ -65,6 +65,7 @@ pub(crate) fn plain() -> bool {
 
 /// A drawing begins: what the one before said of its fields is forgotten.
 pub(crate) fn begins() {
+    crate::windows::motion::drawing();
     TABLES.set(0);
     ENTERED.with_borrow_mut(std::collections::HashMap::clear);
 }
@@ -949,19 +950,23 @@ fn words(text: &crate::view::text::TextSpec, motion: Option<crate::view::Motion>
 
 /// How what changes of a view that moves by itself gets there: as its `motion` says, `usual`
 /// where it says nothing, and at once where she has turned movement off or it is told to.
+/// Where it says nothing it also stands at once while the program draws oftener than an eye
+/// follows: see [`crate::logic::calm`].
 fn travels(
     motion: Option<crate::view::Motion>,
     usual: crate::windows::composed::moving::Travel,
 ) -> Option<crate::windows::composed::moving::Travel> {
     use crate::windows::composed::moving::Travel;
-    let how = match motion {
-        None => usual,
-        Some(motion) => Travel {
-            lasts: motion.travel?,
-            gait: motion.ease.0,
-        },
-    };
-    crate::windows::motion::shown().then_some(how)
+    match motion {
+        None => crate::windows::motion::by_itself().then_some(usual),
+        Some(motion) => {
+            let how = Travel {
+                lasts: motion.travel?,
+                gait: motion.ease.0,
+            };
+            crate::windows::motion::shown().then_some(how)
+        }
+    }
 }
 
 /// How much of a whole there is, as a bar or a ring: an element read as a bar of progress, with

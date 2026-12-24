@@ -947,7 +947,14 @@ impl Solids {
             let was = before.get(&body.key).filter(|was| was.seen());
             let pale = body.look.colour[3] < 1.0 && !self.around.contrast;
             let apart = self.apart.get(&body.key).map(|apart| apart.going);
-            let changed = was.is_some_and(|was| *was != body.look);
+            // How it would travel is no part of how it stands: a thing on its way goes on
+            // where a later drawing says only that the next change would stand at once.
+            let changed = was.is_some_and(|was| {
+                Look {
+                    travel: body.look.travel,
+                    ..was.clone()
+                } != body.look
+            });
             let new = was.is_none();
             let same_form =
                 was.is_none_or(|was| Shape::of(&was.form) == Shape::of(&body.look.form));

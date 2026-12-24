@@ -175,7 +175,7 @@ impl Caster {
             return Ok(());
         }
         self.stands = fall;
-        if !crate::windows::motion::shown() {
+        if !crate::windows::motion::by_itself() {
             return self.write(fall);
         }
         let object: b::CompositionObject = self.shadow.cast()?;
