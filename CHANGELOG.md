@@ -65,8 +65,16 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   installed. It then runs once, and a later start hands its words to the one that runs
   (`Window::on_launch`); a notification is headed by the program's name, has buttons, and
   starts the program again where it is pressed after the program has ended
-  (`Window::on_notification`); and the taskbar's button lists the tasks the window gives
-  (`Window::tasks`).
+  (`Window::on_notification`); the taskbar's button lists the tasks the window gives
+  (`Window::tasks`); its window opens where she left it; and `folder(id)` is a folder of its
+  own under her account. The links a notification and a task start the program by carry a
+  secret kept in that folder, so a link anybody else wrote, as a page in a browser can hold
+  one, tells the program nothing.
+- `sound(Sound::Error)` has Windows play one of its own sounds, as she has set them.
+- `App::square_corners(true)` draws every corner square. On a computer that draws with no
+  graphics card Windows keeps some 300 KB for every thing it draws with round corners: three
+  hundred buttons held 158 MB there, and 45 MB with square ones. `draws_in_software()` tells
+  a program whether it stands on such a computer.
 - `App::cost` is told what each drawing cost: how long the program's own drawing, the making of
   what is compared, the comparing and the writing to Windows took, and how many changes were
   written.
@@ -81,7 +89,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - `pamba_windows::test::Tester` runs a program and its performer with no window, on every
   system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
   keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`, `escape`,
-  `drop_files`, `drop_text`, `press_notification`, `take_task`, `launch`.
+  `drop_files`, `drop_text`, `press_notification`, `take_task`, `launch`. A press by a name
+  that several things share is refused, and `press_id` presses the one the program names; a
+  window's own key is refused while a flyout or a dialog holds the keyboard, as Windows does
+  not hear it then.
+- A button that is given a `name` still says the words that stand in it, after its name.
 - `Outline` is the same reading as a value. `Outline::problems` finds what stops a person, such
   as a control with no name or a width that is no length. `Outline::to_json` and `Outline::perform` hand a window to a model
   and take back what it does, by the messages a press would send.

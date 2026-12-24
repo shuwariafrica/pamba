@@ -2547,6 +2547,15 @@ impl Border {
         );
         self
     }
+    /// Pamba's addition: resources of the theme said anew for everything the border holds,
+    /// which each control inside reads in place of the theme's own.
+    pub fn resource_overrides(mut self, resource_overrides: ResourceOverrides) -> Self {
+        self.0 = self.0.property(
+            PropertyId::Resources,
+            PropertyValue::ResourceOverrides(resource_overrides),
+        );
+        self
+    }
     reference_methods!(Border);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.

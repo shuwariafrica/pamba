@@ -203,6 +203,11 @@ she has set Windows to, `Window::language("sw")` says which one the window is dr
 screen reader and for a language written from the right, and `collate` orders two words as her
 language does. `examples/till` speaks English and Kiswahili.
 
+**On a computer with no graphics card**, as a virtual machine or a desk reached from afar,
+Windows keeps a picture for every round corner it draws, and a window of many things holds
+three times as much. `draws_in_software()` tells a program that it stands on one, and
+`app(..).square_corners(true)` draws every corner square.
+
 **What each drawing cost** is told to `app(..).cost(..)`: how long the program's own drawing,
 the comparing and the writing to Windows took, and how many changes were written. A program
 logs the slow ones, so a window that is slow at a customer's says where.
