@@ -100,6 +100,27 @@ pub fn self_contained() {
             .for_each(|directive| println!("{directive}")),
         Err(unstaged) => panic!("{unstaged}"),
     }
+    if let Some(warning) = needs_the_c_runtime(&|name| env::var_os(name)) {
+        println!("cargo:warning={warning}");
+    }
+}
+
+/// What a developer is told where the program being built for Windows with Microsoft's
+/// toolchain would need Microsoft's C runtime installed on the computer it runs on: a Windows
+/// 11 as it is installed does not bring `VCRUNTIME140.dll`, and a program that needs it there
+/// does not start and says nothing on the screen.
+fn needs_the_c_runtime(var: &dyn Fn(&str) -> Option<OsString>) -> Option<&'static str> {
+    let said = |name: &str| var(name).map(|value| value.to_string_lossy().into_owned());
+    let msvc = said("CARGO_CFG_TARGET_OS").as_deref() == Some("windows")
+        && said("CARGO_CFG_TARGET_ENV").as_deref() == Some("msvc");
+    let held = said("CARGO_CFG_TARGET_FEATURE")
+        .is_some_and(|features| features.split(',').any(|feature| feature == "crt-static"));
+    (msvc && !held).then_some(
+        "this program will need Microsoft's C runtime (VCRUNTIME140.dll) installed where it runs, \
+         which a new Windows 11 does not bring: to need nothing, build with \
+         `-C target-feature=+crt-static` (in .cargo/config.toml: [target.x86_64-pc-windows-msvc] \
+         rustflags = [\"-C\", \"target-feature=+crt-static\"])",
+    )
 }
 
 /// Marks the executable of a program that draws no window of WinUI's, such as a launcher or a
