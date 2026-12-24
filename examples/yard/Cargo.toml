@@ -1,0 +1,18 @@
+[package]
+name = "yard"
+description = "Something drawn by the program itself: a yard of stacked pallets as a plan, each stack pressed by its top, a pallet lifted over the others to the dock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

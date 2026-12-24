@@ -125,6 +125,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- `examples/yard`: pallets stacked up to four high in a yard, as a plan with no camera said. A
+  stack is pressed by its top alone, and its top pallet is lifted over the others and set down
+  on the dock while nothing else moves.
 - `Solid::pressed_by_top()` has a solid pressed by its top alone: a pointer on one of its sides
   presses whatever stands behind that side. On a plan a tall thing's front is drawn over what
   stands behind it; so pressed, it takes no press meant for that thing.
@@ -135,7 +138,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   other view that travels it is in effective pixels up the glass.
 - `Motion::after(delay)` has a movement begin so long after the drawing that asks it, the thing
   standing as it stood until then: six plates sent in one drawing, each 70 milliseconds after
-  the one before, are seen to go one by one. It holds for whatever a `Motion` moves: a place,
+  the one before, are seen to go one by one. A way rises only where it leads to another place:
+  what grows, turns, comes or goes where it stands does so straight. It holds for whatever a `Motion` moves: a place,
   a size, a turn, a paint, a solid that rises where it is new.
 - `examples/tables` has a pass: a table's plates stand on it while they are up, and are brought
   to the seats when the table is seen to, over the guests' heads, one after another.

@@ -292,6 +292,15 @@ fn scale(form: &Form) -> [f64; 3] {
     }
 }
 
+/// `how`, as it says where the thing goes to another place (`moved`), and by a straight way
+/// where it does not: a way that rises is a way between two places.
+fn straight_unless(moved: bool, how: Option<Travel>) -> Option<Travel> {
+    how.map(|how| Travel {
+        over: if moved { how.over } else { 0.0 },
+        ..how
+    })
+}
+
 /// How a look is turned about its own middle.
 const fn turn_of(look: &Look) -> Turn {
     look.turn
@@ -1160,8 +1169,11 @@ impl Solids {
                 apart.shadow.clone(),
                 apart.material.clone(),
             );
+            // A way rises where it leads to another place, and not for a thing that grows
+            // or turns where it stands.
+            let how = straight_unless(was.place != look.place, look.travel);
             for node in std::iter::once(&node).chain(shadow.as_ref()) {
-                self.send(node, place, size, turn, look.travel)?;
+                self.send(node, place, size, turn, how)?;
             }
             if was.colour != look.colour {
                 self.paint(&material, look, tilt)?;
@@ -1208,8 +1220,10 @@ impl Solids {
         }
         // Where it stood otherwise, or rises, it travels from there to how it now stands.
         if from.is_some() || rises {
+            // What rises where it is new goes straight up: only a way to another place rises.
+            let how = straight_unless(!rises && stands.place != look.place, look.travel);
             for node in std::iter::once(&made.node).chain(shadow.as_ref()) {
-                self.send(node, place, size, turn, look.travel)?;
+                self.send(node, place, size, turn, how)?;
             }
             if stands.colour != look.colour {
                 self.paint(&material, look, tilt)?;
@@ -1253,12 +1267,13 @@ impl Solids {
         apart.going = true;
         let (node, shadow) = (apart.node.clone(), apart.shadow.clone());
         for node in std::iter::once(&node).chain(shadow.as_ref()) {
+            // What sinks away goes straight down.
             self.send(
                 node,
                 vector(at),
                 vector(size),
                 quaternion(turn_of(look)),
-                look.travel,
+                straight_unless(false, look.travel),
             )?;
         }
         Ok(())
