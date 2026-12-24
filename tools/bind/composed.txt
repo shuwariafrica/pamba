@@ -51,7 +51,7 @@ Windows.UI.Color
 Windows.Foundation.IClosable
 
 // Visuals: what holds others, what is filled, and where each stands.
-Microsoft.UI.Composition.Compositor::{CreateContainerVisual, CreateSpriteVisual, CreateColorBrush, CreateColorBrushWithColor, CreateDropShadow, CreateExpressionAnimation, CreateExpressionAnimationWithExpression, CreatePropertySet, CreateSpringScalarAnimation, CreateSpringVector3Animation, CreateScalarKeyFrameAnimation, CreateVector3KeyFrameAnimation, CreateCubicBezierEasingFunction, CreateLinearEasingFunction, CreateScopedBatch, CreateAmbientLight, CreateDistantLight, CreatePointLight, CreateSurfaceBrushWithSurface, CreateVisualSurface, CreateAnimationGroup, CreateInsetClip, CreateVector4KeyFrameAnimation, CreateColorKeyFrameAnimation, CreateQuaternionKeyFrameAnimation, CreateVector2KeyFrameAnimation, CreateSpringVector2Animation}
+Microsoft.UI.Composition.Compositor::{CreateContainerVisual, CreateSpriteVisual, CreateColorBrush, CreateColorBrushWithColor, CreateDropShadow, CreateExpressionAnimation, CreateExpressionAnimationWithExpression, CreatePropertySet, CreateSpringScalarAnimation, CreateSpringVector3Animation, CreateScalarKeyFrameAnimation, CreateVector3KeyFrameAnimation, CreateCubicBezierEasingFunction, CreateLinearEasingFunction, CreateScopedBatch, CreateAmbientLight, CreateDistantLight, CreatePointLight, CreateSurfaceBrushWithSurface, CreateVisualSurface, CreateAnimationGroup, CreateInsetClip, CreateVector4KeyFrameAnimation, CreateColorKeyFrameAnimation, CreateQuaternionKeyFrameAnimation, CreateVector2KeyFrameAnimation, CreateSpringVector2Animation, CreateLayerVisual, CreateShapeVisual, CreateRoundedRectangleGeometry, CreateSpriteShapeWithGeometry, CreateEllipseGeometry}
 Microsoft.UI.Composition.CompositionObject::{get_Compositor, StartAnimation, StopAnimation, get_Properties, StartAnimationGroup}
 Microsoft.UI.Composition.Visual::{put_Offset, get_Offset, put_Size, get_Size, put_Scale, put_Opacity, put_TransformMatrix, put_RotationAngle, put_RotationAngleInDegrees, put_RotationAxis, put_Orientation, put_CenterPoint, put_AnchorPoint, put_RelativeSizeAdjustment, put_RelativeOffsetAdjustment, put_IsVisible, put_Clip, put_BackfaceVisibility, put_IsHitTestVisible, put_ImplicitAnimations}
 Microsoft.UI.Composition.ContainerVisual::{get_Children}
@@ -64,6 +64,14 @@ Microsoft.UI.Composition.CompositionStretch
 Microsoft.UI.Composition.ICompositionSurface
 Microsoft.UI.Composition.CompositionVisualSurface::{put_SourceVisual, put_SourceSize, put_SourceOffset}
 Microsoft.UI.Composition.CompositionShadow::{}
+Microsoft.UI.Composition.LayerVisual::{put_Shadow}
+Microsoft.UI.Composition.ShapeVisual::{get_Shapes}
+Microsoft.UI.Composition.CompositionShapeCollection::{Append, Clear}
+Microsoft.UI.Composition.CompositionShape::{put_Offset}
+Microsoft.UI.Composition.CompositionSpriteShape::{put_FillBrush, put_StrokeBrush, put_StrokeThickness}
+Microsoft.UI.Composition.CompositionGeometry::{}
+Microsoft.UI.Composition.CompositionRoundedRectangleGeometry::{put_Size, put_CornerRadius, put_Offset}
+Microsoft.UI.Composition.CompositionEllipseGeometry::{put_Center, put_Radius}
 Microsoft.UI.Composition.DropShadow::{put_BlurRadius, put_Color, put_Offset, put_Opacity, put_SourcePolicy, put_Mask}
 Microsoft.UI.Composition.CompositionDropShadowSourcePolicy
 Microsoft.UI.Composition.CompositionClip::{}

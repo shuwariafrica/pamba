@@ -17,7 +17,12 @@
 //!   kind holds: words alone, a button of words, a bare button of words, a card of words;
 //! - `flat`, `round`, `edged`: the same of a surface with a ground alone, with round corners,
 //!   and with an edge, to tell which part of a card is the heavy one;
-//! - `checks`, `fields`, `pickers`: the same of a check box, a field and a picker.
+//! - `lifted`, `lamps`: the same of a surface that stands above its page, and of one with a
+//!   lamp beneath it;
+//! - `checks`, `fields`, `pickers`: the same of a check box, a field and a picker;
+//! - `calls`: forty tickets, of which one more begins to call at each turn and one that called
+//!   goes back: it rises, its shadow deepens and its lamp comes up;
+//! - `rise`: the same forty, all of which rise and go back together.
 //!
 //! Each line of the file is one drawing: how long the program's own drawing took, the making of
 //! what is compared, the comparing and the writing to Windows, in microseconds; how many
@@ -38,10 +43,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Date, Element as _, Path, Severity, Sign, Surface, ThemeColor, Track, View, badge, button,
-    card, checkbox, choice, column, date_field, divider, each, expander, grid, icon, link, notice,
-    number_field, picker, plan, progress, row, shape, slider, spacer, surface, switch, tabs, text,
-    text_field, toggle_button,
+    Date, Element as _, Motion, Path, Severity, Sign, Surface, ThemeColor, Track, Transform, View,
+    badge, button, card, checkbox, choice, column, date_field, divider, each, expander, grid, icon,
+    link, notice, number_field, picker, plan, progress, row, shape, slider, spacer, surface,
+    switch, tabs, text, text_field, toggle_button,
 };
 use pamba_windows::{
     App, Cost, Fault, Performer, Program, Request, Running, Sender, Window, app, quit,
@@ -84,6 +89,10 @@ enum What {
     Plan,
     /// Three hundred of one kind, standing still.
     Still(Kind),
+    /// Forty tickets, one of which calls.
+    Calls,
+    /// Forty tickets, all of which rise together.
+    Rise,
 }
 
 /// A kind of view whose standing cost is measured.
@@ -96,6 +105,8 @@ enum Kind {
     Flat,
     Round,
     Edged,
+    Lifted,
+    Lamps,
     Checks,
     Fields,
     Pickers,
@@ -271,6 +282,19 @@ fn still(kind: Kind) -> View<Message> {
                 .on_choose(|_: i32| Message::Nothing)
                 .into(),
             Kind::Flat => surface(Surface::new().ground(ThemeColor::Card), text(words)).into(),
+            Kind::Lifted => surface(
+                Surface::new().ground(ThemeColor::Card).depth(8.0),
+                text(words),
+            )
+            .into(),
+            Kind::Lamps => surface(
+                Surface::new()
+                    .ground(ThemeColor::Card)
+                    .depth(8.0)
+                    .lamp(ThemeColor::Caution, 16.0),
+                text(words),
+            )
+            .into(),
             Kind::Round => surface(
                 Surface::new().ground(ThemeColor::Card).corners(8.0),
                 text(words),
@@ -288,6 +312,38 @@ fn still(kind: Kind) -> View<Message> {
     grid(std::iter::repeat_n(Track::Fill(1.0), 15), each(cells))
         .spacing(4.0, 4.0)
         .padding(8.0)
+        .into()
+}
+
+/// Forty tickets as a kitchen has them, of which those `calls` names stand forward.
+fn tickets(turn: usize, called: impl Fn(usize) -> bool) -> View<Message> {
+    const REST: Surface = Surface::CARD.corners(4.0).depth(2.0);
+    const CALLS: Surface = Surface::CARD
+        .corners(4.0)
+        .depth(14.0)
+        .lamp(ThemeColor::Caution, 16.0);
+    let drawn = (0..40_usize).map(|at| {
+        let calls = called(at);
+        surface(
+            if calls { CALLS } else { REST },
+            column((
+                text(format!("Table {at}")).strong(),
+                text("2 ribeye, 1 chips").caption(),
+                text(if calls {
+                    format!("sent back at {turn}")
+                } else {
+                    "grilling".to_owned()
+                })
+                .caption(),
+            )),
+        )
+        .transform(Transform::new().shift(0.0, if calls { -4.0 } else { 0.0 }))
+        .motion(Motion::travel(Duration::from_millis(240)))
+        .key(at)
+    });
+    grid(std::iter::repeat_n(Track::Fill(1.0), 8), each(drawn))
+        .spacing(16.0, 16.0)
+        .padding(24.0)
         .into()
 }
 
@@ -328,6 +384,8 @@ fn view(measured: &Measured) -> Window<Message> {
         What::All => buttons(measured.turn, true),
         What::Plan => bars(measured.turn),
         What::Still(kind) => still(kind),
+        What::Calls => tickets(measured.turn, |at| at == measured.turn % 40),
+        What::Rise => tickets(measured.turn, |_| measured.turn % 2 == 1),
     };
     Window::new(format!("Measure, turn {}", measured.turn), content).size(1280.0, 860.0)
 }
@@ -477,6 +535,10 @@ fn main() -> Result<(), Fault> {
         Some("flat") => What::Still(Kind::Flat),
         Some("round") => What::Still(Kind::Round),
         Some("edged") => What::Still(Kind::Edged),
+        Some("lifted") => What::Still(Kind::Lifted),
+        Some("lamps") => What::Still(Kind::Lamps),
+        Some("calls") => What::Calls,
+        Some("rise") => What::Rise,
         Some("checks") => What::Still(Kind::Checks),
         Some("fields") => What::Still(Kind::Fields),
         Some("pickers") => What::Still(Kind::Pickers),
@@ -531,7 +593,15 @@ mod tests {
     /// measured is a window as one would be written.
     #[test]
     fn each_thing_measured_is_a_window_a_person_could_use() {
-        for what in [What::Pages, What::Swap, What::One, What::All, What::Plan] {
+        for what in [
+            What::Pages,
+            What::Swap,
+            What::One,
+            What::All,
+            What::Plan,
+            What::Calls,
+            What::Rise,
+        ] {
             let window = measured(what, 3, std::time::Duration::ZERO, String::new()).test();
             assert_eq!(window.problems(), [], "{what:?}");
         }

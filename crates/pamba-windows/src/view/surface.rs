@@ -28,6 +28,55 @@ pub struct Surface {
     pub(crate) corners: f64,
     pub(crate) padding: Edges,
     pub(crate) depth: f64,
+    pub(crate) shadow: Option<Shadow>,
+    pub(crate) lamp: Option<(SurfacePaint, f64)>,
+}
+
+/// The shadow a surface casts on what is beneath it, said whole: where it falls, how soft its
+/// rim is and what it is drawn in.
+///
+/// [`Surface::depth`] reckons a shadow from how far a surface stands above its page. A program
+/// with a rule of its own for how height is seen gives each surface its shadow by that rule:
+///
+/// ```
+/// use pamba_windows::view::{Color, Shadow, Surface, ThemeColor};
+///
+/// // Light from her upper left: a shadow that falls right and down, further and softer the
+/// // higher the thing stands.
+/// const fn stands(height: f64) -> Surface {
+///     Surface::new()
+///         .ground(ThemeColor::Card)
+///         .corners(4.0)
+///         .shadow(Shadow::new(0.3 * height, 0.46 * height, 1.0 + 0.9 * height).color(Color::rgba(0, 0, 0, 64)))
+/// }
+/// # let _ = stands(8.0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shadow {
+    pub(crate) offset: (f64, f64),
+    pub(crate) soft: f64,
+    pub(crate) color: Option<super::Color>,
+}
+
+impl Shadow {
+    /// A shadow that falls `right` and `down` of what casts it, in effective pixels, its rim
+    /// soft over `soft` effective pixels. It is drawn in the black Windows draws its own
+    /// shadows in for her mode unless [`color`](Self::color) says otherwise.
+    #[must_use]
+    pub const fn new(right: f64, down: f64, soft: f64) -> Self {
+        Self {
+            offset: (right, down),
+            soft,
+            color: None,
+        }
+    }
+
+    /// What the shadow is drawn in, as solid as the colour says.
+    #[must_use]
+    pub const fn color(mut self, color: super::Color) -> Self {
+        self.color = Some(color);
+        self
+    }
 }
 
 /// A paint a constant can hold.
@@ -61,6 +110,8 @@ impl Surface {
         corners: 8.0,
         padding: Edges::all(12.0),
         depth: 0.0,
+        shadow: None,
+        lamp: None,
     };
 
     /// A surface with no ground, no edge, square corners and no room inside.
@@ -72,6 +123,8 @@ impl Surface {
             corners: 0.0,
             padding: Edges::NONE,
             depth: 0.0,
+            shadow: None,
+            lamp: None,
         }
     }
 
@@ -125,13 +178,45 @@ impl Surface {
         self
     }
 
-    /// How far the surface stands above what is beneath it, in effective pixels: Windows draws
-    /// its own shadow for it, deeper the higher it stands. Windows' own steps are 4 for a card
-    /// at rest, 8 for one a pointer is over, 16 for a tooltip, 32 for a flyout and 128 for a
-    /// dialog.
+    /// How far the surface stands above what is beneath it, in effective pixels: it casts a
+    /// shadow on what is beneath, further and softer the higher it stands, so that what is in
+    /// front is seen to be in front. Windows' own steps are 2 for a card at rest, 8 for one a
+    /// pointer is over, 16 for a tooltip, 32 for a flyout and 64 for a dialog.
+    ///
+    /// Where a later drawing gives the same surface another depth, its shadow travels to it:
+    /// a card that is taken up is seen to rise. A surface that stands above its page is drawn
+    /// solid, since a shadow would show through a ground that lets the page through. Under a
+    /// contrast theme there is no shadow, and the surface's edge is the heavier the higher it
+    /// stands.
     #[must_use]
     pub const fn depth(mut self, above: f64) -> Self {
         self.depth = above;
+        self
+    }
+
+    /// The shadow the surface casts, said whole, in place of the one its
+    /// [`depth`](Self::depth) gives: see [`Shadow`].
+    #[must_use]
+    pub const fn shadow(mut self, shadow: Shadow) -> Self {
+        self.shadow = Some(shadow);
+        self
+    }
+
+    /// A soft light of the theme's colour `paint` beneath the surface, which reaches `reach`
+    /// effective pixels beyond its edge: what waits on somebody, what calls. It comes up and
+    /// goes out as a drawing gives it and takes it away. Under a contrast theme it is a heavy
+    /// edge in the theme's colour for what stands out.
+    #[must_use]
+    pub const fn lamp(mut self, paint: ThemeColor, reach: f64) -> Self {
+        self.lamp = Some((SurfacePaint::Theme(paint), reach));
+        self
+    }
+
+    /// A soft light beneath the surface in a colour of the program's own, which reaches
+    /// `reach` effective pixels beyond its edge.
+    #[must_use]
+    pub const fn lamp_color(mut self, color: super::Color, reach: f64) -> Self {
+        self.lamp = Some((SurfacePaint::Color(color), reach));
         self
     }
 }

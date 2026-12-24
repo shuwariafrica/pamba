@@ -592,7 +592,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
     let presses = matches!(&kind, Kind::Button(button) if button.press.is_some());
     let said = attrs.as_deref();
     let id = said.and_then(|said| said.id.clone());
-    let mut lift = 0.0;
+    let lift = 0.0;
     // The press of a button she can also move is heard with the drag, which knows the one from
     // the other.
     let mut moved_press = None;
@@ -773,10 +773,7 @@ fn stand<M: 'static>(view: View<M>, lowering: &Lowering<M>, mut stood: Stood) ->
         Kind::List(rows) => list_of(*rows, id, lowering),
         Kind::Table(table) => table_of(*table, id, lowering),
         Kind::Spacer(_) => placed(id, Border::new().into()),
-        Kind::Surface(spec) => {
-            lift = spec.surface.depth;
-            surface_of(*spec, id, lowering)
-        }
+        Kind::Surface(spec) => surface_of(*spec, id, lowering),
         Kind::Mapped(mapped) => placed(id, mapped.lower(lowering)),
         Kind::Old(old) => placed(id, *old),
     };
@@ -1927,31 +1924,106 @@ fn plan_of<M: 'static>(plan: crate::view::plan::PlanSpec<M>, lowering: &Lowering
         })
 }
 
-/// A ground with an edge, beneath what it holds.
+/// A ground with an edge, beneath what it holds, over what it casts on its page: its shadow
+/// and its lamp, which an element behind it draws, so that a surface that comes to stand above
+/// its page, or lies flush again, stays the element it was.
 fn surface_of<M: 'static>(
     spec: crate::view::surface::SurfaceSpec<M>,
     id: Option<crate::view::Id>,
     lowering: &Lowering<M>,
 ) -> Engine {
+    use crate::windows::composed::cast::{Cast, Fall, of_depth};
+    use crate::windows::composed::colour;
     let surface = spec.surface;
+    let appearance = APPEARANCE.get();
+    let contrast = matches!(appearance, Appearance::Contrast(_));
     // Where the program asked for square corners, a surface's are square: see `plain`.
     let corners = if plain() { 0.0 } else { surface.corners };
     let mut border = Border::new()
         .corner_radius(CornerRadius::uniform(corners))
         .padding(thickness(surface.padding))
         .content(view_of(spec.content, lowering));
+    let stands = surface.depth.is_finite() && surface.depth > 0.0 || surface.shadow.is_some();
+    // What a surface casts would show through a ground that lets the page through: one that
+    // casts is drawn in the same colour made solid.
+    let solid = surface.ground.map(|ground| {
+        let page = colour::theme(ThemeColor::Ground, appearance);
+        colour::laid(colour::of(&ground.into(), appearance), page)
+    });
     if let Some(ground) = surface.ground {
-        border = border.background(brush(&ground.into()));
+        border = border.background(match solid {
+            Some(solid) if !contrast && (stands || surface.lamp.is_some()) => {
+                Brush::Solid(colour::engine(solid))
+            }
+            _ => brush(&ground.into()),
+        });
     }
-    if let Some((edge, thick)) = surface.edge {
-        border = border
-            .border_brush(brush(&edge.into()))
-            .border_thickness(Thickness::uniform(thick));
+    match (surface.edge, contrast) {
+        // Under a contrast theme nothing is cast: what stands above its page has a heavier
+        // edge the higher it stands, and what has a lamp the heaviest, in the theme's colour
+        // for what stands out.
+        (edge, true) if stands || surface.lamp.is_some() => {
+            let thick = edge.map_or(0.0, |(_, thick)| thick);
+            let (paint, heavy) = if surface.lamp.is_some() {
+                (ThemeColor::Accent, 3.0)
+            } else {
+                (
+                    ThemeColor::Text,
+                    1.0 + (surface.depth / 12.0).clamp(0.0, 2.0),
+                )
+            };
+            border = border
+                .border_brush(brush(&Paint::Theme(paint)))
+                .border_thickness(Thickness::uniform(thick.max(heavy)));
+        }
+        (Some((edge, thick)), _) => {
+            border = border
+                .border_brush(brush(&edge.into()))
+                .border_thickness(Thickness::uniform(thick));
+        }
+        (None, _) => {}
     }
-    match id {
+    let drawn: Engine = match id {
         Some(id) => known(id, border),
         None => border.into(),
-    }
+    };
+    let dark = appearance == Appearance::Dark;
+    let shadow = match surface.shadow {
+        Some(shadow) => {
+            let stated = shadow
+                .color
+                .map_or([0.0, 0.0, 0.0, if dark { 0.42 } else { 0.22 }], |color| {
+                    colour::of(&Paint::Color(color), appearance)
+                });
+            Some(Fall {
+                offset: shadow.offset,
+                soft: shadow.soft,
+                beyond: 0.0,
+                colour: stated,
+            })
+        }
+        None => of_depth(surface.depth, dark),
+    };
+    let lamp = surface.lamp.map(|(paint, reach)| Fall {
+        offset: (0.0, 0.0),
+        // Half of a blur falls within what casts it: a light that is to be seen `reach` beyond
+        // the edge is cast by a shape a third of the way out.
+        soft: reach,
+        beyond: reach / 3.0,
+        colour: colour::of(&paint.into(), appearance),
+    });
+    let cast = Cast {
+        shadow: shadow.filter(|_| !contrast),
+        lamp: lamp.filter(|_| !contrast),
+        ground: solid.unwrap_or_else(|| colour::theme(ThemeColor::Ground, appearance)),
+        corners,
+    };
+    Grid::new()
+        .keyed_children([
+            KeyedView::new("cast", Border::new().setting(cast)),
+            KeyedView::new("face", drawn),
+        ])
+        .into()
 }
 
 /// `view` as the engine draws it, as the one thing another holds.

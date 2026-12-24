@@ -34,7 +34,7 @@ const fn hex(digits: u32) -> Stated {
 }
 
 /// `over` laid on `ground` as solid as it says: one solid colour.
-fn laid(over: Stated, ground: Stated) -> Stated {
+pub(crate) fn laid(over: Stated, ground: Stated) -> Stated {
     let solid = over[3];
     let mix = |above: f64, beneath: f64| above * solid + beneath * (1.0 - solid);
     [
@@ -43,6 +43,17 @@ fn laid(over: Stated, ground: Stated) -> Stated {
         mix(over[2], ground[2]),
         1.0,
     ]
+}
+
+/// `of` as the engine's own colour.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "each part is held between nought and one before it is made a byte"
+)]
+pub(crate) fn engine(of: Stated) -> EngineColor {
+    let byte = |part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+    EngineColor::argb(byte(of[3]), byte(of[0]), byte(of[1]), byte(of[2]))
 }
 
 /// One of the steps of the person's accent, as Windows holds them.

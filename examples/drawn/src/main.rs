@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use pamba_windows::view::{
-    Angle, Axis, Cap, Color, Element as _, Fit, Gradient, Motion, Passage, Path, Surface,
+    Angle, Axis, Cap, Color, Element as _, Fit, Gradient, Motion, Passage, Path, Shadow, Surface,
     ThemeColor, Transform, View, button, card, column, layers, row, shape, surface, text,
 };
 use pamba_windows::{Fault, Program, Window, run};
@@ -42,6 +42,13 @@ const WAITING: Surface = Surface::new()
     .corners(6.0)
     .padding(12.0)
     .depth(16.0);
+
+/// A card that lies on the page.
+const FLUSH: Surface = Surface::new()
+    .ground(ThemeColor::Card)
+    .edge(ThemeColor::CardEdge, 1.0)
+    .corners(4.0)
+    .padding(12.0);
 
 /// How much of something is done, as a ring on its track.
 fn ring(share: f64) -> View<Message> {
@@ -101,6 +108,30 @@ fn view(drawn: &Drawn) -> Window<Message> {
             Angle::degrees(if drawn.turned { 50.0 } else { 0.0 }),
         ))
         .motion(Motion::travel(Duration::from_millis(400)));
+    // What stands above its page casts a shadow, which travels as the thing rises; what waits
+    // on somebody has a lamp beneath it.
+    let heights = row((
+        surface(FLUSH, "Flush").width(96.0),
+        surface(FLUSH.depth(2.0), "At rest").width(96.0),
+        surface(FLUSH.depth(if drawn.turned { 32.0 } else { 8.0 }), "Rises").width(96.0),
+        surface(
+            if drawn.turned {
+                FLUSH.depth(14.0).lamp_color(Color::hex(0xF5_9E_0B), 18.0)
+            } else {
+                FLUSH.depth(14.0)
+            },
+            "Waits",
+        )
+        .width(96.0),
+        surface(
+            FLUSH
+                .corners(24.0)
+                .shadow(Shadow::new(6.0, 9.0, 12.0).color(Color::rgba(0, 0, 0, 70))),
+            "Her own",
+        )
+        .width(96.0),
+    ))
+    .spacing(28.0);
     let travelling = surface(WAITING, "Waits, and travels")
         .width(180.0)
         .transform(Transform::new().shift(if drawn.turned { 160.0 } else { 0.0 }, 0.0))
@@ -110,6 +141,7 @@ fn view(drawn: &Drawn) -> Window<Message> {
         column((
             row((ring(drawn.share), wedge, filling)).spacing(24.0),
             row((leaning, swung)).spacing(24.0).perspective(600.0),
+            heights,
             travelling,
             row((
                 button("More").on_press(Message::More),
@@ -122,7 +154,7 @@ fn view(drawn: &Drawn) -> Window<Message> {
         .spacing(24.0)
         .padding(24.0),
     )
-    .size(640.0, 460.0)
+    .size(700.0, 600.0)
 }
 
 fn main() -> Result<(), Fault> {
