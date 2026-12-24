@@ -19,7 +19,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use pamba_host::registry::{self, Value};
 use windows_core::{HSTRING, PCWSTR};
@@ -62,6 +62,11 @@ const ANSWER: Duration = Duration::from_secs(2);
 /// How long a start waits at a door whose name stands: long enough for a door that is busy
 /// with another start, short enough that a name left by a program that fell is not felt.
 const KNOCK: Duration = Duration::from_millis(150);
+
+/// How long a start waits for another made at the same moment to make the door, and how often it
+/// looks.
+const TURN: Duration = Duration::from_secs(2);
+const AGAIN: Duration = Duration::from_millis(5);
 
 /// The longest one word of a start, and the most words of one, taken at the door.
 const LONGEST: usize = 8 * 1024;
@@ -120,27 +125,35 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
         .ok()
         .map(|local| local.join(&*identity.id));
     let door = folder.as_ref().map(|folder| folder.join("door"));
-    if let Some(door) = &door
-        && door.exists()
-        && handed(door, &given)
-    {
+    let runs = || {
+        door.as_ref()
+            .is_some_and(|door| door.exists() && handed(door, &given))
+    };
+    if runs() {
+        return Begun::Handed;
+    }
+    // What only she may read is written only into a folder that was closed to every other
+    // account: the door's name, and the secret the program's links carry.
+    let kept = folder.as_ref().filter(|folder| {
+        std::fs::create_dir_all(folder).is_ok() && pamba_host::files::keep_to_her(folder).is_ok()
+    });
+    // Two starts at one moment both find no door: one makes it while the other waits, and then
+    // finds it. Held until the door stands.
+    let turn = kept.and_then(|folder| turn(&folder.join("starting")));
+    if turn.is_some() && runs() {
         return Begun::Handed;
     }
     let id = HSTRING::from(&*identity.id);
     // SAFETY: `id` is ended by a zero and lives across the call.
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(PCWSTR(id.as_ptr())) };
     written(identity);
-    // What only she may read is written only into a folder that was closed to every other
-    // account: the door's name, and the secret the program's links carry.
-    let kept = folder.as_ref().filter(|folder| {
-        std::fs::create_dir_all(folder).is_ok() && pamba_host::files::keep_to_her(folder).is_ok()
-    });
     if let (Some(_), Some(door)) = (kept, &door)
         && let Ok(held) = pamba_host::door::Door::open(door, &identity.id)
     {
         // Answered for as long as the program runs: the thread ends with the process.
         drop(held.serve(knocked));
     }
+    drop(turn);
     let window = folder.as_ref().map(|folder| folder.join("window"));
     let stood = window
         .as_ref()
@@ -161,6 +174,21 @@ pub(crate) fn begin(identity: &Identity) -> Begun {
         arrived(given);
     }
     Begun::First
+}
+
+/// This start's turn to look for the door and make it, as a lock on the file at `at`, which
+/// Windows lets go where a start falls: none where it did not come in time, and the start goes on
+/// as if it were alone.
+fn turn(at: &std::path::Path) -> Option<std::fs::File> {
+    let file = std::fs::File::create(at).ok()?;
+    let began = Instant::now();
+    while file.try_lock().is_err() {
+        if began.elapsed() > TURN {
+            return None;
+        }
+        std::thread::sleep(AGAIN);
+    }
+    Some(file)
 }
 
 /// Hands `given` to the program behind the door named in `door`, where one answers.

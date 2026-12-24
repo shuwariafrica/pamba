@@ -1,0 +1,22 @@
+# What comes from outside: words pasted into a field are the field's alone, also inside what takes words itself, and words
+# pasted with the keyboard on anything else there are taken. A file brought from Explorer is attached.
+program draft
+on Message
+keys Three loaves^a^c{END}^v
+sees Three loavesThree loaves
+unseen Three loaves
+on One more thing
+keys ^v
+sees Three loaves
+keys {ENTER}
+on Clear
+clear
+unseen Three loaves
+bring invoice.txt > The draft
+sees invoice.txt
+on One more thing
+type 40 Two cakes
+keys ^a^c{DEL}
+on Clear
+keys ^v
+sees Two cakes

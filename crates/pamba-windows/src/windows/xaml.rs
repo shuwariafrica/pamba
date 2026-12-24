@@ -542,9 +542,9 @@ thread_local! {
 
 /// The window's first move of the keyboard, to Windows' own first stop, is held back: what the
 /// program asked for, else where the drawing says the window begins, else the first stop beneath
-/// the title bar takes the keyboard, and a screen reader hears that move first ([`ask_ended`]). Windows
-/// chooses before a list has its rows, and would pass one over for what stands after it. Gives
-/// whether the move was held back.
+/// the title bar takes the keyboard, and a screen reader hears that move first ([`ask_ended`]).
+/// Windows chooses before a list has its rows, and would pass one over for what stands after it.
+/// Gives whether the move was held back.
 fn first_showing(getting: &GettingFocusEventArgs) -> bool {
     if CONTENT_MOVED.get() {
         // Refused its first choice, Windows tries another.

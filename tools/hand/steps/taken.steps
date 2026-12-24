@@ -12,3 +12,7 @@ on Take away line 10
 keyboard Take away line 9
 keys +{TAB}{ENTER}
 keyboard Take away line 9
+# Enter held down is one press, however long: it takes one line and not the ones that come into its place.
+held 1200 enter
+sees Line 7
+unseen Line 9
