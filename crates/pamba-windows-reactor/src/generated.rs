@@ -1476,6 +1476,11 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::DragDropPolicy,
         }),
+        // Pamba's addition: what everything a border holds reads its theme's resources from.
+        (ObjectType::Border, PropertyId::Resources) => Some(PropertyContract {
+            id,
+            value: ValueType::ResourceOverrides,
+        }),
         (ObjectType::Grid, PropertyId::ChildrenTransitions) => Some(PropertyContract {
             id,
             value: ValueType::ThemeTransitions,
@@ -2696,6 +2701,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::Border, PropertyId::PointerCursor) => 44,
         (ObjectType::Border, PropertyId::FocusOnPointerRelease) => 45,
         (ObjectType::Border, PropertyId::DropPolicy) => 46,
+        (ObjectType::Border, PropertyId::Resources) => 47,
         (ObjectType::Grid, PropertyId::ChildrenTransitions) => 30,
         (ObjectType::Grid, PropertyId::GridRows) => 31,
         (ObjectType::Grid, PropertyId::GridColumns) => 32,

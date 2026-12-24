@@ -2,7 +2,7 @@
 //! number of times and then ends, writing a line for every drawing to a file.
 //!
 //! ```text
-//! measure <what> <turns> <milliseconds between turns> <file>
+//! measure <what> <turns> <milliseconds between turns> <file> [square]
 //! ```
 //!
 //! `what` is one of:
@@ -16,7 +16,8 @@
 //! - `texts`, `plain`, `bare`, `cards`: three hundred of one kind standing still, for what each
 //!   kind holds: words alone, a button of words, a bare button of words, a card of words;
 //! - `flat`, `round`, `edged`: the same of a surface with a ground alone, with round corners,
-//!   and with an edge, to tell which part of a card is the heavy one.
+//!   and with an edge, to tell which part of a card is the heavy one;
+//! - `checks`, `fields`, `pickers`: the same of a check box, a field and a picker.
 //!
 //! Each line of the file is one drawing: how long the program's own drawing took, the making of
 //! what is compared, the comparing and the writing to Windows, in microseconds; how many
@@ -95,6 +96,9 @@ enum Kind {
     Flat,
     Round,
     Edged,
+    Checks,
+    Fields,
+    Pickers,
 }
 
 struct Measured {
@@ -255,6 +259,17 @@ fn still(kind: Kind) -> View<Message> {
             Kind::Plain => button(words).on_press(Message::Nothing).into(),
             Kind::Bare => button(words).bare().on_press(Message::Nothing).into(),
             Kind::Cards => card(text(words)).into(),
+            Kind::Checks => checkbox(words, at % 2 == 0)
+                .on_change(|_| Message::Nothing)
+                .into(),
+            Kind::Fields => text_field(&words)
+                .name(&words)
+                .on_change(|_| Message::Nothing)
+                .into(),
+            Kind::Pickers => picker([(0, "One"), (1, "Two")], Some(&0))
+                .name(words)
+                .on_choose(|_: i32| Message::Nothing)
+                .into(),
             Kind::Flat => surface(Surface::new().ground(ThemeColor::Card), text(words)).into(),
             Kind::Round => surface(
                 Surface::new().ground(ThemeColor::Card).corners(8.0),
@@ -462,6 +477,9 @@ fn main() -> Result<(), Fault> {
         Some("flat") => What::Still(Kind::Flat),
         Some("round") => What::Still(Kind::Round),
         Some("edged") => What::Still(Kind::Edged),
+        Some("checks") => What::Still(Kind::Checks),
+        Some("fields") => What::Still(Kind::Fields),
+        Some("pickers") => What::Still(Kind::Pickers),
         _ => What::Pages,
     };
     let turns = given
@@ -473,7 +491,11 @@ fn main() -> Result<(), Fault> {
         .and_then(|every| every.parse().ok())
         .map_or(Duration::from_millis(300), Duration::from_millis);
     let file = given.next().unwrap_or_else(|| "measure.txt".to_owned());
-    measured(what, turns, every, file).run()
+    // A fifth word, `square`, has every corner drawn square.
+    let square = given.next().as_deref() == Some("square");
+    measured(what, turns, every, file)
+        .square_corners(square)
+        .run()
 }
 
 #[cfg(test)]
