@@ -113,6 +113,13 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   lies on the ground however the camera is turned and tipped, and `fitted(size, room)`, the
   size at which words stand within a room at her size of letters. `SceneView` has a third
   field, so one written out by hand names it.
+- In a `row`, what has no height of its own takes the row's: a `scene`, a `plan`, a `list`,
+  a `table`, a `document` and what scrolls. Before, each stood in the middle of the row at the
+  height it needed, which is none, and was drawn nowhere.
+- Under a contrast theme a solid that is seen through is its outline alone, and what stands
+  inside it is seen whole: glass about what it holds.
+- `examples/sell` and `examples/tanks`: a counter of goods chosen by a quick hand, and
+  something drawn by the program itself with a light, a press and a name.
 - `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
   before `run`, and it is taken into the application's resources as the first window is drawn.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's

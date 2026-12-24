@@ -393,9 +393,21 @@ pub fn rounded(body: Mesh, line: Line) -> Lined {
     }
 }
 
+/// A body that is seen through, as glass about what it holds: its outline alone, with what
+/// stands inside it seen whole. The body seen from within is drawn in the fill's colour, and
+/// about it the same a line's thickness larger in the line's: of the two only the rim shows,
+/// and both lie behind whatever the body holds.
+#[must_use]
+pub fn hollow(body: &Mesh, line: Line) -> Lined {
+    Lined {
+        lines: hull(body, line.thick),
+        fill: hull(body, 0.0),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Line, block, cylinder, hull, inset, prism, ring, rounded};
+    use super::{Line, block, cylinder, hollow, hull, inset, prism, ring, rounded};
     use crate::logic::solid::{self, Mesh, Point};
 
     const LINE: Line = Line {
@@ -534,6 +546,15 @@ mod tests {
         assert_eq!(lined.fill, ball);
         let (_, most) = lined.lines.reach();
         assert!((most[1] - (1.0 + LINE.thick)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn what_is_seen_through_is_its_outline_with_nothing_before_what_it_holds() {
+        let glass = hollow(&solid::block(), LINE);
+        // Both parts are seen from within: neither stands before what the body holds.
+        assert!(holds(&glass.fill) < 0.0);
+        assert!(holds(&glass.lines) < 0.0);
+        assert_eq!(glass.fill.reach(), solid::block().reach());
     }
 
     #[test]

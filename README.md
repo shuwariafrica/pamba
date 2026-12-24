@@ -317,7 +317,10 @@ program modelled, brought as it is, each part pressed and named), `house` (rooms
 place: people walk to where the hour has them, and a room says more the larger it stands),
 `tables` (a floor of thirty tables as one lit place: one opens into all that happens at it, two
 are pushed together by hand), `kitchen` (an evening's rail of forty orders that goes on by
-itself: every plate in full and pressed where it stands, what came back standing forward) and
+itself: every plate in full and pressed where it stands, what came back standing forward),
+`sell` (a counter of goods chosen by a quick hand: each a pile as high as what is left, pressed
+where it stands), `tanks` (something drawn by the program itself: glass tanks with what they
+hold seen through them, the one too warm in a light, its cooling pressed where it stands) and
 `inbox` (a
 program that is there when its window is shut, and tells her when something comes).
 

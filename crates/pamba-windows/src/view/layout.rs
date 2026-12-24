@@ -36,6 +36,10 @@ fn line<M>(down: bool, children: impl Views<M>) -> Line<M> {
 
 /// Views beside one another, each as wide as it needs and in the middle of the row's height. A
 /// child that [grows](super::Element::grow) takes its share of the room the others leave.
+/// What has no height of its own takes the row's, unless it or [`Line::align`] says
+/// otherwise: a [`scene`](super::scene()), a [`plan`](super::plan()), a
+/// [`list`](super::list()), a [`table`](super::table()), a [`document`](super::document())
+/// and what [scrolls](scroll()).
 ///
 /// ```
 /// use pamba_windows::view::{Element as _, View, button, row, text};

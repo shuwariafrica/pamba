@@ -388,6 +388,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3255d1fe9772031f725ddb6207044332972ce62ec16f838fc41eeace8983fba8"
 
 [[package]]
+name = "sell"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "sha2"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -425,6 +433,14 @@ dependencies = [
 
 [[package]]
 name = "tables"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
+name = "tanks"
 version = "0.5.0-alpha.16"
 dependencies = [
  "pamba-windows",

@@ -67,6 +67,18 @@ const PROUD: f64 = 0.6;
 /// floor lies over the next.
 const OVER: f64 = 0.3;
 
+/// How a solid is drawn as a line drawing, under a contrast theme.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum Lines {
+    /// In the page's own colour, its edges in what stands out from the page.
+    Empty,
+    /// In what stands out from the page, its edges in the page's colour: a thing too thin
+    /// for a skin within its lines is covered whole.
+    Filled,
+    /// Its outline alone, with what stands inside it seen whole: what is seen through.
+    Hollow,
+}
+
 /// How one solid is drawn, in the scene's units, its colours resolved for how Windows draws
 /// now.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,10 +94,9 @@ pub(crate) struct Look {
     pub(crate) polish: f64,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
-    /// What its edges are drawn in, where it is drawn as a line drawing, under a contrast
-    /// theme: and whether its fill is what stands out from the page, and the edges of the
-    /// page's own colour.
-    pub(crate) edge: Option<([f64; 4], bool)>,
+    /// What its edges are drawn in, and how, where it is drawn as a line drawing: under a
+    /// contrast theme.
+    pub(crate) edge: Option<([f64; 4], Lines)>,
     pub(crate) casts: bool,
     /// Whether it is part of the ground: laid flat beneath what stands, under the shadows.
     pub(crate) floor: bool,
@@ -471,9 +482,8 @@ struct Stuff {
     unlit: bool,
     /// For a floor, which of the floors' heights it lies at, the lowest first.
     level: Option<usize>,
-    /// What its edges are drawn in, where it is a line drawing, and whether it is of a filled
-    /// kind.
-    edge: Option<([u64; 4], bool)>,
+    /// What its edges are drawn in, and how, where it is a line drawing.
+    edge: Option<([u64; 4], Lines)>,
 }
 
 impl Stuff {
@@ -484,7 +494,7 @@ impl Stuff {
             edge: look
                 .edge
                 .filter(|_| contrast)
-                .map(|(edge, filled)| (edge.map(f64::to_bits), filled)),
+                .map(|(edge, lines)| (edge.map(f64::to_bits), lines)),
             unlit: contrast || look.exact,
             level: look
                 .floor
@@ -1443,12 +1453,17 @@ impl Solids {
     }
 
     /// One solid as a line drawing, in the scene's units about its own place.
-    fn lined_of(&self, look: &Look) -> Lined {
+    fn lined_of(&mut self, look: &Look) -> Lined {
         let line = Line {
             thick: self.around.line,
             proud: PROUD / self.unit,
-            filled: look.edge.is_some_and(|(_, filled)| filled),
+            filled: look.edge.is_some_and(|(_, lines)| lines == Lines::Filled),
         };
+        if look.edge.is_some_and(|(_, lines)| lines == Lines::Hollow) {
+            // The form at its own size, about its own place.
+            let (_, mesh) = self.form(look);
+            return lined::hollow(&lined::sized(&mesh, scale(&look.form)), line);
+        }
         let (wide, high, deep) = look.form.room();
         let mut lined = match &look.form {
             Form::Block(..) => lined::block([wide, high, deep], line),
