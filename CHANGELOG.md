@@ -125,6 +125,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- `Solid::pressed_by_top()` has a solid pressed by its top alone: a pointer on one of its sides
+  presses whatever stands behind that side. On a plan a tall thing's front is drawn over what
+  stands behind it; so pressed, it takes no press meant for that thing.
 - `Motion::over(height)` is a way that rises: what travels goes up as it sets out and comes
   down where it lands, so high above the straight way at its middle. A plate that travels from
   the pass to a seat goes over the guests and not through them, and its shadow falls further

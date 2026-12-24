@@ -1982,6 +1982,7 @@ impl<M: 'static> Sorted<'_, M> {
                         look,
                         press,
                         thing,
+                        by_top: solid.found == crate::view::scene::Found::Top,
                     });
                 }
                 Kind::Group(group) => {
