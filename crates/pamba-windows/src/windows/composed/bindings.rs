@@ -1491,6 +1491,16 @@ impl CompositionSpriteShape {
             .ok()
         }
     }
+    pub fn StrokeDashArray(&self) -> windows_core::Result<CompositionStrokeDashArray> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).StrokeDashArray)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetStrokeDashCap(&self, value: CompositionStrokeCap) -> windows_core::Result<()> {
         unsafe {
             (windows_core::Interface::vtable(self).SetStrokeDashCap)(
@@ -1581,6 +1591,48 @@ impl windows_core::RuntimeType for CompositionStrokeCap {
         b"Microsoft.UI.Composition.CompositionStrokeCap",
     );
 }
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CompositionStrokeDashArray(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    CompositionStrokeDashArray,
+    windows_core::IUnknown,
+    windows_core::IInspectable,
+    windows_collections::IVector<f32>
+);
+windows_core::imp::required_hierarchy!(CompositionStrokeDashArray, CompositionObject);
+impl CompositionStrokeDashArray {
+    pub fn Append(&self, value: f32) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Append)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn Clear(&self) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).Clear)(windows_core::Interface::as_raw(self))
+                .ok()
+        }
+    }
+}
+impl windows_core::RuntimeType for CompositionStrokeDashArray {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, windows_collections::IVector<f32>>();
+}
+unsafe impl windows_core::Interface for CompositionStrokeDashArray {
+    type Vtable = <windows_collections::IVector<f32> as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID =
+        <windows_collections::IVector<f32> as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for CompositionStrokeDashArray {
+    const NAME: &'static str = "Microsoft.UI.Composition.CompositionStrokeDashArray";
+}
+unsafe impl Send for CompositionStrokeDashArray {}
+unsafe impl Sync for CompositionStrokeDashArray {}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CompositionSurfaceBrush(windows_core::IUnknown);
@@ -3892,7 +3944,10 @@ pub struct ICompositionSpriteShape_Vtbl {
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    StrokeDashArray: usize,
+    pub StrokeDashArray: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     StrokeDashCap: usize,
     pub SetStrokeDashCap: unsafe extern "system" fn(
         *mut core::ffi::c_void,
@@ -6269,7 +6324,10 @@ pub struct IUIElement_Vtbl {
     ActualOffset: usize,
     pub ActualSize:
         unsafe extern "system" fn(*mut core::ffi::c_void, *mut Vector2) -> windows_core::HRESULT,
-    XamlRoot: usize,
+    pub XamlRoot: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     SetXamlRoot: usize,
     Shadow: usize,
     pub SetShadow: unsafe extern "system" fn(
@@ -6778,6 +6836,20 @@ pub struct IVisualUnorderedCollection_Vtbl {
         *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
     pub RemoveAll: unsafe extern "system" fn(*mut core::ffi::c_void) -> windows_core::HRESULT,
+}
+windows_core::imp::define_winrt_interface!(
+    IXamlRoot,
+    IXamlRoot_Vtbl,
+    0x60cb215a_ad15_520a_8b01_4416824f0441,
+    b"Microsoft.UI.Xaml.IXamlRoot"
+);
+#[repr(C)]
+pub struct IXamlRoot_Vtbl {
+    pub base__: windows_core::IInspectable_Vtbl,
+    pub Content: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
 }
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -10587,6 +10659,16 @@ impl UIElement {
             .map(|| result__)
         }
     }
+    pub fn XamlRoot(&self) -> windows_core::Result<XamlRoot> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).XamlRoot)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
     pub fn SetShadow<P0>(&self, value: P0) -> windows_core::Result<()>
     where
         P0: windows_core::Param<Shadow>,
@@ -12104,3 +12186,37 @@ impl windows_core::RuntimeName for VisualUnorderedCollection {
 }
 unsafe impl Send for VisualUnorderedCollection {}
 unsafe impl Sync for VisualUnorderedCollection {}
+#[repr(transparent)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct XamlRoot(windows_core::IUnknown);
+windows_core::imp::interface_hierarchy!(
+    XamlRoot,
+    windows_core::IUnknown,
+    windows_core::IInspectable
+);
+impl XamlRoot {
+    pub fn Content(&self) -> windows_core::Result<UIElement> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).Content)(
+                windows_core::Interface::as_raw(self),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+impl windows_core::RuntimeType for XamlRoot {
+    const SIGNATURE: windows_core::imp::ConstBuffer =
+        windows_core::imp::ConstBuffer::for_class::<Self, IXamlRoot>();
+}
+unsafe impl windows_core::Interface for XamlRoot {
+    type Vtable = <IXamlRoot as windows_core::Interface>::Vtable;
+    const IID: windows_core::GUID = <IXamlRoot as windows_core::Interface>::IID;
+    const INSPECTABLE: bool = true;
+}
+impl windows_core::RuntimeName for XamlRoot {
+    const NAME: &'static str = "Microsoft.UI.Xaml.XamlRoot";
+}
+unsafe impl Send for XamlRoot {}
+unsafe impl Sync for XamlRoot {}

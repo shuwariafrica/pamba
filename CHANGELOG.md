@@ -49,8 +49,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   while the keyboard stands on it, and `carries` and `accepts` let her carry one view onto
   another. `accepts_at` tells the accepting view where on it she let go, as a `Landed`: in
   effective pixels, and for a `plan` in its own units, so a visit is carried to another hour.
-  A mouse and a pen take hold at once; a finger takes hold once it has rested on the view, and
-  until then moves what the view stands in.
+  What she carries is in her hand: a picture of it lifts over a shadow, over everything else
+  in the window, and Windows' compositor moves it with her pointer, so it keeps up with a mouse
+  and a pen however busy the program is; let go where nothing takes it, it travels back by
+  itself. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
+  view, and until then moves what the view stands in.
 - Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
   state holds.
 - `flyout(Option<Flyout>)` stands a small panel beside any view for as long as the program's

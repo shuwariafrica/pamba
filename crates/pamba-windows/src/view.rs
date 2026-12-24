@@ -1063,9 +1063,17 @@ pub trait Element<M>: Sized {
 
     /// She takes hold of the view and carries it onto another, by a pointer, a pen or a finger:
     /// `what` is what she carries, a value of the program's own, such as the number of a bill's
-    /// line. While she holds it the view is drawn following her hand, and where she lets go,
-    /// the view there that [accepts](Self::accepts) such a value is given it. Let go anywhere
-    /// else, nothing happens.
+    /// line. Where she lets go, the view there that [accepts](Self::accepts) such a value is
+    /// given it. Let go anywhere else, nothing happens.
+    ///
+    /// **In her hand.** As she takes it, the view lifts off the glass: a picture of it stands
+    /// a little larger over a shadow, over everything else in the window, and the view dims
+    /// where it stood, so she sees where it came from. The picture is moved by Windows'
+    /// compositor from where her pointer stands, and the program is sent nothing while she
+    /// carries: what she holds keeps up with a mouse and a pen however busy the program is,
+    /// once it has heard her take hold. Let go where nothing takes it, it travels back by
+    /// itself. Where she has turned Windows' animations off it neither lifts nor travels, and
+    /// stands where it lands at once.
     ///
     /// Whoever uses keys alone cannot carry: give the same act another way, as a
     /// [menu](Self::menu) or a [key](Self::on_key). [`Outline::problems`](crate::Outline::problems)
