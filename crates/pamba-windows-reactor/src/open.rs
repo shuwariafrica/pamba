@@ -83,6 +83,31 @@ pub trait Setting: PartialEq + 'static {
     }
 }
 
+thread_local! {
+    /// Whether what a setting kept is being dropped because its element goes.
+    static GOING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether what a [`Setting`] kept is being dropped because its element goes from the window,
+/// and not because a drawing no longer gives the setting.
+///
+/// A `Drop` that undoes a writing asks this first, and leaves an element that goes as it
+/// stands. Windows goes on drawing such an element until it has been seen to go (its implicit
+/// hide animation), so whatever is undone on it then is undone before the person's eyes, and
+/// an animation taken off it ends its going at once.
+#[must_use]
+pub fn going() -> bool {
+    GOING.get()
+}
+
+/// Drops `kept`, what the settings of an element that goes kept with it: [`going`] holds
+/// while their `Drop`s run.
+pub(crate) fn gone<K>(kept: K) {
+    let was = GOING.replace(true);
+    drop(kept);
+    GOING.set(was);
+}
+
 /// A setting whose type the engine does not name.
 trait Erased {
     fn id(&self) -> TypeId;

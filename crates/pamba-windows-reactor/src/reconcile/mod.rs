@@ -162,6 +162,14 @@ pub enum Mutation {
         moves: Vec<Move>,
         children: Vec<ObjectId>,
     },
+    /// Pamba's addition: `child` goes with `parent`, which is itself being taken out of the
+    /// tree. Nothing is taken apart natively: only the record of who owns the child is
+    /// dropped. So what Windows still shows of a thing that goes (its implicit hide animation)
+    /// is the whole thing, and not a shell emptied before the first frame of its going.
+    Leave {
+        parent: ObjectId,
+        child: ObjectId,
+    },
     Destroy {
         object: ObjectId,
     },
