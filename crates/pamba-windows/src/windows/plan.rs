@@ -705,11 +705,15 @@ impl Planned {
             laid || before != held.sight()
         };
         // A finger moves the plan only the ways it may, and a plan she moves glides on as she lets
-        // go, as whatever Windows scrolls does.
+        // go, as whatever Windows scrolls does. The way it may not move is left to Windows: a
+        // plan that moves across, inside a page that scrolls down, lets the page scroll under a
+        // finger drawn down it, as it does under the wheel. Without this a finger drawn the way
+        // the plan does not move moved nothing at all.
         let modes = [
             (self.pans.0, Modes::TranslateX.0),
             (self.pans.1, Modes::TranslateY.0),
             (self.pans.0 || self.pans.1, Modes::TranslateInertia.0),
+            (!(self.pans.0 && self.pans.1), Modes::System.0),
         ];
         let modes = modes.into_iter().filter(|(may, _)| *may);
         let modes = modes.fold(Modes::None.0, |modes, (_, mode)| modes | mode);
