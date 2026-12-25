@@ -7,7 +7,9 @@ so. -->
 
 ## 0.5.0-alpha.16
 
-This release remakes the library. A program written on 0.5.0-alpha.15 changes as "Moving" says.
+This release remakes the library. A program written on 0.5.0-alpha.14 changes as "Moving" says.
+0.5.0-alpha.15 was never published: what it held is in this release, and its section below says what
+that was.
 
 **What a program is written with**
 
@@ -361,18 +363,21 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - `run(program, effects, performer, view)` is `app(program, view).performer(performer)
   .begin_with(effects).run()`, and `.perform(function)` where nothing is subscribed to.
 - An effect that only asked the window for the keyboard, or to copy, is a `Request`.
-- The vocabulary of 0.5.0-alpha.15 is `pamba_windows::old` in this release, left out of the
-  documentation, and is gone before 0.5.0. `old::in_view` stands an old drawing in a new view and
-  `old::from_view` the reverse, so a window moves a part at a time. A voice note, a received
-  file and a row of acts that folds are reached through `old` alone in this release.
+- The vocabulary before this release, with what 0.5.0-alpha.15's section adds to it, is
+  `pamba_windows::old`, left out of the documentation and gone before 0.5.0. `old::in_view`
+  stands an old drawing in a new view and `old::from_view` the reverse, so a window moves a part
+  at a time. A voice note, a received file and a row of acts that folds are reached through `old`
+  alone in this release.
 - What was `pamba::table`, `pamba::Picture`, `pamba::SentName` and the rest that was no part of
   the loop is no longer in `pamba`.
 
 ## 0.5.0-alpha.15
 
-Every program with a `TextBox` or an `AutoSuggestBox` should take this release for the first three
-faults below. The first two were in every release before it. A program that hears `ListView::on_item_invoked` changes as
-said below, and no other does.
+Never published. All of it is in 0.5.0-alpha.16.
+
+Every program with a `TextBox` or an `AutoSuggestBox` should take that release for the first three
+faults below. The first two were in every release before it. What the rest names is in
+`pamba_windows::old` there.
 
 - A box keeps what a person types, in the order typed, while other news is drawn. Where a drawing
   came between the box's telling its new text and the program's taking it, the program's older text
@@ -422,9 +427,6 @@ said below, and no other does.
   row searched the whole window as it was drawn and each time anything was laid out. With 200 rows
   on one processor, the page now opens in about 2.5 seconds instead of 11, and a change elsewhere in
   the window shows in about 40 milliseconds instead of 4 to 5 seconds.
-
-API documentation: https://docs.rs/pamba-windows/0.5.0-alpha.15, https://docs.rs/pamba/0.5.0-alpha.15,
-https://docs.rs/pamba-host/0.5.0-alpha.15 and https://docs.rs/pamba-windows-reactor/0.5.0-alpha.15.
 
 ## 0.5.0-alpha.14
 
