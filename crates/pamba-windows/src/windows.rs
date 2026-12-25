@@ -59,6 +59,7 @@ mod received;
 mod refusal;
 pub(crate) mod run;
 mod scroll;
+mod sized;
 mod sizes;
 mod spooler;
 pub(crate) mod staged;

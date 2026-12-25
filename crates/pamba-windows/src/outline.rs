@@ -148,6 +148,7 @@ pub struct Thing<M> {
     files: Option<Sent<Vec<std::path::PathBuf>, M>>,
     words_in: Option<Sent<String, M>>,
     focus_in: Option<Sent<(), M>>,
+    sized: Option<Sent<(f64, f64), M>>,
     /// What her putting it down sends, where it is a flyout or a dialog.
     dismiss: Option<Sent<(), M>>,
     /// How many rows it has, where it is a list.
@@ -313,6 +314,13 @@ impl<M> Thing<M> {
     #[must_use]
     pub fn focus_in(&self) -> Option<M> {
         self.focus_in.as_ref().map(|comes| comes(()))
+    }
+
+    /// The message it sends where Windows lays it out `wide` across and `high` down, where it
+    /// is told the size it is drawn at.
+    #[must_use]
+    pub fn sized(&self, wide: f64, high: f64) -> Option<M> {
+        self.sized.as_ref().map(|sized| sized((wide, high)))
     }
 
     /// Whether she can take hold of it and carry it onto another thing.
@@ -1196,6 +1204,7 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
         focus_in: said
             .and_then(|said| said.focus_in.clone())
             .map(|comes| -> Sent<(), M> { Rc::new(move |()| comes()) }),
+        sized: said.and_then(|said| said.sized.clone()),
         dismiss: None,
         rows: None,
         chosen: None,
@@ -1623,6 +1632,7 @@ fn behind_a_flyout<M>(things: &mut [Thing<M>]) {
             thing.files = None;
             thing.words_in = None;
             thing.focus_in = None;
+            thing.sized = None;
             thing.dismiss = None;
             thing.press_row = None;
             thing.select = None;
@@ -1699,6 +1709,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         files: None,
         words_in: None,
         focus_in: None,
+        sized: None,
         dismiss: None,
         rows: None,
         chosen: None,
@@ -1895,6 +1906,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         files: through(thing.files, wrap),
         words_in: through(thing.words_in, wrap),
         focus_in: through(thing.focus_in, wrap),
+        sized: through(thing.sized, wrap),
         dismiss: through(thing.dismiss, wrap),
         rows: thing.rows,
         chosen: thing.chosen,
