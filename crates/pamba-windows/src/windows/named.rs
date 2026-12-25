@@ -872,6 +872,7 @@ pub fn focus<K: Hash + Eq + Debug + 'static>(name: K) {
 
 /// The program asks at `at` for the keyboard at the place called `name`.
 pub(crate) fn ask_at<K: Hash + Eq + Debug + 'static>(name: K, at: &'static Location<'static>) {
+    crate::windows::xaml::program_asked();
     let replaced = NAMED.with_borrow_mut(|named| {
         let named = named.as_mut()?;
         let before = named

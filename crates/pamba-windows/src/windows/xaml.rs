@@ -997,6 +997,20 @@ struct Left {
     from: Option<UIElement>,
     to: Option<Weak<UIElement>>,
     began: Began,
+    /// How many asks the program had made as the drawing stood ([`program_asked`]).
+    asked: u64,
+}
+
+thread_local! {
+    /// How many times the program has asked for the keyboard at a place of its own.
+    static PROGRAM_ASKS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The program asks for the keyboard at a place of its own. A landing that is still being tried
+/// for what an earlier drawing took out lands nowhere from now on: the keyboard goes where the
+/// program asks.
+pub(crate) fn program_asked() {
+    PROGRAM_ASKS.set(PROGRAM_ASKS.get().wrapping_add(1));
 }
 
 /// A drawing stands. Where it took out what held the keyboard, and no step's ask or deck's carry
@@ -1027,12 +1041,22 @@ pub(crate) fn drawing_stood() {
         from: held.from,
         to: held.to,
         began: BEGAN.take(),
+        asked: PROGRAM_ASKS.get(),
     });
     land(&left, landings(seen::keyboard_put()));
 }
 
 /// Tries the first of `landings`, and the rest in order where it does not land.
 fn land(left: &Rc<Left>, landings: &'static [Landing]) {
+    // The program has asked for the keyboard since the drawing stood: its ask has it. A landing
+    // may wait for the window to change what it shows, and the step that follows the drawing asks
+    // meanwhile. (Until this was so, the first landing waited for a name the drawing no longer
+    // gave, the next step's ask arrived, and the landing after it then took the keyboard to where
+    // the window begins: after a press that took its own button out, what she typed next went
+    // nowhere.)
+    if PROGRAM_ASKS.get() != left.asked {
+        return;
+    }
     let Some((landing, rest)) = landings.split_first() else {
         return;
     };
