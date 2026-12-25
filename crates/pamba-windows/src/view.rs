@@ -1549,7 +1549,7 @@ pub trait Element<M>: Sized {
     ///
     /// It is for a program that places other things by how large one of them came out, where
     /// no layout of the library does that by itself: what stands beneath a thing of a
-    /// [`plan`](crate::view::plan) that is as tall as its words, a line drawn to a card's
+    /// [`plan`] that is as tall as its words, a line drawn to a card's
     /// foot. The program keeps what it is told and draws with it. Until it is told, it draws
     /// by its own reckoning: the message comes after the drawing that first shows the view,
     /// and a size the view already had is not told again.
