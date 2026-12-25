@@ -1,8 +1,10 @@
-# What stands in depth is pressed where it is drawn, and Tab goes from one thing to the next.
+# What stands in depth is pressed where it is drawn; Tab comes to its first thing, and an arrow goes on to the next.
 program floor
 on Front,
 sees Front has taken 1750
 keys {TAB}
+keyboard Front, 1750 taken, serving
+keys {RIGHT}
 keyboard Counter, 4250 taken, serving
 keys {ENTER}
 sees Counter has taken 4500
