@@ -805,6 +805,19 @@ pub(crate) fn ask_ended(arrived: bool) {
     for after in AFTER_ASK.take() {
         after(arrived);
     }
+    // Landings this ask stopped: let go where it arrived; kept for an ask made since; and tried
+    // on where it came to nothing, as though it had never been made.
+    if let Some((left, rest)) = STOPPED.take()
+        && !arrived
+    {
+        if crate::windows::named::asked().is_some() {
+            STOPPED.set(Some((left, rest)));
+        } else {
+            left.asked.set(PROGRAM_ASKS.get());
+            land(&left, rest);
+            return;
+        }
+    }
     let Some(held) = HELD_BACK.take() else {
         return;
     };
@@ -997,18 +1010,23 @@ struct Left {
     from: Option<UIElement>,
     to: Option<Weak<UIElement>>,
     began: Began,
-    /// How many asks the program had made as the drawing stood ([`program_asked`]).
-    asked: u64,
+    /// How many asks the program had made as the drawing stood, or as its landings were last
+    /// taken up again ([`program_asked`]).
+    asked: Cell<u64>,
 }
 
 thread_local! {
     /// How many times the program has asked for the keyboard at a place of its own.
     static PROGRAM_ASKS: Cell<u64> = const { Cell::new(0) };
+    /// The landings an ask of the program's stopped, with what they are for, until that ask
+    /// ends: where it comes to nothing they are tried on, so that the keyboard never rests on
+    /// nothing; where it arrives they are let go.
+    static STOPPED: RefCell<Option<(Rc<Left>, &'static [Landing])>> = const { RefCell::new(None) };
 }
 
 /// The program asks for the keyboard at a place of its own. A landing that is still being tried
-/// for what an earlier drawing took out lands nowhere from now on: the keyboard goes where the
-/// program asks.
+/// for what an earlier drawing took out lands nowhere while that ask stands: the keyboard goes
+/// where the program asks.
 pub(crate) fn program_asked() {
     PROGRAM_ASKS.set(PROGRAM_ASKS.get().wrapping_add(1));
 }
@@ -1041,8 +1059,10 @@ pub(crate) fn drawing_stood() {
         from: held.from,
         to: held.to,
         began: BEGAN.take(),
-        asked: PROGRAM_ASKS.get(),
+        asked: Cell::new(PROGRAM_ASKS.get()),
     });
+    // A newer drawing's landings stand in place of any that an ask had stopped.
+    drop(STOPPED.take());
     land(&left, landings(seen::keyboard_put()));
 }
 
@@ -1054,7 +1074,8 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
     // gave, the next step's ask arrived, and the landing after it then took the keyboard to where
     // the window begins: after a press that took its own button out, what she typed next went
     // nowhere.)
-    if PROGRAM_ASKS.get() != left.asked {
+    if PROGRAM_ASKS.get() != left.asked.get() {
+        STOPPED.set(Some((Rc::clone(left), landings)));
         return;
     }
     let Some((landing, rest)) = landings.split_first() else {
