@@ -3,6 +3,11 @@ use bindings::Application;
 use bindings::*;
 
 mod application;
+mod now;
+
+pub(crate) use now::answering;
+pub(crate) use now::keep;
+pub use now::{before_answers, report_text, take_now};
 
 windows_core::link!("kernel32.dll" "system" fn FindResourceW(module: *mut std::ffi::c_void, name: *const u16, resource_type: *const u16) -> *mut std::ffi::c_void);
 windows_core::link!("kernel32.dll" "system" fn GetModuleHandleW(name: *const u16) -> *mut std::ffi::c_void);
@@ -697,6 +702,7 @@ fn run<T: 'static>(
     });
     let callbacks = UI_CALLBACKS.with(|callbacks| std::mem::take(&mut *callbacks.borrow_mut()));
     drop(callbacks);
+    now::clear();
     let timers = UI_TIMERS.with(|timers| std::mem::take(&mut *timers.borrow_mut()));
     drop(timers);
     local::clear();
@@ -765,7 +771,7 @@ fn open_component_window(
     );
     let drain_state = Rc::clone(&state);
     let changed_application = Rc::downgrade(application);
-    let drain = services.dispatch.callback(&dispatcher, move || {
+    let work: Rc<dyn Fn()> = Rc::new(move || {
         let mut drain = drain_state
             .borrow_mut()
             .as_mut()
@@ -784,6 +790,8 @@ fn open_component_window(
             changed.wake();
         }
     });
+    let queued = Rc::clone(&work);
+    let drain = services.dispatch.callback(&dispatcher, move || queued());
     host.set_drain(&drain);
     let realize_state = Rc::downgrade(&state);
     let realize_dispatch = Rc::clone(&services.dispatch);
@@ -863,6 +871,14 @@ fn open_component_window(
         native.close().unwrap();
         return Err(error);
     }
+    // Pamba: what the window is sent can be taken inside the event that sends it.
+    now::Open {
+        window: id,
+        dispatch: Rc::clone(&services.dispatch),
+        drain: work,
+        state: Rc::downgrade(&state),
+    }
+    .stands();
     assert!(
         application
             .borrow_mut()
@@ -871,6 +887,7 @@ fn open_component_window(
             .is_none()
     );
     if let Err(error) = native.activate() {
+        now::closed(id);
         if let Some(window) = application.borrow_mut().windows.remove(&id) {
             window.dispose();
         }
@@ -1101,6 +1118,7 @@ fn close_component_window(
             && !services.has_pending();
         (window, exit, application.dispatcher.clone())
     };
+    now::closed(id);
     if let Some(window) = window {
         window.dispose();
     }

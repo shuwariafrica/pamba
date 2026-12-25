@@ -94,7 +94,8 @@ impl Planner<'_> {
         desired: Option<&DeclaredAttachments>,
         replaced: bool,
     ) {
-        let desired = desired.unwrap_or(&DeclaredAttachments::EMPTY);
+        let none = DeclaredAttachments::EMPTY;
+        let desired = desired.unwrap_or(&none);
         let mut previous = previous;
         // Flyouts, menus, and command bar flyouts share `Button.Flyout`, so clear removed kinds
         // before setting another.
@@ -131,6 +132,44 @@ impl Planner<'_> {
             desired.content_dialog.as_ref(),
             replaced,
         );
+        self.reconcile_settings(target, &previous.settings, &desired.settings, replaced);
+    }
+
+    /// Pamba's addition: applies each setting a drawing gives anew or changed, and drops what a
+    /// setting no longer given kept. A replaced target's native element is new and holds nothing,
+    /// so every setting is applied to it.
+    fn reconcile_settings(
+        &mut self,
+        target: ObjectId,
+        previous: &[DeclaredSetting],
+        desired: &[DeclaredSetting],
+        replaced: bool,
+    ) {
+        if previous.is_empty() && desired.is_empty() {
+            return;
+        }
+        if !replaced {
+            for gone in previous
+                .iter()
+                .filter(|held| !desired.iter().any(|setting| setting.id() == held.id()))
+            {
+                self.mutations.push(Mutation::ClearSetting {
+                    target,
+                    setting: gone.id(),
+                });
+            }
+        }
+        for setting in desired {
+            if replaced || !previous.contains(setting) {
+                self.mutations.push(Mutation::SetSetting {
+                    target,
+                    setting: setting.clone(),
+                });
+            }
+        }
+        if !desired.is_empty() {
+            self.retained_attachments(target).settings = desired.to_vec();
+        }
     }
 
     fn detach_tooltip(&mut self, target: ObjectId, tooltip: &RetainedTooltip) {
@@ -181,6 +220,7 @@ impl Planner<'_> {
             target,
             content: None,
             placement: flyout.placement,
+            standing: flyout.standing,
             on_opened: None,
             on_closed: None,
         });
@@ -210,14 +250,25 @@ impl Planner<'_> {
         let flyout = RetainedFlyout {
             object,
             placement: desired.placement,
+            standing: desired.standing,
             on_opened: desired.on_opened.clone(),
             on_closed: desired.on_closed.clone(),
         };
-        if replaced || previous.as_ref() != Some(&flyout) {
+        // One that changed how it is opened is taken off as it was before it is put on anew.
+        if !replaced
+            && let Some(previous) = &previous
+            && previous.standing != desired.standing
+        {
+            self.detach_flyout(target, previous);
+        }
+        // A flyout that stands is set at every drawing that declares it, so that one the person
+        // put down, and the program still declares, is shown again.
+        if replaced || desired.standing || previous.as_ref() != Some(&flyout) {
             self.mutations.push(Mutation::SetFlyout {
                 target,
                 content: Some(object),
                 placement: desired.placement,
+                standing: desired.standing,
                 on_opened: desired.on_opened.clone(),
                 on_closed: desired.on_closed.clone(),
             });

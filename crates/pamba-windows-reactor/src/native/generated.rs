@@ -202,6 +202,8 @@ fn native_symbol(value: Symbol) -> native::Symbol {
 }
 struct GeneratedTextBox {
     value: native::TextBox,
+    /// Pamba: reports the text the control holds now.
+    report: Rc<dyn Fn()>,
     text_changed: Rc<RefCell<NativeStringEvent>>,
     _text_changed: GeneratedRevoker,
 }
@@ -278,7 +280,7 @@ struct GeneratedListView {
     _selection_changed: GeneratedRevoker,
     drag_items_completed: Rc<RefCell<NativeKeysEvent>>,
     _drag_items_completed: GeneratedRevoker,
-    item_invoked: Rc<RefCell<NativeSelectionIndexEvent>>,
+    item_invoked: Rc<RefCell<NativeItemInvokedInfoEvent>>,
     _item_invoked: Option<GeneratedRevoker>,
 }
 struct GeneratedHyperlinkButton {
@@ -298,6 +300,8 @@ struct GeneratedBreadcrumbBar {
 }
 struct GeneratedAutoSuggestBox {
     value: native::AutoSuggestBox,
+    /// Pamba: reports the text the control holds now.
+    report: Rc<dyn Fn()>,
     text_changed: Rc<RefCell<NativeStringEvent>>,
     _text_changed: GeneratedRevoker,
     suggestion_chosen: Rc<RefCell<NativeStringEvent>>,
@@ -305,6 +309,8 @@ struct GeneratedAutoSuggestBox {
 }
 struct GeneratedPasswordBox {
     value: native::PasswordBox,
+    /// Pamba: reports the text the control holds now.
+    report: Rc<dyn Fn()>,
     password_changed: Rc<RefCell<NativeStringEvent>>,
     _password_changed: GeneratedRevoker,
 }
@@ -456,6 +462,8 @@ struct GeneratedContentDialog {
     value: native::ContentDialog,
     closed: Rc<RefCell<NativeContentDialogResultEvent>>,
     _closed: GeneratedRevoker,
+    // Pamba's addition: see `WinUiAdapter::content_dialog_answered`.
+    _answered: GeneratedRevoker,
 }
 struct GeneratedCalendarView {
     value: native::CalendarView,
@@ -591,6 +599,8 @@ enum GeneratedHandle {
     SystemBackdropElement(native::SystemBackdropElement),
     Flow(native::Panel),
     Landmark(native::Panel),
+    /// Pamba's addition: an element its kind made.
+    Custom(ElementKind, native::UIElement),
 }
 impl GeneratedHandle {
     fn create(
@@ -607,7 +617,7 @@ impl GeneratedHandle {
                 let read_text_changed = move || source_text_changed.Text().map(Rc::<str>::from);
                 let event_for_callback = Rc::clone(&text_changed);
                 let event_queue_text_changed = Rc::clone(event_queue);
-                let revoker = value.TextChanged(local::handler(move |_, _| {
+                let report: Rc<dyn Fn()> = Rc::new(move || {
                     let observed = read_text_changed().unwrap();
                     let observation = Observation::SetProperty {
                         object,
@@ -628,10 +638,13 @@ impl GeneratedHandle {
                             observed,
                         );
                     }
-                }))?;
+                });
+                let reporting = Rc::clone(&report);
+                let revoker = value.TextChanged(local::handler(move |_, _| reporting()))?;
                 let _text_changed = GeneratedRevoker::Event(revoker);
                 Self::TextBox(Box::new(GeneratedTextBox {
                     value,
+                    report,
                     text_changed,
                     _text_changed,
                 }))
@@ -964,7 +977,7 @@ impl GeneratedHandle {
                             }
                         }))?;
                 let _drag_items_completed = GeneratedRevoker::Event(revoker);
-                let item_invoked = Rc::new(RefCell::new(NativeSelectionIndexEvent::default()));
+                let item_invoked = Rc::new(RefCell::new(NativeItemInvokedInfoEvent::default()));
                 Self::ListView(Box::new(GeneratedListView {
                     value,
                     selection_changed,
@@ -1015,7 +1028,7 @@ impl GeneratedHandle {
                 let read_text_changed = move || source_text_changed.Text().map(Rc::<str>::from);
                 let event_for_callback = Rc::clone(&text_changed);
                 let event_queue_text_changed = Rc::clone(event_queue);
-                let revoker = value.TextChanged(local::handler(move |_, _| {
+                let report: Rc<dyn Fn()> = Rc::new(move || {
                     let observed = read_text_changed().unwrap();
                     let observation = Observation::SetProperty {
                         object,
@@ -1036,12 +1049,15 @@ impl GeneratedHandle {
                             observed,
                         );
                     }
-                }))?;
+                });
+                let reporting = Rc::clone(&report);
+                let revoker = value.TextChanged(local::handler(move |_, _| reporting()))?;
                 let _text_changed = GeneratedRevoker::Event(revoker);
                 let suggestion_chosen = Rc::new(RefCell::new(NativeStringEvent::default()));
                 let _suggestion_chosen = None;
                 Self::AutoSuggestBox(Box::new(GeneratedAutoSuggestBox {
                     value,
+                    report,
                     text_changed,
                     _text_changed,
                     suggestion_chosen,
@@ -1056,7 +1072,7 @@ impl GeneratedHandle {
                     move || source_password_changed.Password().map(Rc::<str>::from);
                 let event_for_callback = Rc::clone(&password_changed);
                 let event_queue_password_changed = Rc::clone(event_queue);
-                let revoker = value.PasswordChanged(local::handler(move |_, _| {
+                let report: Rc<dyn Fn()> = Rc::new(move || {
                     let observed = read_password_changed().unwrap();
                     let observation = Observation::SetProperty {
                         object,
@@ -1078,10 +1094,13 @@ impl GeneratedHandle {
                             observed,
                         );
                     }
-                }))?;
+                });
+                let reporting = Rc::clone(&report);
+                let revoker = value.PasswordChanged(local::handler(move |_, _| reporting()))?;
                 let _password_changed = GeneratedRevoker::Event(revoker);
                 Self::PasswordBox(Box::new(GeneratedPasswordBox {
                     value,
+                    report,
                     password_changed,
                     _password_changed,
                 }))
@@ -2157,6 +2176,8 @@ impl GeneratedHandle {
             ObjectType::ContentDialog => {
                 let value = native::ContentDialog::new()?;
                 let closed = Rc::new(RefCell::new(NativeContentDialogResultEvent::default()));
+                let answered =
+                    WinUiAdapter::content_dialog_answered(&value, &closed, event_queue, object)?;
                 let event_for_callback = Rc::clone(&closed);
                 let event_queue_closed = Rc::clone(event_queue);
                 let revoker =
@@ -2190,6 +2211,7 @@ impl GeneratedHandle {
                     value,
                     closed,
                     _closed,
+                    _answered: GeneratedRevoker::Event(answered),
                 }))
             }
             ObjectType::CalendarView => {
@@ -2318,6 +2340,7 @@ impl GeneratedHandle {
             ObjectType::WebView2 => Self::WebView2(native::WebView2::new()?),
             ObjectType::SwapChainPanel => Self::SwapChainPanel(native::SwapChainPanel::new()?),
             ObjectType::Flow => Self::Flow(flow::composed()?.cast()?),
+            ObjectType::Custom(kind) => Self::Custom(kind, (kind.make)()?.cast()?),
             ObjectType::Landmark => Self::Landmark(landmark::composed()?.cast()?),
             ObjectType::SystemBackdropElement => {
                 Self::SystemBackdropElement(native::SystemBackdropElement::new()?)
@@ -2407,6 +2430,7 @@ impl GeneratedHandle {
             Self::SwapChainPanel(_) => ObjectType::SwapChainPanel,
             Self::SystemBackdropElement(_) => ObjectType::SystemBackdropElement,
             Self::Flow(_) => ObjectType::Flow,
+            Self::Custom(kind, _) => ObjectType::Custom(*kind),
             Self::Landmark(_) => ObjectType::Landmark,
         }
     }
@@ -2492,6 +2516,7 @@ impl GeneratedHandle {
             Self::SwapChainPanel(value) => Ok(value.cast()?),
             Self::SystemBackdropElement(value) => Ok(value.cast()?),
             Self::Flow(value) => Ok(value.cast()?),
+            Self::Custom(_, value) => Ok(value.clone()),
             Self::Landmark(value) => Ok(value.cast()?),
         }
     }
@@ -2501,6 +2526,17 @@ impl GeneratedHandle {
     ) -> Option<Result<GeneratedCollection, WinUiError>> {
         match (self, relation) {
             (Self::Grid(value), RelationId::Children) => Some(
+                value
+                    .cast::<native::IPanel>()
+                    .map_err(Into::into)
+                    .and_then(|object| {
+                        object
+                            .Children()
+                            .map_err(Into::into)
+                            .map(GeneratedCollection::Visual)
+                    }),
+            ),
+            (Self::Custom(_, value), RelationId::Children) => Some(
                 value
                     .cast::<native::IPanel>()
                     .map_err(Into::into)
@@ -2823,6 +2859,7 @@ impl GeneratedHandle {
         Some(match (kind, property) {
             (_, PropertyId::CanvasLeft) => (native::Canvas::LeftProperty, Conversion::Value),
             (_, PropertyId::CanvasTop) => (native::Canvas::TopProperty, Conversion::Value),
+            (_, PropertyId::CanvasZIndex) => (native::Canvas::ZIndexProperty, Conversion::Value),
             (_, PropertyId::GridRow) => (native::Grid::RowProperty, Conversion::Value),
             (_, PropertyId::GridColumn) => (native::Grid::ColumnProperty, Conversion::Value),
             (_, PropertyId::GridRowSpan) => (native::Grid::RowSpanProperty, Conversion::Value),
@@ -3500,9 +3537,6 @@ impl GeneratedHandle {
             }
             (ObjectType::TabViewItem, PropertyId::IsClosable) => {
                 (native::TabViewItem::IsClosableProperty, Conversion::Value)
-            }
-            (ObjectType::TabViewItem, PropertyId::Header) => {
-                (native::TabViewItem::HeaderProperty, Conversion::Value)
             }
             (ObjectType::TabViewItem, PropertyId::Tag) => {
                 (native::FrameworkElement::TagProperty, Conversion::Value)
@@ -5047,7 +5081,7 @@ impl GeneratedHandle {
                                 .borrow_mut()
                                 .set(Some(callback.clone()));
                         }
-                        (EventId::ItemInvoked, EventValue::SelectionIndex(callback)) => {
+                        (EventId::ItemInvoked, EventValue::ItemInvokedInfo(callback)) => {
                             object.item_invoked.borrow_mut().set(Some(callback.clone()));
                             object.subscribe_item_invoked(object_id, context)?;
                         }
@@ -6024,6 +6058,7 @@ impl GeneratedHandle {
                         None => object.SetContent(None::<&IInspectable>).map_err(Into::into),
                     }),
             ),
+            (Self::TabViewItem(object), RelationId::Header) => Some(set_tab_header(object, child)),
             (Self::TabViewItem(object), RelationId::Content) => Some(
                 object
                     .cast::<native::IContentControl>()
@@ -6480,11 +6515,9 @@ impl GeneratedBorder {
                 move |_, args: windows_core::InRef<'_, native::KeyRoutedEventArgs>| {
                     let args = args.unwrap();
                     let value = WinUiAdapter::key_event_info(args).unwrap();
-                    let handled = event_for_callback
-                        .borrow()
-                        .callback
-                        .as_ref()
-                        .is_some_and(|callback| callback.call(value));
+                    // Pamba: let go before it is called, since a drawing made inside the call replaces it.
+                    let callback = event_for_callback.borrow().callback.clone();
+                    let handled = callback.is_some_and(|callback| callback.call(value));
                     args.SetHandled(handled).unwrap();
                 },
             ))?;
@@ -6505,11 +6538,9 @@ impl GeneratedBorder {
             move |_, args: windows_core::InRef<'_, native::KeyRoutedEventArgs>| {
                 let args = args.unwrap();
                 let value = WinUiAdapter::key_event_info(args).unwrap();
-                let handled = event_for_callback
-                    .borrow()
-                    .callback
-                    .as_ref()
-                    .is_some_and(|callback| callback.call(value));
+                // Pamba: let go before it is called, since a drawing made inside the call replaces it.
+                let callback = event_for_callback.borrow().callback.clone();
+                let handled = callback.is_some_and(|callback| callback.call(value));
                 args.SetHandled(handled).unwrap();
             },
         ))?;
@@ -6530,11 +6561,9 @@ impl GeneratedBorder {
             move |_, args: windows_core::InRef<'_, native::KeyRoutedEventArgs>| {
                 let args = args.unwrap();
                 let value = WinUiAdapter::key_event_info(args).unwrap();
-                let handled = event_for_callback
-                    .borrow()
-                    .callback
-                    .as_ref()
-                    .is_some_and(|callback| callback.call(value));
+                // Pamba: let go before it is called, since a drawing made inside the call replaces it.
+                let callback = event_for_callback.borrow().callback.clone();
+                let handled = callback.is_some_and(|callback| callback.call(value));
                 args.SetHandled(handled).unwrap();
             },
         ))?;
@@ -6561,11 +6590,9 @@ impl GeneratedBorder {
                     >| {
                         let args = args.unwrap();
                         let value = WinUiAdapter::character_event_info(args).unwrap();
-                        let handled = event_for_callback
-                            .borrow()
-                            .callback
-                            .as_ref()
-                            .is_some_and(|callback| callback.call(value));
+                        // Pamba: let go before it is called, since a drawing made inside the call replaces it.
+                        let callback = event_for_callback.borrow().callback.clone();
+                        let handled = callback.is_some_and(|callback| callback.call(value));
                         args.SetHandled(handled).unwrap();
                     },
                 ),
@@ -7116,7 +7143,7 @@ impl GeneratedListView {
                     return;
                 };
                 // The row's place in the list's items: a source's token or a data item alike.
-                let place = args.ClickedItem().ok().and_then(|item| {
+                let index = args.ClickedItem().ok().and_then(|item| {
                     let mut index = 0;
                     let found = control
                         .Items()
@@ -7127,13 +7154,19 @@ impl GeneratedListView {
                         .ok()?;
                     found.then(|| usize::try_from(index).ok()).flatten()
                 });
+                let Some(index) = index else {
+                    return;
+                };
+                // Windows raises the press as it handles the key or the pointer, so the keys held
+                // are those of the thread's input.
+                let modifiers = WinUiAdapter::input_modifiers().unwrap_or_default();
                 WinUiAdapter::dispatch(
                     &event_for_callback,
                     &event_queue_item_invoked,
                     object,
                     EventId::ItemInvoked,
                     None,
-                    place,
+                    ItemInvokedInfo { index, modifiers },
                 );
             },
         ))?;

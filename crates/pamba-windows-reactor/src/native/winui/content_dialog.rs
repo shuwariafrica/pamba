@@ -60,6 +60,18 @@ pub(super) struct NativeContentDialogScheduler {
     next_generation: u64,
 }
 
+/// Pamba's addition: `dialog` is written the way the window of `root` is, from the right or from the
+/// left, and in its language. A dialog stands outside the window's content and takes neither from
+/// it.
+fn written_as(root: &native::XamlRoot, dialog: &native::ContentDialog) -> Result<(), WinUiError> {
+    let content = root.cast::<items::XamlRoot>()?.Content()?;
+    let window = content.cast::<items::FrameworkElement>()?;
+    let dialog = dialog.cast::<items::FrameworkElement>()?;
+    dialog.SetFlowDirection(window.FlowDirection()?)?;
+    dialog.SetLanguage(&window.Language()?)?;
+    Ok(())
+}
+
 impl NativeContentDialogScheduler {
     pub(super) fn create(&mut self, object: ObjectId, value: native::ContentDialog) {
         self.dialogs.insert(
@@ -215,6 +227,7 @@ impl NativeContentDialogScheduler {
                     .SetXamlRoot(root)?;
                 state.value.clone()
             };
+            written_as(root, &value)?;
             self.roots[index].schedule.begin(dialog, generation);
             if let Err(error) = show_content_dialog(&value) {
                 self.roots[index].schedule.active = None;
@@ -224,6 +237,18 @@ impl NativeContentDialogScheduler {
             break;
         }
         Ok(())
+    }
+
+    /// Pamba's addition: whether what `dialog` was answered is to be told now, and then not again
+    /// once it has closed. One the program itself takes away was answered nothing.
+    fn answered(&mut self, dialog: ObjectId) -> bool {
+        let Some(state) = self.dialogs.get_mut(&dialog) else {
+            return false;
+        };
+        let tells = state.pending_generation.is_some()
+            && state.suppress_generation != state.pending_generation;
+        state.suppress_generation = state.pending_generation;
+        tells
     }
 
     fn closed(
@@ -461,6 +486,37 @@ impl WinUiAdapter {
             value.Hide()?;
         }
         Ok(())
+    }
+
+    /// Pamba's addition: tells what she answered `dialog` as she gives it, through the callback
+    /// `closed` holds. Windows gives the keyboard back to the window then, and says that the
+    /// dialog has closed only once its closing movement has ended: told of the answer there, a
+    /// program would hear what she did next before it. Where Windows closes a dialog without
+    /// asking it first, as it takes the window down, [`Self::content_dialog_closed`] tells.
+    pub(super) fn content_dialog_answered(
+        value: &native::ContentDialog,
+        closed: &Rc<RefCell<NativeContentDialogResultEvent>>,
+        event_queue: &Rc<NativeEventQueue>,
+        dialog: ObjectId,
+    ) -> Result<windows_core::EventRevoker, WinUiError> {
+        let closed = Rc::clone(closed);
+        let event_queue = Rc::clone(event_queue);
+        Ok(value
+            .cast::<items::ContentDialog>()?
+            .Closing(local::handler(
+                move |_, args: windows_core::InRef<'_, items::ContentDialogClosingEventArgs>| {
+                    if !event_queue.content_dialogs.borrow_mut().answered(dialog) {
+                        return;
+                    }
+                    answering();
+                    let result = match args.unwrap().Result().unwrap() {
+                        items::ContentDialogResult::Primary => ContentDialogResult::Primary,
+                        items::ContentDialogResult::Secondary => ContentDialogResult::Secondary,
+                        _ => ContentDialogResult::None,
+                    };
+                    Self::dispatch(&closed, &event_queue, dialog, EventId::Closed, None, result);
+                },
+            ))?)
     }
 
     pub(super) fn content_dialog_closed(

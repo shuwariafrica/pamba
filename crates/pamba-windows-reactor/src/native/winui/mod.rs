@@ -18,6 +18,7 @@ mod virtualization;
 mod window;
 
 pub(crate) use adapter::SharedWinUiAdapter;
+pub(super) use attachments::warned;
 use attachments::*;
 use automation::*;
 use content_dialog::*;
@@ -139,6 +140,7 @@ type NativeDragKindEvent = NativeValueEvent<DragKind>;
 type NativeDroppedDataEvent = NativeValueEvent<DroppedData>;
 type NativeF64Event = NativeValueEvent<f64>;
 type NativeFocusEventInfoEvent = NativeValueEvent<FocusEventInfo>;
+type NativeItemInvokedInfoEvent = NativeValueEvent<ItemInvokedInfo>;
 type NativeOptionalBoolEvent = NativeValueEvent<Option<bool>>;
 type NativeOptionalDateTimeEvent = NativeValueEvent<Option<DateTime>>;
 type NativeOptionalF64Event = NativeValueEvent<Option<f64>>;
@@ -573,6 +575,8 @@ fn observe_xaml_scale(
 
 pub struct WinUiAdapter {
     handles: HashMap<ObjectId, Handle>,
+    /// Pamba's addition: what each setting keeps with an object's native element.
+    settings: HashMap<ObjectId, Vec<(TypeId, Box<dyn Any>)>>,
     image_subscriptions: HashMap<ObjectId, ImageSubscription>,
     images: ImageCache,
     released_images: Vec<Rc<NativeImageSource>>,
@@ -652,6 +656,7 @@ impl Default for WinUiAdapter {
             menus: HashMap::new(),
             command_bar_flyouts: HashMap::new(),
             content_dialogs: HashMap::new(),
+            settings: HashMap::new(),
             content_dialog_owners: HashMap::new(),
             resource_override_keys: HashMap::new(),
             style_states: HashMap::new(),
@@ -744,6 +749,20 @@ fn set_tab_icon(
     let property = native::TabViewItem::IconSourceProperty()?;
     match icon {
         Some(icon) => tab.SetValue(&property, icon)?,
+        None => tab.ClearValue(&property)?,
+    }
+    Ok(())
+}
+
+/// Pamba: what a tab's header shows, set through its dependency property, or taken away.
+pub(super) fn set_tab_header(
+    tab: &native::TabViewItem,
+    header: Option<&native::UIElement>,
+) -> Result<(), WinUiError> {
+    let tab = tab.cast::<native::IDependencyObject>()?;
+    let property = native::TabViewItem::HeaderProperty()?;
+    match header {
+        Some(header) => tab.SetValue(&property, header)?,
         None => tab.ClearValue(&property)?,
     }
     Ok(())

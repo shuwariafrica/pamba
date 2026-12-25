@@ -1,110 +1,166 @@
-//! Pamba's Windows layer: a program a person presses, a `pamba::Pressed`, drawn with WinUI 3.
+//! A Windows program, written as what stands in its window and what it does.
 //!
-//! `run` opens the program's window and runs its loop on the window's thread. What is drawn is a
-//! function of the program, written with the controls of `ui`; a control's event becomes a
-//! message of the program's through `Messages`, whose `press` says which of her presses, and of
-//! what she types ahead of the keyboard, reach the program, and when. What a program's effect asks of a control
-//! reaches it by a name the drawing gives it with `named`: `focus` stands the keyboard there.
-//! What arrives in answer stands in a place the drawing gives with `place`: `bring_into_view`
-//! scrolls it into sight, and `announce` says the answer to a screen reader.
-//! A document the program holds is shown with `document`, inert, and `print` sends it to paper.
-//! What WinUI's reactor does not reach, Windows itself gives beside it: `copy` puts text on the
-//! clipboard, and `save_file` and `open_file` show Windows' own dialogs for choosing a file to
-//! save to or to open. Other threads ask work of the window's thread through `WindowThread`, which runs it
-//! there with the window's `WindowHandle`: `bring_forward` brings the window in front of the
-//! others. Where WinUI itself cannot start, so that no window of the program can say so,
-//! `tell` says it through Windows. A window whose content does not fill it when it first stands is
-//! mended, a name a drawing gives twice is kept by the first it is given to, and the program is
-//! told of each through `Window::on_told`; `slips` reads a drawing's slips with no window, for a
-//! case over every state a program can be in. Microsoft's
-//! `windows-reactor` draws beneath this crate, and a program names this crate alone: a fault of
-//! the layer beneath is mended here, once, for every program.
+//! A program is three things you write. Its **state** is any type of yours. [`Program::update`]
+//! says how the state answers a message, which is something a person did or something that
+//! arrived, and returns the side effects it wants as values. A **view** function says what
+//! stands in the window for a state, as a [`Window`] of [`view`]s. [`run`] opens the window and
+//! keeps the three together: after every step the view is made again, and only what differs is
+//! changed on the screen.
 //!
-//! The crate is empty on every other platform, so a workspace that holds a Windows program beside
-//! its platform-free logic checks everywhere.
+//! ```no_run
+//! use pamba_windows::view::{button, column, text};
+//! use pamba_windows::{Fault, Program, Window, run};
+//!
+//! struct Counter {
+//!     count: u32,
+//! }
+//!
+//! #[derive(Clone)]
+//! enum Message {
+//!     Add,
+//! }
+//!
+//! impl Program for Counter {
+//!     type Message = Message;
+//!     type Effect = !;
+//!     type Subscription = !;
+//!
+//!     fn update(&mut self, message: Message) -> Vec<!> {
+//!         match message {
+//!             Message::Add => self.count += 1,
+//!         }
+//!         Vec::new()
+//!     }
+//! }
+//!
+//! fn view(counter: &Counter) -> Window<Message> {
+//!     Window::new(
+//!         "Counter",
+//!         column((
+//!             text(format!("Pressed {} times", counter.count)),
+//!             button("Press").on_press(Message::Add),
+//!         ))
+//!         .padding(24.0),
+//!     )
+//! }
+//!
+//! fn main() -> Result<(), Fault> {
+//!     run(Counter { count: 0 }, view)
+//! }
+//! ```
+//!
+//! # Where to look
+//!
+//! - [`view`]: everything that stands in a window. Words, what she presses, types in and sets,
+//!   rows and columns, a list of any length, shapes you draw, things placed by measure
+//!   ([`view::plan`]) and in depth ([`view::scene`]). A view carries the messages it sends, and
+//!   what every view takes is said once, in [`view::Element`].
+//! - [`Window`]: what the window is called, how large it first is, where she left it.
+//! - [`Request`]: what a program asks of its window, as a value `update` returns:
+//!   [`focus`] sends the keyboard to the view the drawing gave an [id](view::Element::id),
+//!   [`scroll_to`] brings one into sight, [`announce`] tells a screen reader, [`copy`] fills the
+//!   clipboard. A program whose effects are these needs nothing to perform them.
+//! - [`app`]: one description of a program, which is either run or tested. A program with
+//!   effects of its own gives it what performs them, as a function or as a [`Performer`].
+//!   [`App::identity`] makes it known to Windows as one thing: it runs once, its
+//!   [`Notification`]s carry its name and their presses come back to it, and its taskbar button
+//!   lists its tasks. [`App::cost`] is told what each drawing cost.
+//! - [`languages`], [`Window::language`] and [`collate`]: what a program that speaks several
+//!   languages asks of her computer.
+//! - [`test`](mod@test): the program and its window run with no window and used as a hand uses them:
+//!   find a thing by the name a screen reader says, press it, type where the keyboard stands.
+//! - [`Outline`]: a window as a person meets it, as a value. What a test reads, what a screen
+//!   reader is held against, and what a program hands a model that acts for somebody: written
+//!   as JSON by [`Outline::to_json`], with what the model answers read as an [`Act`] and made
+//!   the messages her own hand would send by [`Outline::perform`].
+//!
+//! # What holds
+//!
+//! - **Every press and every letter reaches the program, in the order she made them.** What a
+//!   press means while an earlier one is still on its way is a rule of the program's state,
+//!   written in `update` and tested by a call. What she types straight after a press that
+//!   sends the keyboard to a field is given to that field, and an Enter that ends it is the
+//!   field's own.
+//! - **What she typed is never written over by an older text of the program's.** While a
+//!   change she made has not reached `update`, the field stands as she left it.
+//! - **What is drawn is everybody's.** A view is named for a screen reader by its words or by
+//!   [`name`](view::Element::name); [`Outline::problems`] finds what she reaches that has no
+//!   name. What a hand does by dragging, keys do too: a view that takes files dropped on it
+//!   takes them pasted. Colours of Windows' theme follow light, dark and a contrast theme. Nothing moves for
+//!   somebody who has turned Windows' animations off.
+//! - **A value Windows refuses leaves the window standing.** It is left as it stood, and the
+//!   program is told what happened as a [`Trouble`], in the words of what it wrote, through
+//!   [`App::log`].
+//!
+//! The crate builds on every system, so a program's rules, its drawing and its tests are
+//! checked where they are written. It draws on Windows alone: elsewhere [`run`] answers
+//! [`Fault::NotWindows`].
 
-#![cfg(windows)]
 #![deny(unsafe_code)]
+#![cfg_attr(
+    not(windows),
+    allow(
+        dead_code,
+        reason = "a view holds how it is drawn, which only the Windows side reads"
+    )
+)]
 
 mod acts;
-mod again;
-mod ahead;
-mod appearance;
-mod arrive;
-mod audio;
-mod begins;
-mod beside;
-mod choice;
-mod clipboard;
-mod clock;
-mod content;
-mod contrast;
-mod copies;
-mod days;
-mod deck;
-mod document;
-mod dropping;
-mod ended;
-mod files;
-mod fill;
-mod flow;
-mod hold;
-mod host;
-mod keep;
-mod keys;
-mod landmark;
-mod lines;
-mod motion;
-mod named;
-mod nameless;
-mod paste;
-mod pictures;
-mod press;
-mod printers;
-mod received;
-mod refusal;
-mod scroll;
-mod sizes;
-mod spooler;
-mod table;
-mod tables;
-mod taskbar;
-mod tell;
-mod threads;
-mod tips;
-mod told;
-mod turning;
-pub mod ui;
-mod unfilled;
-mod voice;
-mod watch;
-mod wheel;
+mod app;
+mod language;
+#[doc(hidden)]
+pub mod logic;
+mod outline;
+mod request;
+pub mod test;
+mod theme;
+mod trouble;
+pub mod view;
 mod window;
-mod window_thread;
-mod words;
-mod xaml;
+#[cfg(windows)]
+mod windows;
 
-pub use arrive::{announce, bring_into_view, place};
-pub use beside::{Behind, Unclosed, WindowHandle};
-pub use clipboard::{Copied, Uncopied, copy};
-pub use copies::copies;
-pub use document::{
-    Copies, Document, EngineWindow, Hosting, HostingStep, PageOrientation, Pages, Print, Printer,
-    Stage, Unprinted, Unshown, document, print,
+/// The drawing vocabulary this crate had before [`view`], kept out of the documentation and
+/// reachable only so that a program written in it can move to [`view`] a part at a time. It is
+/// not part of what this crate promises, and it is gone before 0.5.0. What it alone still reaches
+/// is a voice note, a received file and a row of acts that folds.
+#[doc(hidden)]
+#[cfg(windows)]
+pub mod old {
+    pub use crate::windows::*;
+
+    /// A drawing in the old vocabulary, as a view of the crate's own: what lets a program move to
+    /// the new vocabulary a part at a time. What the old drawing sends, it sends as it did.
+    pub fn in_view<M>(old: impl Into<ui::View>) -> crate::view::View<M> {
+        crate::view::View::of(crate::view::Kind::Old(Box::new(old.into())))
+    }
+
+    /// A view of the crate's own, as a drawing in the old vocabulary: its messages go where
+    /// `messages` sends them.
+    pub fn from_view<M: 'static>(
+        view: impl Into<crate::view::View<M>>,
+        messages: &Messages<M>,
+    ) -> ui::View {
+        let lowering = crate::windows::lower::Lowering::new(messages);
+        crate::windows::lower::view(view.into(), &lowering)
+    }
+}
+
+pub use acts::Act;
+pub use app::{App, Cost, Fault, app, draws_in_software, folder, run};
+pub use language::{collate, languages};
+
+pub use logic::paper::{Copies, PageOrientation, Pages, Print, Printer, Unprinted, Unshown};
+pub use logic::{FileType, Open, Opened, Save, Unchosen, Unopened};
+pub use outline::{Outline, Problem, ROWS_READ, Role, Thing};
+pub use pamba::{
+    Dispatcher, Loop, Manual, PerformWith, Performer, Program, ROOM, Running, Sender, Turn, Unsent,
+    Unsettled,
 };
-pub use dropping::{Dropping, dropping};
-pub use files::{attach_files, open_file, save_file};
-pub use hold::Held;
-pub use host::{Fault, Messages, run, slips, slips_asking};
-pub use named::{Caret, Nameable, focus, focus_with};
-pub use paste::{Attached, Pasting, pasting};
-pub use printers::{Installed, Kind, SettingsPage, Unlisted, Unopened, open_settings, printers};
-pub use received::{forget_received, open_received};
-pub use sizes::{Unworded, size_words};
-pub use table::{data_list_table, data_table};
-pub use taskbar::Needs;
-pub use tell::tell;
-pub use told::{Told, Unarrived, Unreached, Waiting};
-pub use unfilled::Unfilled;
-pub use window::Window;
-pub use window_thread::{Unrun, WindowThread};
+pub use request::{
+    ByWindow, Notification, Request, Sound, WindowEffect, announce, copy, copy_private, focus,
+    hide, notify, open_file, print, quit, save_file, scroll_to, show, sound, time_is, withdraw,
+};
+pub use theme::Theme;
+pub use trouble::Trouble;
+pub use window::{Backdrop, Dialog, Placement, Tray, Window};

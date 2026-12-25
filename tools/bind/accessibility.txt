@@ -1,0 +1,56 @@
+// What `tools/accessibility` calls of UI Automation's client, by which a screen reader reads a window. One name to a
+// line, bare: the generator finds it in whichever namespace of the metadata holds it.
+
+// The client, the walk of what a person meets, and what is read of each thing met.
+CUIAutomation8
+IUIAutomation
+IUIAutomationElement
+IUIAutomationElement8
+IUIAutomationTreeWalker
+IUIAutomationElementArray
+IUIAutomationExpandCollapsePattern
+IUIAutomationRangeValuePattern
+IUIAutomationSelectionItemPattern
+IUIAutomationSelectionPattern
+IUIAutomationTogglePattern
+IUIAutomationValuePattern
+UIA_ExpandCollapsePatternId
+IUIAutomationGridPattern
+UIA_GridPatternId
+UIA_RangeValuePatternId
+UIA_SelectionItemPatternId
+UIA_SelectionPatternId
+UIA_TogglePatternId
+UIA_ValuePatternId
+ToggleState_On
+ExpandCollapseState_Expanded
+UIA_ButtonControlTypeId
+UIA_CheckBoxControlTypeId
+UIA_ComboBoxControlTypeId
+UIA_EditControlTypeId
+UIA_GroupControlTypeId
+UIA_HyperlinkControlTypeId
+UIA_DataGridControlTypeId
+UIA_ImageControlTypeId
+UIA_ListControlTypeId
+UIA_ListItemControlTypeId
+UIA_PaneControlTypeId
+UIA_ProgressBarControlTypeId
+UIA_RadioButtonControlTypeId
+UIA_SliderControlTypeId
+UIA_SpinnerControlTypeId
+UIA_StatusBarControlTypeId
+UIA_TabControlTypeId
+UIA_TabItemControlTypeId
+UIA_TableControlTypeId
+UIA_TextControlTypeId
+UIA_TitleBarControlTypeId
+HeadingLevel_None
+
+// The window, by its title.
+FindWindowW
+
+CoCreateInstance
+CoInitializeEx
+CLSCTX
+COINIT

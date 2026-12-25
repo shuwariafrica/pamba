@@ -274,6 +274,13 @@ impl WinUiAdapter {
             (PropertyId::KeyboardAccelerators, Some(PropertyValue::KeyAccelerators(value))) => {
                 Some(self.set_key_accelerators(object, value))
             }
+            (PropertyId::PrimaryButtonIrreversible, value) => {
+                let cannot = match value {
+                    Some(PropertyValue::String(cannot)) => Some(&**cannot),
+                    _ => None,
+                };
+                Some(self.set_primary_irreversible(object, cannot))
+            }
             (PropertyId::Style, None) if kind == ObjectType::Button => {
                 Some(self.set_button_style(object, None))
             }
@@ -409,6 +416,9 @@ impl WinUiAdapter {
         handle: Handle,
     ) -> Result<(), WinUiError> {
         access_keys::gone(object);
+        identified::gone(object);
+        // What its settings kept goes with the element.
+        self.settings.remove(&object);
         self.release_image(object);
         self.live_regions.remove(&object);
         self.resource_override_keys.remove(&object);
@@ -637,6 +647,16 @@ pub(super) fn set_properties(
                 access_keys::declared(com_identity(element)?, letter);
             }
             continue;
+        }
+        // Pamba: the layer reaches an element it tagged by what its declaration gives.
+        if property == PropertyId::AutomationId
+            && let Some(element) = element.as_ref()
+        {
+            let id = match value {
+                Some(PropertyValue::String(id)) => Some(id),
+                _ => None,
+            };
+            identified::given(object, &element.cast()?, id)?;
         }
         // Pamba: a value outside its range is not written, and is told.
         if let Some(value) = value

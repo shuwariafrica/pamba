@@ -700,6 +700,7 @@ impl Tooltip {
 pub struct Flyout {
     content: Box<View>,
     placement: FlyoutPlacement,
+    standing: bool,
     on_opened: Option<Callback<()>>,
     on_closed: Option<Callback<()>>,
 }
@@ -713,9 +714,21 @@ impl Flyout {
         Self {
             content: Box::new(content.into()),
             placement: FlyoutPlacement::Top,
+            standing: false,
             on_opened: None,
             on_closed: None,
         }
+    }
+
+    /// The flyout stands open for as long as it is declared, at whatever element it is attached
+    /// to, a button or not: the program's state opens it by declaring it and shuts it by no
+    /// longer doing so. A press on the element does not open or shut it. Where the person puts
+    /// it down herself, by Escape or a press outside it, `on_closed` is called, and a later
+    /// drawing that still declares it shows it again. It is not told that it closed when the
+    /// program stops declaring it.
+    pub fn standing(mut self) -> Self {
+        self.standing = true;
+        self
     }
 
     pub fn placement(mut self, placement: FlyoutPlacement) -> Self {
@@ -743,6 +756,8 @@ pub enum MenuItem {
         key: Key,
         label: Rc<str>,
         enabled: bool,
+        /// Pamba's addition: what is said of an act that cannot be undone.
+        irreversible: Option<Rc<str>>,
     },
     Separator {
         key: Key,
@@ -760,6 +775,22 @@ impl MenuItem {
             key: key.into(),
             label: label.into(),
             enabled: true,
+            irreversible: None,
+        }
+    }
+
+    /// Pamba's addition: an act that cannot be undone, drawn with a warning sign and said so by
+    /// `cannot` after its label.
+    pub fn irreversible(
+        key: impl Into<Key>,
+        label: impl Into<Rc<str>>,
+        cannot: impl Into<Rc<str>>,
+    ) -> Self {
+        Self::Item {
+            key: key.into(),
+            label: label.into(),
+            enabled: true,
+            irreversible: Some(cannot.into()),
         }
     }
 
@@ -768,6 +799,7 @@ impl MenuItem {
             key: key.into(),
             label: label.into(),
             enabled: false,
+            irreversible: None,
         }
     }
 
@@ -792,11 +824,21 @@ impl MenuItem {
 pub struct Menu {
     pub(crate) items: Rc<Vec<MenuItem>>,
     pub(crate) on_click: Callback<Key>,
+    /// Pamba's addition: see [`Self::beside_press`].
+    pub(crate) beside_press: bool,
 }
 
 impl Menu {
     pub(crate) fn same_content(&self, other: &Self) -> bool {
-        self.items == other.items
+        self.items == other.items && self.beside_press == other.beside_press
+    }
+
+    /// Pamba's addition: the button the menu is given to has a press of its own, so the menu
+    /// opens as another visual's context menu does and not by that press, which would do both.
+    #[must_use]
+    pub const fn beside_press(mut self, beside: bool) -> Self {
+        self.beside_press = beside;
+        self
     }
 
     pub fn new(
@@ -806,6 +848,7 @@ impl Menu {
         Self {
             items: Rc::new(items.into_iter().collect()),
             on_click: on_click.into_payload_callback(),
+            beside_press: false,
         }
     }
 }
@@ -1339,6 +1382,16 @@ pub struct KeyEventInfo {
     pub modifiers: InputModifiers,
 }
 
+/// A row of a list view she presses, or chooses with Enter.
+// Pamba's addition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ItemInvokedInfo {
+    /// The row's place in the list's order.
+    pub index: usize,
+    /// The keys held as she did.
+    pub modifiers: InputModifiers,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CharacterEventInfo {
     pub character: u16,
@@ -1524,6 +1577,7 @@ pub(crate) enum EventValue {
     String(Callback<Rc<str>>),
     F64(Callback<f64>),
     FocusEventInfo(Callback<FocusEventInfo>),
+    ItemInvokedInfo(Callback<ItemInvokedInfo>),
     DragKind(Callback<DragKind>),
     DroppedData(Callback<DroppedData>),
     OptionalBool(Callback<Option<bool>>),
@@ -1550,6 +1604,7 @@ pub(crate) enum EventCall {
     String(Callback<Rc<str>>, Rc<str>),
     F64(Callback<f64>, f64),
     FocusEventInfo(Callback<FocusEventInfo>, FocusEventInfo),
+    ItemInvokedInfo(Callback<ItemInvokedInfo>, ItemInvokedInfo),
     DragKind(Callback<DragKind>, DragKind),
     DroppedData(Callback<DroppedData>, DroppedData),
     OptionalBool(Callback<Option<bool>>, Option<bool>),
@@ -1606,6 +1661,7 @@ event_args! {
     DroppedData => DroppedData(DroppedData),
     f64 => F64(f64),
     FocusEventInfo => FocusEventInfo(FocusEventInfo),
+    ItemInvokedInfo => ItemInvokedInfo(ItemInvokedInfo),
     Key => Item(ObjectId),
     NavigationViewDisplayMode => NavigationViewDisplayMode(NavigationViewDisplayMode),
     Option<bool> => OptionalBool(Option<bool>),
@@ -1782,6 +1838,7 @@ impl DeclaredTooltip {
 pub(crate) struct DeclaredFlyout {
     pub content: Box<DeclaredNode>,
     pub placement: FlyoutPlacement,
+    pub standing: bool,
     pub on_opened: Option<Callback<()>>,
     pub on_closed: Option<Callback<()>>,
 }
@@ -1815,6 +1872,8 @@ pub(crate) struct DeclaredAttachments {
     pub menu: Option<DeclaredMenu>,
     pub command_bar_flyout: Option<DeclaredCommandBarFlyout>,
     pub content_dialog: Option<DeclaredContentDialog>,
+    /// Pamba's addition: what the view asks of its native element.
+    pub settings: Vec<DeclaredSetting>,
 }
 
 impl DeclaredAttachments {
@@ -1824,6 +1883,7 @@ impl DeclaredAttachments {
         menu: None,
         command_bar_flyout: None,
         content_dialog: None,
+        settings: Vec::new(),
     };
 }
 
@@ -2025,7 +2085,7 @@ impl PartialEq for DeclaredNode {
 }
 
 impl DeclaredNode {
-    fn attachments_mut(&mut self) -> &mut Option<Box<DeclaredAttachments>> {
+    pub(crate) fn attachments_mut(&mut self) -> &mut Option<Box<DeclaredAttachments>> {
         match self {
             Self::Object(declaration) => &mut declaration.attachments,
             Self::Component { attachments, .. } => attachments,
@@ -2270,6 +2330,7 @@ impl Declaration {
                 menu: _,
                 command_bar_flyout: _,
                 content_dialog,
+                settings: _,
             } = *attachments;
             if let Some(tooltip) = tooltip {
                 pending.push(DropFrame::One(Some(*tooltip.content)));
@@ -2350,6 +2411,7 @@ pub trait FlyoutExt: Into<View> + Sized {
         let flyout = DeclaredFlyout {
             content: Box::new(flyout.content.0),
             placement: flyout.placement,
+            standing: flyout.standing,
             on_opened: flyout.on_opened,
             on_closed: flyout.on_closed,
         };

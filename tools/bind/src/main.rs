@@ -12,6 +12,8 @@
 //! cargo run -p bind -- presses <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
 //! cargo run -p bind -- printers <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- storage <path of windows-default 0.101.0>/Windows.winmd
+//! cargo run -p bind -- text <path of windows-default 0.101.0>/Windows.winmd
+//! cargo run -p bind -- known <path of windows-default 0.101.0>/Windows.winmd
 //! cargo run -p bind -- files <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- taskbar <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- audio <path of windows-default 0.101.0>/Windows.Win32.winmd
@@ -20,7 +22,10 @@
 //! cargo run -p bind -- received <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- sizes <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- words <path of windows-default 0.101.0>/Windows.Win32.winmd
+//! cargo run -p bind -- accessibility <path of windows-default 0.101.0>/Windows.Win32.winmd
 //! cargo run -p bind -- table <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- drawn <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd
+//! cargo run -p bind -- composed <dir>/Microsoft.UI.Xaml.winmd <dir>/Microsoft.UI.winmd <dir>/Microsoft.Foundation.winmd <dir>/Microsoft.Graphics.winmd
 //! ```
 //!
 //! The sets:
@@ -38,6 +43,10 @@
 //! - `printers`: Windows' devices, for what lies behind each printer, and its launcher, for a page
 //!   of its settings. Its metadata is `Windows.winmd` of `windows-default`, which the generator
 //!   takes as its own, at the version `Cargo.lock` names; the set moves with it.
+//! - `text`: Windows' own setting of how large its text is, for a program that reckons a width or a height by its
+//!   letters to reckon it at the size she reads them in. Its metadata is the `printers` set's, and it moves with it.
+//! - `known`: Windows' notifications, for one shown under a program's own identity and taken back. Its metadata
+//!   is the `printers` set's, and it moves with it.
 //! - `storage`: Windows' storage, for the reactor's drop to read a dropped file that has no path
 //!   of its own. Its metadata is the `printers` set's, and it moves with it; it is
 //!   written into `crates/pamba-windows-reactor/src`.
@@ -61,8 +70,17 @@
 //!   set's, and it moves with it.
 //! - `sizes`: Windows' words for a size in bytes, as File Explorer shows them. Its metadata is
 //!   the `files` set's, and it moves with it.
+//! - `accessibility`: UI Automation's client, for `tools/accessibility` to read a window as a screen reader does. Its
+//!   metadata is the `files` set's, and it moves with it.
 //! - `words`: Windows' comparison of two words as her language orders them, for a table's rows
 //!   ordered by a column of words. Its metadata is the `files` set's, and it moves with it.
+//! - `drawn`: shapes and their brushes, an element turned, scaled and stood in depth, movement between two
+//!   drawings, and a pointer followed, for what a program draws itself. Its metadata is the `xaml` set's, and it
+//!   moves with it.
+//! - `composed`: Windows' composition, for what stands in depth and what moves: visuals of the layer's own on
+//!   an element, a shadow that is cast, springs, expressions and key frames the compositor runs by itself, a
+//!   hand the compositor follows, and solids drawn by its scene renderer. Its metadata is the `xaml` set's
+//!   with `Microsoft.Graphics.winmd` from the same folder, and it moves with it.
 //! - `table`: a table Windows reads as one, an element of Pamba's own whose peer gives the grid
 //!   and table patterns, each composed over XAML's own class and implemented here. Its metadata
 //!   is the `xaml` set's, and it moves with it.
@@ -144,7 +162,7 @@ const SETS: &[Set] = &[
             ),
         ],
         filter: "xaml.txt",
-        output: "crates/pamba-windows/src/xaml/bindings.rs",
+        output: "crates/pamba-windows/src/windows/xaml/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -157,7 +175,7 @@ const SETS: &[Set] = &[
             "f78ad0cc0b72fd111d680cc0bce215d6bd2a332c9f37a5f9b3726289d92241d6",
         )],
         filter: "document.txt",
-        output: "crates/pamba-windows/src/document/bindings.rs",
+        output: "crates/pamba-windows/src/windows/document/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -170,7 +188,31 @@ const SETS: &[Set] = &[
             "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
         )],
         filter: "printers.txt",
-        output: "crates/pamba-windows/src/printers/bindings.rs",
+        output: "crates/pamba-windows/src/windows/printers/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "text",
+        // `Windows.winmd` of `windows-default` 0.101.0, as for `printers`.
+        metadata: &[(
+            "Windows.winmd",
+            "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
+        )],
+        filter: "text.txt",
+        output: "crates/pamba-windows/src/windows/text/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "known",
+        // `Windows.winmd` of `windows-default` 0.101.0, as for `printers`.
+        metadata: &[(
+            "Windows.winmd",
+            "acca774164ef51fc894503644e1ae1305d106ba1705c6a41cf11b3639efdab92",
+        )],
+        filter: "known.txt",
+        output: "crates/pamba-windows/src/windows/known/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -217,7 +259,7 @@ const SETS: &[Set] = &[
             "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
         )],
         filter: "files.txt",
-        output: "crates/pamba-windows/src/files/bindings.rs",
+        output: "crates/pamba-windows/src/windows/files/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -229,7 +271,7 @@ const SETS: &[Set] = &[
             "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
         )],
         filter: "taskbar.txt",
-        output: "crates/pamba-windows/src/taskbar/bindings.rs",
+        output: "crates/pamba-windows/src/windows/taskbar/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -241,7 +283,7 @@ const SETS: &[Set] = &[
             "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
         )],
         filter: "audio.txt",
-        output: "crates/pamba-windows/src/audio/bindings.rs",
+        output: "crates/pamba-windows/src/windows/audio/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -253,7 +295,7 @@ const SETS: &[Set] = &[
             "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
         )],
         filter: "received.txt",
-        output: "crates/pamba-windows/src/received/bindings.rs",
+        output: "crates/pamba-windows/src/windows/received/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -265,7 +307,19 @@ const SETS: &[Set] = &[
             "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
         )],
         filter: "sizes.txt",
-        output: "crates/pamba-windows/src/sizes/bindings.rs",
+        output: "crates/pamba-windows/src/windows/sizes/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "accessibility",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "accessibility.txt",
+        output: "tools/accessibility/src/read/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -277,7 +331,7 @@ const SETS: &[Set] = &[
             "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
         )],
         filter: "words.txt",
-        output: "crates/pamba-windows/src/words/bindings.rs",
+        output: "crates/pamba-windows/src/windows/words/bindings.rs",
         implement: &[],
         compose: &[],
     },
@@ -321,9 +375,57 @@ const SETS: &[Set] = &[
             ),
         ],
         filter: "flow.txt",
-        output: "crates/pamba-windows/src/xaml/flow/bindings.rs",
+        output: "crates/pamba-windows/src/windows/xaml/flow/bindings.rs",
         implement: &["Microsoft.UI.Xaml.IFrameworkElementOverrides"],
         compose: &["Microsoft.UI.Xaml.Controls.Panel"],
+    },
+    Set {
+        name: "drawn",
+        // The `xaml` set's metadata.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+        ],
+        filter: "drawn.txt",
+        output: "crates/pamba-windows/src/windows/drawn/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
+        name: "composed",
+        // The `xaml` set's metadata.
+        metadata: &[
+            (
+                "Microsoft.UI.Xaml.winmd",
+                "a1ad041e172cfd82492964200d1361dd0652b17ba0a81209cab6f9953f958145",
+            ),
+            (
+                "Microsoft.UI.winmd",
+                "f70326853a3244cbdc647e690e538d1769752136df8548dacb2e0f8c804327b1",
+            ),
+            (
+                "Microsoft.Foundation.winmd",
+                "df2b61da1aa3b078e5c3c5ead57f08a6bcd941e16a8a5a19dbf7e89c715211d8",
+            ),
+            (
+                "Microsoft.Graphics.winmd",
+                "1c03e7417160d5cced840295da2b9b47e80079aee5ccdfd8f04d85665d36bf3f",
+            ),
+        ],
+        filter: "composed.txt",
+        output: "crates/pamba-windows/src/windows/composed/bindings.rs",
+        implement: &["Microsoft.UI.Composition.Interactions.IInteractionTrackerOwner"],
+        compose: &[],
     },
     Set {
         name: "table",
@@ -343,7 +445,7 @@ const SETS: &[Set] = &[
             ),
         ],
         filter: "table.txt",
-        output: "crates/pamba-windows/src/xaml/table/bindings.rs",
+        output: "crates/pamba-windows/src/windows/xaml/table/bindings.rs",
         implement: &[
             "Microsoft.UI.Xaml.IUIElementOverrides",
             "Microsoft.UI.Xaml.Automation.Peers.IAutomationPeerOverrides",
@@ -351,6 +453,7 @@ const SETS: &[Set] = &[
             "Microsoft.UI.Xaml.Automation.Provider.ITableProvider",
             "Microsoft.UI.Xaml.Automation.Provider.IGridItemProvider",
             "Microsoft.UI.Xaml.Automation.Provider.ITableItemProvider",
+            "Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider",
         ],
         compose: &[
             "Microsoft.UI.Xaml.Controls.Grid",

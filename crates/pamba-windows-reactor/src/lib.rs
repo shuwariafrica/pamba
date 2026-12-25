@@ -9,12 +9,16 @@ mod component;
 mod declaration;
 mod flow;
 mod generated;
+// Pamba's addition: the elements made, by the automation identifier each declaration gives.
+mod identified;
 mod ir;
 mod landmark;
 mod lists;
 // Pamba's addition: controls a person reaches that have no name a screen reader can say.
 mod nameless;
 mod native;
+// Pamba's addition: element kinds and settings a layer above gives the engine.
+mod open;
 mod reconcile;
 mod reference;
 mod unable;
@@ -49,12 +53,17 @@ pub use component::*;
 pub use declaration::*;
 pub use flow::compose_flow_with;
 use generated::*;
+pub use identified::identified;
 use ir::*;
 pub use landmark::compose_landmark_with;
 pub use lists::compose_lists_with;
 pub use nameless::*;
 use native::*;
-pub use native::{App, ScreenPoint, WindowTitleBarHeight};
+pub use native::{
+    App, ScreenPoint, WindowTitleBarHeight, before_answers, merge_resources, report_text, take_now,
+};
+pub(crate) use open::DeclaredSetting;
+pub use open::{ElementKind, Setting, SettingExt};
 use reconcile::*;
 pub use reference::*;
 pub use refused::*;

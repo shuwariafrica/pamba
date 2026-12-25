@@ -56,3 +56,9 @@ Microsoft.UI.Xaml.Input.KeyboardNavigationMode
 Microsoft.UI.Xaml.Automation.AutomationProperties::GetAutomationId
 Microsoft.UI.Xaml.Controls.ListViewBase::get_Header
 Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetChild, GetChildrenCount}
+
+// The row she has chosen, chosen again where a new order took it out of sight, as Windows lets go of it there.
+Microsoft.UI.Xaml.Controls.Primitives.Selector::{get_SelectedIndex, put_SelectedIndex, get_SelectedItem}
+
+// How much of a whole a bar or a ring shows, read as a bar of progress with its value.
+Microsoft.UI.Xaml.Automation.Provider.IRangeValueProvider

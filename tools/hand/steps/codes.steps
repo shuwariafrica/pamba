@@ -1,0 +1,21 @@
+# Codes typed with Enter after each, as a scanner sends them, while the program takes 150 ms over every one: none is
+# lost and none runs into the next, and a payment opened by a key or by the pointer takes the sum typed after it.
+program codes 150
+on Code
+keys a1{ENTER}b2{ENTER}c3{ENTER}d4{ENTER}e5{ENTER}
+sees Codes: a1, b2, c3, d4, e5
+on Find
+keys a1{ENTER}b2{ENTER}c3{ENTER}d4{ENTER}e5{ENTER}
+sees Found: a1, b2, c3, d4, e5
+on Code
+keys f6{ENTER}{F8}100{ENTER}g7{ENTER}{F8}200{ENTER}h8{ENTER}
+sees Codes: a1, b2, c3, d4, e5, f6, g7, h8
+sees Sums: 100, 200
+on Pay
+keys 300{ENTER}i9{ENTER}
+sees Sums: 100, 200, 300
+sees Codes: a1, b2, c3, d4, e5, f6, g7, h8, i9
+on Find
+keys {TAB}{SPACE}400{ENTER}j1{ENTER}
+sees Sums: 100, 200, 300, 400
+sees Codes: a1, b2, c3, d4, e5, f6, g7, h8, i9, j1

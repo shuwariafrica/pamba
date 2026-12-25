@@ -178,11 +178,79 @@ impl WinUiAdapter {
     }
 }
 
+/// Pamba's addition: `words` as they stand in an attribute of XAML. One that begins with a brace
+/// would be read as a mark of XAML's own.
+fn attribute(words: &str) -> String {
+    let mut written = String::from(if words.starts_with('{') { "{}" } else { "" });
+    for letter in words.chars() {
+        match letter {
+            '&' => written.push_str("&amp;"),
+            '<' => written.push_str("&lt;"),
+            '\'' => written.push_str("&apos;"),
+            '\n' => written.push_str("&#10;"),
+            // What XML has no letter for is left out.
+            control if control < ' ' => {}
+            other => written.push(other),
+        }
+    }
+    written
+}
+
+impl WinUiAdapter {
+    /// Pamba's addition: draws the primary press of the dialog `object` as one that cannot be
+    /// undone, where `cannot` says so: with a warning sign in Windows' colour for what is wrong,
+    /// and the words said after its own. The dialog makes its presses itself, and takes
+    /// a style for each.
+    pub(super) fn set_primary_irreversible(
+        &self,
+        object: ObjectId,
+        cannot: Option<&str>,
+    ) -> Result<(), WinUiError> {
+        let style = cannot
+            .map(|cannot| {
+                native::XamlReader::Load(&format!(
+                    "<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' \
+                     TargetType='Button' BasedOn='{{StaticResource DefaultButtonStyle}}'>\
+                     <Setter Property='AutomationProperties.HelpText' Value='{}'/>\
+                     <Setter Property='ContentTemplate'><Setter.Value><DataTemplate>\
+                     <StackPanel Orientation='Horizontal' Spacing='8'>\
+                     <FontIcon Glyph='&#xE7BA;' FontSize='14' \
+                     Foreground='{{ThemeResource SystemFillColorCriticalBrush}}' \
+                     AutomationProperties.AccessibilityView='Raw'/>\
+                     <TextBlock Text='{{Binding}}' \
+                     Foreground='{{ThemeResource SystemFillColorCriticalBrush}}'/></StackPanel>\
+                     </DataTemplate></Setter.Value></Setter></Style>",
+                    attribute(cannot)
+                ))?
+                .cast::<items::Style>()
+            })
+            .transpose()?;
+        self.ui_element(object)?
+            .cast::<items::ContentDialog>()?
+            .SetPrimaryButtonStyle(style.as_ref())?;
+        Ok(())
+    }
+}
+
 fn button_style_resource(style: ButtonStyle) -> &'static str {
     match style {
         ButtonStyle::Default => unreachable!("default button style has no resource"),
         ButtonStyle::Accent => "AccentButtonStyle",
         ButtonStyle::Subtle => "SubtleButtonStyle",
         ButtonStyle::TextLink => "TextBlockButtonStyle",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attribute;
+
+    #[test]
+    fn words_stand_in_an_attribute_whatever_they_hold() {
+        assert_eq!(
+            attribute("Asha's \"bill\" & <all>"),
+            "Asha&apos;s \"bill\" &amp; &lt;all>"
+        );
+        assert_eq!(attribute("{gone}\n\u{1}now"), "{}{gone}&#10;now");
     }
 }

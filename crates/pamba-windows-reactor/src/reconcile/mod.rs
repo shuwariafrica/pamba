@@ -7,14 +7,16 @@ mod plan;
 mod relations;
 mod retirement;
 mod runtime;
+// Pamba's addition: what a control reported and the program has not been handed.
+mod unheard;
 mod virtualization;
 
 pub use feedback::*;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ObjectId {
-    index: u32,
-    generation: u32,
+    pub(crate) index: u32,
+    pub(crate) generation: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -81,6 +83,8 @@ pub enum Mutation {
         target: ObjectId,
         content: Option<ObjectId>,
         placement: FlyoutPlacement,
+        /// Whether the flyout stands open while it is attached, shown by the adapter itself.
+        standing: bool,
         on_opened: Option<Callback<()>>,
         on_closed: Option<Callback<()>>,
     },
@@ -97,6 +101,16 @@ pub enum Mutation {
     SetContentDialog {
         owner: ObjectId,
         dialog: Option<ObjectId>,
+    },
+    /// Pamba's addition: a setting applied to the target's native element.
+    SetSetting {
+        target: ObjectId,
+        setting: DeclaredSetting,
+    },
+    /// Pamba's addition: what a setting of this type kept with the target is dropped.
+    ClearSetting {
+        target: ObjectId,
+        setting: TypeId,
     },
     SetContentDialogOpen {
         dialog: ObjectId,
@@ -292,15 +306,26 @@ impl<E> NativeEvent<E> {
 
 pub struct NativeEventDispatch {
     event: Option<EventCall>,
+    /// The property whose native value the event reports.
+    reports: Option<(ObjectId, PropertyId)>,
     active: Rc<Cell<bool>>,
 }
 
 impl NativeEventDispatch {
-    fn new(event: EventCall, active: Rc<Cell<bool>>) -> Self {
+    fn new(
+        event: EventCall,
+        reports: Option<(ObjectId, PropertyId)>,
+        active: Rc<Cell<bool>>,
+    ) -> Self {
         Self {
             event: Some(event),
+            reports,
             active,
         }
+    }
+
+    pub(crate) fn reports(&self) -> Option<(ObjectId, PropertyId)> {
+        self.reports
     }
 
     pub fn invoke(&mut self) {
@@ -360,6 +385,7 @@ struct RetainedAttachments {
     menu: Option<RetainedMenu>,
     command_bar_flyout: Option<RetainedCommandBarFlyout>,
     content_dialog: Option<RetainedContentDialog>,
+    settings: Vec<DeclaredSetting>,
 }
 
 impl RetainedAttachments {
@@ -369,6 +395,7 @@ impl RetainedAttachments {
         menu: None,
         command_bar_flyout: None,
         content_dialog: None,
+        settings: Vec::new(),
     };
 }
 
@@ -382,6 +409,7 @@ struct RetainedTooltip {
 struct RetainedFlyout {
     object: ObjectId,
     placement: FlyoutPlacement,
+    standing: bool,
     on_opened: Option<Callback<()>>,
     on_closed: Option<Callback<()>>,
 }
@@ -439,6 +467,7 @@ pub struct RetainedGraph {
     objects: Vec<RetainedSlot>,
     free: Vec<u32>,
     window_title_bar: Option<(ObjectId, WindowTitleBarHeight)>,
+    unheard: Vec<unheard::Unheard>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

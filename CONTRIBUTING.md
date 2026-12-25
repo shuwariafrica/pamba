@@ -49,6 +49,34 @@ defaults, with none: `cargo +<rust-version> build --lib -p <crate>`, then with `
 `--no-default-features`, in a copy of the workspace without `Cargo.lock`, so the release resolves
 its dependencies afresh.
 
+## What a screen reader reads
+
+A program's own test reads its window by its outline, so what the outline says of a view must be
+what a screen reader reads of it. On Windows, at a signed-in desktop:
+
+```
+cargo run -p accessibility
+```
+
+It draws each kind of view, reads it by UI Automation and says where the two differ; it ends with 1
+where they do. A new kind of view, or a new thing said of one, takes a case in
+`tools/accessibility/src/cases.rs`. The checks do not run it, since it needs a desktop.
+
+## What a hand does
+
+`cargo test` opens no window, so what a hand and a keyboard meet in one is held by files of steps
+in `tools/hand/steps`, each naming what a person did and what she must then see. On Windows, at a
+signed-in desktop nobody else is using, in Windows PowerShell:
+
+```
+cargo build --workspace
+powershell -ExecutionPolicy Bypass -File tools/hand/run.ps1 -Programs target/debug -Report steps.txt
+```
+
+It starts each program the steps name, moves the pointer and strikes the keys itself, and writes a
+line for each file: `ok`, or `FAIL` with the step it stopped at. A fault that only a hand found takes
+a file of steps, or a line in one; `tools/hand/hand.ps1` says what a step can be.
+
 ## Changing what the checks check
 
 A pull request fails, by the name of each file, when it changes any of:

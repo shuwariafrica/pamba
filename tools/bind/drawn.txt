@@ -1,0 +1,179 @@
+// What Pamba's Windows layer calls of XAML and of Windows' composition for what a program draws itself: shapes and
+// their brushes, an element turned, scaled and stood in depth, movement between two drawings, and a pointer followed
+// in an area's own measure. One filter to a line. A member this file does not name is left unbound; every type of
+// another namespace that a named member's signature uses is named too.
+
+// A path drawn from its markup, with its fill and its stroke.
+Microsoft.UI.Xaml.Shapes.Path::{CreateInstance, put_Data}
+Microsoft.UI.Xaml.Shapes.Shape::{put_Fill, put_Stroke, put_StrokeThickness, put_StrokeStartLineCap, put_StrokeEndLineCap, put_StrokeLineJoin, put_StrokeDashArray, put_Stretch}
+Microsoft.UI.Xaml.Media.PenLineCap
+Microsoft.UI.Xaml.Media.PenLineJoin
+Microsoft.UI.Xaml.Media.Stretch
+Microsoft.UI.Xaml.Media.Geometry::{}
+Microsoft.UI.Xaml.Shapes.Shape::{get_FillProperty, get_StrokeProperty}
+Microsoft.UI.Xaml.DependencyObject::{ClearValue}
+Microsoft.UI.Xaml.DependencyProperty::{}
+Microsoft.UI.Xaml.FrameworkElement::{put_Style}
+Microsoft.UI.Xaml.Style::{}
+Microsoft.UI.Xaml.Media.DoubleCollection::{CreateInstance, Append, Clear}
+Microsoft.UI.Xaml.Markup.XamlBindingHelper::ConvertValue
+Microsoft.UI.Xaml.Markup.XamlReader::Load
+Windows.UI.Xaml.Interop.TypeName
+Windows.UI.Xaml.Interop.TypeKind
+
+// A fill of one colour, and one that runs from colour to colour along a line.
+Microsoft.UI.Xaml.Media.Brush::{put_Opacity}
+Microsoft.UI.Xaml.Media.SolidColorBrush::{CreateInstance, put_Color}
+Microsoft.UI.Xaml.Media.LinearGradientBrush::{CreateInstance, put_StartPoint, put_EndPoint}
+Microsoft.UI.Xaml.Media.GradientBrush::{get_GradientStops}
+Microsoft.UI.Xaml.Media.GradientStop::{CreateInstance, put_Color, put_Offset}
+Microsoft.UI.Xaml.Media.GradientStopCollection::{Append, Clear}
+Windows.UI.Color
+Windows.Foundation.Point
+
+// An element moved, scaled, turned and seen through, and how long each takes to reach what a drawing asks.
+Microsoft.UI.Xaml.UIElement::{put_Translation, put_Scale, put_Rotation, put_RotationAxis, put_CenterPoint, put_TransformMatrix, put_Opacity, put_TranslationTransition, put_ScaleTransition, put_RotationTransition, put_OpacityTransition, get_ActualSize, put_IsHitTestVisible}
+Microsoft.UI.Xaml.Vector3Transition::{CreateInstance, put_Duration, put_Components}
+Microsoft.UI.Xaml.Vector3TransitionComponents
+Microsoft.UI.Xaml.ScalarTransition::{CreateInstance, put_Duration}
+Windows.Foundation.Numerics.Vector2
+Windows.Foundation.Numerics.Vector3
+Windows.Foundation.Numerics.Matrix4x4
+Windows.Foundation.TimeSpan
+
+// A place in depth: one perspective over everything inside it.
+Microsoft.UI.Xaml.UIElement::put_Transform3D
+Microsoft.UI.Xaml.Media.Media3D.Transform3D::{}
+Microsoft.UI.Xaml.Media.Media3D.PerspectiveTransform3D::{CreateInstance, put_Depth, put_OffsetX, put_OffsetY}
+
+// What an element is drawn as beneath XAML, for movement XAML's own transitions do not give: its place as layout
+// moves it, and its coming and going.
+Microsoft.UI.Xaml.Hosting.ElementCompositionPreview::{GetElementVisual, SetImplicitShowAnimation, SetImplicitHideAnimation, SetIsTranslationEnabled}
+Microsoft.UI.Composition.Visual::{put_ImplicitAnimations, put_Opacity, put_Scale, put_CenterPoint, get_Size}
+Microsoft.UI.Composition.CompositionObject::{get_Compositor}
+Microsoft.UI.Composition.Compositor::{CreateVector3KeyFrameAnimation, CreateScalarKeyFrameAnimation, CreateImplicitAnimationCollection, CreateAnimationGroup, CreateCubicBezierEasingFunction}
+Microsoft.UI.Composition.ImplicitAnimationCollection::{Insert, Remove}
+Microsoft.UI.Composition.ICompositionAnimationBase
+Microsoft.UI.Composition.CompositionAnimation::{put_Target}
+Microsoft.UI.Composition.KeyFrameAnimation::{put_Duration, InsertExpressionKeyFrame, InsertExpressionKeyFrameWithEasingFunction, put_DelayTime}
+Microsoft.UI.Composition.Vector3KeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.ScalarKeyFrameAnimation::{InsertKeyFrame, InsertKeyFrameWithEasingFunction}
+Microsoft.UI.Composition.CompositionAnimationGroup::{Add}
+Microsoft.UI.Composition.CompositionEasingFunction::{}
+Microsoft.UI.Composition.CubicBezierEasingFunction::{}
+Windows.Foundation.Collections.IMap
+
+// A canvas, where each thing stands by its own measure and is painted in the order it is given.
+Microsoft.UI.Xaml.Controls.Canvas::{CreateInstance, SetLeft, SetTop, SetZIndex}
+Microsoft.UI.Xaml.Controls.Panel::{get_Children, put_Background}
+Microsoft.UI.Xaml.Controls.UIElementCollection::{get_Size, GetAt}
+Microsoft.UI.Xaml.FrameworkElement::{get_ActualWidth, get_ActualHeight, put_Width, put_Height, add_SizeChanged, remove_SizeChanged, add_Loaded, remove_Loaded, get_Tag, put_Tag}
+Microsoft.UI.Xaml.SizeChangedEventHandler
+Microsoft.UI.Xaml.SizeChangedEventArgs::{get_NewSize}
+Microsoft.UI.Xaml.RoutedEventHandler
+Microsoft.UI.Xaml.RoutedEventArgs::get_OriginalSource
+Windows.Foundation.Size
+
+// A pointer followed: a mouse, a finger and a pen alike, pressed, moved, let go and lost, with where it stands in
+// the element's own measure and what it is; and the element holding it until it is let go.
+Microsoft.UI.Xaml.UIElement::{add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCanceled, remove_PointerCanceled, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, CapturePointer, ReleasePointerCapture, add_KeyDown, remove_KeyDown, put_IsTabStop, put_UseSystemFocusVisuals, Focus, put_ManipulationMode}
+Microsoft.UI.Xaml.Input.PointerEventHandler
+Microsoft.UI.Xaml.Input.PointerRoutedEventArgs::{GetCurrentPoint, get_Pointer, put_Handled, get_KeyModifiers}
+Microsoft.UI.Xaml.Input.Pointer::{get_PointerDeviceType, get_PointerId}
+Microsoft.UI.Input.PointerPoint::{get_Position, get_Properties, get_Timestamp}
+Microsoft.UI.Input.PointerPointProperties::{get_IsLeftButtonPressed, get_IsRightButtonPressed, get_IsMiddleButtonPressed, get_Pressure, get_MouseWheelDelta, get_IsHorizontalMouseWheel}
+Microsoft.UI.Input.PointerDeviceType
+Microsoft.UI.Xaml.Input.KeyEventHandler
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_Key, put_Handled}
+Microsoft.UI.Xaml.Input.ManipulationModes
+Microsoft.UI.Xaml.FocusState
+Windows.System.VirtualKey
+Windows.System.VirtualKeyModifiers
+
+// What a screen reader says of a drawn thing.
+Microsoft.UI.Xaml.Automation.AutomationProperties::{SetName, SetHelpText, SetItemStatus, SetAccessibilityView}
+Microsoft.UI.Xaml.Automation.Peers.AccessibilityView
+
+// What every element takes that the engine's own declarations do not name: whether it is drawn and takes room, the
+// room inside a grid's edge, and the shadow Windows draws for what stands above what is beneath it.
+Microsoft.UI.Xaml.UIElement::{put_Visibility, put_Shadow}
+Microsoft.UI.Xaml.Visibility
+Microsoft.UI.Xaml.Controls.Grid::{put_Padding}
+Microsoft.UI.Xaml.Thickness
+Microsoft.UI.Xaml.Media.Shadow::{}
+Microsoft.UI.Xaml.Media.ThemeShadow::{CreateInstance}
+
+// A plan, whose panel the `flow` set composes: laid anew where her hand moves it, and cut at its own edge.
+Microsoft.UI.Xaml.UIElement::{InvalidateMeasure, InvalidateArrange, put_Clip}
+Microsoft.UI.Xaml.Media.RectangleGeometry::{CreateInstance, put_Rect}
+Windows.Foundation.Rect
+
+// A press on a plan's own ground, and a finger's moving and pinching of it, with the pause after which a gesture that
+// has no end of its own, as a wheel's, is taken to have ended.
+Microsoft.UI.Xaml.UIElement::{add_Tapped, remove_Tapped, add_ManipulationDelta, remove_ManipulationDelta, add_ManipulationCompleted, remove_ManipulationCompleted}
+Microsoft.UI.Xaml.Input.TappedEventHandler
+Microsoft.UI.Xaml.Input.TappedRoutedEventArgs::{GetPosition, put_Handled}
+Microsoft.UI.Xaml.Input.ManipulationDeltaEventHandler
+Microsoft.UI.Xaml.Input.ManipulationDeltaRoutedEventArgs::{get_Delta, get_Position, put_Handled}
+Microsoft.UI.Xaml.Input.ManipulationCompletedEventHandler
+Microsoft.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs::{}
+Microsoft.UI.Input.ManipulationDelta
+Microsoft.UI.Dispatching.DispatcherQueue::{GetForCurrentThread, CreateTimer}
+Microsoft.UI.Dispatching.DispatcherQueueTimer::{put_Interval, put_IsRepeating, Start, Stop, add_Tick, remove_Tick}
+
+// A list she chooses rows from: which rows stand chosen, as ranges, read and set; each change of them heard; and a
+// row opened by a double press.
+Microsoft.UI.Xaml.Controls.ListViewBase::{get_SelectedRanges, SelectRange, DeselectRange}
+Microsoft.UI.Xaml.Controls.Primitives.Selector::{add_SelectionChanged, remove_SelectionChanged}
+Microsoft.UI.Xaml.Controls.SelectionChangedEventHandler
+Microsoft.UI.Xaml.Controls.SelectionChangedEventArgs::{}
+Microsoft.UI.Xaml.Data.ItemIndexRange::{CreateInstance, get_FirstIndex, get_Length}
+Microsoft.UI.Xaml.UIElement::{add_DoubleTapped, remove_DoubleTapped}
+Microsoft.UI.Xaml.Input.DoubleTappedEventHandler
+Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs::{put_Handled}
+Windows.Foundation.Collections.IVectorView
+
+// A key heard on a list's row before the row takes it, and the row told from what stands in it.
+Microsoft.UI.Xaml.UIElement::{add_PreviewKeyDown, remove_PreviewKeyDown}
+Microsoft.UI.Xaml.Controls.Control::{}
+Microsoft.UI.Xaml.Controls.ListViewItem::{}
+Microsoft.UI.Xaml.Media.VisualTreeHelper::GetParent
+
+// Whether Ctrl is held as a key goes down in a list, for Ctrl+C.
+Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
+Windows.UI.Core.CoreVirtualKeyStates
+
+// What takes the keyboard in a plan, and by what, for a plan to bring it into sight.
+Microsoft.UI.Xaml.UIElement::{get_FocusState, add_GotFocus, remove_GotFocus}
+Microsoft.UI.Xaml.FocusState
+Microsoft.UI.Xaml.RoutedEventHandler
+
+// A field that offers what she may mean: what she submits by Enter, and the offer she takes. Its text is not written
+// over by an offer the arrows stand on.
+Microsoft.UI.Xaml.Controls.AutoSuggestBox::{put_UpdateTextOnSelect, add_QuerySubmitted, remove_QuerySubmitted}
+Microsoft.UI.Xaml.Controls.AutoSuggestBoxQuerySubmittedEventArgs::{get_QueryText, get_ChosenSuggestion}
+
+// A key a view answers, with the keys held as it is struck.
+Microsoft.UI.Xaml.Input.KeyRoutedEventArgs::{get_KeyStatus}
+Windows.UI.Core.CorePhysicalKeyStatus
+
+// A view she takes hold of and moves, heard even where what stands in it takes her press, as a button does.
+Microsoft.UI.Xaml.UIElement::{AddHandler, RemoveHandler, get_PointerPressedEvent, get_PointerMovedEvent, get_PointerReleasedEvent, get_PointerCanceledEvent, get_PointerCaptureLostEvent, get_PointerExitedEvent, ReleasePointerCaptures}
+Microsoft.UI.Xaml.RoutedEvent::{}
+
+// How far a hand has moved a view since it took hold, as it moves and as it lets go.
+Microsoft.UI.Xaml.Input.ManipulationDeltaRoutedEventArgs::{get_Cumulative}
+Microsoft.UI.Xaml.Input.ManipulationCompletedRoutedEventArgs::{get_Cumulative, put_Handled}
+
+// The press of a button she can also take hold of and move, heard so that a drag is never also a press.
+Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
+
+// Where a view she may drop a thing on stands in the window, and a view drawn away from where layout put it while
+// she carries it.
+Microsoft.UI.Xaml.UIElement::{TransformToVisual, get_ActualOffset}
+Microsoft.UI.Xaml.Media.GeneralTransform::{TransformPoint}
+
+// The keyboard coming into a view from outside it: what held it before, and what takes it.
+Microsoft.UI.Xaml.UIElement::{add_GettingFocus, remove_GettingFocus}
+Microsoft.UI.Xaml.Input.GettingFocusEventArgs::{get_OldFocusedElement, get_NewFocusedElement}
+Microsoft.UI.Xaml.DependencyObject::{}

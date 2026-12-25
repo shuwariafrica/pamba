@@ -1813,6 +1813,16 @@ macro_rules! attached_methods {
                 .property(PropertyId::CanvasTop, PropertyValue::F64(canvas_top));
             self
         }
+        /// Where it is painted among what stands beside it in a panel of any kind: over whatever has
+        /// a lower index, and at the same index over what is declared before it. An element given
+        /// none has 0. The order a screen reader reads in stays the order declared.
+        pub fn canvas_z_index(mut self, canvas_z_index: i32) -> Self {
+            self.0 = self.0.property(
+                PropertyId::CanvasZIndex,
+                PropertyValue::I32(canvas_z_index),
+            );
+            self
+        }
         pub fn grid_row(mut self, grid_row: i32) -> Self {
             self.0 = self
                 .0
@@ -2537,6 +2547,15 @@ impl Border {
         );
         self
     }
+    /// Pamba's addition: resources of the theme said anew for everything the border holds,
+    /// which each control inside reads in place of the theme's own.
+    pub fn resource_overrides(mut self, resource_overrides: ResourceOverrides) -> Self {
+        self.0 = self.0.property(
+            PropertyId::Resources,
+            PropertyValue::ResourceOverrides(resource_overrides),
+        );
+        self
+    }
     reference_methods!(Border);
     visual_methods!();
     /// Rejects values outside this relation's generated type contract.
@@ -2869,8 +2888,19 @@ impl Canvas {
                 children
                     .into_visuals()
                     .into_iter()
-                    .map(|child| child.0)
+                    .enumerate()
+                    .map(|(index, child)| child.0.positional_key(index))
                     .collect(),
+            )),
+        );
+        self
+    }
+    /// Pamba's addition: as [`Grid::keyed_children`].
+    pub fn keyed_children(mut self, children: impl IntoIterator<Item = KeyedView>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children.into_iter().map(|child| child.0.0).collect(),
             )),
         );
         self
@@ -3322,12 +3352,12 @@ impl ListView {
         );
         self
     }
-    /// Tells `callback` the place of each row she presses, or chooses with Enter, in the list's
-    /// order. While it is told, a press on a row does not choose it.
-    pub fn on_item_invoked(mut self, callback: impl IntoPayloadCallback<Option<usize>>) -> Self {
+    /// Tells `callback` each row she presses, or chooses with Enter, and the keys she held as she
+    /// did. While it is told, a press on a row does not choose it.
+    pub fn on_item_invoked(mut self, callback: impl IntoPayloadCallback<ItemInvokedInfo>) -> Self {
         self.0 = self.0.event(
             EventId::ItemInvoked,
-            EventValue::SelectionIndex(callback.into_payload_callback()),
+            EventValue::ItemInvokedInfo(callback.into_payload_callback()),
         );
         self
     }
@@ -5652,10 +5682,16 @@ impl TabViewItem {
             .property(PropertyId::IsClosable, PropertyValue::Bool(is_closable));
         self
     }
-    pub fn header(mut self, header: impl AsRef<str>) -> Self {
-        self.0 = self.0.property(
-            PropertyId::Header,
-            PropertyValue::String(Rc::from(header.as_ref())),
+    /// What the tab shows of its content: words, or a view that holds more, such as words beside
+    /// the sign of a state.
+    ///
+    /// Words alone are also what a screen reader calls the tab and what its tooltip says, unless
+    /// `automation_name` or a tooltip says otherwise. A view of any other kind gives the tab no
+    /// name, so one is given with `automation_name`.
+    pub fn header(mut self, header: impl Into<View>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Header,
+            RelationValue::One(Some(Rc::new(header.into().0))),
         );
         self
     }
@@ -5695,7 +5731,7 @@ impl Default for TabViewItem {
 }
 impl From<TabViewItem> for View {
     fn from(value: TabViewItem) -> Self {
-        Self(DeclaredNode::Object(value.0))
+        Self(DeclaredNode::Object(tab_said(value.0)))
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -6303,6 +6339,15 @@ impl ContentDialog {
         );
         self
     }
+    /// Pamba's addition: the primary press cannot be undone, and `cannot` says so: it is drawn with
+    /// a warning sign, and a screen reader says the words after its own.
+    pub fn primary_button_irreversible(mut self, cannot: impl AsRef<str>) -> Self {
+        self.0 = self.0.property(
+            PropertyId::PrimaryButtonIrreversible,
+            PropertyValue::String(Rc::from(cannot.as_ref())),
+        );
+        self
+    }
     pub fn secondary_button_text(mut self, secondary_button_text: impl AsRef<str>) -> Self {
         self.0 = self.0.property(
             PropertyId::SecondaryButtonText,
@@ -6886,5 +6931,74 @@ impl Landmark {
 impl From<Landmark> for View {
     fn from(value: Landmark) -> Self {
         Self(DeclaredNode::Object(value.0))
+    }
+}
+/// An element of a kind the engine was given: what it is and does beyond the properties every
+/// element takes comes from the [`Setting`]s its view carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element(Declaration);
+
+impl Element {
+    #[must_use]
+    pub fn new(kind: ElementKind) -> Self {
+        Self(Declaration::new(ObjectType::Custom(kind)))
+    }
+
+    visual_methods!();
+
+    /// The element's children, each known by its position. The kind is a panel's.
+    #[must_use]
+    pub fn children(mut self, children: impl IntoViews) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children
+                    .into_visuals()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, child)| child.0.positional_key(index))
+                    .collect(),
+            )),
+        );
+        self
+    }
+
+    /// The element's children, each known by its key. The kind is a panel's.
+    #[must_use]
+    pub fn keyed_children(mut self, children: impl IntoIterator<Item = KeyedView>) -> Self {
+        self.0 = self.0.relation(
+            RelationId::Children,
+            RelationValue::Many(Rc::new(
+                children.into_iter().map(|child| child.0.0).collect(),
+            )),
+        );
+        self
+    }
+}
+
+impl From<Element> for View {
+    fn from(value: Element) -> Self {
+        Self(DeclaredNode::Object(value.0))
+    }
+}
+
+/// What every element takes, said of a view that is already made: see [`View::common`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct Common(Declaration);
+
+impl Common {
+    visual_methods!();
+}
+
+impl View {
+    /// The view with what `say` says of its element. A view that is no one element, as a
+    /// component's is, is given a border of its own to take it.
+    #[must_use]
+    pub fn common(self, say: impl FnOnce(Common) -> Common) -> Self {
+        let declaration = match self.0 {
+            DeclaredNode::Object(declaration) => declaration,
+            other => Border::new().content(Self(other)).0,
+        };
+        Self(DeclaredNode::Object(say(Common(declaration)).0))
     }
 }

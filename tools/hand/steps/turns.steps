@@ -1,0 +1,8 @@
+# A page replaced while Windows still draws it, as by a program that opens, loads its day and draws it: the window stands,
+# and stands once what was taken away has been let go.
+program turns pages 150 20
+sees Turned 20 times
+sees Line 0 of page 20
+wait 1500
+on Line 1 of page 20
+sees Turned 20 times

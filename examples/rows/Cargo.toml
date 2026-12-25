@@ -1,6 +1,6 @@
 [package]
 name = "rows"
-description = "A row of acts that folds into its menu by Windows' measure"
+description = "A hundred thousand rows she finds in, orders, chooses from and copies"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,9 +8,7 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-# The whole of it is Windows': elsewhere it builds to a program that says so.
-[target.'cfg(windows)'.dependencies]
-pamba.workspace = true
+[dependencies]
 pamba-windows.workspace = true
 
 [build-dependencies]

@@ -13,6 +13,8 @@ pub(super) struct NativeFlyout {
     pub(super) flyout: native::Flyout,
     content: ObjectId,
     placement: FlyoutPlacement,
+    /// Whether the flyout stands open while it is attached, shown here and not by its button.
+    standing: bool,
     told: Rc<FlyoutTold>,
     _revokers: Vec<windows_core::EventRevoker>,
 }
@@ -23,6 +25,8 @@ struct FlyoutTold {
     closed: RefCell<Option<Callback<()>>>,
     /// Whether the flyout stands open, as its own `Opened` and `Closed` last said.
     open: Cell<bool>,
+    /// Whether a showing of a flyout that stands is asked for and not yet made.
+    showing: Cell<bool>,
 }
 
 impl FlyoutTold {
@@ -30,6 +34,34 @@ impl FlyoutTold {
         self.opened.replace(opened.clone());
         self.closed.replace(closed.clone());
     }
+}
+
+/// Shows `flyout`, which stands while it is declared, at `anchor`, once what is queued for the
+/// window has been taken and `anchor` stands in it: unless by then it is open, or no longer
+/// attached.
+fn shown_later(
+    flyout: &native::Flyout,
+    told: &Rc<FlyoutTold>,
+    anchor: native::FrameworkElement,
+) -> Result<(), WinUiError> {
+    if told.showing.replace(true) {
+        return Ok(());
+    }
+    let (flyout, told) = (flyout.clone(), Rc::clone(told));
+    let queue = native::DispatcherQueue::GetForCurrentThread()?;
+    let handler = native::DispatcherQueueHandler::new(local::task(move || {
+        // Taken off already: detached, or shown by a later drawing.
+        if !told.showing.replace(false) || told.open.get() {
+            return;
+        }
+        // A target not in the window is refused by Windows, and a later drawing asks again.
+        if let Ok(base) = flyout.cast::<native::IFlyoutBase>() {
+            _ = base.ShowAt(&anchor);
+        }
+    }));
+    // A dispatcher that is shutting down rejects the continuation; nothing is shown again.
+    queue.TryEnqueueWithPriority(native::DispatcherQueuePriority::Low, &handler)?;
+    Ok(())
 }
 
 /// Tells `told`'s callbacks as `flyout` opens and closes. `Closed` is raised however the flyout
@@ -126,6 +158,7 @@ impl WinUiAdapter {
         target: ObjectId,
         content: Option<ObjectId>,
         placement: FlyoutPlacement,
+        standing: bool,
         on_opened: &Option<Callback<()>>,
         on_closed: &Option<Callback<()>>,
     ) -> Result<(), WinUiError> {
@@ -133,8 +166,18 @@ impl WinUiAdapter {
         if let Some(attached) = self.flyouts.get(&target)
             && Some(attached.content) == content
             && attached.placement == placement
+            && attached.standing == standing
         {
             attached.told.set(on_opened, on_closed);
+            // One that stands and that she put down is shown again, once what her putting it
+            // down told the program has been taken: the program may answer by no longer
+            // declaring it.
+            if standing && !attached.told.open.get() {
+                let anchor = self
+                    .ui_element(target)?
+                    .cast::<native::FrameworkElement>()?;
+                shown_later(&attached.flyout, &attached.told, anchor)?;
+            }
             return Ok(());
         }
         if self.flyout_owners.contains_key(&target) {
@@ -170,6 +213,8 @@ impl WinUiAdapter {
             } else {
                 let flyout = native::Flyout::new()?;
                 match handle {
+                    // One that stands is shown here, at any element, and is no button's own.
+                    _ if standing => {}
                     Handle::Generated(GeneratedHandle::Button(control)) => {
                         control.value.SetFlyout(&flyout)?;
                     }
@@ -190,6 +235,7 @@ impl WinUiAdapter {
                     flyout,
                     content,
                     placement,
+                    standing,
                     told,
                     _revokers: revokers,
                 }
@@ -231,6 +277,20 @@ impl WinUiAdapter {
                     }
                     FlyoutPlacement::Auto => native::FlyoutPlacementMode::Auto,
                 })?;
+            if standing && !made.told.open.get() {
+                let anchor = self
+                    .ui_element(target)?
+                    .cast::<native::FrameworkElement>()?;
+                // What is in the window already takes it at once, so that the keyboard may be
+                // asked into it by the step that opened it; what this drawing first makes takes
+                // it once it stands.
+                if anchor.IsLoaded()? {
+                    made.told.showing.set(false);
+                    made.flyout.cast::<native::IFlyoutBase>()?.ShowAt(&anchor)?;
+                } else {
+                    shown_later(&made.flyout, &made.told, anchor)?;
+                }
+            }
             self.flyouts.insert(
                 target,
                 NativeFlyout {
@@ -241,18 +301,28 @@ impl WinUiAdapter {
             );
             self.flyout_owners.insert(content, target);
         } else {
+            let mut stood = false;
             if let Some(attached) = self.flyouts.remove(&target) {
+                stood = attached.standing;
+                attached.told.showing.set(false);
                 // Its handlers go with it, so a flyout that stands open is hidden first and its
                 // program told it closed here, once: taken out first, the event cannot tell it too.
+                // One that stood while it was declared is shut by the program's own drawing,
+                // which is told nothing.
                 if attached.told.open.replace(false) {
                     let closed = attached.told.closed.take();
                     attached.flyout.cast::<native::IFlyoutBase>()?.Hide()?;
-                    if let Some(closed) = closed {
+                    if let Some(closed) = closed
+                        && !stood
+                    {
                         closed.call(());
                     }
                 }
                 attached.flyout.SetContent(None::<&native::UIElement>)?;
                 self.flyout_owners.remove(&attached.content);
+            }
+            if stood || standing {
+                return Ok(());
             }
             match handle {
                 Handle::Generated(GeneratedHandle::Button(control)) => {
@@ -292,10 +362,11 @@ impl WinUiAdapter {
                 flyout.cast::<native::IFlyoutBase>()?.Hide()?;
             }
             match kind {
-                ObjectType::Button | ObjectType::DropDownButton => self
-                    .ui_element(target)?
-                    .cast::<native::IButton>()?
-                    .SetFlyout(None::<&native::FlyoutBase>)?,
+                ObjectType::Button | ObjectType::DropDownButton if !previous.menu.beside_press => {
+                    self.ui_element(target)?
+                        .cast::<native::IButton>()?
+                        .SetFlyout(None::<&native::FlyoutBase>)?;
+                }
                 ObjectType::DataItem => self.show_data_item_menu(target, None)?,
                 ObjectType::MenuBarItem => {
                     let Some(Handle::Generated(GeneratedHandle::MenuBarItem(item))) =
@@ -357,7 +428,9 @@ impl WinUiAdapter {
                 self.show_data_item_menu(target, Some(&flyout.cast()?))?;
             } else {
                 let element = self.ui_element(target)?;
-                if matches!(kind, ObjectType::Button | ObjectType::DropDownButton) {
+                if matches!(kind, ObjectType::Button | ObjectType::DropDownButton)
+                    && !menu.beside_press
+                {
                     element.cast::<native::IButton>()?.SetFlyout(&flyout)?;
                 } else {
                     element.SetContextFlyout(&flyout)?;
@@ -490,6 +563,23 @@ impl WinUiAdapter {
     }
 }
 
+/// Pamba's addition: the warning sign of Windows' own font of signs, on an act that cannot be undone.
+const WARNING: &str = "\u{E7BA}";
+
+/// Pamba's addition: draws the menu's act `item` as one that cannot be undone, with a warning sign,
+/// and has `cannot` said after its words.
+pub(in crate::native) fn warned(
+    item: &native::MenuFlyoutItem,
+    cannot: &str,
+) -> windows_core::Result<()> {
+    let sign = native::FontIcon::new()?;
+    sign.SetGlyph(WARNING)?;
+    item.cast::<items::MenuFlyoutItem>()?
+        .SetIcon(&sign.cast::<items::IconElement>()?)?;
+    let act = item.cast::<items::DependencyObject>()?;
+    items::AutomationProperties::SetHelpText(&act, &HSTRING::from(cannot))
+}
+
 fn build_menu_items(
     items: &[MenuItem],
     output: &IVector<native::MenuFlyoutItemBase>,
@@ -504,9 +594,13 @@ fn build_menu_items(
                 key,
                 label,
                 enabled,
+                irreversible,
             } => {
                 let item = native::MenuFlyoutItem::new()?;
                 item.SetText(label)?;
+                if let Some(cannot) = irreversible {
+                    warned(&item, cannot)?;
+                }
                 item.cast::<native::IControl>()?.SetIsEnabled(*enabled)?;
                 let clicked_key = key.clone();
                 let clicked_queue = Rc::clone(event_queue);

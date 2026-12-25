@@ -109,6 +109,7 @@ impl EventCall {
             Self::String(..) => ValueType::String,
             Self::F64(..) => ValueType::F64,
             Self::FocusEventInfo(..) => ValueType::FocusEventInfo,
+            Self::ItemInvokedInfo(..) => ValueType::ItemInvokedInfo,
             Self::DragKind(..) => ValueType::DragKind,
             Self::DroppedData(..) => ValueType::DroppedData,
             Self::OptionalBool(..) => ValueType::OptionalBool,
@@ -135,6 +136,7 @@ impl EventCall {
             Self::String(callback, value) => callback.call(value),
             Self::F64(callback, value) => callback.call(value),
             Self::FocusEventInfo(callback, value) => callback.call(value),
+            Self::ItemInvokedInfo(callback, value) => callback.call(value),
             Self::DragKind(callback, value) => callback.call(value),
             Self::DroppedData(callback, value) => callback.call(value),
             Self::OptionalBool(callback, value) => callback.call(value),
@@ -228,6 +230,9 @@ impl RetainedGraph {
         }
         match observation {
             Observation::SetProperty { object, property } => {
+                // Pamba: a value the program declared last is news to it while it has not been
+                // handed the one between.
+                let unheard = self.is_unheard(object, property.id);
                 let retained = self.get_mut(object);
                 let property_id = property.id;
                 let baseline = retained
@@ -282,6 +287,7 @@ impl RetainedGraph {
                 // notification produced it. The effective value read back from a coerced write
                 // is settled too; a deferred notification must not report it as an edit.
                 let settled = match baseline {
+                    Some(_) if unheard => false,
                     Some(index) if retained.baselines[index].property == property => {
                         retained.baselines.swap_remove(index);
                         true

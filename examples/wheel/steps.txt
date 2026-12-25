@@ -1,9 +1,0 @@
-front wheel
-press The area
-wait 800
-wheel 1
-wheel -2
-tilt 1
-tilt -1
-shift-wheel 1
-wait 600

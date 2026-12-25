@@ -88,6 +88,7 @@ pub enum ValueType {
     DroppedData,
     F64,
     FocusEventInfo,
+    ItemInvokedInfo,
     FontWeight,
     GridLengths,
     I32,
@@ -271,10 +272,15 @@ fn validate_object(
             );
         }
         if let Some(flyout) = &attachments.flyout {
-            if !matches!(
-                declaration.kind,
-                ObjectType::Button | ObjectType::DropDownButton | ObjectType::SplitButton
-            ) {
+            let takes = if flyout.standing {
+                object_category(declaration.kind) == ObjectCategory::Visual
+            } else {
+                matches!(
+                    declaration.kind,
+                    ObjectType::Button | ObjectType::DropDownButton | ObjectType::SplitButton
+                )
+            };
+            if !takes {
                 invalid_attachment(declaration.kind);
             }
             validate_limits(depth + 1, *objects);
@@ -305,7 +311,12 @@ fn validate_object(
             validate_commands(&flyout.flyout.primary, &mut keys);
             validate_commands(&flyout.flyout.secondary, &mut keys);
         }
-        if attachments.flyout.is_some()
+        // A flyout that stands is shown by the adapter and is not the element's own, so it
+        // stands beside a menu.
+        if attachments
+            .flyout
+            .as_ref()
+            .is_some_and(|flyout| !flyout.standing)
             && (attachments.menu.is_some() || attachments.command_bar_flyout.is_some())
             || attachments.menu.is_some() && attachments.command_bar_flyout.is_some()
         {
@@ -353,6 +364,7 @@ fn validate_object(
                 | (ValueType::String, EventValue::String(_))
                 | (ValueType::F64, EventValue::F64(_))
                 | (ValueType::FocusEventInfo, EventValue::FocusEventInfo(_))
+                | (ValueType::ItemInvokedInfo, EventValue::ItemInvokedInfo(_))
                 | (ValueType::DragKind, EventValue::DragKind(_))
                 | (ValueType::DroppedData, EventValue::DroppedData(_))
                 | (ValueType::OptionalBool, EventValue::OptionalBool(_))

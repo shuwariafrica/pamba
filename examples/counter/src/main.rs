@@ -1,64 +1,87 @@
-//! The smallest program on Pamba's Windows layer.
+//! A first window: a count, a press, and a field whose text the program keeps.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use pamba::{Never, Pressed, Program};
+use pamba_windows::view::{
+    Element as _, TextStyle, button, card, column, row, spacer, text, text_field,
+};
+use pamba_windows::{Fault, Program, Window, run};
 
-/// How many times the button was pressed.
+#[derive(Default)]
 struct Counter {
     count: u32,
+    name: String,
 }
 
 #[derive(Clone)]
 enum Message {
-    Pressed,
+    Add,
+    Reset,
+    Name(String),
 }
 
 impl Program for Counter {
     type Message = Message;
-    type Effect = Never;
-    type Subscription = Never;
-    type Moment = ();
+    type Effect = !;
+    type Subscription = !;
 
-    fn update(&mut self, message: Message, _now: &()) -> Vec<Never> {
+    fn update(&mut self, message: Message) -> Vec<!> {
         match message {
-            Message::Pressed => self.count += 1,
+            Message::Add => self.count += 1,
+            Message::Reset => self.count = 0,
+            Message::Name(name) => self.name = name,
         }
         Vec::new()
     }
 }
 
-// No control here is wired as a press, so no press waits on what it asked for.
-impl Pressed for Counter {
-    type Place = Never;
-
-    fn answered(&self) -> bool {
-        true
-    }
+fn view(counter: &Counter) -> Window<Message> {
+    let greeting = if counter.name.is_empty() {
+        "Hello".to_owned()
+    } else {
+        format!("Hello, {}", counter.name)
+    };
+    let nameless = counter.count > 2 && counter.name.is_empty();
+    Window::new(
+        "Counter",
+        column((
+            text(greeting).style(TextStyle::Subtitle),
+            card(column((
+                text(counter.count.to_string()).style(TextStyle::Display),
+                text("presses").secondary(),
+            ))),
+            row((
+                button("Press").accent().on_press(Message::Add),
+                button("Reset").on_press(Message::Reset),
+                spacer(),
+                text("Every press on it counts, however fast")
+                    .caption()
+                    .secondary(),
+            )),
+            text_field(&counter.name)
+                .label("Your name")
+                .placeholder("Type it here")
+                .on_change(Message::Name)
+                .on_submit(Message::Add)
+                .error(nameless.then_some("Three presses and still no name"))
+                .max_width(320.0),
+        ))
+        .spacing(16.0)
+        .padding(24.0),
+    )
+    .size(520.0, 420.0)
 }
 
-#[cfg(windows)]
-fn view(counter: &Counter, messages: &pamba_windows::Messages<Message>) -> pamba_windows::Window {
-    use pamba_windows::ui::{Button, StackPanel, TextBlock};
-
-    let content = StackPanel::new().spacing(8.0).children((
-        TextBlock::new().text(format!("Pressed {} times", counter.count)),
-        Button::new()
-            .on_click(messages.message(Message::Pressed))
-            .content("Press"),
-    ));
-    pamba_windows::Window::new(content).title("Counter")
-}
-
-#[cfg(windows)]
-fn main() -> Result<(), pamba_windows::Fault> {
-    pamba_windows::run(Counter { count: 0 }, Vec::new(), (), view)
-}
-
-#[cfg(not(windows))]
-fn main() {
-    // The program is platform-free and its window is Windows': elsewhere it is only stepped.
-    let mut counter = Counter { count: 0 };
-    counter.update(Message::Pressed, &());
-    println!("Pressed {} times", counter.count);
+fn main() -> Result<(), Fault> {
+    let count = std::env::args()
+        .nth(1)
+        .and_then(|count| count.parse().ok())
+        .unwrap_or(0);
+    run(
+        Counter {
+            count,
+            ..Counter::default()
+        },
+        view,
+    )
 }

@@ -178,6 +178,21 @@ static APP_USER_MODEL_ID: PropertyKey = PropertyKey {
     id: 5,
 };
 
+/// `PKEY_AppUserModel_RelaunchCommand`, beside it: what starts the program from a window's button.
+static RELAUNCH_COMMAND: PropertyKey = PropertyKey {
+    format: Guid::of(0x9f4c_2855_9f79_4b39_a8d0_e1d4_2de1_d5f3),
+    id: 2,
+};
+/// `PKEY_AppUserModel_RelaunchDisplayNameResource`, beside it: what the program is called there.
+static RELAUNCH_NAME: PropertyKey = PropertyKey {
+    format: Guid::of(0x9f4c_2855_9f79_4b39_a8d0_e1d4_2de1_d5f3),
+    id: 4,
+};
+
+/// `shellapi/mod.rs`, `SHGetPropertyStoreForWindow`.
+type PropertyStoreForWindow =
+    unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32;
+
 /// `PROPVARIANT`: its kind, three reserved words, and its value, here a text's pointer.
 #[repr(C)]
 struct PropVariant {
@@ -212,13 +227,13 @@ struct ShellLinkTable {
     get_working_directory: usize,
     set_working_directory: SetText,
     get_arguments: usize,
-    set_arguments: usize,
+    set_arguments: SetText,
     get_hotkey: usize,
     set_hotkey: usize,
     get_show_cmd: usize,
     set_show_cmd: usize,
     get_icon_location: usize,
-    set_icon_location: usize,
+    set_icon_location: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32,
     set_relative_path: usize,
     resolve: usize,
     set_path: SetText,
@@ -316,21 +331,47 @@ impl Com {
     }
 
     fn shell_link(&self) -> Result<Interface<ShellLinkTable>, Refused> {
-        let mut link = null_mut();
+        self.made(&SHELL_LINK, &ISHELL_LINK)
+    }
+
+    /// An object of `class`, by its interface `id`, given that interface's table's type.
+    fn made<T>(&self, class: &Guid, id: &Guid) -> Result<Interface<T>, Refused> {
+        let mut made = null_mut();
         // SAFETY: the identifiers live for the call, which writes an interface it made.
-        let answer = unsafe {
-            (self.create)(
-                &raw const SHELL_LINK,
-                null_mut(),
-                INPROC_SERVER,
-                &raw const ISHELL_LINK,
-                &raw mut link,
-            )
-        };
-        if answer < 0 || link.is_null() {
+        let answer = unsafe { (self.create)(class, null_mut(), INPROC_SERVER, id, &raw mut made) };
+        if answer < 0 || made.is_null() {
             return Err(refused(answer));
         }
-        Ok(Interface(link.cast()))
+        Ok(Interface(made.cast()))
+    }
+
+    /// Sets `key` of `store` to `text`.
+    fn set_text(
+        &self,
+        store: &Interface<PropertyStoreTable>,
+        key: &PropertyKey,
+        text: &str,
+    ) -> Result<(), Refused> {
+        let text = text_of(text);
+        let bytes = text.len() * size_of::<u16>();
+        // SAFETY: the allocator's own memory, freed by `PropVariantClear` below, as the value's owner.
+        let copy = unsafe { (self.alloc)(bytes) }.cast::<u16>();
+        if copy.is_null() {
+            return Err(last());
+        }
+        // SAFETY: the copy holds the text's units, its nul included.
+        unsafe { copy.copy_from_nonoverlapping(text.as_ptr(), text.len()) };
+        let mut value = PropVariant {
+            kind: LPWSTR,
+            reserved: [0; 3],
+            text: copy,
+            rest: 0,
+        };
+        // SAFETY: the store is live; the key and the value live for the call, which copies the value.
+        let set = unsafe { (store.table().set_value)(store.this(), key, &raw const value) };
+        // SAFETY: the value holds the text the allocator gave, freed once.
+        let _ = unsafe { (self.clear)(&raw mut value) };
+        done(set)
     }
 }
 
@@ -375,28 +416,7 @@ pub(super) fn write_start_entry(at: &Path, entry: &super::StartEntry) -> Result<
         done((table.set_description)(link.this(), description.as_ptr()))?;
     }
     let store = link.query::<PropertyStoreTable>(&IPROPERTY_STORE)?;
-    let identity = text_of(&entry.identity);
-    let bytes = identity.len() * size_of::<u16>();
-    // SAFETY: the allocator's own memory, freed by `PropVariantClear` below, as the value's owner.
-    let copy = unsafe { (com.alloc)(bytes) }.cast::<u16>();
-    if copy.is_null() {
-        return Err(last());
-    }
-    // SAFETY: the copy holds the identity's units, its nul included.
-    unsafe { copy.copy_from_nonoverlapping(identity.as_ptr(), identity.len()) };
-    let mut value = PropVariant {
-        kind: LPWSTR,
-        reserved: [0; 3],
-        text: copy,
-        rest: 0,
-    };
-    // SAFETY: the store is live; the key and the value live for the call, which copies the value.
-    let set = unsafe {
-        (store.table().set_value)(store.this(), &raw const APP_USER_MODEL_ID, &raw const value)
-    };
-    // SAFETY: the value holds the text the allocator gave, freed once.
-    let _ = unsafe { (com.clear)(&raw mut value) };
-    done(set)?;
+    com.set_text(&store, &APP_USER_MODEL_ID, &entry.identity)?;
     // SAFETY: the store is live.
     done(unsafe { (store.table().commit)(store.this()) })?;
     let file = link.query::<PersistFileTable>(&IPERSIST_FILE)?;
@@ -404,6 +424,157 @@ pub(super) fn write_start_entry(at: &Path, entry: &super::StartEntry) -> Result<
     // SAFETY: the file interface is live; the path is nul-ended and lives for the call.
     done(unsafe { (file.table().save)(file.this(), at.as_ptr(), 1) })?;
     drop((file, store, link));
+    drop(com);
+    Ok(())
+}
+
+/// `DestinationList`, `windows` 0.62.2 `Win32/UI/Shell/mod.rs`.
+static DESTINATION_LIST: Guid = Guid::of(0x77f1_0cf0_3db5_4966_b520_b7c5_4fd3_5ed6);
+/// `ICustomDestinationList`.
+static ICUSTOM_DESTINATION_LIST: Guid = Guid::of(0x6332_debf_87b5_4670_90c0_5e57_b408_a49e);
+/// `EnumerableObjectCollection`.
+static OBJECT_COLLECTION: Guid = Guid::of(0x2d34_68c1_36a7_43b6_ac24_d3f0_2fd9_607a);
+/// `IObjectCollection`.
+static IOBJECT_COLLECTION: Guid = Guid::of(0x5632_b1a4_e38a_400a_928a_d4cd_6323_0295);
+/// `IObjectArray`.
+static IOBJECT_ARRAY: Guid = Guid::of(0x92ca_9dcd_5622_4bba_a805_5e9f_541b_d8c9);
+
+/// `PKEY_Title`, `Win32/Storage/EnhancedStorage/mod.rs`: what a task is called in the list.
+static TITLE: PropertyKey = PropertyKey {
+    format: Guid::of(0xf29f_85e0_4ff9_1068_ab91_0800_2b27_b3d9),
+    id: 2,
+};
+
+/// `ICustomDestinationList`'s table, in its order; the calls not made are held as words.
+#[repr(C)]
+struct DestinationListTable {
+    unknown: Unknown,
+    set_app_id: SetText,
+    begin_list:
+        unsafe extern "system" fn(*mut c_void, *mut u32, *const Guid, *mut *mut c_void) -> i32,
+    append_category: usize,
+    append_known_category: usize,
+    add_user_tasks: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32,
+    commit_list: unsafe extern "system" fn(*mut c_void) -> i32,
+    get_removed_destinations: usize,
+    delete_list: SetText,
+    abort_list: usize,
+}
+
+/// `IObjectCollection`'s table, after `IObjectArray`'s two calls.
+#[repr(C)]
+struct ObjectCollectionTable {
+    unknown: Unknown,
+    get_count: usize,
+    get_at: usize,
+    add_object: unsafe extern "system" fn(*mut c_void, *mut c_void) -> i32,
+    add_from_array: usize,
+    remove_object_at: usize,
+    clear: usize,
+}
+
+/// A table of which only `IUnknown`'s calls are made.
+#[repr(C)]
+struct UnknownTable {
+    unknown: Unknown,
+}
+
+pub(super) fn write_tasks(
+    identity: &str,
+    program: &Path,
+    tasks: &[super::Task],
+) -> Result<(), Refused> {
+    let com = Com::started()?;
+    let list = com.made::<DestinationListTable>(&DESTINATION_LIST, &ICUSTOM_DESTINATION_LIST)?;
+    let identity = text_of(identity);
+    // SAFETY: the list is live; the identity is nul-ended and lives for the call.
+    done(unsafe { (list.table().set_app_id)(list.this(), identity.as_ptr()) })?;
+    if tasks.is_empty() {
+        // SAFETY: as above. A program with no list has none to take away, which is no refusal.
+        let _ = unsafe { (list.table().delete_list)(list.this(), identity.as_ptr()) };
+        return Ok(());
+    }
+    let (mut slots, mut removed) = (0_u32, null_mut());
+    // SAFETY: the list is live; the call writes how many it shows and what she removed from it.
+    done(unsafe {
+        (list.table().begin_list)(
+            list.this(),
+            &raw mut slots,
+            &raw const IOBJECT_ARRAY,
+            &raw mut removed,
+        )
+    })?;
+    if !removed.is_null() {
+        drop(Interface::<UnknownTable>(removed.cast()));
+    }
+    let collection = com.made::<ObjectCollectionTable>(&OBJECT_COLLECTION, &IOBJECT_COLLECTION)?;
+    let program = nul_ended(program);
+    for task in tasks {
+        let link = com.shell_link()?;
+        let argument = text_of(&task.argument);
+        // SAFETY: the link is live; each text is nul-ended and lives for its call.
+        unsafe {
+            done((link.table().set_path)(link.this(), program.as_ptr()))?;
+            done((link.table().set_arguments)(link.this(), argument.as_ptr()))?;
+            done((link.table().set_icon_location)(
+                link.this(),
+                program.as_ptr(),
+                0,
+            ))?;
+        }
+        let store = link.query::<PropertyStoreTable>(&IPROPERTY_STORE)?;
+        com.set_text(&store, &TITLE, &task.words)?;
+        // SAFETY: the store is live.
+        done(unsafe { (store.table().commit)(store.this()) })?;
+        // SAFETY: both are live; the collection adds a reference to the link it is given.
+        done(unsafe { (collection.table().add_object)(collection.this(), link.this()) })?;
+    }
+    // SAFETY: both are live for the calls; an object collection is an object array.
+    unsafe {
+        done((list.table().add_user_tasks)(
+            list.this(),
+            collection.this(),
+        ))?;
+        done((list.table().commit_list)(list.this()))?;
+    }
+    drop((collection, list));
+    drop(com);
+    Ok(())
+}
+
+pub(super) fn name_window(
+    window: isize,
+    identity: &str,
+    program: &Path,
+    name: &str,
+) -> Result<(), Refused> {
+    let shell32 = Library::system("shell32.dll").ok_or_else(last)?;
+    let store_of = found!(
+        shell32,
+        c"SHGetPropertyStoreForWindow",
+        PropertyStoreForWindow
+    )?;
+    let com = Com::started()?;
+    let mut store = null_mut();
+    // SAFETY: the identifier lives for the call, which writes an interface it added a reference
+    // to; a window that has gone is refused.
+    let answer = unsafe {
+        store_of(
+            std::ptr::with_exposed_provenance_mut(window.cast_unsigned()),
+            &IPROPERTY_STORE,
+            &raw mut store,
+        )
+    };
+    if answer < 0 || store.is_null() {
+        return Err(refused(answer));
+    }
+    let store = Interface::<PropertyStoreTable>(store.cast());
+    let command = format!("\"{}\"", program.display());
+    com.set_text(&store, &RELAUNCH_COMMAND, &command)?;
+    com.set_text(&store, &RELAUNCH_NAME, name)?;
+    // Windows reads the other two as the identity is set.
+    com.set_text(&store, &APP_USER_MODEL_ID, identity)?;
+    drop(store);
     drop(com);
     Ok(())
 }

@@ -44,6 +44,14 @@ it is drawn.
   `src/native/winui/objects.rs` records each element made, released and given an access key, and
   writes the access key to no member. `src/nameless.rs` lends the read its rules for what is in
   sight.
+- `src/reconcile/unheard.rs` is added: a property whose newest value a control has reported, and
+  whose message still waits behind others, is left as the control holds it by every drawing made
+  before the program is handed that message. The release wrote the program's older value over it.
+  `src/reconcile/plan.rs`, `feedback.rs` and `runtime.rs` and `src/component/mod.rs` call it.
+- `src/identified.rs` is added: `identified`, by which the layer reaches an element by the automation
+  identifier its declaration gives. `src/lib.rs` declares it, and `src/native/winui/objects.rs`
+  records each identifier given and each element released. `src/reconcile/mod.rs` opens an object id's
+  fields to the crate, for its tests.
 - `src/unable.rs` is added: `unable` and `Unable`, the read of a declaration for whether what an
   element reference names can take the keyboard as declared. `src/lib.rs` declares it.
 - `Flyout` tells its program it opened and closed: `src/declaration.rs` declares
@@ -91,7 +99,8 @@ it is drawn.
   list view's items and `src/reconcile/virtualization.rs` keeps it, as for an items repeater's;
   `src/native/winui/virtualization.rs` gives the list its source and puts each row's realised
   shell in the container Windows shows it in, taking it back when the container is reused, and
-  names the container as the row's view is named; `src/native/winui/adapter.rs` and `objects.rs`
+  names the container as the row's view is named, or by its text where it is a text block with no
+  name; `src/native/winui/adapter.rs` and `objects.rs`
   hand the list's containers and its rows' names to it; and `src/native/items.rs` binds the name.
 - `src/lists.rs` is added: `compose_lists_with`, by which the host gives the thread the object each
   list view is made as, so that a list can be read as a table. `src/lib.rs` declares it, and
@@ -99,7 +108,8 @@ it is drawn.
 - A list view takes a header, which scrolls sideways with its rows: `src/generated.rs` declares its
   `Header` relation, `src/generated_declarations.rs` declares `ListView::header`,
   `src/native/generated.rs` sets it, and `src/native/items.rs` binds the setter.
-- A list view tells its program the place of a row she presses, or chooses with Enter:
+- A list view tells its program the place of a row she presses, or chooses with Enter, and the
+  modifier keys held as she did, as `src/declaration.rs`'s `ItemInvokedInfo`:
   `src/generated.rs` gives `ListView` the `ItemInvoked` event, `src/generated_declarations.rs`
   declares `ListView::on_item_invoked`, `src/native/generated.rs` turns Windows' item press on
   while it is told and hears it, and `src/native/items.rs` binds the press.
@@ -113,6 +123,15 @@ it is drawn.
   loaded, and `src/native/bindings.rs` binds its property in the slot the release left unbound.
   A tab's or a title bar's icon drawn as a path, with which WinUI ends the process, is refused as a
   value outside its range is.
+- A tab's header takes a view, as an expander's does: `src/generated.rs` declares it as
+  `TabViewItem`'s `Header` relation, `src/generated_declarations.rs` declares
+  `TabViewItem::header`, `src/native/generated.rs` and `src/native/winui/mod.rs` set it, and
+  `src/nameless.rs` gives a tab headed by words alone the name and the tooltip WinUI gives one
+  headed by a string.
+- Any element can be painted over what stands beside it: `src/generated.rs` declares the
+  `CanvasZIndex` property, `src/generated_declarations.rs` declares `canvas_z_index` with the
+  attached setters, `src/native/generated.rs` maps it, and `src/native/bindings.rs` binds its
+  property, which the release left unbound.
 - Text can be selected unasked, and never inside what takes a press: `src/component/taken.rs` is
   added, by which a declaration's environment holds whether something around it takes her press (a
   press, a tooltip, an item of a list she chooses from or opens, a field's or an expander's heading,

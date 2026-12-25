@@ -1,0 +1,12 @@
+// What Pamba's Windows layer calls of Windows itself for a program that Windows knows by an identity of its own: a
+// notification shown under that identity and taken back. One filter to a line. A member this file does not name is
+// left unbound. A member is named on its class, by its overload's own name where the class holds several.
+
+// What shows a notification for a program by its identity, and the centre it then stands in.
+Windows.UI.Notifications.ToastNotificationManager::{CreateToastNotifierWithId, get_History}
+Windows.UI.Notifications.ToastNotifier::Show
+Windows.UI.Notifications.ToastNotification::{CreateToastNotification, put_Tag, put_Group}
+Windows.UI.Notifications.ToastNotificationHistory::RemoveGroupedTagWithId
+
+// What a notification says, written as Windows reads it.
+Windows.Data.Xml.Dom.XmlDocument::{CreateInstance, LoadXml}

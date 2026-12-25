@@ -86,6 +86,8 @@ pub enum ObjectType {
     SystemBackdropElement,
     Flow,
     Landmark,
+    /// Pamba's addition: an element made by the kind's own `make`.
+    Custom(ElementKind),
 }
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum PropertyId {
@@ -112,6 +114,7 @@ pub enum PropertyId {
     CanReorderTabs,
     CanvasLeft,
     CanvasTop,
+    CanvasZIndex,
     Caption,
     CapturePointerOnPress,
     CharacterSpacing,
@@ -226,6 +229,8 @@ pub enum PropertyId {
     PointerCursor,
     PreferredPlacement,
     PrimaryButtonText,
+    /// Pamba's addition: what is said of a primary press that cannot be undone.
+    PrimaryButtonIrreversible,
     QueryIcon,
     RadiusX,
     RadiusY,
@@ -368,6 +373,7 @@ pub fn object_category(kind: ObjectType) -> ObjectCategory {
         ObjectType::Grid => ObjectCategory::Visual,
         ObjectType::StackPanel => ObjectCategory::Visual,
         ObjectType::Flow => ObjectCategory::Visual,
+        ObjectType::Custom(_) => ObjectCategory::Visual,
         ObjectType::Landmark => ObjectCategory::Visual,
         ObjectType::Canvas => ObjectCategory::Visual,
         ObjectType::ScrollViewer => ObjectCategory::Visual,
@@ -682,6 +688,7 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
         ObjectType::Grid => &[],
         ObjectType::StackPanel => &[],
         ObjectType::Flow => &[],
+        ObjectType::Custom(_) => &[],
         ObjectType::Landmark => &[],
         ObjectType::Canvas => &[],
         ObjectType::ScrollViewer => &[],
@@ -714,10 +721,10 @@ pub fn event_contracts(kind: ObjectType) -> &'static [EventContract] {
                 id: EventId::DragItemsCompleted,
                 value: ValueType::Keys,
             },
-            // Pamba's addition: the place of a row pressed, or chosen with Enter.
+            // Pamba's addition: a row pressed, or chosen with Enter.
             EventContract {
                 id: EventId::ItemInvoked,
-                value: ValueType::SelectionIndex,
+                value: ValueType::ItemInvokedInfo,
             },
         ],
         ObjectType::DataItem => &[],
@@ -962,6 +969,12 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
                 return Some(PropertyContract {
                     id,
                     value: ValueType::F64,
+                });
+            }
+            PropertyId::CanvasZIndex => {
+                return Some(PropertyContract {
+                    id,
+                    value: ValueType::I32,
                 });
             }
             PropertyId::GridRow => {
@@ -1464,6 +1477,11 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
         (ObjectType::Border, PropertyId::DropPolicy) => Some(PropertyContract {
             id,
             value: ValueType::DragDropPolicy,
+        }),
+        // Pamba's addition: what everything a border holds reads its theme's resources from.
+        (ObjectType::Border, PropertyId::Resources) => Some(PropertyContract {
+            id,
+            value: ValueType::ResourceOverrides,
         }),
         (ObjectType::Grid, PropertyId::ChildrenTransitions) => Some(PropertyContract {
             id,
@@ -2347,10 +2365,6 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::Bool,
         }),
-        (ObjectType::TabViewItem, PropertyId::Header) => Some(PropertyContract {
-            id,
-            value: ValueType::String,
-        }),
         (ObjectType::TabViewItem, PropertyId::Tag) => Some(PropertyContract {
             id,
             value: ValueType::String,
@@ -2485,6 +2499,12 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             id,
             value: ValueType::Bool,
         }),
+        (ObjectType::ContentDialog, PropertyId::PrimaryButtonIrreversible) => {
+            Some(PropertyContract {
+                id,
+                value: ValueType::String,
+            })
+        }
         (ObjectType::ContentDialog, PropertyId::PrimaryButtonText) => Some(PropertyContract {
             id,
             value: ValueType::String,
@@ -2630,6 +2650,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
             PropertyId::IsHitTestVisible => return 28,
             PropertyId::Transitions => return 29,
             PropertyId::AccessKey => return 47,
+            PropertyId::CanvasZIndex => return 48,
             _ => {}
         }
     }
@@ -2688,6 +2709,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::Border, PropertyId::PointerCursor) => 44,
         (ObjectType::Border, PropertyId::FocusOnPointerRelease) => 45,
         (ObjectType::Border, PropertyId::DropPolicy) => 46,
+        (ObjectType::Border, PropertyId::Resources) => 47,
         (ObjectType::Grid, PropertyId::ChildrenTransitions) => 30,
         (ObjectType::Grid, PropertyId::GridRows) => 31,
         (ObjectType::Grid, PropertyId::GridColumns) => 32,
@@ -2858,9 +2880,8 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::TabView, PropertyId::IsAddTabButtonVisible) => 31,
         (ObjectType::TabView, PropertyId::SelectedIndex) => 32,
         (ObjectType::TabViewItem, PropertyId::IsClosable) => 30,
-        (ObjectType::TabViewItem, PropertyId::Header) => 31,
-        (ObjectType::TabViewItem, PropertyId::Tag) => 32,
-        (ObjectType::TabViewItem, PropertyId::IconSource) => 33,
+        (ObjectType::TabViewItem, PropertyId::Tag) => 31,
+        (ObjectType::TabViewItem, PropertyId::IconSource) => 32,
         (ObjectType::TeachingTip, PropertyId::Title) => 30,
         (ObjectType::TeachingTip, PropertyId::Subtitle) => 31,
         (ObjectType::TeachingTip, PropertyId::IsOpen) => 32,
@@ -2897,6 +2918,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::ContentDialog, PropertyId::PrimaryButtonText) => 30,
         (ObjectType::ContentDialog, PropertyId::SecondaryButtonText) => 31,
         (ObjectType::ContentDialog, PropertyId::CloseButtonText) => 32,
+        (ObjectType::ContentDialog, PropertyId::PrimaryButtonIrreversible) => 40,
         (ObjectType::ContentDialog, PropertyId::IsPrimaryButtonEnabled) => 33,
         (ObjectType::ContentDialog, PropertyId::IsSecondaryButtonEnabled) => 34,
         (ObjectType::ContentDialog, PropertyId::Title) => 35,
@@ -2978,7 +3000,7 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
-        ObjectType::Flow => &[RelationContract {
+        ObjectType::Custom(_) | ObjectType::Flow => &[RelationContract {
             id: RelationId::Children,
             child: ObjectCategory::Visual,
             allowed_objects: &[],
@@ -2994,12 +3016,13 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
+        // Pamba's change: a canvas knows its children by their keys, as a grid does.
         ObjectType::Canvas => &[RelationContract {
             id: RelationId::Children,
             child: ObjectCategory::Visual,
             allowed_objects: &[],
             cardinality: Cardinality::Many,
-            identity: Identity::Positional,
+            identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
         ObjectType::ScrollViewer => &[RelationContract {
@@ -3412,14 +3435,24 @@ pub fn relation_contracts(kind: ObjectType) -> &'static [RelationContract] {
             identity: Identity::Keyed,
             realization: Realization::Owned,
         }],
-        ObjectType::TabViewItem => &[RelationContract {
-            id: RelationId::Content,
-            child: ObjectCategory::Visual,
-            allowed_objects: &[],
-            cardinality: Cardinality::One,
-            identity: Identity::Positional,
-            realization: Realization::Owned,
-        }],
+        ObjectType::TabViewItem => &[
+            RelationContract {
+                id: RelationId::Header,
+                child: ObjectCategory::Visual,
+                allowed_objects: &[],
+                cardinality: Cardinality::One,
+                identity: Identity::Positional,
+                realization: Realization::Owned,
+            },
+            RelationContract {
+                id: RelationId::Content,
+                child: ObjectCategory::Visual,
+                allowed_objects: &[],
+                cardinality: Cardinality::One,
+                identity: Identity::Positional,
+                realization: Realization::Owned,
+            },
+        ],
         ObjectType::TeachingTip => &[RelationContract {
             id: RelationId::Content,
             child: ObjectCategory::Visual,

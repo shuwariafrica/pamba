@@ -15,6 +15,17 @@ fn merge_attachments(
     if additional.content_dialog.is_some() {
         current.content_dialog = additional.content_dialog;
     }
+    // Pamba: a setting asked of a component's view is asked of the element it draws.
+    for setting in additional.settings {
+        match current
+            .settings
+            .iter_mut()
+            .find(|held| held.id() == setting.id())
+        {
+            Some(held) => *held = setting,
+            None => current.settings.push(setting),
+        }
+    }
 }
 
 struct PreparedComponentExpansion {

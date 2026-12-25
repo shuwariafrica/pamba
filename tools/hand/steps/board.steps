@@ -1,0 +1,16 @@
+# A job carried by hand onto a lane stands in it, and one moved by Alt with an arrow keeps the keyboard, so that she can
+# move it on.
+program board
+carry Hem trousers, Waiting > Done lane
+sees Hem trousers, Done
+# A press opens what can be done with the job, and Escape puts that away and leaves the keyboard on it.
+on New zip, Under way
+sees Move to Waiting
+keys {ESC}
+keyboard New zip, Under way
+keys %{RIGHT}
+sees New zip, Done
+keyboard New zip, Done
+keys %{LEFT}%{LEFT}
+sees New zip, Waiting
+keyboard New zip, Waiting

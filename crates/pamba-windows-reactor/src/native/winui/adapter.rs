@@ -46,10 +46,10 @@ impl SharedWinUiAdapter {
                     .borrow_mut()
                     .record_live_regions(&mut live_regions, *object, set, clear);
                 set_properties(state, *object, set, clear, initializing.remove(object))?;
-                if set
-                    .iter()
-                    .any(|property| property.id == PropertyId::AutomationName)
-                    || clear.contains(&PropertyId::AutomationName)
+                // What a row a list's source built is named by.
+                let names =
+                    |id: PropertyId| matches!(id, PropertyId::AutomationName | PropertyId::Text);
+                if set.iter().any(|property| names(property.id)) || clear.iter().copied().any(names)
                 {
                     state.borrow().rename_row(*object)?;
                 }
@@ -113,6 +113,42 @@ impl SharedWinUiAdapter {
         }
     }
 
+    /// Pamba: has the field that is `element` report the text it holds now. Gives whether it is a
+    /// field of this window's.
+    pub(crate) fn report_text(&self, element: &IInspectable) -> bool {
+        let Ok(state) = self.state.try_borrow() else {
+            return false;
+        };
+        let Ok(identity) = com_identity(element) else {
+            return false;
+        };
+        fn is(control: &impl Interface, identity: usize) -> bool {
+            com_identity(control).is_ok_and(|own| own == identity)
+        }
+        let report = state.handles.values().find_map(|handle| match handle {
+            Handle::Generated(GeneratedHandle::TextBox(field)) if is(&field.value, identity) => {
+                Some(Rc::clone(&field.report))
+            }
+            Handle::Generated(GeneratedHandle::PasswordBox(field))
+                if is(&field.value, identity) =>
+            {
+                Some(Rc::clone(&field.report))
+            }
+            Handle::Generated(GeneratedHandle::AutoSuggestBox(field))
+                if is(&field.value, identity) =>
+            {
+                // The box takes what is typed in it from a later event of its own.
+                if let Some(typed) = field.value.edit_box().and_then(|edit| edit.Text().ok()) {
+                    _ = field.value.SetText(&typed);
+                }
+                Some(Rc::clone(&field.report))
+            }
+            _ => None,
+        });
+        drop(state);
+        report.map(|report| report()).is_some()
+    }
+
     pub(crate) fn imperative(&mut self, request: ImperativeRequest) {
         self.state.borrow_mut().apply_imperative(request).unwrap();
     }
@@ -165,9 +201,12 @@ impl WinUiAdapter {
                     target,
                     content,
                     placement,
+                    standing,
                     on_opened,
                     on_closed,
-                } => self.set_flyout(*target, *content, *placement, on_opened, on_closed)?,
+                } => self.set_flyout(
+                    *target, *content, *placement, *standing, on_opened, on_closed,
+                )?,
                 Mutation::SetMenu {
                     target,
                     menu,
@@ -178,6 +217,24 @@ impl WinUiAdapter {
                     flyout,
                     revision,
                 } => self.set_command_bar_flyout(*target, flyout.as_ref(), *revision)?,
+                Mutation::SetSetting { target, setting } => {
+                    let element: IInspectable = self.ui_element(*target)?.cast()?;
+                    let kept = self.settings.entry(*target).or_default();
+                    let held = kept
+                        .iter()
+                        .position(|(id, _)| *id == setting.id())
+                        .map(|at| kept.swap_remove(at).1);
+                    let held = setting.apply(&element, held);
+                    self.settings
+                        .entry(*target)
+                        .or_default()
+                        .push((setting.id(), held));
+                }
+                Mutation::ClearSetting { target, setting } => {
+                    if let Some(kept) = self.settings.get_mut(target) {
+                        kept.retain(|(id, _)| id != setting);
+                    }
+                }
                 Mutation::SetContentDialog { owner, dialog } => {
                     self.set_content_dialog(*owner, *dialog)?;
                 }
@@ -317,6 +374,12 @@ impl WinUiAdapter {
                         || self.content_dialog_owners.contains_key(object)
                     {
                         return Err(WinUiError::StillOwned(*object));
+                    }
+                    // Pamba: Windows still speaks of it for a while.
+                    if let Ok(element) = self.ui_element(*object)
+                        && let Ok(element) = element.cast()
+                    {
+                        keep(element);
                     }
                     let handle = self
                         .handles

@@ -1,0 +1,46 @@
+# A working window by the keys: it opens with the keyboard on the first thing in it, and Tab goes from the list to the
+# edge beside it with nothing nameless between. Ctrl+K and an offer go to somebody, Escape puts a question down and gives
+# the keyboard back to what asked it. What cannot be undone is never done by Enter alone: Enter, Enter on Delete asks and
+# keeps her, and going to the act and pressing it does it. What she does straight after answering comes after the answer:
+# Escape and Enter with nothing between ask again.
+program desk
+keyboard Asha Mwangi
+keys {TAB}
+keyboard Width of the list
+keys +{TAB}
+keyboard Asha Mwangi
+keys ^k
+keyboard Find
+type 60 zul
+wait 500
+keys {DOWN}{ENTER}
+sees Allergy: latex
+on Delete
+sees Delete Chausiku Zulia?
+keys {ESC}
+keyboard Delete
+unseen Delete Chausiku Zulia?
+sees Allergy: latex
+keys {ENTER}
+sees Delete Chausiku Zulia?
+sees This cannot be undone
+keyboard Keep
+told Delete > This cannot be undone
+keys {ENTER}
+unseen Delete Chausiku Zulia?
+sees Chausiku Zulia
+keyboard Delete
+on Visits
+sees 12 visits this year
+on Details
+on Delete
+keyboard Keep
+keys {ESC}{ENTER}
+wait 500
+sees Delete Chausiku Zulia?
+keyboard Keep
+keys +{TAB}
+keyboard Delete
+keys {ENTER}
+wait 500
+unseen Chausiku Zulia

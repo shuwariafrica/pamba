@@ -1,4 +1,0 @@
-front update
-wait 1500
-press OK
-wait 800

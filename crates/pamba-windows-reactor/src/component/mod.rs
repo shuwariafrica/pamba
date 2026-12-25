@@ -207,17 +207,55 @@ pub(crate) fn drive_host<S>(
             let Some(host) = host(&mut state) else {
                 return;
             };
+            // Pamba: what the program's step, its drawing and the planning of its changes cost
+            // together is told to whoever asks.
+            let began = PLANNED.get().map(|told| (told, Instant::now()));
             let Some(batch) = step(host) else {
                 return;
             };
+            if let Some((told, began)) = began {
+                told(batch.mutations().len(), began.elapsed());
+            }
             (batch, host.runtime.adapter().clone())
         };
-        adapter.apply(batch.mutations());
+        // Pamba: what a drawing cost Windows is told to whoever asks.
+        match APPLIED.get() {
+            Some(told) => {
+                let began = Instant::now();
+                adapter.apply(batch.mutations());
+                told(batch.mutations().len(), began.elapsed());
+            }
+            None => adapter.apply(batch.mutations()),
+        }
         let mut state = state.borrow_mut();
         let host = host(&mut state).unwrap();
         host.runtime.publish_batch(batch);
         host.complete_batch();
     }
+}
+
+thread_local! {
+    /// Pamba's addition: what is told how many changes each drawing wrote to Windows and how long
+    /// writing them took.
+    static APPLIED: Cell<Option<fn(usize, Duration)>> = const { Cell::new(None) };
+}
+
+thread_local! {
+    /// Pamba's addition: what is told how long each step took from the message it took to the
+    /// changes planned for Windows, the program's own step and drawing among it.
+    static PLANNED: Cell<Option<fn(usize, Duration)>> = const { Cell::new(None) };
+}
+
+/// Pamba's addition: has `told` called on this thread with how many changes each step planned
+/// and how long the step took, from the message it took to the changes planned.
+pub fn on_planned(told: fn(usize, Duration)) {
+    PLANNED.set(Some(told));
+}
+
+/// Pamba's addition: has `told` called on this thread with how many changes each drawing wrote
+/// to Windows and how long writing them took.
+pub fn on_applied(told: fn(usize, Duration)) {
+    APPLIED.set(Some(told));
 }
 
 /// Progress of a drain across the batches it plans.
@@ -357,6 +395,13 @@ impl ComponentHost {
         }
     }
 
+    /// Whether a message or a native event waits to be taken.
+    pub(crate) fn has_work(&self) -> bool {
+        !self.local_queue.borrow().is_empty()
+            || !self.queue.lock().unwrap().messages.is_empty()
+            || self.runtime.adapter().peek_native_event().is_some()
+    }
+
     pub(crate) fn begin_drain(&mut self, limit: usize) -> DrainState {
         self.queue.lock().unwrap().wake_pending = false;
         DrainState {
@@ -387,21 +432,22 @@ impl ComponentHost {
                         _ => false,
                     };
                     if take_local {
-                        local_queue
-                            .pop_front()
-                            .map(|message| (message.component, None, message.value))
+                        local_queue.pop_front().map(|message| {
+                            (message.sequence, message.component, None, message.value)
+                        })
                     } else {
                         queue.messages.pop_front().map(|message| {
                             let value = match message.value {
                                 MessageValue::Send(value) => LocalMessageValue::Message(value),
                                 MessageValue::Local(factory) => LocalMessageValue::Factory(factory),
                             };
-                            (message.component, message.control, value)
+                            (message.sequence, message.component, message.control, value)
                         })
                     }
                 })
                 .flatten();
-            if let Some((component, control, value)) = message {
+            if let Some((sequence, component, control, value)) = message {
+                self.runtime.handed(sequence);
                 if state.active_event.is_none() {
                     state.processed += 1;
                 }
@@ -448,7 +494,15 @@ impl ComponentHost {
             match self.runtime.next_native_work() {
                 Some(NativeWork::Event(mut event)) => {
                     state.processed += 1;
+                    let sent = || self.queue.lock().unwrap().next_sequence;
+                    let before = sent();
                     event.invoke();
+                    let next = sent();
+                    if next != before
+                        && let Some(reports) = event.reports()
+                    {
+                        self.runtime.reported(reports, next);
+                    }
                     state.active_event = Some(event);
                 }
                 Some(NativeWork::Virtual(work)) => {

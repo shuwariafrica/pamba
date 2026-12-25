@@ -60,3 +60,50 @@ RegisterWindowMessageW
 WM_DPICHANGED
 WM_SETTINGCHANGE
 WM_THEMECHANGED
+
+// What stands around the window: its closing asked of the program, the window hidden and shown again, an icon beside
+// the clock with a menu of its own, and a notice Windows shows by that icon.
+Shell_NotifyIconW
+NOTIFYICONDATAW
+NIM_ADD
+NIM_MODIFY
+NIM_DELETE
+NIM_SETVERSION
+NIF_MESSAGE
+NIF_ICON
+NIF_TIP
+NIF_INFO
+NIF_SHOWTIP
+NOTIFYICON_VERSION_4
+NIIF_INFO
+NIIF_RESPECT_QUIET_TIME
+LoadIconW
+IDI_APPLICATION
+GetClassLongPtrW
+GCLP_HICONSM
+ShowWindow
+SW_HIDE
+SW_SHOW
+SW_RESTORE
+IsIconic
+SetForegroundWindow
+PostMessageW
+WM_CLOSE
+WM_APP
+CreatePopupMenu
+AppendMenuW
+TrackPopupMenu
+DestroyMenu
+GetCursorPos
+MF_STRING
+MF_SEPARATOR
+MF_GRAYED
+TPM_RETURNCMD
+TPM_RIGHTBUTTON
+TPM_NONOTIFY
+
+// The identity a program's windows, its pin and its notifications go by, said before its window is made.
+SetCurrentProcessExplicitAppUserModelID
+
+// A sound of Windows' own scheme, as she has set it, for what a program tells her without her looking.
+MessageBeep

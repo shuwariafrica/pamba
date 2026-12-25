@@ -1,0 +1,18 @@
+[package]
+name = "desk"
+description = "A working window whole: panes with an edge she moves, tabs, a box that finds, a dialog, a day and a number"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

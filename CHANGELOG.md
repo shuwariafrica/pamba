@@ -5,6 +5,429 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.16
+
+This release remakes the library. A program written on 0.5.0-alpha.14 changes as "Moving" says.
+0.5.0-alpha.15 was never published: what it held is in this release, and its section below says what
+that was.
+
+**What a program is written with**
+
+- `pamba_windows::view` is the crate's own drawing vocabulary. A view is plain data that carries
+  the messages it sends, so `fn view(&Program) -> Window<Message>` is a pure function and no
+  `Messages` is threaded through a drawing. `View::map` draws a part with messages of its own.
+  - Words and what is read at a glance: `text`, `icon`, `badge`, `picture`, `progress`, `notice`,
+    `divider`.
+  - What she presses and sets: `button`, `link`, `toggle_button`, `checkbox`, `switch`, `choice`,
+    `picker`, `slider` and `Menu`.
+  - What she types: `text_field`, `secret_field`, `number_field`, `date_field`. A `text_field`
+    with `offers` is a box that finds and does.
+  - Where things stand: `row`, which wraps where told to, `column`, `grid`, `layers`, `spacer`,
+    `scroll`, `surface`, `card`, `expander`, `tabs`, and `split`, whose edge she moves.
+  - Many rows: `list` and `table` build only those in sight. She chooses rows as Windows' own
+    lists let her, opens one by Enter or a double press, and copies the chosen ones with Ctrl+C.
+    A screen reader hears a `table`'s heads as she moves across it.
+  - What you draw: `shape` over a `Path` (lines, curves, arcs, rings, sectors), filled or stroked
+    with a `Color`, a `ThemeColor` or a `Gradient`.
+  - What shows a fact live: `level` and `dial`, a bar and a ring of how much there is, with a
+    `mark` for what it should be and another paint `once_full`; `figure`, a number that runs to
+    its new value; `elapsed` and `remaining`, words that tell time. A `Share` of time is given
+    as when it began and how long it lasts, so a ring goes on with the clock by itself and the
+    program draws nothing for it. Each is read by a screen reader as how much there is, and
+    `Tester::set_time` says what time it is in a case.
+  - What stands above its page: `Surface::depth` casts a shadow by how high a surface stands,
+    `Surface::shadow` says one whole, and `Surface::lamp` lights what calls from beneath. Each
+    travels to what a later drawing gives, inside a press as well as outside one.
+  - Things placed by measure: `plan`, in units of the program's own under a scale and an origin.
+    She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
+    the program is told once, when her hand rests.
+  - How large something came out: `Element::on_size` tells the program the width and height a
+    view was laid out at, for what it places by another thing's size, as beneath a thing of a
+    `plan` that is as tall as its words.
+  - Things placed in depth: `scene`, a place under a `Camera` she turns by a drag and by the
+    arrow keys, draws near in by the wheel, and that goes on turning a little after she lets
+    go. Solids take its light and cast their shadows on its `ground`: `block`, `cylinder`,
+    `ball`, `cone`, `ring`, `prism`, and `solid` for any form a program makes or brings as a
+    `Mesh` (faceted, smooth, a profile turned, or the parts of a Wavefront model). `group` makes
+    one thing of several: placed, turned, pressed, named and lit together. A solid that calls
+    stands over a `lamp`. A scene that says no `unit` fits the room it is given, on a small
+    screen and on a large one. What faces her stands at its own size, so words in a scene are
+    as sharp as any others. A solid that changes its place, size, turn or paint travels there,
+    a new one rises and one that is gone sinks, each as its own `motion` says where it gives
+    one; a solid goes pale and comes back by `seen_through`. `Solid::floor` makes a solid part
+    of the ground, which takes the shadows of what stands on it. A drawing that gives another
+    `camera` brings the scene there, as the scene's `motion` says, and `Scene::on_view` tells
+    the program the room the scene stands in and its measure there (`SceneView`), by which a
+    thing says more where it stands larger on the glass. Each thing is a view, so it is pressed
+    where it is drawn, reached by Tab and read aloud. A thousand solids are drawn as a handful of things:
+    a store of two hundred bays holds some 106 MB where Windows draws in software and uses no
+    processor time while nothing changes.
+  - A document shown as its author wrote it, and able to do nothing: `document`.
+- What every view takes is said once, in `view::Element`: size, margin, alignment, `grow`, a
+  screen reader's `name`, `tooltip`, `menu`, `key`, `id`, `opacity`, `transform`, `motion` and
+  `perspective`. `on_drag` tells of a view she takes hold of and moves, `on_key` of a key struck
+  while the keyboard stands on it, and `carries` and `accepts` let her carry one view onto
+  another. `accepts_at` tells the accepting view where on it she let go, as a `Landed`: in
+  effective pixels, and for a `plan` in its own units, so a visit is carried to another hour.
+  What she carries is in her hand: a picture of it lifts over a shadow, over everything else
+  in the window, and Windows' compositor moves it with her pointer, so it keeps up with a mouse
+  and a pen however busy the program is; let go where nothing takes it, it travels back by
+  itself. A mouse and a pen take hold at once; a finger takes hold once it has rested on the
+  view, and until then moves what the view stands in.
+- A place answers before she lets go. What `accepts` and `accepts_at` are given is asked at
+  every move of her hand while she carries a thing over the view, and what it answers is shown:
+  the view is outlined in her accent where it would take the thing, and an `Answer` says more.
+  `Answer::takes(message).stands(across, down, width, height)` outlines the room the thing
+  would stand in, in the view's own measure, and the outline goes from one such room to the
+  next as she moves; `.says("10:45 with Rama")` stands beside her hand; `Answer::not_here(why)`
+  says why the thing cannot stand here, and it goes back if she lets go there. Let go where
+  the place named a room, the thing travels into it. `Some(message)` and `None` still answer
+  as they did. `Tester::carried_over` gives a case the answer without letting go, and a carry
+  onto a place that refuses fails as `Missed::NotHere` with the place's own words.
+- `App::theme(Theme)` states a program's own colours for the theme's keys, light and dark, for
+  the whole program, and how round its corners are. `Theme::color` takes a `ThemeColor`, and
+  `Theme::resource` any key of Windows' theme by its own name, as `ButtonBackground`. What is
+  stated is drawn by every view that takes a `ThemeColor`, by what the crate draws itself, and
+  by Windows' own controls; a stated `ThemeColor::Ground` is the window's ground. Under a
+  contrast theme Windows' own colours stand.
+- `Paint::colors(light, dark)` is a colour of the program's own said for each mode, taken
+  wherever a paint is, and `Surface::ground_colors` and `edge_colors` say a surface's: a place
+  painted in its own materials is dark stone by night, and the theme's words on it are read
+  in both. A place painted in one `Color` stays as it is in every mode, as before.
+- Under a contrast theme a scene is a line drawing in the theme's own colours. Every solid is
+  drawn by its edges, empty or filled: filled where its paint is one of the theme's that
+  stands out, where it is `exact`, and where a colour of the program's own stands out from the
+  scene's ground by day. A lamp is a ring about what calls, the ground is the theme's, and a
+  surface whose ground is a colour of the program's own is the theme's ground with an edge.
+  Before, a solid was drawn in one flat colour of the theme with no edge, which on the theme's
+  ground is nothing at all, and the press of each solid stood over it as an outlined box.
+- A bare button that holds nothing draws nothing in any theme: it is a place that takes a
+  press where something else is drawn.
+- A scene is two stops of the Tab key, however many things stand in it: its ground, where the
+  arrows turn it, and its things, where an arrow takes the keyboard to the nearest thing that
+  way on the glass and the eye follows it out of sight. Before, each thing was a stop of its
+  own, two hundred bays two hundred stops, and an arrow on a thing turned the scene under it.
+  The scene's name is said as the keyboard comes to its ground.
+- What the window moves by itself, it moves while an eye could follow: where a program draws
+  more than three times within a second, what changes with nothing said of how stands at
+  once, and moves again a second after the drawings have thinned out. A `Motion` given to a
+  view is done whatever the rate. A board of two hundred figures with twenty readings a
+  second, drawn in software, took two thirds of one processor before and takes a tenth now.
+- `SceneView` tells a scene's program how large she reads letters (`letters`), and reckons
+  two things for it: `lying(wide, deep, camera)`, the room on the glass of a rectangle that
+  lies on the ground however the camera is turned and tipped, and `fitted(size, room)`, the
+  size at which words stand within a room at her size of letters. `SceneView` has a third
+  field, so one written out by hand names it.
+- In a `row`, what has no height of its own takes the row's: a `scene`, a `plan`, a `list`,
+  a `table`, a `document` and what scrolls. Before, each stood in the middle of the row at the
+  height it needed, which is none, and was drawn nowhere.
+- Under a contrast theme a solid that is seen through is its outline alone, and what stands
+  inside it is seen whole: glass about what it holds.
+- `examples/sell` and `examples/tanks`: a counter of goods chosen by a quick hand, and
+  something drawn by the program itself with a light, a press and a name.
+- A press belongs to the keyed thing it began on. Her finger comes down on a row of a `list`,
+  the row is answered elsewhere and leaves, and the row beneath slides up under the finger
+  before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
+  and a ring shows where the press fell. Until now the press was the next row's, since a list's
+  rows are known by their places. Every view with a key is held by the same rule.
+- A scene tells the program's log, once, where things it was given by `each` say no key and
+  their number is another than at the drawing before (`Told::Unkeyed`): each thing after the
+  one that came or went is then taken for another, and is seen to sink away and rise again.
+- `examples/yard`: pallets stacked up to four high in a yard, as a plan with no camera said. A
+  stack is pressed by its top alone, and its top pallet is lifted over the others and set down
+  on the dock while nothing else moves.
+- `Solid::pressed_by_top()` has a solid pressed by its top alone: a pointer on one of its sides
+  presses whatever stands behind that side. On a plan a tall thing's front is drawn over what
+  stands behind it; so pressed, it takes no press meant for that thing.
+- `Motion::over(height)` is a way that rises: what travels goes up as it sets out and comes
+  down where it lands, so high above the straight way at its highest, two fifths of the way
+  along: lifted quickly and set down slowly. A plate that travels from
+  the pass to a seat goes over the guests and not through them, and its shadow falls further
+  from it while it is up. For a solid of a scene the height is in the scene's units; for any
+  other view that travels it is in effective pixels up the glass.
+- `Motion::after(delay)` has a movement begin so long after the drawing that asks it, the thing
+  standing as it stood until then: six plates sent in one drawing, each 70 milliseconds after
+  the one before, are seen to go one by one. A way rises only where it leads to another place:
+  what grows, turns, comes or goes where it stands does so straight. It holds for whatever a `Motion` moves: a place,
+  a size, a turn, a paint, a solid that rises where it is new.
+- `examples/tables` has a pass: a table's plates stand on it while they are up, and are brought
+  to the seats when the table is seen to, over the guests' heads, one after another.
+- A scene that `frames` a part of itself tells its true measure through `on_view`: what
+  `SceneView::on_glass` gives for the distance of the program's own camera is what stands on
+  the glass. Until now it told the measure before the frame, so that a face sized by it stood
+  a little larger or smaller than its thing, and a scene that said its own `unit` and framed
+  was drawn at another size than the unit said with nothing to tell the program so.
+- A scene is a plan unless it says its camera. With nothing said it is seen from straight above
+  at a rise of 0.62 (`Camera::ABOVE`); `Scene::camera(..)` has it seen through that camera,
+  turned and tipped, as every scene was until now. A scene that says both is a plan turned and
+  drawn near as its camera says. A program whose scene said no camera and should stay as it
+  was says `.camera(Camera::FIRST)`.
+- `Scene::shade(reach)` says how long a scene's shadows are: so far along the ground for each
+  unit a thing is high. A camera's scene casts at 0.55 as before; a plan casts at 0.2, since
+  its rise already shows how high a thing stands and a long shadow lay under what stood beside
+  it.
+- `Scene::oblique(rise)` has a scene seen as a plan with height: from straight above, with each
+  unit of a thing's height drawn `rise` units straight up the glass. What lies on the ground is
+  where it is and as large as it is wherever it stands: a table at the far wall is as large as
+  one at the near wall, a room is a rectangle, no line leans, and a floor fills a room of its
+  own shape. Bodies are still lit, a top above its front, and still cast. Her hand is a plan's:
+  a drag moves the ground, which slides on a little when she lets go while it moves; the wheel
+  draws near to what her pointer stands on; the right button or Shift turns the plan, and
+  nothing tips it. On its ground the arrows move across it. A camera's ground slides on in the
+  same way when it is moved across and let go. `examples/tables` and `examples/sell` are plans.
+- `Scene::frames(least, most, margins)` has the camera hold in sight what stands between two
+  corners of the scene: turned and tipped as the scene's camera says, it stands as far off and
+  looks at such a place that the corners fill the scene's room less the margins, in every
+  room and as the window is resized. Other corners at a later drawing bring the eye there.
+- `pamba_windows_build::self_contained` warns where the program being built would need
+  Microsoft's C runtime installed on the computer it runs on, which a new Windows 11 does not
+  bring, and says the two lines that make it need nothing.
+- `old::theme(Theme)` states the same theme for a program run through `old::run`: call it
+  before `run`, and it is taken into the application's resources as the first window is drawn.
+- Wherever words are taken, any string is: a `&str`, a `String`, and the `&String` a program's
+  state holds.
+- `flyout(Option<Flyout>)` stands a small panel beside any view for as long as the program's
+  state says so, as `Window::dialog` does a dialog: a press, a key and a model open the same
+  thing, the keyboard is inside it while it stands, and Escape or a press outside it sends the
+  message it was made with.
+- `irreversible` says once of an act that it cannot be undone, on a `button`, in a `Menu` and in a
+  `Dialog`, with the words that say so. The act is drawn with a warning sign, a screen reader says
+  the words after its name, and a window, a dialog and a flyout begin on what changes nothing, so
+  that Enter alone never does it.
+- `accepts_files` and `accepts_text` take what comes to a view from outside the program: files
+  or words dropped on it from another program, and the same pasted while the keyboard stands in
+  it, so that keys alone do what a dragging hand does. A file is told by its path and none of
+  it is read; a pasted picture, and a file its source keeps nowhere, are written among her
+  temporary files until the program ends.
+- What a program asks of its window is a `Request`, a value `update` returns: `focus`,
+  `scroll_to`, `announce`, `copy`, `copy_private`, `notify`, `withdraw`, `hide`, `show` and
+  `quit`. A `Notification` says more than `notify`: the words its press comes back with, up to
+  five buttons with words of their own, and a tag by which a later one takes its place. A program
+  whose only effects are requests writes `type Effect = Request` and `run(program, view)`; one
+  with effects of its own holds a request in one of them and calls `Request::perform` for it.
+- What has an outcome is a call from what performs the program's effects, and the outcome comes
+  back as a message: `open_file`, `save_file` and `print`.
+- `app(program, view)` describes a program once, and is then `.run()` in its window or
+  `.test()` with none.
+- `App::identity(id, name)` makes the program known to Windows as one thing, with nothing
+  installed. It then runs once, and a later start hands its words to the one that runs
+  (`Window::on_launch`); a notification is headed by the program's name, has buttons, and
+  starts the program again where it is pressed after the program has ended
+  (`Window::on_notification`); the taskbar's button is called by the program's name and lists the
+  tasks the window gives (`Window::tasks`); its window opens where she left it, brought into
+  sight where the screen it stood on has gone or become smaller; and `folder(id)` is a folder of its
+  own under her account. The links a notification and a task start the program by carry a
+  secret kept in that folder, so a link anybody else wrote, as a page in a browser can hold
+  one, tells the program nothing.
+- A window opens with the keyboard on the first thing beneath its title bar, where the program asks
+  for nothing. Where the view that holds the keyboard is taken away, the keyboard goes to what
+  comes into its place, as to the next line of a bill, and not to the window's first thing.
+- `sound(Sound::Error)` has Windows play one of its own sounds, as she has set them.
+- `App::square_corners(true)` draws every corner square. On a computer that draws with no
+  graphics card Windows keeps some 300 KB for every thing it draws with round corners: three
+  hundred buttons held 158 MB there, and 45 MB with square ones. `draws_in_software()` tells
+  a program whether it stands on such a computer.
+- `App::cost` is told what each drawing cost: how long the program's own drawing, the making of
+  what is compared, the comparing and the writing to Windows took, and how many changes were
+  written.
+- `Window::language` says what language the window's words are in, for a screen reader, and
+  lays the window out from the right where that language is written so, its flyouts and dialogs
+  too. `languages()` gives
+  the languages she has set Windows to, and `collate` orders two words as her language does.
+- `Window::placement` and `on_placement` keep where she left the window; `on_size` and
+  `on_active` tell how large it is and whether she works in it; `shortcut` gives it a key of its
+  own; `title_bar` stands views beside its name; `dialog` asks her a question over its content;
+  `waiting` marks the taskbar; `tray` stands an icon beside the clock, and `on_close` lets a
+  program stay when its window is shut.
+- `pamba_windows::test::Tester` runs a program and its performer with no window, on every
+  system, and uses the window as a hand does: `press`, `type_text` and `enter` where the
+  keyboard stands, `type_into`, `choose`, `select`, `take`, `drag`, `strike`, `escape`,
+  `drop_files`, `drop_text`, `press_notification`, `take_task`, `launch`. A press by a name
+  that several things share is refused, and `press_id` presses the one the program names; a
+  window's own key is refused while a flyout or a dialog holds the keyboard, as Windows does
+  not hear it then.
+- A button that is given a `name` still says the words that stand in it, after its name. A button,
+  a row and a table's cell with none are called by all that stands in them, a named sign and a
+  picture too, and by nothing that is not shown.
+- `Outline` is the same reading as a value. `Outline::problems` finds what stops a person, such
+  as a control with no name or a width that is no length. `Outline::to_json` and `Outline::perform` hand a window to a model
+  and take back what it does, by the messages a press would send.
+- `App::log` is handed a `Trouble` for each thing the window met and dealt with, in the words of
+  what the program wrote and with the place in its source.
+- `pamba-windows` builds on every system. It draws on Windows alone.
+
+**What changed beneath**
+
+- What a drawing takes out is let go once Windows has no more to say of it. A program that took away
+  a page while Windows was still drawing it, as one that opens, loads and draws what it loaded,
+  could be ended by Windows.
+- What arrives from outside the window is drawn as often as the computer can show it, and all that
+  came meanwhile is drawn at once. News that came faster than that left Windows no turn to paint:
+  the window stood still, held all it had taken away, and could hang or end. What she presses and
+  types is taken at once, as before.
+- `pamba` is the loop alone again: no dependency. `Program::update` takes the message alone, and
+  `Program::Moment` and `Performer::moment` go. A program that needs the time takes it as a
+  message, from an effect or a subscription.
+- `Pressed` goes, with `early`, `again`, `unseen`, `answered`, `ahead` and `lost`. Every press
+  reaches the program, in the order she made them: a program that wants a second press to do
+  nothing while the first is being answered says so in `update`.
+- No key is taken away for coming soon after a drawing, and no press but one: a pointer's
+  press on what has only just come under her hand. She taps a table, a dish arrives where the
+  table stood, and the second tap of her double tap would order it; she takes a row away, the
+  next slides into its place, and the tap meant for the first takes the second. A thing that
+  has come to stand under a mouse, a pen or a finger which has not moved 12 effective pixels
+  since takes no press of it until it has stood there six tenths of her double-press time (300
+  milliseconds unless she has changed it in Windows). The time runs from when the thing has
+  come to stand, which for a thing that travels to its place is the end of its travel, and not
+  from the press that brought it. A press that is not taken is seen not to be: a ring opens
+  where it fell and is gone in less than half a second (it stands still for that time where she
+  has turned animations off), and the program's log is told (`Trouble::PressTooSoon`). What is
+  hers is never slowed: the same thing pressed again, however fast and whatever a drawing wrote
+  in it, as a button that counts; a pointer that moved on to the thing; what her own wheel
+  brought under her pointer; a key beside the one before. The same view sending another kind
+  of message, as "Begin" turned "Finished", waits that time too. It holds for a control, for a
+  solid of a `scene`, for a `plan`'s own ground, for a menu Windows opens and for a view she
+  can carry alike, and a program needs no deafness of its own. A list whose members come and
+  go gives each a `key`, by which the row that comes into another's place is known for
+  another.
+- `lamp(across, deep)` is a pool of light on a scene's ground as a thing of its own: a place,
+  how wide and how deep it reaches, a `paint` and a `strength` from 0 to 1, each of which a
+  later drawing's change is travelled to. A table that waits on somebody stands in one, a long
+  table's is as long as the table. The light that `Solid::lamp` and `Group::lamp` lay about a
+  thing is the same light, and it now holds its strength over its middle and falls away evenly
+  to its rim, where it died out a little way from its middle before.
+- `Solid::exact()` draws a solid in exactly its paint on every face, with no light on it: a
+  colour that is itself the fact, as a plate that is up.
+- A flat thing of a scene is carried by hand and takes what is carried onto it, as any view:
+  the picture in her hand is taken where the scene draws the thing, the place under her hand
+  answers before she lets go, and the thing goes back to where the scene draws it. Until now a
+  thing of a scene that `carries` dimmed where it stood and nothing came with her hand, since
+  Windows does not know where a scene's compositor draws its things.
+- Of the flat things of a scene, one that stands higher above its page (`Surface::depth`) is
+  painted over one that stands lower, wherever each stands in the scene: a card that has opened
+  beside a thing is no longer painted over by a nearer thing's name. Of two that stand as high,
+  the nearer is painted over the further, as before.
+- A scene's eye is said as a lens: `Scene::lens(angle)` is the angle her eye takes the scene's
+  room in from top to bottom, and it holds whatever room the scene is given, so the same place
+  is the same picture on a small screen and at 4K. It is 13 degrees where a scene says none, a
+  narrow lens from far off, under which uprights stay upright and a room stays a rectangle;
+  until now the eye stood forty units off whatever the room, and a place as wide as a house
+  came out a trapezoid. At no angle nothing narrows at all. `Scene::eye(pixels)` still says a
+  distance outright, and a later drawing that gives another lens or eye is now followed.
+- A stop for the keyboard that is a line, no thicker than six effective pixels one way, is its
+  own mark: it is filled with the theme's accent while the keyboard stands on it, and not
+  otherwise. Windows' own mark about such a stop was a bar nine pixels thick across its whole
+  place.
+- A scene's shadows no longer turn black where the camera is tipped more than some 56 degrees
+  above the ground.
+- `time_is(now)` says what time it is by the clock a program trusts: what shows time, a `dial`
+  or a `level` of a `Share` of time, `elapsed` and `remaining`, runs by it from then on, and
+  goes on between two sayings by the computer's steady clock, which a change of its date and
+  its sleep leave alone. A program whose moments are stamped elsewhere, as an order's by an
+  office's server, needs it: at an office thirteen days from its computer every ring read
+  nought until the time was said. A program that says nothing counts by the computer's clock
+  as before. Where a moment shown as passed lies after the time it is, or more is left of a
+  stretch than the whole of it, by more than five seconds, the program's log is told once
+  (`Trouble::ClockBehind`). In a `Tester` the time stands where the program said it is.
+- A view that a drawing moves travels there from where it stood: a row that moves up into the
+  place of one taken away, a card that goes to another cell of a grid, a visit that goes to
+  another hour. Every view with a `key` does so with nothing said, in a little over a quarter
+  of a second, since the window knows it for the same thing; a `motion` says another way, and
+  `Motion::still()` that it stands there at once. A view that moves across more than its own
+  width and its own height at once, as to another line of a row that wraps, comes into sight
+  where it now stands and does not fly across what lies between. Until now only a change of a
+  view's `transform` was travelled to, and a view that layout moved stood in its new place at
+  once whatever its `motion` said.
+- What comes, goes or grows in a drawing leaves the views written after it as they stand: a view with
+  no key is known by where the drawing writes it, and an absent `Option` or a longer list moves none
+  of the rest. The things of a `scene` are known by their keys too.
+- What stands typed in a `number_field` reaches the program before a key of the window's, an answer
+  to a dialog or a closing of the window struck without leaving the field.
+- What she answers a dialog reaches the program before what she does next. It was told only once the
+  dialog's closing movement had ended, so that a key struck straight after the answer came first.
+- What she types after an Enter, or after a key the window answers, comes after it. The press is
+  stepped, drawn and the keyboard moved before Windows gives the window her next key. Codes sent
+  by a scanner, each with Enter, ran together while the program was busy, and always in an
+  `AutoSuggestBox`: `a1`, `b2`, `c3` could reach the program as `a1` and `b2c3`.
+- An Enter she strikes after typing, before the keyboard has come where a press's step asked
+  it, is the press of the field's own `on_submit`. Enter alone, struck before what she opened
+  stood, presses nothing and is told through `App::log`.
+- `Never` goes: a program with no effect or no subscription names `!`.
+- The drawing engine takes a kind of element made by a factory and a setting handed the native
+  element, so a capability of Windows is added in one place.
+
+**Moving**
+
+- Delete `type Moment`, the `now` argument of `update`, `Performer::moment`, and the whole
+  `impl Pressed`. Write `!` for `Never`.
+- `run(program, effects, performer, view)` is `app(program, view).performer(performer)
+  .begin_with(effects).run()`, and `.perform(function)` where nothing is subscribed to.
+- An effect that only asked the window for the keyboard, or to copy, is a `Request`.
+- The vocabulary before this release, with what 0.5.0-alpha.15's section adds to it, is
+  `pamba_windows::old`, left out of the documentation and gone before 0.5.0. `old::in_view`
+  stands an old drawing in a new view and `old::from_view` the reverse, so a window moves a part
+  at a time. A voice note, a received file and a row of acts that folds are reached through `old`
+  alone in this release.
+- What was `pamba::table`, `pamba::Picture`, `pamba::SentName` and the rest that was no part of
+  the loop is no longer in `pamba`.
+
+## 0.5.0-alpha.15
+
+Never published. All of it is in 0.5.0-alpha.16.
+
+Every program with a `TextBox` or an `AutoSuggestBox` should take that release for the first three
+faults below. The first two were in every release before it. What the rest names is in
+`pamba_windows::old` there.
+
+- A box keeps what a person types, in the order typed, while other news is drawn. Where a drawing
+  came between the box's telling its new text and the program's taking it, the program's older text
+  was written over the box and the caret moved back, so that 0722555202 could stand as 0720225552
+  with nothing told.
+- What a person types straight after clicking in a field stands in it, also where the window is busy
+  and hears her keys before her click. Her first letters were lost there, some with nothing told.
+  Where they cannot be given in the order typed, as with a Backspace among them, or in a
+  `PasswordBox`, none is given and `Told::Lost` says how many.
+- A click where a person moved her pointer while a drawing was still being laid out is taken. It was
+  dropped, since 0.5.0-alpha.1, as a press on something she had not seen, so that a field she clicked
+  in did not take the keyboard, and what she typed next went nowhere with nothing told.
+- `carrying(child, thing)` draws `child` so that a person carries `thing` by pressing it and
+  drawing it away, by Windows' drag and drop. `Carrying::copied` gives another program the words
+  and the table of a `Copied` that is not protected, `Carrying::can_carry(false)` keeps it from
+  being carried, `Carrying::on_began` tells as a person begins to carry it, and
+  `Carrying::on_ended` whether it was taken.
+- `taking(child, over, landed)` draws `child` as a place that takes such things. `over` answers each
+  move with a `Landing`: what letting go there does, a caption beside the hand, and an outline.
+  `Taking::on_rested` tells when a thing is held over the place for Windows' hover time.
+- `ListView::on_item_invoked` gives an `ItemInvokedInfo`, the row's `index` and the `modifiers` held.
+  It gave an `Option<usize>` before.
+- A row that `ListView::virtual_source` builds as a `TextBlock` with no name of its own is named by
+  its text to a screen reader. It was named by its place in the list before.
+- `TabViewItem::header` takes a view as well as words.
+- `canvas_z_index(index)` paints an element over what stands beside it, whatever their order.
+- `Window::on_active` tells whether the window is the one a person works in.
+- `drawn_size(name)` gives the size a named part of the drawing stands at.
+- `ui::raised(depth, content)` stands `content` above what is beneath it, with Windows' shadow, at a
+  `Depth`: `Depth::CARD`, `Depth::FORWARD` or `Depth::above(pixels)`.
+- `text_scale()` gives the factor a person has set Windows' text size to, from 1 to 2.25.
+- A `Table` draws its heads smaller and with no box, marks the head its rows are ordered by with an
+  arrow, and keeps 16 pixels between two columns.
+- A `Table` she puts in another order goes to its first row. It kept in sight the row that stood
+  first before, so that the largest figures, asked for first, stood out of sight. News that moves
+  the rows leaves those in sight where they stand.
+- A `Table` keeps the row she chose through every order and every change of its rows. It let go of
+  it before where the row went out of sight.
+- A press on a `Table`'s head orders the rows and opens no menu. It also opened the head's menu
+  before, over the first rows. Shift+F10, the menu key, the right button and a long press open it.
+- `FillColor::DividerStroke` is Windows' stroke for a line between parts of one thing.
+- An `act_row`, a `fact_line`, a `data_table`, a menu of `ShownPicture::menu`, a tip made
+  `wide_to_content` and what is `wheeled` stand from the first drawing that holds them, also inside
+  a `ScrollViewer` or any control that takes its content in as it is laid out. There they stood only
+  once a later drawing changed them.
+- A page of many `act_row`s opens faster, and no longer slows every later change in its window. Each
+  row searched the whole window as it was drawn and each time anything was laid out. With 200 rows
+  on one processor, the page now opens in about 2.5 seconds instead of 11, and a change elsewhere in
+  the window shows in about 40 milliseconds instead of 4 to 5 seconds.
+
 ## 0.5.0-alpha.14
 
 A program that draws an `act_row` with any act or menu mark `named` should take this release. It

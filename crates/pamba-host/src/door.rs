@@ -177,6 +177,27 @@ impl Knocking {
     }
 }
 
+/// A secret of the program's own, kept in `file` from one run to the next: 16 bytes from the
+/// platform's generator as 32 hexadecimal digits, drawn and written the first time it is asked
+/// for. The program keeps `file` where only she reads, as [`crate::files::keep_to_her`] keeps a
+/// folder. What the program hands to the platform to be handed back later, as a link that starts
+/// it, carries the secret, so that the program knows its own from what anybody else wrote.
+///
+/// # Errors
+///
+/// [`Refused::Platform`] with the platform's code and words; [`Refused::Unbuilt`] off Windows.
+pub fn secret(file: &Path) -> Result<String, Refused> {
+    #[cfg(windows)]
+    {
+        windows::secret(file)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = file;
+        Err(Refused::Unbuilt)
+    }
+}
+
 /// Why a knock was not made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unknocked {

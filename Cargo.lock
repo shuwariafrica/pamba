@@ -3,41 +3,23 @@
 version = 4
 
 [[package]]
+name = "accessibility"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+ "windows-core",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-name = "appearance"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "arrive"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "attach"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
 name = "bind"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 dependencies = [
  "sha2",
  "windows-bindgen",
@@ -59,10 +41,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "brought"
-version = "0.5.0-alpha.14"
+name = "board"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -80,37 +61,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "choices"
-version = "0.5.0-alpha.14"
+name = "codes"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "compactrows"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "copies"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
 name = "counter"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -143,19 +104,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "days"
-version = "0.5.0-alpha.14"
+name = "day"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "deck"
-version = "0.5.0-alpha.14"
+name = "desk"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -171,28 +130,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "document"
-version = "0.5.0-alpha.14"
+name = "draft"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "ended"
-version = "0.5.0-alpha.14"
+name = "drawn"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "escape"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -207,19 +155,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "files"
-version = "0.5.0-alpha.14"
+name = "figures"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "fill"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -236,28 +174,25 @@ dependencies = [
 ]
 
 [[package]]
-name = "flow"
-version = "0.5.0-alpha.14"
+name = "floor"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "flyouts"
-version = "0.5.0-alpha.14"
+name = "form"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "forward"
-version = "0.5.0-alpha.14"
+name = "house"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -282,37 +217,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "inside"
-version = "0.5.0-alpha.14"
+name = "inbox"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "keep"
-version = "0.5.0-alpha.14"
+name = "kitchen"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "landmarks"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "letters"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -324,19 +239,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
-name = "lines"
-version = "0.5.0-alpha.14"
+name = "measure"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "list"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -362,54 +267,49 @@ dependencies = [
 ]
 
 [[package]]
-name = "needs"
-version = "0.5.0-alpha.14"
+name = "model"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
 name = "pamba"
-version = "0.5.0-alpha.14"
-dependencies = [
- "image-webp",
- "pamba-host",
- "png",
- "rusty-opus",
- "zune-jpeg",
-]
+version = "0.5.0-alpha.16"
 
 [[package]]
 name = "pamba-host"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 
 [[package]]
 name = "pamba-windows"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 dependencies = [
+ "image-webp",
  "pamba",
  "pamba-host",
  "pamba-windows-reactor",
  "png",
+ "rusty-opus",
  "windows-collections",
  "windows-core",
  "windows-future",
  "windows-reference",
  "windows-threading 0.100.0",
+ "zune-jpeg",
 ]
 
 [[package]]
 name = "pamba-windows-build"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 dependencies = [
  "sha2",
 ]
 
 [[package]]
 name = "pamba-windows-reactor"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 dependencies = [
  "windows-collections",
  "windows-core",
@@ -418,15 +318,6 @@ dependencies = [
  "windows-threading 0.101.0",
  "windows-time",
  "windows-window",
-]
-
-[[package]]
-name = "pictures"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
 ]
 
 [[package]]
@@ -443,13 +334,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "presses"
-version = "0.5.0-alpha.14"
+name = "prices"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
- "windows-core",
 ]
 
 [[package]]
@@ -459,13 +348,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "processes"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba-host",
 ]
 
 [[package]]
@@ -484,55 +366,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "rail"
-version = "0.5.0-alpha.14"
+name = "receive"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "reach"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "receipts"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "received"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "removal"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
 name = "rows"
-version = "0.5.0-alpha.14"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -544,10 +388,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3255d1fe9772031f725ddb6207044332972ce62ec16f838fc41eeace8983fba8"
 
 [[package]]
-name = "selects"
-version = "0.5.0-alpha.14"
+name = "sell"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -570,10 +413,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
-name = "switch"
-version = "0.5.0-alpha.14"
+name = "store"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba-host",
+ "pamba-windows",
+ "pamba-windows-build",
 ]
 
 [[package]]
@@ -588,55 +432,33 @@ dependencies = [
 ]
 
 [[package]]
-name = "table"
-version = "0.5.0-alpha.14"
+name = "tables"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "tabs"
-version = "0.5.0-alpha.14"
+name = "tanks"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "thread"
-version = "0.5.0-alpha.14"
+name = "till"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
 
 [[package]]
-name = "tips"
-version = "0.5.0-alpha.14"
+name = "turns"
+version = "0.5.0-alpha.16"
 dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "tones"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "turning"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
  "pamba-windows",
  "pamba-windows-build",
 ]
@@ -652,32 +474,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "update"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba-host",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "voice"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
-
-[[package]]
-name = "wheel"
-version = "0.5.0-alpha.14"
-dependencies = [
- "pamba",
- "pamba-windows",
- "pamba-windows-build",
-]
 
 [[package]]
 name = "windows-bindgen"
@@ -835,6 +631,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "yard"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "zlib-rs"
 version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -842,15 +646,15 @@ checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zune-core"
-version = "0.5.4"
+version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
+checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
 
 [[package]]
 name = "zune-jpeg"
-version = "0.5.15"
+version = "0.5.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
 dependencies = [
  "zune-core",
 ]

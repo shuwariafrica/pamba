@@ -54,6 +54,17 @@ impl Runtime {
         stats
     }
 
+    /// The callback told of `property` of `object` has run, and `next` is the number of the next
+    /// message to be sent.
+    pub(crate) fn reported(&mut self, (object, property): (ObjectId, PropertyId), next: u64) {
+        self.graph.reported(object, property, next);
+    }
+
+    /// The program is handed the message numbered `sequence`.
+    pub(crate) fn handed(&mut self, sequence: u64) {
+        self.graph.handed(sequence);
+    }
+
     pub(crate) fn set_imperative_drain(&self, drain: UiCallback) {
         self.references.set_drain(drain);
     }
@@ -137,6 +148,12 @@ impl Runtime {
             return Some(NativeWork::Maintenance);
         }
         let action = report == Some(false);
+        let reports = match &observation {
+            Some(Observation::SetProperty { object, property }) if !action => {
+                Some((*object, property.id))
+            }
+            _ => None,
+        };
         let dispatch = observation
             .is_none_or(|observation| self.graph.apply_observation(observation, false))
             || action;
@@ -149,6 +166,7 @@ impl Runtime {
         self.native_event_active.set(true);
         Some(NativeWork::Event(NativeEventDispatch::new(
             dispatch,
+            reports,
             Rc::clone(&self.native_event_active),
         )))
     }

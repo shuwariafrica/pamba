@@ -19,6 +19,10 @@
 //! [`places`] names her account's folders, and [`registry`] keeps values under her own part of
 //! the platform's registry.
 //!
+//! [`drawing`] says whether the computer draws with a graphics card or by its processor alone.
+//!
+//! [`language`] names the languages she has asked her computer to speak to her in.
+//!
 //! [`trust`] holds what the platform says of a file's signature, and whether it would load it.
 //!
 //! What the platform refuses comes back as a [`Refused`], with its code and its own words.
@@ -27,9 +31,11 @@
 
 pub mod dialog;
 pub mod door;
+pub mod drawing;
 pub mod files;
 #[cfg(windows)]
 mod found;
+pub mod language;
 pub mod places;
 pub mod processes;
 mod refused;
