@@ -214,8 +214,10 @@ pub struct Motion {
 }
 
 impl Motion {
-    /// A change to the view's place, its [`Transform`] or its opacity is travelled to over
-    /// `time`.
+    /// A change to the view's place or its [`Transform`] is travelled to over `time`; and a
+    /// change of its opacity too, where the view is given no [`enter`](Self::enter) and no
+    /// [`leave`](Self::leave): Windows lets an element have its comings and goings or a
+    /// transition of its opacity, and never both.
     #[must_use]
     pub const fn travel(time: Duration) -> Self {
         Self {

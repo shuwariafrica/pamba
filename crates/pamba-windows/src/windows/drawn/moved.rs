@@ -569,17 +569,40 @@ const PASSAGE: Duration = Duration::from_millis(180);
 
 /// Writes `motion` to `element`. `shown` says whether the person lets Windows show movement:
 /// where she does not, nothing is travelled to and nothing is seen to come or go.
+///
+/// Windows moves an element in one of two ways and never both. One that has a transition of its
+/// opacity in use is refused everything asked through `ElementCompositionPreview` (of
+/// `GetElementVisual` and of `SetIsTranslationEnabled` alike Windows says that the call "is not
+/// allowed on this object at this time, as this object currently has the `OpacityTransition`
+/// property in use"), and it holds that property to be in use from the first time
+/// anything is written to it, none included. So an element that comes or goes is given its
+/// coming and going and no transition; one that does neither is given the transition, by which a
+/// change of its opacity travels. (Until this was so the transition was written first on every
+/// element with a travel time: the visual was then refused, and nothing after it was ever
+/// written, so no element came or went by any movement. Going on past the refusal is worse:
+/// Windows then starts an animation of a translation the element was never given, and the
+/// program ends.)
 fn travel(motion: &Motion, element: &bindings::UIElement, shown: bool) -> Result<()> {
+    let passes = motion.enter.is_some() || motion.leave.is_some();
+    if !passes {
+        // What an earlier motion wrote of a coming and a going is taken off, where Windows lets
+        // it: an element that has a transition is refused that too, and never had any.
+        let _ = bindings::ElementCompositionPreview::SetImplicitShowAnimation(
+            element,
+            None::<&bindings::ICompositionAnimationBase>,
+        );
+        let _ = bindings::ElementCompositionPreview::SetImplicitHideAnimation(
+            element,
+            None::<&bindings::ICompositionAnimationBase>,
+        );
+        let Some(time) = motion.travel.filter(|_| shown) else {
+            return Ok(());
+        };
+        let transition = bindings::ScalarTransition::new()?;
+        transition.SetDuration(span(time))?;
+        return element.SetOpacityTransition(&transition);
+    }
     {
-        let travel = motion.travel.filter(|_| shown);
-        let scalar = travel
-            .map(|time| {
-                let transition = bindings::ScalarTransition::new()?;
-                transition.SetDuration(span(time))?;
-                Ok::<_, windows_core::Error>(transition)
-            })
-            .transpose()?;
-        element.SetOpacityTransition(scalar.as_ref())?;
         // Where layout moves the element, it travels there from where it stood: see `laid`.
         // Windows runs no movement of its own for it, since an element that is given a
         // transform no longer has its place written where a movement could be hung on it.
