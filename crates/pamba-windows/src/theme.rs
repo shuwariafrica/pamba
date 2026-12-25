@@ -204,13 +204,21 @@ mod tests {
     #[test]
     fn nothing_is_stated_for_a_contrast_theme_which_is_left_to_windows() {
         let markup = Theme::new()
-            .color(ThemeColor::Ground, Color::rgb(226, 223, 217), Color::rgb(18, 22, 27))
+            .color(
+                ThemeColor::Ground,
+                Color::rgb(226, 223, 217),
+                Color::rgb(18, 22, 27),
+            )
             .markup();
         assert!(
             markup.contains("<ResourceDictionary x:Key='HighContrast'/>"),
             "a dictionary of its own, and empty: {markup}"
         );
-        assert_eq!(markup.matches("SolidColorBrush").count(), 2, "one for light and one for dark");
+        assert_eq!(
+            markup.matches("SolidColorBrush").count(),
+            2,
+            "one for light and one for dark"
+        );
     }
 
     #[test]
