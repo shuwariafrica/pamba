@@ -706,6 +706,13 @@ pub(super) fn laid_out() {
 /// has stood her time, her pointer resting where it was as the popup opened, is one she cannot
 /// have aimed ([`opened_under`]), wherever the popup stands: a flyout's popup is a window of its
 /// own, where no point of the window's is read.
+///
+/// A popup that shows nothing that takes a press is no such drawing: a tip that comes up beside
+/// the button her pointer rests on puts nothing under her hand, and the button is the one she
+/// brought her pointer to. Its opening leaves every resting place as it was. (Until this was so,
+/// a click made with a tip standing was not taken wherever nothing had been drawn since her
+/// pointer came to rest: the button was read at her press as come there that instant. Most
+/// people bring the pointer to a button, read, and press.)
 fn popups_drawn(now: At) {
     let Some(root) = root() else {
         return;
@@ -727,22 +734,28 @@ fn popups_drawn(now: At) {
         return;
     }
     SEEN.with_borrow_mut(|seen| {
-        for kind in Kind::ALL {
-            seen.rests.of_mut(kind).unread = Some(now);
-        }
         // What stood in a popup that has closed is forgotten.
         let double = clock::double_press();
         seen.opened
             .retain(|_, opened| now.0 <= opened.0.saturating_add(double));
     });
+    let mut takes = false;
     for shown in opened {
-        place_popup(shown, now);
+        takes |= place_popup(shown, now);
+    }
+    if takes {
+        SEEN.with_borrow_mut(|seen| {
+            for kind in Kind::ALL {
+                seen.rests.of_mut(kind).unread = Some(now);
+            }
+        });
     }
 }
 
 /// Hears each control `shown` holds that takes a press, as a popup has just opened it, and places
-/// it there at `now`.
-fn place_popup(shown: DependencyObject, now: At) {
+/// it there at `now`. Says whether it holds any.
+fn place_popup(shown: DependencyObject, now: At) -> bool {
+    let mut any = false;
     let _ = super::walk_from(shown, |element| {
         let takes =
             element.cast::<ButtonBase>().is_ok() || element.cast::<MenuFlyoutItemBase>().is_ok();
@@ -758,10 +771,12 @@ fn place_popup(shown: DependencyObject, now: At) {
                 SEEN.with_borrow_mut(|seen| {
                     seen.opened.insert(control, now);
                 });
+                any = true;
             }
         }
         None::<()>
     });
+    any
 }
 
 /// A pointer went down inside `control`'s template, before `control` hears it. Where it comes too
