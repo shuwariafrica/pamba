@@ -808,6 +808,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) words_in: Option<SendsOf<String, M>>,
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) focus_in: Option<Sends<M>>,
+    pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
@@ -885,6 +886,7 @@ impl<M> Default for AttrSet<M> {
             words_in: None,
             keys: Vec::new(),
             focus_in: None,
+            sized: None,
             transform: None,
             motion: None,
             perspective: None,
@@ -1538,6 +1540,41 @@ pub trait Element<M>: Sized {
     {
         let message = message.into();
         self.attrs().set().focus_in = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// What the program is sent when Windows has laid the view out at a size it did not have
+    /// before: its width and its height, in effective pixels. The first time it is laid out is
+    /// among them.
+    ///
+    /// It is for a program that places other things by how large one of them came out, where
+    /// no layout of the library does that by itself: what stands beneath a thing of a
+    /// [`plan`](crate::view::plan) that is as tall as its words, a line drawn to a card's
+    /// foot. The program keeps what it is told and draws with it. Until it is told, it draws
+    /// by its own reckoning: the message comes after the drawing that first shows the view,
+    /// and a size the view already had is not told again.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, plan, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Tall(f64),
+    /// }
+    ///
+    /// // A note as tall as its words, and a mark a hair beneath it, wherever that comes to be.
+    /// fn noted(words: &str, tall: Option<f64>) -> View<Message> {
+    ///     plan((
+    ///         text(words).width(240.0).on_size(|_, high| Message::Tall(high)).at(0.0, 0.0).key("note"),
+    ///         text("*").at(0.0, tall.unwrap_or(40.0) + 2.0).key("mark"),
+    ///     ))
+    ///     .into()
+    /// }
+    /// # let _ = noted("Light pressure on the left shoulder.", None);
+    /// ```
+    #[must_use]
+    fn on_size(mut self, message: impl Fn(f64, f64) -> M + 'static) -> Self {
+        self.attrs().set().sized = Some(Rc::new(move |(wide, high)| message(wide, high)));
         self
     }
 

@@ -39,6 +39,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - Things placed by measure: `plan`, in units of the program's own under a scale and an origin.
     She scales it by Ctrl with the wheel and by a pinch, and moves it by the wheel and a finger;
     the program is told once, when her hand rests.
+  - How large something came out: `Element::on_size` tells the program the width and height a
+    view was laid out at, for what it places by another thing's size, as beneath a thing of a
+    `plan` that is as tall as its words.
   - Things placed in depth: `scene`, a place under a `Camera` she turns by a drag and by the
     arrow keys, draws near in by the wheel, and that goes on turning a little after she lets
     go. Solids take its light and cast their shadows on its `ground`: `block`, `cylinder`,

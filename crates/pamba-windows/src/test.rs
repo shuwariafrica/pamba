@@ -1184,6 +1184,17 @@ where
         self.act(name, Thing::focus_in)
     }
 
+    /// Lays the thing called `name` out `wide` across and `high` down, as Windows would on
+    /// drawing it: a test has no layout, so it says what size the thing came out at.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it is not told the size it is drawn at, or
+    /// where the program does not settle.
+    pub fn sized(&mut self, name: &str, wide: f64, high: f64) -> Result<(), Missed> {
+        self.act(name, |thing| thing.sized(wide, high))
+    }
+
     /// Takes hold of the thing called `from`, carries it onto the thing called `onto` and lets
     /// go.
     ///

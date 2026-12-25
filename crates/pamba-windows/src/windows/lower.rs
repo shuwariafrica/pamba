@@ -396,6 +396,15 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
+    let engine = match &said.sized {
+        Some(sized) => {
+            let (sized, did) = (Rc::clone(sized), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::sized::DrawnAt(Rc::new(move |size| {
+                did(sized(size));
+            })))
+        }
+        None => engine,
+    };
     let engine = match &said.accepts {
         Some(accepts) => engine.setting(accepting(accepts, lowering, false)),
         None => engine,
