@@ -1,6 +1,6 @@
 # The release the project is tested and linted on. A crate's rust-version is this release, or a
 # lower one the checks also build it on.
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
