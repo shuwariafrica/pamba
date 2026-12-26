@@ -123,6 +123,8 @@ it is drawn.
   loaded, and `src/native/bindings.rs` binds its property in the slot the release left unbound.
   A tab's or a title bar's icon drawn as a path, with which WinUI ends the process, is refused as a
   value outside its range is.
+- A field's text written by the program leaves a caret that stood at its end at the end of the new
+  text: `set_edit_text` in `src/native/winui/mod.rs`. In the release it stands where it stood.
 - A tab's header takes a view, as an expander's does: `src/generated.rs` declares it as
   `TabViewItem`'s `Header` relation, `src/generated_declarations.rs` declares
   `TabViewItem::header`, `src/native/generated.rs` and `src/native/winui/mod.rs` set it, and
