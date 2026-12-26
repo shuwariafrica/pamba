@@ -128,6 +128,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   before it lifts: where the rows say their keys (`key` on a row's view) nothing is pressed,
   and a ring shows where the press fell. Until now the press was the next row's, since a list's
   rows are known by their places. Every view with a key is held by the same rule.
+- `Scene::on_span(says, message)`: she pulls out a rectangle on a scene's ground. It lies there
+  from where her hand went down to where it is, what `says` makes of it (its size, in the
+  program's words and measure) is written beside her hand as she pulls, and the program is sent
+  its two corners as a `Span` when she lets go. A plain drag on such a scene's ground pulls the
+  rectangle and no longer turns the scene or moves a plan. Nothing is pulled out by keys yet.
 - A scene tells the program's log, once, where things it was given by `each` say no key and
   their number is another than at the drawing before (`Told::Unkeyed`): each thing after the
   one that came or went is then taken for another, and is seen to sink away and rise again.

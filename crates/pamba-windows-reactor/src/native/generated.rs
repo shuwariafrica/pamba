@@ -3010,6 +3010,12 @@ impl GeneratedHandle {
             (ObjectType::TextBox, PropertyId::AcceptsReturn) => {
                 (native::TextBox::AcceptsReturnProperty, Conversion::Value)
             }
+            (ObjectType::TextBox, PropertyId::IsSpellCheckEnabled) => {
+                (
+                    native::TextBox::IsSpellCheckEnabledProperty,
+                    Conversion::Value,
+                )
+            }
             (ObjectType::TextBox, PropertyId::IsReadOnly) => {
                 (native::TextBox::IsReadOnlyProperty, Conversion::Value)
             }

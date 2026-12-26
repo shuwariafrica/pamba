@@ -1,0 +1,18 @@
+[package]
+name = "sites"
+description = "Every place a business has and everything it runs on there, as one ground she turns, draws near and takes hold of: a thing looks like what it is, opens where it stands, and many are chosen at once"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+pamba-windows.workspace = true
+
+[build-dependencies]
+pamba-windows-build.workspace = true
+
+[lints]
+workspace = true

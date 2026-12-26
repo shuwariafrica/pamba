@@ -2171,6 +2171,13 @@ impl TextBox {
         );
         self
     }
+    pub fn is_spell_check_enabled(mut self, is_spell_check_enabled: bool) -> Self {
+        self.0 = self.0.property(
+            PropertyId::IsSpellCheckEnabled,
+            PropertyValue::Bool(is_spell_check_enabled),
+        );
+        self
+    }
     pub fn text(mut self, text: impl AsRef<str>) -> Self {
         self.0 = self.0.property(
             PropertyId::Text,

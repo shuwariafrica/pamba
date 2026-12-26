@@ -140,6 +140,45 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) rise: Option<f64>,
     /// How far a shadow falls for each unit its thing is high, where the scene says.
     pub(crate) shade: Option<f64>,
+    /// What a rectangle she pulls out on the ground says while she pulls, and what it sends.
+    pub(crate) span: Option<Spanned<M>>,
+}
+
+/// What a rectangle pulled out on the ground says of itself, and what it sends.
+pub(crate) type Spanned<M> = (Rc<dyn Fn(Span) -> String>, SendsOf<Span, M>);
+
+/// A rectangle on the ground of a scene, by two of its corners: where her hand went down, and
+/// where it is now or was let go. Each corner is so far to her right and so far towards her,
+/// in the scene's units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    /// Where her hand went down.
+    pub from: (f64, f64),
+    /// Where her hand is, or let go.
+    pub to: (f64, f64),
+}
+
+impl Span {
+    /// How wide it is, to her right at no turn.
+    #[must_use]
+    pub fn wide(&self) -> f64 {
+        (self.to.0 - self.from.0).abs()
+    }
+
+    /// How deep it is, towards her at no turn.
+    #[must_use]
+    pub fn deep(&self) -> f64 {
+        (self.to.1 - self.from.1).abs()
+    }
+
+    /// Its corner with the least of each measure, and the one with the most.
+    #[must_use]
+    pub fn corners(&self) -> ((f64, f64), (f64, f64)) {
+        (
+            (self.from.0.min(self.to.0), self.from.1.min(self.to.1)),
+            (self.from.0.max(self.to.0), self.from.1.max(self.to.1)),
+        )
+    }
 }
 
 /// What a scene's camera holds in sight: two corners of the scene, and the room left clear
@@ -354,6 +393,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             frames: None,
             rise: None,
             shade: None,
+            span: None,
         },
     }
 }
@@ -512,6 +552,42 @@ impl<M> Scene<M> {
     /// ```
     pub fn oblique(mut self, rise: f64) -> Self {
         self.spec.rise = Some(crate::logic::scene::risen(rise));
+        self
+    }
+
+    /// She pulls out a rectangle on the ground: a room to be let, a bed to be dug, the part of
+    /// a yard a delivery will take. A drag that begins on the ground lays the rectangle there
+    /// from where her hand went down to where it is, in the scene's units, and what `says`
+    /// makes of it is written beside her hand as she pulls: its size, in the program's own
+    /// words and measure. When she lets go, the program is sent what `message` makes of it. A
+    /// rectangle with no width or no depth sends nothing.
+    ///
+    /// A scene that takes such a rectangle no longer turns, or moves as a plan, by a plain
+    /// drag on its ground: the right button and Shift still move across it, and the keys
+    /// turn it. Nothing is pulled out by keys.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Scene, Span, block, scene};
+    ///
+    /// enum Message {
+    ///     Marked(Span),
+    /// }
+    ///
+    /// // A yard in metres: she marks out where a delivery will stand.
+    /// fn yard() -> Scene<Message> {
+    ///     scene(block(30.0, 0.1, 20.0).floor().place(0.0, 0.0, 0.0)).on_span(
+    ///         |span| format!("{:.1} m by {:.1} m", span.wide(), span.deep()),
+    ///         Message::Marked,
+    ///     )
+    /// }
+    /// # let _ = yard();
+    /// ```
+    pub fn on_span(
+        mut self,
+        says: impl Fn(Span) -> String + 'static,
+        message: impl Fn(Span) -> M + 'static,
+    ) -> Self {
+        self.spec.span = Some((Rc::new(says), Rc::new(message)));
         self
     }
 

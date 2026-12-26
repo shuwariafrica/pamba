@@ -2283,6 +2283,16 @@ fn scene_of<M: 'static>(
         .map(|viewed| -> crate::windows::composed::stage::Viewed {
             Rc::new(move |view| did(viewed(view)))
         });
+    // A rectangle she pulls out on the ground is drawn in her accent, let through.
+    let did = Rc::clone(&lowering.did);
+    let span = scene.span.map(|(says, message)| {
+        let accent = crate::windows::composed::colour::theme(ThemeColor::Accent, appearance);
+        crate::windows::composed::stage::Spans {
+            says,
+            took: Rc::new(move |span| did(message(span))),
+            colour: [accent[0], accent[1], accent[2], 0.3],
+        }
+    });
     // A scene is a plan unless it says its camera; one that says both is a plan seen from as
     // far off, and turned, as its camera says.
     let (camera, rise) = match (scene.camera, scene.rise) {
@@ -2319,6 +2329,7 @@ fn scene_of<M: 'static>(
         frames: scene.frames.map(framed_of),
         rise,
         unkeyed,
+        span,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| {
@@ -2901,7 +2912,10 @@ fn text_box<M: 'static>(
 ) -> Engine {
     let mut control = TextBox::new()
         .text(&*field.value)
-        .is_read_only(field.read_only);
+        .is_read_only(field.read_only)
+        // A field of one line holds a name, a code or a time, which no dictionary knows; one of
+        // several holds prose.
+        .is_spell_check_enabled(field.lines);
     if plain() {
         control = control.corner_radius(CornerRadius::uniform(0.0));
     }

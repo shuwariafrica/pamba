@@ -67,6 +67,8 @@ pub(crate) struct Given {
     pub(crate) rise: Option<f64>,
     /// How many of its things a list of views gave with no key.
     pub(crate) unkeyed: usize,
+    /// What a rectangle she pulls out on the ground says and sends, where the scene takes one.
+    pub(crate) span: Option<crate::windows::composed::stage::Spans>,
 }
 
 impl PartialEq for Given {
@@ -195,6 +197,7 @@ impl Component for Staged {
                 name: given.name.clone(),
                 frames: given.frames,
                 rise: given.rise,
+                span: given.span.clone(),
             }),
             None => ground.into(),
         }
