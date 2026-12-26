@@ -25,6 +25,8 @@ use crate::windows::xaml;
 enum Act {
     /// The place whose border holds this tag is brought into view.
     Bring(Rc<str>),
+    /// All that stands from the first of these places down to the second is brought into view.
+    Stretch(Rc<str>, Rc<str>),
     /// These words are said.
     Say(String),
 }
@@ -34,7 +36,8 @@ enum Act {
 struct Arrivals {
     /// Each place's tag, the same for a name from drawing to drawing.
     tags: Places<Rc<str>>,
-    brought: Asks<()>,
+    /// Each place asked for, and whether with the one asked next, as one stretch.
+    brought: Asks<bool>,
     said: Vec<String>,
     /// How many times words have been asked to be said.
     sayings: u64,
@@ -90,7 +93,12 @@ impl Arrivals {
     }
 
     fn bring<K: Hash + Eq + 'static>(&mut self, name: K) {
-        self.brought.ask(name, ());
+        self.brought.ask(name, false);
+    }
+
+    fn bring_from<A: Hash + Eq + 'static, B: Hash + Eq + 'static>(&mut self, from: A, to: B) {
+        self.brought.ask(from, true);
+        self.brought.ask(to, false);
     }
 
     fn say(&mut self, words: &str) {
@@ -121,12 +129,21 @@ impl Arrivals {
     /// Every place brought into view, then every word said, each kind in the order it was asked.
     /// A place the newest drawing does not give comes to nothing.
     fn due(&mut self) -> Vec<Act> {
-        let brought = self.brought.take(&self.tags).into_iter();
-        let said = std::mem::take(&mut self.said).into_iter();
-        brought
-            .filter_map(|(tag, ())| tag.map(Act::Bring))
-            .chain(said.map(Act::Say))
-            .collect()
+        let mut acts: Vec<Act> = Vec::new();
+        let mut above: Option<Rc<str>> = None;
+        for (tag, with_next) in self.brought.take(&self.tags) {
+            if with_next {
+                above = tag;
+                continue;
+            }
+            // Where the drawing gives one of a stretch's two places alone, that one is brought.
+            acts.extend(match (above.take(), tag) {
+                (Some(from), Some(to)) => Some(Act::Stretch(from, to)),
+                (one, other) => one.or(other).map(Act::Bring),
+            });
+        }
+        acts.extend(std::mem::take(&mut self.said).into_iter().map(Act::Say));
+        acts
     }
 }
 
@@ -206,6 +223,7 @@ fn perform(due: &[Act]) {
     for act in due {
         match act {
             Act::Bring(tag) => xaml::bring_into_view(tag),
+            Act::Stretch(from, to) => xaml::bring_stretch_into_view(from, to),
             Act::Say(words) => xaml::announce(words),
         }
     }
@@ -333,6 +351,20 @@ pub fn bring_into_view<K: Hash + Eq + 'static>(name: K) {
     });
 }
 
+/// Asks for all that stands from the place the program calls `from` down to the place it calls
+/// `to` to be brought into view, as one: a question with its words, and the form's own press at
+/// its foot. Where the area is not as tall as that, `from` alone is brought, by as little as
+/// shows it. Two asks of [`bring_into_view`] would each be reckoned from where the area stands
+/// when they are made, so the second undoes the first or does nothing. Where the drawing gives
+/// one of the two places alone, that one is brought.
+pub fn bring_into_view_from<A: Hash + Eq + 'static, B: Hash + Eq + 'static>(from: A, to: B) {
+    ARRIVALS.with_borrow_mut(|arrivals| {
+        if let Some(arrivals) = arrivals {
+            arrivals.bring_from(from, to);
+        }
+    });
+}
+
 /// Asks for `words` to be said to a screen reader, with no move of the keyboard: what a program's
 /// effect comes to where its logic has an answer to tell, such as "Copied" or a refusal.
 ///
@@ -408,6 +440,21 @@ mod tests {
             [],
             "what was carried out is carried out again"
         );
+    }
+
+    #[test]
+    fn a_stretch_is_brought_as_one_and_by_the_place_there_is_where_there_is_one_alone() {
+        let mut arrivals = reached();
+        arrivals.bring_from(Place::Refusal, Place::Result);
+        drawn(&mut arrivals, &[Place::Refusal, Place::Result]);
+        let both = Act::Stretch("pamba.place.1".into(), "pamba.place.2".into());
+        assert_eq!(arrivals.take(), [both]);
+        for (given, tag) in [(Place::Refusal, "pamba.place.1"), (Place::Result, "pamba.place.2")] {
+            arrivals.bring_from(Place::Refusal, Place::Result);
+            drawn(&mut arrivals, &[given]);
+            drawn(&mut arrivals, &[given]);
+            assert_eq!(arrivals.take().len(), 1, "{tag}");
+        }
     }
 
     #[test]

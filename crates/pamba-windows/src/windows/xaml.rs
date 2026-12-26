@@ -1984,6 +1984,54 @@ pub(crate) fn bring_into_view(tag: &str) {
     }
 }
 
+/// Brings what stands from the head of the element tagged `from` down to the foot of the one
+/// tagged `to` into view, where the area holds it whole; and else the first of them alone, by as
+/// little as shows it, so that nothing she looks at moves for what could not be shown beside it.
+pub(crate) fn bring_stretch_into_view(from: &str, to: &str) {
+    let found = |tag: &str| tagged(tag).or_else(|| lay_out().then(|| tagged(tag)).flatten());
+    let (Some(head), Some(foot)) = (found(from), found(to)) else {
+        return;
+    };
+    let _ = foot.UpdateLayout();
+    let stretch = || -> windows_core::Result<Option<Rect>> {
+        let size = foot.cast::<FrameworkElement>()?;
+        let (width, height) = (size.ActualWidth()?, size.ActualHeight()?);
+        let its_head = Rect {
+            X: 0.0,
+            Y: 0.0,
+            Width: 1.0,
+            Height: 1.0,
+        };
+        let top = head
+            .TransformToVisual(&foot)?
+            .TransformBounds(its_head)?
+            .Y
+            .min(0.0);
+        let (across, down) = viewport(&foot);
+        let tall = height - f64::from(top);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a size on the screen is far inside an `f32`'s range"
+        )]
+        let whole = Rect {
+            X: 0.0,
+            Y: top,
+            Width: width.min(across) as f32,
+            Height: tall as f32,
+        };
+        Ok((tall <= down).then_some(whole))
+    };
+    let (Ok(stretch), Ok(options)) = (stretch(), BringIntoViewOptions::new()) else {
+        return;
+    };
+    let Some(stretch) = stretch else {
+        return bring_into_view(from);
+    };
+    let _ = options
+        .SetTargetRect(Some(stretch))
+        .and_then(|()| arrival::bringing(|| foot.StartBringIntoViewWithOptions(&options)));
+}
+
 /// The automation peer of `element`, where its kind has one.
 fn peer(element: &UIElement) -> Option<AutomationPeer> {
     FrameworkElementAutomationPeer::CreatePeerForElement(element).ok()

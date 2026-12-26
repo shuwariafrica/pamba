@@ -84,7 +84,7 @@ mod window_thread;
 pub(crate) mod words;
 pub(crate) mod xaml;
 
-pub use arrive::{announce, bring_into_view, place};
+pub use arrive::{announce, bring_into_view, bring_into_view_from, place};
 pub use beside::{Behind, Unclosed, WindowHandle};
 pub use clipboard::{Copied, Uncopied, copy};
 pub use copies::copies;
