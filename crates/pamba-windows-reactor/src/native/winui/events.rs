@@ -495,6 +495,9 @@ impl WinUiAdapter {
             original_key: VirtualKey(args.OriginalKey()?.0 as u32),
             status: Self::physical_key_status(args.KeyStatus()?),
             modifiers: Self::input_modifiers()?,
+            in_text: args.cast::<native::IRoutedEventArgs>()?.OriginalSource().is_ok_and(|source| {
+                source.cast::<native::TextBox>().is_ok() || source.cast::<native::PasswordBox>().is_ok()
+            }),
         })
     }
 
