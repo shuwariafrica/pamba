@@ -361,6 +361,7 @@ impl WinUiAdapter {
                         return Err(WinUiError::ChildNotFound(*child));
                     }
                     self.owners.remove(child);
+                    self.goes_within.insert(*child);
                     self.event_queue.items.borrow_mut().remove(child);
                 }
                 Mutation::Destroy { object } => {

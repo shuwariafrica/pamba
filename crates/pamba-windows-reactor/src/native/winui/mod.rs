@@ -587,6 +587,8 @@ pub struct WinUiAdapter {
     /// Nesting depth of the batches being applied.
     apply_depth: usize,
     live_regions: HashSet<ObjectId>,
+    /// Those going within another that goes, from when their owner lets them go until they are destroyed.
+    goes_within: HashSet<ObjectId>,
     tree_template: Option<native::DataTemplate>,
     list_template: Option<native::DataTemplate>,
     data_content_key: HSTRING,
@@ -634,6 +636,7 @@ impl Default for WinUiAdapter {
             index_writes: HashSet::new(),
             apply_depth: 0,
             live_regions: HashSet::new(),
+            goes_within: HashSet::new(),
             tree_template: None,
             list_template: None,
             data_content_key: HSTRING::from("Content"),

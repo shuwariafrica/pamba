@@ -334,7 +334,11 @@ impl Drop for Stood {
         // An element that goes is left as it stands. Windows draws it until it has been seen
         // to go, and taking its going off it here ended that at once: until this was so, no
         // element of any program was ever seen to leave.
+        // One that goes within another has no going of its own: what holds it goes as one thing.
         if windows_reactor::going() {
+            if windows_reactor::goes_within() && self.asked.motion.is_some() {
+                let _ = travel(&Motion::still(), &self.element, false);
+            }
             return;
         }
         let _ = write(&Transform::new(), &self.element);

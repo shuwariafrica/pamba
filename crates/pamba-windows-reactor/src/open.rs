@@ -100,12 +100,29 @@ pub fn going() -> bool {
     GOING.get()
 }
 
-/// Drops `kept`, what the settings of an element that goes kept with it: [`going`] holds
-/// while their `Drop`s run.
-pub(crate) fn gone<K>(kept: K) {
-    let was = GOING.replace(true);
+thread_local! {
+    /// Whether the element that goes does so within another that goes.
+    static WITHIN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the element that goes does so only because what holds it goes.
+///
+/// What goes is seen to go as one thing: by the going of whatever was taken out, where it has
+/// one, and at once where it has none. An element within it that has a going of its own (its
+/// implicit hide animation) holds the whole of it on the glass until that has run, which out
+/// of sight it never does; so the `Drop` of such a setting takes the animation off here.
+#[must_use]
+pub fn goes_within() -> bool {
+    GOING.get() && WITHIN.get()
+}
+
+/// Drops `kept`, what the settings of an element that goes kept with it, `within` another that
+/// goes or by itself: [`going`] and [`goes_within`] say so while their `Drop`s run.
+pub(crate) fn gone<K>(kept: K, within: bool) {
+    let was = (GOING.replace(true), WITHIN.replace(within));
     drop(kept);
-    GOING.set(was);
+    GOING.set(was.0);
+    WITHIN.set(was.1);
 }
 
 /// A setting whose type the engine does not name.
