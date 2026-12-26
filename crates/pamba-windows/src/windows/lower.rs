@@ -2912,7 +2912,10 @@ fn text_box<M: 'static>(
 ) -> Engine {
     let mut control = TextBox::new()
         .text(&*field.value)
-        .is_read_only(field.read_only);
+        .is_read_only(field.read_only)
+        // A field of one line holds a name, a code or a time, which no dictionary knows; one of
+        // several holds prose.
+        .is_spell_check_enabled(field.lines);
     if plain() {
         control = control.corner_radius(CornerRadius::uniform(0.0));
     }

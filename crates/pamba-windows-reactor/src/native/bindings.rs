@@ -18104,7 +18104,10 @@ pub struct ITextBoxStatics_Vtbl {
         *mut core::ffi::c_void,
         *mut *mut core::ffi::c_void,
     ) -> windows_core::HRESULT,
-    IsSpellCheckEnabledProperty: usize,
+    pub IsSpellCheckEnabledProperty: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
     IsTextPredictionEnabledProperty: usize,
     InputScopeProperty: usize,
     HeaderProperty: usize,
@@ -29254,6 +29257,16 @@ impl TextBox {
         Self::ITextBoxStatics(|this| unsafe {
             let mut result__ = core::mem::zeroed();
             (windows_core::Interface::vtable(this).AcceptsReturnProperty)(
+                windows_core::Interface::as_raw(this),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        })
+    }
+    pub(crate) fn IsSpellCheckEnabledProperty() -> windows_core::Result<DependencyProperty> {
+        Self::ITextBoxStatics(|this| unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(this).IsSpellCheckEnabledProperty)(
                 windows_core::Interface::as_raw(this),
                 &mut result__,
             )

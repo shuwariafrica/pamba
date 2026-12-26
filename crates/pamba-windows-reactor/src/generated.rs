@@ -188,6 +188,7 @@ pub enum PropertyId {
     IsPaneVisible,
     IsPrimaryButtonEnabled,
     IsReadOnly,
+    IsSpellCheckEnabled,
     IsSecondaryButtonEnabled,
     IsSelected,
     IsSettingsVisible,
@@ -1286,6 +1287,10 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             value: ValueType::String,
         }),
         (ObjectType::TextBox, PropertyId::AcceptsReturn) => Some(PropertyContract {
+            id,
+            value: ValueType::Bool,
+        }),
+        (ObjectType::TextBox, PropertyId::IsSpellCheckEnabled) => Some(PropertyContract {
             id,
             value: ValueType::Bool,
         }),
@@ -2680,6 +2685,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::TextBox, PropertyId::Padding) => 39,
         (ObjectType::TextBox, PropertyId::CornerRadius) => 40,
         (ObjectType::TextBox, PropertyId::IsEnabled) => 41,
+        (ObjectType::TextBox, PropertyId::IsSpellCheckEnabled) => 42,
         (ObjectType::Button, PropertyId::Padding) => 30,
         (ObjectType::Button, PropertyId::Background) => 31,
         (ObjectType::Button, PropertyId::HorizontalContentAlignment) => 32,
