@@ -190,6 +190,9 @@ fn watch(this: &Flowing_Impl, panel: &Panel, scroller: &ScrollViewer) {
     if tag.is_empty() || this.watching.swap(true, Ordering::Relaxed) {
         return;
     }
+    if let Ok(scroller) = scroller.cast::<super::bindings::UIElement>() {
+        super::onward::hands_on(&scroller);
+    }
     if let Ok(held) = panel
         .cast::<UIElement>()
         .and_then(|panel| panel.downgrade())

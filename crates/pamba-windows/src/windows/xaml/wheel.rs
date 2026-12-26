@@ -100,7 +100,7 @@ fn attach(tag: &Rc<str>, element: UIElement) {
 }
 
 /// The wheel a pointer's event carries, where it carries one.
-fn read(args: &PointerRoutedEventArgs) -> Option<Wheel> {
+pub(super) fn read(args: &PointerRoutedEventArgs) -> Option<Wheel> {
     let properties = args
         .GetCurrentPoint(None::<&UIElement>)
         .ok()?
