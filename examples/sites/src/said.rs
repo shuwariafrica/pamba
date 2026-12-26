@@ -60,7 +60,12 @@ impl Form {
             (Self::Scale, _) => &["Weigh something", "Move", "Rename"],
             (Self::Line | Self::Office, _) => &["Rename"],
             (_, Heard::Silent) => &["Shut out", "Ask who is beside it", "Move"],
-            _ => &["Bring up to date tonight", "Give it a printer", "Move", "Shut out"],
+            _ => &[
+                "Bring up to date tonight",
+                "Give it a printer",
+                "Move",
+                "Shut out",
+            ],
         }
     }
 }
@@ -114,8 +119,11 @@ fn thing(name: &str, form: Form, room: usize) -> Thing {
         room,
         on: None,
         who: None,
-        version: matches!(form, Form::Counter | Form::Laptop | Form::Telephone | Form::Tablet | Form::Screen)
-            .then_some("0.4.1"),
+        version: matches!(
+            form,
+            Form::Counter | Form::Laptop | Form::Telephone | Form::Tablet | Form::Screen
+        )
+        .then_some("0.4.1"),
         since: None,
         stops: None,
         why: None,
@@ -177,7 +185,9 @@ pub(crate) fn family() -> Vec<Place> {
         &["Workshop", "Yard gate"],
         vec![
             thing("Workshop computer", Form::Counter, 0).rests("17:32"),
-            thing("Workshop printer", Form::Printer, 0).on(0).rests("17:32"),
+            thing("Workshop printer", Form::Printer, 0)
+                .on(0)
+                .rests("17:32"),
             thing("Gate telephone", Form::Telephone, 1).who("Juma"),
         ],
     );
@@ -187,7 +197,9 @@ pub(crate) fn family() -> Vec<Place> {
         &["Bench", "Store"],
         vec![
             thing("Bench computer", Form::Counter, 0).rests("16:05"),
-            thing("Label printer", Form::Printer, 0).on(0).rests("16:05"),
+            thing("Label printer", Form::Printer, 0)
+                .on(0)
+                .rests("16:05"),
             thing("Bench scale", Form::Scale, 0).on(0).rests("16:05"),
             thing("Store tablet", Form::Tablet, 1).rests("15:48"),
         ],
@@ -247,11 +259,46 @@ pub(crate) fn family() -> Vec<Place> {
 /// A chain of forty branches on a Tuesday morning, with a new version out.
 pub(crate) fn chain() -> Vec<Place> {
     const TOWNS: [&str; 40] = [
-        "Kisumu", "Nakuru", "Eldoret", "Thika", "Nyeri", "Meru", "Embu", "Kitale", "Malindi",
-        "Kilifi", "Naivasha", "Machakos", "Kakamega", "Kericho", "Bungoma", "Garissa", "Voi",
-        "Lamu", "Isiolo", "Nanyuki", "Westlands", "Karen", "Kilimani", "Lavington", "Eastleigh",
-        "Gikomba", "Ngara", "South B", "Langata", "Ruaka", "Rongai", "Kitengela", "Athi River",
-        "Juja", "Ruiru", "Limuru", "Kiambu", "Mombasa Road", "Nyali", "Likoni",
+        "Kisumu",
+        "Nakuru",
+        "Eldoret",
+        "Thika",
+        "Nyeri",
+        "Meru",
+        "Embu",
+        "Kitale",
+        "Malindi",
+        "Kilifi",
+        "Naivasha",
+        "Machakos",
+        "Kakamega",
+        "Kericho",
+        "Bungoma",
+        "Garissa",
+        "Voi",
+        "Lamu",
+        "Isiolo",
+        "Nanyuki",
+        "Westlands",
+        "Karen",
+        "Kilimani",
+        "Lavington",
+        "Eastleigh",
+        "Gikomba",
+        "Ngara",
+        "South B",
+        "Langata",
+        "Ruaka",
+        "Rongai",
+        "Kitengela",
+        "Athi River",
+        "Juja",
+        "Ruiru",
+        "Limuru",
+        "Kiambu",
+        "Mombasa Road",
+        "Nyali",
+        "Likoni",
     ];
     // Its records are kept away from every branch, by whoever hosts them.
     let office = place(

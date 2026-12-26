@@ -22,6 +22,15 @@
     clippy::cast_precision_loss,
     reason = "a business has some hundreds of things at most"
 )]
+#![allow(
+    clippy::indexing_slicing,
+    reason = "places, rooms and things are numbered as this program itself says and lays them"
+)]
+#![allow(
+    clippy::similar_names,
+    clippy::too_many_lines,
+    reason = "one drawing of a ground, from its plots to the bar at its foot"
+)]
 
 mod laid;
 mod said;
@@ -31,8 +40,8 @@ use std::time::Duration;
 
 use pamba_windows::view::{
     Angle, Camera, Color, Ease, Element as _, Mesh, Motion, Paint, Span, Surface, TextStyle,
-    ThemeColor, View, block, button, choice, column, cylinder, each, group, lamp, ring, row,
-    scene, solid, spacer, surface, text,
+    ThemeColor, View, block, button, choice, column, cylinder, each, group, lamp, ring, row, scene,
+    solid, spacer, surface, text,
 };
 use pamba_windows::{Fault, Placement, Program, Window, run};
 
@@ -137,12 +146,14 @@ impl Program for Sites {
             Message::Clear => self.chosen.clear(),
             Message::Act(of, act) => {
                 self.did.retain(|(done, _)| *done != of);
-                self.did.push((of, format!("{act}: asked at {}", self.hour)));
+                self.did
+                    .push((of, format!("{act}: asked at {}", self.hour)));
             }
             Message::ActOnChosen(act) => {
                 for of in self.chosen.clone() {
                     self.did.retain(|(done, _)| *done != of);
-                    self.did.push((of, format!("{act}: asked at {}", self.hour)));
+                    self.did
+                        .push((of, format!("{act}: asked at {}", self.hour)));
                 }
             }
         }
@@ -200,7 +211,12 @@ const CARD: Surface = Surface::new()
 const MAST: f64 = 2.7;
 
 /// One solid of a thing's body, at its place over the thing's foot.
-fn at(solid: pamba_windows::view::Solid<Message>, right: f64, up: f64, towards: f64) -> View<Message> {
+fn at(
+    solid: pamba_windows::view::Solid<Message>,
+    right: f64,
+    up: f64,
+    towards: f64,
+) -> View<Message> {
     solid.place(right, up, towards).into()
 }
 
@@ -245,19 +261,38 @@ fn body(form: Form, heard: Heard) -> Vec<View<Message>> {
     let top = stand(form);
     let mut parts: Vec<View<Message>> = Vec::new();
     if top > 0.0 {
-        let (wide, deep) = if form == Form::Line { (0.7, 0.5) } else { (1.2, 0.8) };
+        let (wide, deep) = if form == Form::Line {
+            (0.7, 0.5)
+        } else {
+            (1.2, 0.8)
+        };
         parts.push(at(block(wide, top, deep).paint(DESK), 0.0, top / 2.0, 0.0));
     }
     match form {
         // A computer at a counter: a screen on a foot.
         Form::Counter => {
-            parts.push(at(block(0.42, 0.03, 0.26).paint(CASE), 0.0, top + 0.015, -0.05));
-            parts.push(at(block(0.06, 0.22, 0.05).paint(CASE), 0.0, top + 0.13, -0.1));
+            parts.push(at(
+                block(0.42, 0.03, 0.26).paint(CASE),
+                0.0,
+                top + 0.015,
+                -0.05,
+            ));
+            parts.push(at(
+                block(0.06, 0.22, 0.05).paint(CASE),
+                0.0,
+                top + 0.13,
+                -0.1,
+            ));
             parts.extend(screen(0.86, 0.54, top + 0.2, -0.06, 6.0, lit));
         }
         // A laptop: its keys lying, its lid open.
         Form::Laptop => {
-            parts.push(at(block(0.66, 0.035, 0.44).paint(METAL).polish(0.4), 0.0, top + 0.018, 0.08));
+            parts.push(at(
+                block(0.66, 0.035, 0.44).paint(METAL).polish(0.4),
+                0.0,
+                top + 0.018,
+                0.08,
+            ));
             parts.extend(screen(0.66, 0.42, top + 0.02, -0.17, 14.0, lit));
         }
         // A telephone: a slab in its rest, as tall as a hand.
@@ -290,13 +325,33 @@ fn body(form: Form, heard: Heard) -> Vec<View<Message>> {
         // A drawer for money: wide and low, its front a little out.
         Form::Drawer => {
             parts.push(at(block(0.9, 0.2, 0.7).paint(CASE), 0.0, top + 0.1, 0.0));
-            parts.push(at(block(0.82, 0.12, 0.1).paint(METAL).polish(0.5), 0.0, top + 0.09, 0.38));
+            parts.push(at(
+                block(0.82, 0.12, 0.1).paint(METAL).polish(0.5),
+                0.0,
+                top + 0.09,
+                0.38,
+            ));
         }
         // A scale: a plate on a foot, and its figures on a stalk.
         Form::Scale => {
-            parts.push(at(block(0.62, 0.1, 0.56).paint(PALE), 0.0, top + 0.05, 0.05));
-            parts.push(at(block(0.56, 0.02, 0.5).paint(METAL).polish(0.8), 0.0, top + 0.12, 0.05));
-            parts.push(at(cylinder(0.025, 0.42).paint(METAL), 0.0, top + 0.21, -0.3));
+            parts.push(at(
+                block(0.62, 0.1, 0.56).paint(PALE),
+                0.0,
+                top + 0.05,
+                0.05,
+            ));
+            parts.push(at(
+                block(0.56, 0.02, 0.5).paint(METAL).polish(0.8),
+                0.0,
+                top + 0.12,
+                0.05,
+            ));
+            parts.push(at(
+                cylinder(0.025, 0.42).paint(METAL),
+                0.0,
+                top + 0.21,
+                -0.3,
+            ));
             parts.extend(screen(0.3, 0.16, top + 0.4, -0.3, 0.0, lit));
         }
         Form::Reader => {
@@ -313,7 +368,12 @@ fn body(form: Form, heard: Heard) -> Vec<View<Message>> {
         Form::Line => {
             parts.push(at(block(0.5, 0.08, 0.32).paint(PALE), 0.0, top + 0.04, 0.0));
             for side in [-0.2, 0.2] {
-                parts.push(at(cylinder(0.018, 0.32).paint(CASE), side, top + 0.24, -0.12));
+                parts.push(at(
+                    cylinder(0.018, 0.32).paint(CASE),
+                    side,
+                    top + 0.24,
+                    -0.12,
+                ));
             }
             parts.push(at(
                 block(0.3, 0.02, 0.02)
@@ -347,10 +407,10 @@ fn body(form: Form, heard: Heard) -> Vec<View<Message>> {
 /// How a thing is said to a screen reader and in its tag: its name, then how it stands.
 fn stands(thing: &Thing) -> String {
     match thing.heard {
-        Heard::Now => thing.who.as_ref().map_or_else(
-            || "Connected".to_owned(),
-            |who| format!("{who} is at it"),
-        ),
+        Heard::Now => thing
+            .who
+            .as_ref()
+            .map_or_else(|| "Connected".to_owned(), |who| format!("{who} is at it")),
         Heard::Rests => thing.since.map_or_else(
             || "Off".to_owned(),
             |since| format!("Off since {since}, as usual"),
@@ -610,19 +670,25 @@ fn lines(sites: &Sites, at: usize) -> Vec<View<Message>> {
         // Along the far side of both, then across.
         let far = from.1.min(to.1) - 0.52;
         let legs = [
-            ((from.0, (from.1 + far) / 2.0), (0.05, (from.1 - far).abs())),
-            (((from.0 + to.0) / 2.0, far), ((from.0 - to.0).abs() + 0.05, 0.05)),
-            ((to.0, (to.1 + far) / 2.0), (0.05, (to.1 - far).abs())),
+            (
+                (from.0, f64::midpoint(from.1, far)),
+                (0.05, (from.1 - far).abs()),
+            ),
+            (
+                (f64::midpoint(from.0, to.0), far),
+                ((from.0 - to.0).abs() + 0.05, 0.05),
+            ),
+            ((to.0, f64::midpoint(to.1, far)), (0.05, (to.1 - far).abs())),
         ];
         for (leg, ((right, towards), (wide, deep))) in legs.into_iter().enumerate() {
             if wide < 0.01 || deep < 0.01 {
                 continue;
             }
             // A broken line is drawn in pieces with room between them.
-            let pieces = if broken && wide > 0.3 { 4 } else { 1 };
+            let pieces = if broken && wide > 0.3 { 4_u8 } else { 1 };
             for piece in 0..pieces {
-                let share = wide / pieces as f64;
-                let middle = right - wide / 2.0 + share * (piece as f64 + 0.5);
+                let share = wide / f64::from(pieces);
+                let middle = right - wide / 2.0 + share * (f64::from(piece) + 0.5);
                 parts.push(
                     block(if pieces > 1 { share * 0.55 } else { wide }, 0.03, deep)
                         .paint(paint.clone())
@@ -650,7 +716,12 @@ fn leaves(plot: &crate::laid::LaidPlace, from: (f64, f64), to: (f64, f64)) -> (f
         }
     };
     let by = share(across, plot.corner.0, plot.corner.0 + plot.size.0, from.0)
-        .min(share(away, plot.corner.1, plot.corner.1 + plot.size.1, from.1))
+        .min(share(
+            away,
+            plot.corner.1,
+            plot.corner.1 + plot.size.1,
+            from.1,
+        ))
         .clamp(0.0, 1.0);
     (from.0 + across * by, from.1 + away * by)
 }
@@ -735,8 +806,7 @@ fn sign(sites: &Sites, at: usize) -> View<Message> {
             },
             column((
                 name,
-                text(thing.stops.clone().unwrap_or_default())
-                    .strong(),
+                text(thing.stops.clone().unwrap_or_default()).strong(),
                 held,
             ))
             .spacing(0.0),
@@ -796,7 +866,11 @@ fn tags(sites: &Sites, at: usize) -> Vec<View<Message>> {
             text(place.rooms[number].to_uppercase())
                 .caption()
                 .secondary()
-                .place(room.corner.0 + room.size.0 / 2.0, 0.75, room.corner.1 + 0.05)
+                .place(
+                    room.corner.0 + room.size.0 / 2.0,
+                    0.75,
+                    room.corner.1 + 0.05,
+                )
                 .key(format!("room name {at}.{number}"))
                 .into(),
         );
@@ -871,11 +945,10 @@ fn card(sites: &Sites, of: Of) -> Option<View<Message>> {
                     button(text("Close")).subtle().on_press(Message::Thing(of)),
                 ))
                 .spacing(8.0),
-                thing.stops.as_ref().map(|stops| {
-                    text(stops)
-                        .strong()
-                        .paint(ThemeColor::Critical)
-                }),
+                thing
+                    .stops
+                    .as_ref()
+                    .map(|stops| text(stops).strong().paint(ThemeColor::Critical)),
                 thing.why.as_ref().map(text),
                 text(stands(thing)).caption(),
                 on.map(|on| {
@@ -922,7 +995,11 @@ fn view(sites: &Sites) -> Window<Message> {
     .camera(
         Camera::FIRST
             .turned(Angle::degrees(24.0))
-            .tilted(Angle::degrees(if sites.near.is_some() { 34.0 } else { 42.0 })),
+            .tilted(Angle::degrees(if sites.near.is_some() {
+                34.0
+            } else {
+                42.0
+            })),
     )
     .lens(Angle::degrees(24.0))
     .frames(least, most, (36.0, 96.0, 36.0, 36.0))
@@ -958,24 +1035,29 @@ fn view(sites: &Sites) -> Window<Message> {
         } else {
             None::<View<Message>>
         },
-        each(wrong.iter().take(3).map(|(of, place, thing)| -> View<Message> {
-            button(
-                column((
-                    text(thing.stops.clone().unwrap_or_default()).strong(),
-                    text(format!("{} · {}", place.name, thing.name))
-                        .caption()
-                        .secondary(),
-                ))
-                .spacing(0.0),
-            )
-            .on_press(Message::Find(*of))
-            .name(format!(
-                "{}: {}",
-                place.name,
-                thing.stops.clone().unwrap_or_default()
-            ))
-            .into()
-        })),
+        each(
+            wrong
+                .iter()
+                .take(3)
+                .map(|(of, place, thing)| -> View<Message> {
+                    button(
+                        column((
+                            text(thing.stops.clone().unwrap_or_default()).strong(),
+                            text(format!("{} · {}", place.name, thing.name))
+                                .caption()
+                                .secondary(),
+                        ))
+                        .spacing(0.0),
+                    )
+                    .on_press(Message::Find(*of))
+                    .name(format!(
+                        "{}: {}",
+                        place.name,
+                        thing.stops.clone().unwrap_or_default()
+                    ))
+                    .into()
+                }),
+        ),
         spacer(),
         choice(
             [(Hand::Look, "Look"), (Hand::Choose, "Choose")],
@@ -1020,18 +1102,15 @@ fn view(sites: &Sites) -> Window<Message> {
         .spacing(10.0)
         .padding((16.0, 8.0))
     });
-    Window::new(
-        "Sites",
-        column((head, ground, foot)).spacing(0.0),
-    )
-    .size(1600.0, 900.0)
-    .placement(Placement {
-        x: 0,
-        y: 0,
-        width: 1600,
-        height: 900,
-        maximized: true,
-    })
+    Window::new("Sites", column((head, ground, foot)).spacing(0.0))
+        .size(1600.0, 900.0)
+        .placement(Placement {
+            x: 0,
+            y: 0,
+            width: 1600,
+            height: 900,
+            maximized: true,
+        })
 }
 
 fn main() -> Result<(), Fault> {
@@ -1039,9 +1118,17 @@ fn main() -> Result<(), Fault> {
     let chain = said.iter().any(|word| word == "chain");
     said.retain(|word| word != "chain");
     let mut sites = if chain {
-        Sites::new(said::chain(), "Pwani Hardware · 40 branches", "Tuesday 08:40")
+        Sites::new(
+            said::chain(),
+            "Pwani Hardware · 40 branches",
+            "Tuesday 08:40",
+        )
     } else {
-        Sites::new(said::family(), "The Mwamba family · 3 companies", "Friday 19:10")
+        Sites::new(
+            said::family(),
+            "The Mwamba family · 3 companies",
+            "Friday 19:10",
+        )
     };
     // What a picture of the program is taken with: a place to be near, "choose", "open".
     for word in said {
@@ -1084,6 +1171,10 @@ mod tests {
     #[test]
     fn forty_branches_are_laid_with_no_two_things_on_one_spot() {
         let sites = Sites::new(said::chain(), "Pwani Hardware", "Tuesday 08:40");
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a spot on a ground some tens of units across, in hundredths"
+        )]
         let mut spots: Vec<(i64, i64)> = sites
             .laid
             .places

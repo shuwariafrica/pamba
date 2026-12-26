@@ -105,7 +105,9 @@ pub(crate) fn laid(said: &[Place]) -> Laid {
     // Which plots stand in which row, and how wide each row is.
     let mut rows: Vec<(Vec<usize>, f64)> = vec![(Vec::new(), 0.0)];
     for (at, place) in places.iter().enumerate() {
-        let row = rows.last_mut().unwrap_or_else(|| unreachable!("a row was begun"));
+        let row = rows
+            .last_mut()
+            .unwrap_or_else(|| unreachable!("a row was begun"));
         if row.0.is_empty() || row.1 + BETWEEN + place.size.0 <= across {
             row.1 += if row.0.is_empty() { 0.0 } else { BETWEEN } + place.size.0;
             row.0.push(at);
