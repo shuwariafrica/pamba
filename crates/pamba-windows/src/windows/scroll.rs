@@ -195,8 +195,8 @@ struct Anchor {
     /// content below what is in view changes; it lets go as the area itself grows or shrinks, and
     /// before its first content has its whole height.
     held: bool,
-    /// The heights last seen, of the content and of the area.
-    was: Option<(f64, f64)>,
+    /// The heights last seen, of the content and of the area, and how far down it stood.
+    was: Option<(f64, f64, f64)>,
     /// Whether it stood at its end when last told.
     told: Option<bool>,
 }
@@ -229,12 +229,21 @@ impl Anchor {
                 tell: None,
             };
         }
-        // She scrolls where neither height has changed; where one has, it was the layout that
-        // moved the end from under her.
-        let heights = (metrics.extent_height, metrics.viewport_height);
-        let scrolled = self.was.replace(heights) == Some(heights);
+        // She scrolls back where neither height has changed and it stands higher than it did. Where
+        // a height has changed, it was the layout that moved the end from under her; and where it
+        // stands lower and still short of the end, a scroll asked for before that arrived where the
+        // end had been.
+        let (extent, viewport, offset) = (
+            metrics.extent_height,
+            metrics.viewport_height,
+            metrics.vertical_offset,
+        );
+        let back = self
+            .was
+            .replace((extent, viewport, offset))
+            .is_some_and(|was| was.0 == extent && was.1 == viewport && offset < was.2);
         let now = at_end(metrics);
-        if !now && self.held && !scrolled {
+        if !now && self.held && !back {
             return Seen {
                 scroll_to: end_of(metrics),
                 tell: None,
@@ -285,12 +294,14 @@ impl Component for Anchored {
             self.to_end = input.to_end;
             // Whatever is added with her press moves the end on: she goes to that one.
             self.anchor.held = true;
-            if let Some(metrics) = self.last
+            // Standing at the end she is taken along by what is added. A scroll asked for here
+            // would arrive after that, where the end had been, with what she sent below the edge.
+            if let Some(metrics) = self.last.filter(|metrics| !at_end(metrics))
                 && let Some(end) = end_of(&metrics)
             {
                 let _ =
                     self.reference
-                        .request_scroll_to(metrics.horizontal_offset, end, true, |_| {});
+                        .request_scroll_to(metrics.horizontal_offset, end, false, |_| {});
             }
         }
     }
@@ -354,7 +365,10 @@ mod tests {
     fn an_area_not_yet_laid_out_is_neither_scrolled_nor_told() {
         let mut anchor = Anchor::default();
         assert_eq!(anchor.seen(&area(0.0, 0.0)), seen(None, None));
-        assert!(anchor.held, "an area with no content is held at the end it will have");
+        assert!(
+            anchor.held,
+            "an area with no content is held at the end it will have"
+        );
     }
 
     #[test]
@@ -405,6 +419,28 @@ mod tests {
         assert_eq!(anchor.seen(&area(1000.0, 400.0)), seen(None, Some(false)));
         assert_eq!(anchor.seen(&area(1600.0, 400.0)), seen(None, None));
         assert_eq!(anchor.seen(&area(1600.0, 1300.0)), seen(None, Some(true)));
+    }
+
+    /// What she sends is laid out as the area beneath it changes too: the scroll asked for by the first of the two arrives
+    /// where the end stood then, and she is taken on to where it stands now.
+    #[test]
+    fn a_scroll_that_arrives_where_the_end_had_been_goes_on_to_the_end() {
+        let mut anchor = Anchor::default();
+        let _ = anchor.seen(&area(1000.0, 0.0));
+        let _ = anchor.seen(&area(1000.0, 700.0));
+        assert_eq!(anchor.seen(&area(1080.0, 700.0)), seen(Some(780.0), None));
+        let low = |offset| ScrollViewMetrics {
+            viewport_height: 260.0,
+            ..area(1080.0, offset)
+        };
+        assert_eq!(anchor.seen(&low(700.0)), seen(Some(820.0), None));
+        assert_eq!(anchor.seen(&low(780.0)), seen(Some(820.0), None));
+        assert_eq!(anchor.seen(&low(820.0)), seen(None, None));
+        assert_eq!(
+            anchor.seen(&low(500.0)),
+            seen(None, Some(false)),
+            "she scrolls back and is left there"
+        );
     }
 
     #[test]
