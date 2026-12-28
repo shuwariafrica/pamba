@@ -402,11 +402,17 @@ pub fn lathed(profile: &[(f64, f64)], sides: u32) -> Mesh {
 /// The parts of a model written in the Wavefront form (`.obj`), each by its name: the lines
 /// `v` for a corner, `f` for a face of three corners or more, and `g` or `o` for the name of
 /// the part that follows. The whole model is shaded as one rounded body, so parts that meet
-/// show no edge between them. Everything else in the file is passed over, and a face that
+/// show no edge between them. A corner may carry a colour after its place, as modelling
+/// programs write one (`v x y z r g b`, each from nought to one): a model in which any corner
+/// does is tinted by them, as [`Mesh::tinted`](crate::view::Mesh::tinted) tints, and a corner
+/// that carries none is white. Everything else in the file is passed over, and a face that
 /// names a corner the file does not hold is left out.
 #[must_use]
 pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
     let mut corners: Vec<Point> = Vec::new();
+    // A colour for each corner, white where the file gives none; `coloured` once any gives one.
+    let mut tints: Vec<[f64; 4]> = Vec::new();
+    let mut coloured = false;
     let mut parts: Vec<(String, Vec<u32>)> = Vec::new();
     for line in text.lines() {
         let mut words = line.split_whitespace();
@@ -419,9 +425,25 @@ pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
                     && z.is_finite()
                 {
                     corners.push([x, y, z]);
+                    if let (Some(red), Some(green), Some(blue)) = (number(), number(), number())
+                        && red.is_finite()
+                        && green.is_finite()
+                        && blue.is_finite()
+                    {
+                        coloured = true;
+                        tints.push([
+                            red.clamp(0.0, 1.0),
+                            green.clamp(0.0, 1.0),
+                            blue.clamp(0.0, 1.0),
+                            1.0,
+                        ]);
+                    } else {
+                        tints.push([1.0; 4]);
+                    }
                 } else {
                     // Kept, so that the corners after it keep their numbers.
                     corners.push([0.0, 0.0, 0.0]);
+                    tints.push([1.0; 4]);
                 }
             }
             Some("g" | "o") => {
@@ -468,7 +490,10 @@ pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
         .iter()
         .flat_map(|(_, order)| order.iter().copied())
         .collect();
-    let whole = smooth(&corners, &every);
+    let mut whole = smooth(&corners, &every);
+    if coloured {
+        whole.tints = tints;
+    }
     parts
         .into_iter()
         .filter(|(_, order)| !order.is_empty())
@@ -480,7 +505,7 @@ pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
 /// corner looks in the whole.
 fn part(whole: &Mesh, order: &[u32]) -> Mesh {
     let mut own: HashMap<u32, u32> = HashMap::new();
-    let (mut points, mut normals) = (Vec::new(), Vec::new());
+    let (mut points, mut normals, mut tints) = (Vec::new(), Vec::new(), Vec::new());
     let renumbered: Vec<u32> = order
         .iter()
         .map(|corner| {
@@ -488,6 +513,9 @@ fn part(whole: &Mesh, order: &[u32]) -> Mesh {
                 let at = *corner as usize;
                 points.push(whole.points.get(at).copied().unwrap_or([0.0; 3]));
                 normals.push(whole.normals.get(at).copied().unwrap_or([0.0, 1.0, 0.0]));
+                if !whole.tints.is_empty() {
+                    tints.push(whole.tints.get(at).copied().unwrap_or([1.0; 4]));
+                }
                 u32::try_from(points.len() - 1).unwrap_or(u32::MAX)
             })
         })
@@ -495,7 +523,7 @@ fn part(whole: &Mesh, order: &[u32]) -> Mesh {
     Mesh {
         points,
         normals,
-        tints: Vec::new(),
+        tints,
         order: renumbered,
     }
 }
@@ -669,5 +697,30 @@ mod tests {
         assert_eq!(parts[0].1.triangles(), 2);
         assert_eq!(parts[0].1.points.len(), 4);
         assert_eq!(parts[1].1.triangles(), 1);
+    }
+    #[test]
+    fn a_wavefront_corner_may_carry_its_colour() {
+        // One part whose corners carry colours, and one whose corners carry none: in a file
+        // where any corner is coloured, every part is tinted and an uncoloured corner is white.
+        let text = "o lit\nv 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 0 1 0 0 0 1\nf 1 2 3\n\
+                    o plain\nv 0 0 1\nv 1 0 1\nv 0 1 1\nf 4 5 6\n";
+        let parts = wavefront(text);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(
+            parts[0].1.tints,
+            [
+                [1.0, 0.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0]
+            ]
+        );
+        assert_eq!(parts[1].1.tints, [[1.0; 4]; 3]);
+        // A file with no colour at any corner is tinted nowhere.
+        assert!(
+            wavefront("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")[0]
+                .1
+                .tints
+                .is_empty()
+        );
     }
 }

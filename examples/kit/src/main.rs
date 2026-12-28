@@ -42,38 +42,44 @@ impl Program for Kit {
     }
 }
 
-/// A part's name and its colour, from `name#rrggbb`; grey where the name carries none.
+/// A part's name and its colour, from `name#rrggbb`; white where the name carries none.
 fn named(name: &str) -> (String, Color) {
     match name.rsplit_once('#') {
         Some((what, digits)) => (
             what.to_owned(),
             Color::hex(u32::from_str_radix(digits, 16).unwrap_or(0x8E_9A_B4)),
         ),
-        None => (name.to_owned(), Color::hex(0x8E_9A_B4)),
+        // A part whose corners carry their own colours is painted white, so that they show
+        // as they are.
+        None => (name.to_owned(), Color::hex(0xFF_FF_FF)),
     }
 }
 
 fn view(kit: &Kit) -> Window<Message> {
-    let parts = kit.parts.iter().enumerate().map(|(at, (name, color, mesh))| {
-        let thing = solid(mesh)
-            .paint(if kit.chosen == Some(at) {
-                Paint::from(ThemeColor::Accent)
+    let parts = kit
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(at, (name, color, mesh))| {
+            let thing = solid(mesh)
+                .paint(if kit.chosen == Some(at) {
+                    Paint::from(ThemeColor::Accent)
+                } else {
+                    Paint::from(*color)
+                })
+                .on_press(Message::Choose(at))
+                .name(name)
+                .key(at);
+            // The floor carries the shadows of what stands on it. A part that has come and waits
+            // is a lamp: it calls.
+            if name.starts_with("Floor") {
+                thing.floor()
+            } else if name.starts_with("The part for") {
+                thing.lamp(Color::hex(0xFF_A4_00))
             } else {
-                Paint::from(*color)
-            })
-            .on_press(Message::Choose(at))
-            .name(name)
-            .key(at);
-        // The floor carries the shadows of what stands on it. A part that has come and waits
-        // is a lamp: it calls.
-        if name.starts_with("Floor") {
-            thing.floor()
-        } else if name.starts_with("The part for") {
-            thing.lamp(Color::hex(0xFF_A4_00))
-        } else {
-            thing
-        }
-    });
+                thing
+            }
+        });
     let seen = scene(each(parts))
         .ground(ThemeColor::GroundSecondary)
         .lens(Angle::ZERO)
