@@ -449,7 +449,10 @@ mod tests {
         drawn(&mut arrivals, &[Place::Refusal, Place::Result]);
         let both = Act::Stretch("pamba.place.1".into(), "pamba.place.2".into());
         assert_eq!(arrivals.take(), [both]);
-        for (given, tag) in [(Place::Refusal, "pamba.place.1"), (Place::Result, "pamba.place.2")] {
+        for (given, tag) in [
+            (Place::Refusal, "pamba.place.1"),
+            (Place::Result, "pamba.place.2"),
+        ] {
             arrivals.bring_from(Place::Refusal, Place::Result);
             drawn(&mut arrivals, &[given]);
             drawn(&mut arrivals, &[given]);

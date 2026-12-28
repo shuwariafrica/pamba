@@ -871,7 +871,11 @@ fn set_edit_text(value: &impl EditText, text: &str) -> Result<(), WinUiError> {
     value.set_edit_text(text)?;
     if let Some((edit, start, length)) = selection {
         let text_length = i32::try_from(text.encode_utf16().count()).unwrap_or(i32::MAX);
-        let start = if length == 0 && start == ended { text_length } else { start.clamp(0, text_length) };
+        let start = if length == 0 && start == ended {
+            text_length
+        } else {
+            start.clamp(0, text_length)
+        };
         edit.SetSelectionStart(start)?;
         edit.SetSelectionLength(length.clamp(0, text_length - start))?;
     }

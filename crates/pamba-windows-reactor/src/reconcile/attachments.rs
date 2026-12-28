@@ -197,7 +197,8 @@ impl Planner<'_> {
             return;
         };
         let declaration = desired.declaration();
-        let (object, replaced_content) = self.reconcile_attached(previous.as_ref().map(|held| held.object), &declaration);
+        let (object, replaced_content) =
+            self.reconcile_attached(previous.as_ref().map(|held| held.object), &declaration);
         let tooltip = RetainedTooltip {
             object,
             placement: desired.placement,
@@ -218,9 +219,20 @@ impl Planner<'_> {
     /// Pamba's addition: what a view has attached to it, drawn again as `declaration`. Where the program now draws another
     /// kind of thing there than stood before (words while something was on its way, then what came), what stood is
     /// answered too, for the caller to retire once the new one is in its place.
-    fn reconcile_attached(&mut self, held: Option<ObjectId>, declaration: &Declaration) -> (ObjectId, Option<ObjectId>) {
+    fn reconcile_attached(
+        &mut self,
+        held: Option<ObjectId>,
+        declaration: &Declaration,
+    ) -> (ObjectId, Option<ObjectId>) {
         match held {
-            Some(held) if self.retained.get(held).is_some_and(|retained| retained.kind == declaration.kind) => (self.reconcile_object(held, declaration), None),
+            Some(held)
+                if self
+                    .retained
+                    .get(held)
+                    .is_some_and(|retained| retained.kind == declaration.kind) =>
+            {
+                (self.reconcile_object(held, declaration), None)
+            }
             held => (self.mount(declaration), held),
         }
     }
@@ -253,7 +265,8 @@ impl Planner<'_> {
             return;
         };
         let declaration = desired.declaration();
-        let (object, replaced_content) = self.reconcile_attached(previous.as_ref().map(|held| held.object), &declaration);
+        let (object, replaced_content) =
+            self.reconcile_attached(previous.as_ref().map(|held| held.object), &declaration);
         let flyout = RetainedFlyout {
             object,
             placement: desired.placement,
