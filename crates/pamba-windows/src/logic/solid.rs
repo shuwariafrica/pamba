@@ -289,6 +289,53 @@ pub fn ring(inner: f64, sides: u32) -> Mesh {
     mesh
 }
 
+/// The outline of a part of a ring on the ground, about the ring's middle: between the radii
+/// `outer` and `inner`, from `from` turns round to `sweep` turns further. A turn is measured
+/// from the far side of the middle and runs with the clock as seen from above, so a quarter
+/// turn lies to her right. A sweep of a whole turn or more is cut just short of one, so that
+/// the outline never meets itself; one of nothing, or radii that leave no band, give no
+/// outline.
+#[must_use]
+pub fn arc(outer: f64, inner: f64, from: f64, sweep: f64, sides: u32) -> Vec<(f64, f64)> {
+    let whole = |length: f64| {
+        if length.is_finite() {
+            length.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let (outer, inner) = (whole(outer), whole(inner).min(whole(outer)));
+    let sweep = if sweep.is_finite() {
+        sweep.clamp(0.0, 0.999)
+    } else {
+        0.0
+    };
+    let from = if from.is_finite() { from } else { 0.0 };
+    if sweep <= 0.0 || outer - inner <= 0.0 {
+        return Vec::new();
+    }
+    // As many sides as its share of a whole ring of `sides`, and never fewer than two.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a share of some tens of sides"
+    )]
+    let steps = ((f64::from(sides.max(3)) * sweep).ceil() as u32).max(2);
+    let at = |step: u32, radius: f64| {
+        let turn = (from + sweep * f64::from(step) / f64::from(steps)) * std::f64::consts::TAU;
+        (radius * turn.sin(), -radius * turn.cos())
+    };
+    let mut outline: Vec<(f64, f64)> = (0..=steps).map(|step| at(step, outer)).collect();
+    // A band that reaches the middle is a sector: one point there, and not as many as it has
+    // sides.
+    if inner > 0.0 {
+        outline.extend((0..=steps).rev().map(|step| at(step, inner)));
+    } else {
+        outline.push((0.0, 0.0));
+    }
+    outline
+}
+
 /// Twice the area an outline on the ground bounds: above nought where it runs with the clock
 /// as seen from above, with her right as the first axis and towards her as the second.
 pub(super) fn area(outline: &[(f64, f64)]) -> f64 {
@@ -664,7 +711,49 @@ impl Ray {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mesh, Ray, ball, block, cone, cylinder, filled, prism, ring, shade};
+    use super::{Mesh, Ray, arc, area, ball, block, cone, cylinder, filled, prism, ring, shade};
+
+    #[test]
+    fn a_part_of_a_ring_begins_at_the_far_side_and_runs_with_the_clock() {
+        // A quarter of a ring from no turn: it begins straight beyond the middle and ends at
+        // her right.
+        let outline = arc(2.0, 1.0, 0.0, 0.25, 48);
+        let (first, last_outer) = (outline[0], outline[outline.len() / 2 - 1]);
+        assert!(
+            first.0.abs() < 1e-9 && (first.1 + 2.0).abs() < 1e-9,
+            "{first:?}"
+        );
+        assert!(
+            (last_outer.0 - 2.0).abs() < 1e-9 && last_outer.1.abs() < 1e-9,
+            "{last_outer:?}"
+        );
+        // It bounds a quarter of the band between its radii, less what straight sides cut off.
+        let bounds = area(&outline).abs() / 2.0;
+        let band = std::f64::consts::PI * (4.0 - 1.0) / 4.0;
+        assert!((bounds - band).abs() < band * 0.01, "{bounds} of {band}");
+        // And it is a body like any outline: every triangle of it faces out.
+        faces_out(&prism(&outline));
+    }
+
+    #[test]
+    fn a_part_of_a_ring_that_is_nothing_has_no_outline_and_a_whole_one_does_not_meet_itself() {
+        assert!(arc(2.0, 1.0, 0.0, 0.0, 48).is_empty());
+        assert!(arc(1.0, 1.0, 0.0, 0.5, 48).is_empty());
+        assert!(arc(f64::NAN, 1.0, 0.0, 0.5, 48).is_empty());
+        // A whole turn is cut just short of one: its two ends stand apart.
+        let outline = arc(2.0, 1.5, 0.3, 4.0, 48);
+        let (first, last_outer) = (outline[0], outline[outline.len() / 2 - 1]);
+        assert!((first.0 - last_outer.0).hypot(first.1 - last_outer.1) > 1e-3);
+        assert_eq!(
+            filled(&outline).len(),
+            outline.len() - 2,
+            "it is filled whole"
+        );
+        // A band that reaches the middle is a sector with one point there.
+        let sector = arc(1.0, 0.0, 0.0, 0.25, 48);
+        assert_eq!(sector.last(), Some(&(0.0, 0.0)));
+        faces_out(&prism(&sector));
+    }
 
     /// Every triangle of `mesh` runs against the clock as seen from where its corners look.
     fn faces_out(mesh: &Mesh) {

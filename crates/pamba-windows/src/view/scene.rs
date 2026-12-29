@@ -998,6 +998,44 @@ pub fn ring<M>(outer: f64, inner: f64, height: f64) -> Solid<M> {
     of_form(Form::Ring(outer, inner, height))
 }
 
+/// A part of an upright ring in a [`scene`]: of the radius `outer`, hollow within `inner` and
+/// `height` high, from `from` round to `sweep` further, its ring's middle at the
+/// [place](super::Element::place) it is given. A turn is measured from the far side of the
+/// middle and runs with the clock as seen from above, so a quarter turn lies to her right. It
+/// is how much of something has run: the hour a visit has used, laid round its couch; how full
+/// a tank is, round its foot; the part of a wait that is over. A sweep of a whole turn is a
+/// ring with one fine cut in it; with nothing hollow it is a sector.
+///
+/// Laid flat and thin, in [exactly its paint](Solid::exact) and [casting nothing](Solid::no_shade),
+/// it is a mark on the ground about a thing. A later drawing that gives another sweep draws
+/// the part anew where it stands.
+///
+/// ```
+/// use pamba_windows::view::{Angle, Element as _, ThemeColor, View, arc, cylinder, ring, scene};
+///
+/// // A table with the time its guests have sat laid round it: a fine ring for the two
+/// // hours a sitting usually takes, and over it the part that has run.
+/// fn table(sat_minutes: f64) -> View<()> {
+///     scene((
+///         cylinder(0.6, 0.75).place(0.0, 0.375, 0.0).name("Table 4"),
+///         ring(1.1, 1.06, 0.02).paint(ThemeColor::Neutral).exact().no_shade().place(0.0, 0.01, 0.0),
+///         arc(1.12, 1.02, 0.03, Angle::ZERO, Angle::turns(sat_minutes / 120.0))
+///             .paint(ThemeColor::Caution)
+///             .exact()
+///             .no_shade()
+///             .place(0.0, 0.015, 0.0),
+///     ))
+///     .into()
+/// }
+/// # let _ = table(45.0);
+/// ```
+pub fn arc<M>(outer: f64, inner: f64, height: f64, from: Angle, sweep: Angle) -> Solid<M> {
+    of_form(Form::Prism(
+        crate::logic::solid::arc(outer, inner, from.as_turns(), sweep.as_turns(), 64).into(),
+        height,
+    ))
+}
+
 /// An outline on the ground raised `height` high: any shape she can draw from above, as a
 /// body. `outline` gives each corner in turn, so far to her right and so far towards her of
 /// the [place](super::Element::place) the solid is given; it does not cross itself.

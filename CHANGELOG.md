@@ -46,7 +46,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     arrow keys, draws near in by the wheel, and that goes on turning a little after she lets
     go. Solids take its light and cast their shadows on its `ground`: `block`, `cylinder`,
     `ball`, `cone`, `ring`, `prism`, and `solid` for any form a program makes or brings as a
-    `Mesh` (faceted, smooth, a profile turned, or the parts of a Wavefront model). `group` makes
+    `Mesh` (faceted, smooth, a profile turned, or the parts of a Wavefront model). `arc` is a
+    part of a ring, from one turn round to another: how much of something has run, laid round
+    the thing it is of. `group` makes
     one thing of several: placed, turned, pressed, named and lit together. A solid that calls
     stands over a `lamp`. A scene that says no `unit` fits the room it is given, on a small
     screen and on a large one. What faces her stands at its own size, so words in a scene are
