@@ -15,12 +15,16 @@
 //! set PAMBA_SCENES_COST=%TEMP%\evening.txt
 //! evening turns 20
 //! ```
+//!
+//! With `two` as its last word, the room is drawn a second time in a corner of the window, by
+//! an eye that stands still above one table: one place seen from two eyes at once, each a scene
+//! of its own with the same things in it. What a second eye costs is then in the same file.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use pamba_windows::view::{
-    Angle, Camera, Color, Element as _, Light, View, ball, block, button, column, cone, cylinder,
-    each, lamp, ring, row, scene, spacer, text,
+    Align, Angle, Camera, Color, Element as _, Light, View, ball, block, button, column, cone,
+    cylinder, each, lamp, layers, ring, row, scene, spacer, text,
 };
 use pamba_windows::{App, Fault, Performer, Program, Request, Sender, Window, app, quit};
 
@@ -63,6 +67,8 @@ struct Evening {
     turned: f64,
     /// How many turns it still makes by itself.
     turns: u32,
+    /// Whether the room is drawn a second time, by an eye above one table.
+    two: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -312,11 +318,15 @@ fn room() -> Vec<View<Message>> {
 
 fn view(evening: &Evening) -> Window<Message> {
     let tables = tables();
-    let things = tables
-        .iter()
-        .enumerate()
-        .flat_map(|(number, one)| table(number, one, evening.dusk));
-    let place = scene((each(room()), each(things)))
+    let things = || -> Vec<View<Message>> {
+        tables
+            .iter()
+            .enumerate()
+            .flat_map(|(number, one)| table(number, one, evening.dusk))
+            .collect()
+    };
+    let light = Light::DAY.toward(&Light::NIGHT, evening.dusk);
+    let place = scene((each(room()), each(things())))
         .camera(
             Camera::FIRST
                 .turned(Angle::degrees(-24.0 + evening.turned))
@@ -329,8 +339,31 @@ fn view(evening: &Evening) -> Window<Message> {
             (24.0, 24.0, 24.0, 24.0),
         )
         .ground(GROUND)
-        .light(Light::DAY.toward(&Light::NIGHT, evening.dusk))
+        .light(light)
         .name("The dining room");
+    // The same room a second time: an eye that stands still, nearly straight above the first
+    // table, with no narrowing, so that what lies on the table is read. It is a scene of its
+    // own, given the same things under the same keys, and is drawn in the same light.
+    let above = evening.two.then(|| {
+        let at = tables.first().map_or((0.0, 0.0), |table| table.at);
+        scene((each(room()), each(things())))
+            .camera(Camera::FIRST.tilted(Angle::degrees(82.0)))
+            .lens(Angle::ZERO)
+            .frames(
+                (at.0 - 2.6, 0.0, at.1 - 1.6),
+                (at.0 + 2.6, 1.2, at.1 + 1.6),
+                (8.0, 8.0, 8.0, 8.0),
+            )
+            .ground(GROUND)
+            .light(light)
+            .name("One table, from above")
+            .width(560.0)
+            .height(300.0)
+            .margin(16.0)
+            .align_x(Align::End)
+            .align_y(Align::Start)
+    });
+    let place = layers((place, above));
     let hour = |words: &str, dusk: f64| button(text(words)).on_press(Message::Hour(dusk));
     let head = row((
         text("The dining room").strong().size(20.0),
@@ -347,11 +380,12 @@ fn view(evening: &Evening) -> Window<Message> {
 
 /// The program as it is run: begun at night; or, with `turns` seconds to turn by itself, at
 /// dusk.
-fn evening(turns: Option<u32>) -> App<Evening, impl Performer<Evening>> {
+fn evening(turns: Option<u32>, two: bool) -> App<Evening, impl Performer<Evening>> {
     let begun = Evening {
         dusk: if turns.is_some() { 0.75 } else { 1.0 },
         turned: 0.0,
         turns: turns.unwrap_or(0),
+        two,
     };
     app(begun, view)
         .perform(perform)
@@ -363,6 +397,7 @@ fn evening(turns: Option<u32>) -> App<Evening, impl Performer<Evening>> {
 }
 
 fn main() -> Result<(), Fault> {
+    let two = std::env::args().next_back().as_deref() == Some("two");
     let mut given = std::env::args().skip(1);
     // So many seconds of turning are so many turns, each with its rest.
     let turns = (given.next().as_deref() == Some("turns")).then(|| {
@@ -378,5 +413,5 @@ fn main() -> Result<(), Fault> {
         let turns = (seconds / EVERY.as_secs_f64()).clamp(1.0, 10_000.0) as u32;
         turns
     });
-    evening(turns).run()
+    evening(turns, two).run()
 }
