@@ -198,7 +198,9 @@ struct State {
     still: bool,
     /// The room at the scene's sides that other things stand over: left, top, right, bottom.
     clear: (f64, f64, f64, f64),
-    solids: Option<Solids>,
+    solids: Option<Drawer>,
+    /// The element the solids are drawn on.
+    host: Option<b::UIElement>,
     flats: HashMap<u64, Flat>,
     next: u64,
     hand: Option<Hand>,
@@ -239,6 +241,91 @@ struct State {
     pulls: bool,
     /// The words beside her hand while she pulls.
     said: Option<super::held::Said>,
+}
+
+/// What draws a scene's solids: Windows' own scene renderer, or Pamba's
+/// ([`crate::windows::lit`]). Which of the two is never a program's to say.
+enum Drawer {
+    Composed(Solids),
+    Lit(crate::windows::lit::Solids),
+}
+
+impl Drawer {
+    fn set(
+        &mut self,
+        given: &[Body],
+        lamps: &Rc<[Lamp]>,
+        around: Around,
+        tilt: f64,
+    ) -> Option<std::time::Duration> {
+        match self {
+            Self::Composed(solids) => solids.set(given, lamps, around, tilt),
+            Self::Lit(solids) => solids.set(given, lamps, around),
+        }
+    }
+
+    fn lined(&mut self, line: f64) {
+        // A line drawing is Windows' renderer's alone.
+        if let Self::Composed(solids) = self {
+            solids.lined(line);
+        }
+    }
+
+    fn settle(&mut self) -> Option<std::time::Duration> {
+        match self {
+            Self::Composed(solids) => solids.settle(),
+            Self::Lit(_) => None,
+        }
+    }
+
+    fn under(&mut self, ray: &crate::logic::solid::Ray) -> Option<usize> {
+        match self {
+            Self::Composed(solids) => solids.under(ray),
+            Self::Lit(solids) => solids.under(ray),
+        }
+    }
+
+    fn point_at(&mut self, number: Option<usize>) {
+        match self {
+            Self::Composed(solids) => solids.point_at(number),
+            Self::Lit(solids) => solids.point_at(number),
+        }
+    }
+
+    fn pulled(
+        &mut self,
+        corners: Option<((f64, f64), (f64, f64))>,
+        colour: [f64; 4],
+    ) -> Result<()> {
+        match self {
+            Self::Composed(solids) => solids.pulled(corners, colour),
+            Self::Lit(solids) => {
+                solids.pulled(corners, colour);
+                Ok(())
+            }
+        }
+    }
+
+    fn press_of(&self, number: usize) -> Option<Rc<dyn Fn()>> {
+        match self {
+            Self::Composed(solids) => solids.press_of(number),
+            Self::Lit(solids) => solids.press_of(number),
+        }
+    }
+
+    fn thing_of(&self, number: usize) -> u64 {
+        match self {
+            Self::Composed(solids) => solids.thing_of(number),
+            Self::Lit(solids) => solids.thing_of(number),
+        }
+    }
+
+    fn take_down(&mut self) {
+        match self {
+            Self::Composed(solids) => solids.take_down(),
+            Self::Lit(solids) => solids.take_down(),
+        }
+    }
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -348,6 +435,7 @@ impl Stage {
                 still: false,
                 clear: (0.0, 0.0, 0.0, 0.0),
                 solids: None,
+                host: None,
                 flats: HashMap::new(),
                 next: 0,
                 hand: None,
@@ -454,6 +542,7 @@ impl Stage {
         if let Err(refused) = self.camera.InsertScalar(&text("narrows"), float(narrows)) {
             crate::windows::told::refused("a scene's eye", &refused);
         }
+        self.tell_sight();
     }
 
     /// The ground has another size, or other things stand on it: a scene that fits its room
@@ -512,7 +601,13 @@ impl Stage {
 
     /// The ground is `wide` and `high`, in effective pixels.
     fn sized(&self, wide: f64, high: f64) {
-        self.state.borrow_mut().room = (wide, high);
+        {
+            let mut state = self.state.borrow_mut();
+            state.room = (wide, high);
+            if let Some(Drawer::Lit(solids)) = state.solids.as_mut() {
+                solids.sized((wide, high));
+            }
+        }
         self.narrow();
         self.refit();
         // What a scene frames, it frames in the room it now has: at once, with no travel,
@@ -601,6 +696,35 @@ impl Stage {
         if let Err(refused) = written {
             crate::windows::told::refused("a scene's camera", &refused);
         }
+        self.tell_sight();
+    }
+
+    /// Tells Pamba's own renderer, where it draws this scene, from where the scene is seen
+    /// now and the way its camera is on: each step of a glide as the compositor was given
+    /// it, so that the solids and the flat things go the same way at the same moment.
+    fn tell_sight(&self) {
+        let (rest, glide, room) = {
+            let state = self.state.borrow();
+            if !matches!(state.solids, Some(Drawer::Lit(_))) {
+                return;
+            }
+            (state.rest, state.glide, state.room)
+        };
+        let glide = glide.map(|(glide, began)| {
+            let mut steps = [self.sight(rest); STEPS as usize + 1];
+            for (step, held) in (0..=STEPS).zip(&mut steps) {
+                *held = self.sight(glide.between(glide.share(step)));
+            }
+            (steps, began, glide.lasts)
+        });
+        let sight = crate::windows::lit::Sight {
+            rest: self.sight(rest),
+            glide,
+            room,
+        };
+        if let Some(Drawer::Lit(solids)) = self.state.borrow().solids.as_ref() {
+            solids.seen(sight);
+        }
     }
 
     /// Sends the camera on `glide`, run by the compositor; where she has turned movement off,
@@ -652,6 +776,7 @@ impl Stage {
                     state.rest = glide.to;
                     state.glide = Some((glide, Instant::now()));
                 }
+                self.tell_sight();
                 self.attend();
             }
             Err(refused) => {
@@ -1097,6 +1222,7 @@ impl Stage {
     /// The solids a drawing gives, with what lies about them.
     fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, mut around: Around) {
         around.line = self.line();
+        self.drawn_as(&around);
         // As the renderer's light has it tipped, which for a plan is not as the camera says.
         let tilt = self.seen().lit();
         let wait = {
@@ -1107,6 +1233,46 @@ impl Stage {
                 .and_then(|solids| solids.set(given, lamps, around, tilt))
         };
         self.settle_in(wait);
+    }
+
+    /// Has the scene's solids drawn by the renderer that what lies about them asks for: Pamba's
+    /// own where the scene has a ground of its own and the computer gives a device, Windows'
+    /// otherwise. A scene that gains or loses its ground, and a contrast theme that comes or
+    /// goes, has the one let go and the other raised in its place.
+    fn drawn_as(&self, around: &Around) {
+        let wanted = crate::windows::lit::draws(around);
+        let (host, unit, room) = {
+            let state = self.state.borrow();
+            let lit = matches!(state.solids, Some(Drawer::Lit(_)));
+            if state.solids.is_some() && lit == wanted {
+                return;
+            }
+            (state.host.clone(), state.unit, state.room)
+        };
+        let Some(host) = host else {
+            return;
+        };
+        let before = self.state.borrow_mut().solids.take();
+        if let Some(mut before) = before {
+            before.take_down();
+        }
+        let composed =
+            || Solids::raise(&self.compositor, &self.camera, &host, unit).map(Drawer::Composed);
+        let raised = if wanted {
+            crate::windows::lit::Solids::raise(&self.compositor, &host, room)
+                .map(Drawer::Lit)
+                .or_else(|refused| {
+                    crate::windows::told::refused("a scene's own renderer", &refused);
+                    composed()
+                })
+        } else {
+            composed()
+        };
+        match raised {
+            Ok(raised) => self.state.borrow_mut().solids = Some(raised),
+            Err(refused) => crate::windows::told::refused("a scene's solids", &refused),
+        }
+        self.tell_sight();
     }
 
     /// Has what travels gathered in with the rest once it has come to rest, `wait` from now.
@@ -1128,7 +1294,7 @@ impl Stage {
                     let wait = {
                         let mut standing = stage.state.borrow_mut();
                         standing.settling = None;
-                        standing.solids.as_mut().and_then(Solids::settle)
+                        standing.solids.as_mut().and_then(Drawer::settle)
                     };
                     stage.settle_in(wait);
                 }
@@ -1877,6 +2043,7 @@ impl Drop for Raised {
         // Every node is taken out of what holds it before any is let go: see `take_out`.
         let (solids, settling) = {
             let mut state = self.0.state.borrow_mut();
+            state.host = None;
             (state.solids.take(), state.settling.take())
         };
         if let Some((timer, _)) = settling {
@@ -1893,18 +2060,11 @@ impl Setting for Bodies {
 
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let host = native_element.cast::<b::UIElement>().ok()?;
-        let unit = self.stage.state.borrow().unit;
-        match Solids::raise(&self.stage.compositor, &self.stage.camera, &host, unit) {
-            Ok(solids) => {
-                self.stage.state.borrow_mut().solids = Some(solids);
-                self.stage.set_bodies(&self.given, &self.lamps, self.around);
-                Some(Raised(Rc::clone(&self.stage)))
-            }
-            Err(refused) => {
-                crate::windows::told::refused("a scene's solids", &refused);
-                None
-            }
-        }
+        self.stage.state.borrow_mut().host = Some(host);
+        self.stage
+            .set_bodies(&self.given, &self.lamps, self.around);
+        let raised = self.stage.state.borrow().solids.is_some();
+        raised.then(|| Raised(Rc::clone(&self.stage)))
     }
 
     fn change(&self, native_element: &IInspectable, held: Self::Held) -> Self::Held {

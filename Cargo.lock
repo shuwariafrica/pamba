@@ -225,6 +225,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kit"
+version = "0.5.0-alpha.16"
+dependencies = [
+ "pamba-windows",
+ "pamba-windows-build",
+]
+
+[[package]]
 name = "kitchen"
 version = "0.5.0-alpha.16"
 dependencies = [

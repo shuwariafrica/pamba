@@ -77,7 +77,9 @@ pub(super) fn length(of: Point) -> f64 {
     (of[0] * of[0] + of[1] * of[1] + of[2] * of[2]).sqrt()
 }
 
-pub(super) fn unit(of: Point) -> Point {
+/// `of` at a length of one; straight up where it has no length.
+#[must_use]
+pub fn unit(of: Point) -> Point {
     let long = length(of);
     if long > 0.0 {
         [of[0] / long, of[1] / long, of[2] / long]

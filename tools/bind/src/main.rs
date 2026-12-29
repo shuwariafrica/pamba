@@ -288,6 +288,18 @@ const SETS: &[Set] = &[
         compose: &[],
     },
     Set {
+        name: "lit",
+        // The `files` set's metadata.
+        metadata: &[(
+            "Windows.Win32.winmd",
+            "5aa6e36ff055c0ed91905ffbcecb82105247de95c1208ce8031a0a9cbee11782",
+        )],
+        filter: "lit.txt",
+        output: "crates/pamba-windows/src/windows/lit/bindings.rs",
+        implement: &[],
+        compose: &[],
+    },
+    Set {
         name: "received",
         // The `files` set's metadata.
         metadata: &[(

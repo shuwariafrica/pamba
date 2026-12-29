@@ -16,6 +16,7 @@ pub mod known;
 pub mod language;
 pub mod letters;
 pub mod lined;
+pub mod lit;
 pub mod moment;
 pub mod painted;
 pub mod paper;

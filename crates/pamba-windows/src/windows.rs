@@ -40,6 +40,7 @@ mod keys;
 pub(crate) mod known;
 mod landmark;
 mod lines;
+mod lit;
 mod list;
 pub(crate) mod lower;
 mod motion;

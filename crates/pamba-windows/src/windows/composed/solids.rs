@@ -228,7 +228,7 @@ pub(crate) struct Around {
 
 /// The forms a scene has met, each made once at a size of one.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum Shape {
+pub(crate) enum Shape {
     Block,
     Cylinder,
     Ball,
@@ -242,7 +242,7 @@ enum Shape {
 }
 
 impl Shape {
-    fn of(form: &Form) -> Self {
+    pub(crate) fn of(form: &Form) -> Self {
         match form {
             Form::Block(..) => Self::Block,
             Form::Cylinder(..) => Self::Cylinder,
@@ -267,7 +267,7 @@ impl Shape {
         }
     }
 
-    fn mesh(&self, form: &Form) -> Rc<Mesh> {
+    pub(crate) fn mesh(&self, form: &Form) -> Rc<Mesh> {
         match (self, form) {
             (_, Form::Mesh(mesh)) => Rc::clone(&mesh.0),
             (_, Form::Prism(outline, _)) => Rc::new(solid::prism(outline)),
@@ -281,7 +281,7 @@ impl Shape {
 }
 
 /// How a form's mesh, made at a size of one, is scaled to the form's own, in units.
-fn scale(form: &Form) -> [f64; 3] {
+pub(crate) fn scale(form: &Form) -> [f64; 3] {
     let (wide, high, deep) = form.room();
     match form {
         Form::Block(..) => [wide, high, deep],
@@ -393,7 +393,7 @@ fn scene_mesh(compositor: &b::Compositor, mesh: &Mesh, by: f64) -> Result<b::Sce
 /// A disc of radius one on the ground whose corners fade from its middle to nothing at its
 /// rim: a light. It holds its strength over its middle and still has three fifths of it half
 /// way out, so that a thing which stands in it is seen to stand in a pool and not on a spot.
-fn glow() -> Mesh {
+pub(crate) fn glow() -> Mesh {
     let (rings, sides) = (8_u32, 36_u32);
     // How much of the light is left so far out: all of it near the middle, then falling away
     // evenly to nothing, with no edge anywhere.

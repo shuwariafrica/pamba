@@ -1,0 +1,88 @@
+// What Pamba's Windows layer calls of Direct3D 11, of DXGI and of Windows' shader compiler for a scene's solids drawn
+// by a renderer of its own: a device, on a graphics chip or on the processor alone; a swap chain that Windows lays
+// under the window's own drawing; forms, the pictures they are drawn into and read from, and the small programs that
+// draw them. One name to a line, bare: the generator finds it in whichever namespace of the metadata holds it. A
+// member this file does not name is left unbound.
+
+// The device and what it draws by.
+D3D11CreateDevice
+D3D_DRIVER_TYPE
+D3D_FEATURE_LEVEL
+D3D11_CREATE_DEVICE_FLAG
+D3D11_SDK_VERSION
+ID3D11Device::{CreateBuffer, CreateTexture2D, CreateRenderTargetView, CreateDepthStencilView, CreateShaderResourceView, CreateVertexShader, CreatePixelShader, CreateInputLayout, CreateSamplerState, CreateRasterizerState, CreateDepthStencilState, CreateBlendState, GetDeviceRemovedReason, GetFeatureLevel}
+ID3D11DeviceContext::{IASetInputLayout, IASetVertexBuffers, IASetIndexBuffer, IASetPrimitiveTopology, VSSetShader, PSSetShader, VSSetConstantBuffers, PSSetConstantBuffers, PSSetShaderResources, VSSetShaderResources, PSSetSamplers, RSSetState, RSSetViewports, OMSetRenderTargets, OMSetDepthStencilState, OMSetBlendState, ClearRenderTargetView, ClearDepthStencilView, Draw, DrawIndexed, DrawInstanced, DrawIndexedInstanced, UpdateSubresource, Map, Unmap, ResolveSubresource, CopyResource, ClearState, Flush}
+ID3D11Resource::{}
+ID3D11Buffer::{}
+ID3D11Texture2D::{}
+ID3D11View::{}
+ID3D11RenderTargetView::{}
+ID3D11DepthStencilView::{}
+ID3D11ShaderResourceView::{}
+ID3D11VertexShader::{}
+ID3D11PixelShader::{}
+ID3D11InputLayout::{}
+ID3D11SamplerState::{}
+ID3D11RasterizerState::{}
+ID3D11DepthStencilState::{}
+ID3D11BlendState::{}
+ID3D11ClassLinkage::{}
+ID3D11ClassInstance::{}
+ID3D11DeviceChild::{}
+D3D11_BUFFER_DESC
+D3D11_SUBRESOURCE_DATA
+D3D11_TEXTURE2D_DESC
+D3D11_INPUT_ELEMENT_DESC
+D3D11_SAMPLER_DESC
+D3D11_RASTERIZER_DESC
+D3D11_DEPTH_STENCIL_DESC
+D3D11_BLEND_DESC
+D3D11_VIEWPORT
+D3D11_MAPPED_SUBRESOURCE
+D3D11_RENDER_TARGET_VIEW_DESC
+D3D11_DEPTH_STENCIL_VIEW_DESC
+D3D11_SHADER_RESOURCE_VIEW_DESC
+D3D11_USAGE
+D3D11_BIND_FLAG
+D3D11_CPU_ACCESS_FLAG
+D3D11_MAP
+D3D11_FILTER
+D3D11_TEXTURE_ADDRESS_MODE
+D3D11_COMPARISON_FUNC
+D3D11_CULL_MODE
+D3D11_FILL_MODE
+D3D11_BLEND
+D3D11_BLEND_OP
+D3D11_COLOR_WRITE_ENABLE
+D3D11_CLEAR_FLAG
+D3D11_DEPTH_WRITE_MASK
+D3D11_INPUT_CLASSIFICATION
+D3D_PRIMITIVE_TOPOLOGY
+D3D11_DSV_DIMENSION
+D3D11_RTV_DIMENSION
+D3D_SRV_DIMENSION
+
+// The swap chain Windows lays under the window's own drawing, and the factory it is made by.
+IDXGIDevice::{GetAdapter}
+IDXGIAdapter::{GetDesc}
+IDXGIObject::{GetParent}
+IDXGIFactory2::{CreateSwapChainForComposition}
+IDXGISwapChain1::{}
+IDXGISwapChain::{Present, GetBuffer, ResizeBuffers}
+IDXGIOutput::{}
+DXGI_SWAP_CHAIN_DESC1
+DXGI_SAMPLE_DESC
+DXGI_ADAPTER_DESC
+DXGI_FORMAT
+DXGI_USAGE
+DXGI_USAGE_RENDER_TARGET_OUTPUT
+DXGI_SCALING
+DXGI_SWAP_EFFECT
+DXGI_ALPHA_MODE
+DXGI_ERROR_DEVICE_REMOVED
+DXGI_ERROR_DEVICE_RESET
+DXGI_ERROR_DEVICE_HUNG
+
+// The small programs that draw, made of their text as the scene is first drawn.
+D3DCompile
+ID3D10Blob

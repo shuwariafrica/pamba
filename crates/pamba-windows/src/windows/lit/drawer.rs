@@ -1,0 +1,776 @@
+//! What draws the solids of every lit scene of a program: one thread of its own, which holds
+//! the device, each scene's swap chain and what stands in it, and draws a scene again when
+//! something of it changed or while its camera is on its way.
+//!
+//! The window's thread says what stands and from where it is seen ([`Order`]); nothing here
+//! waits for it. So a camera on its way is drawn at the speed of the screen whatever the
+//! program is doing, and a scene in which nothing changes is not drawn at all.
+
+#![allow(
+    unsafe_code,
+    reason = "Direct3D is called through COM alone: each call is given what its own page asks"
+)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "Direct3D takes its sizes as 32 bits and its numbers as floats; its flags are \
+              declared signed and taken unsigned"
+)]
+
+use std::collections::HashMap;
+use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError};
+use std::time::Instant;
+
+use windows_core::{HRESULT, Interface as _, PCSTR, Result, s};
+
+use super::bindings as b;
+use super::programs;
+use crate::logic::lit::{self, CORNER, Light};
+use crate::logic::scene::{STEPS, Seen};
+use crate::logic::solid::Point;
+
+/// A swap chain on its way from the thread that draws into it to the window's thread, which
+/// lays it under the window's own drawing.
+pub(super) struct Chain(pub(super) b::IDXGISwapChain1);
+
+// SAFETY: a swap chain of DXGI's is free-threaded: any thread may hold and call it, and no
+// two of this crate's call it at once (the window's thread only hands it to the compositor).
+unsafe impl Send for Chain {}
+
+/// From where a scene is seen: where its camera rests, and the way it is on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sight {
+    pub(crate) rest: Seen,
+    /// The camera at each step of its glide, when it set out, and how many seconds the glide
+    /// takes: the same steps the compositor moves the scene's flat things by.
+    pub(crate) glide: Option<([Seen; STEPS as usize + 1], Instant, f64)>,
+    /// The room the scene stands in, in effective pixels.
+    pub(crate) room: (f64, f64),
+}
+
+impl Sight {
+    /// From where the scene is seen now, and whether the camera is still on its way.
+    fn now(&self) -> (Seen, bool) {
+        let Some((steps, began, lasts)) = &self.glide else {
+            return (self.rest, false);
+        };
+        let elapsed = began.elapsed().as_secs_f64();
+        if *lasts <= 0.0 || elapsed >= *lasts {
+            return (self.rest, false);
+        }
+        let through = elapsed / lasts * f64::from(STEPS);
+        let step = through.floor();
+        let (before, after) = (steps.get(step as usize), steps.get(step as usize + 1));
+        match (before, after) {
+            (Some(before), Some(after)) => (before.toward(after, through - step), true),
+            _ => (self.rest, false),
+        }
+    }
+}
+
+/// The solids of a scene as corners: ten numbers to a corner, three corners to a triangle by
+/// their numbers, the triangles of what is solid first and of what is seen through after them.
+pub(super) struct Forms {
+    pub(super) corners: Vec<f32>,
+    pub(super) order: Vec<u32>,
+    /// How many numbers of `order` belong to what is solid.
+    pub(super) solid: usize,
+    /// The corners between which everything stands.
+    pub(super) least: Point,
+    pub(super) most: Point,
+}
+
+/// What the window's thread asks of the thread that draws.
+pub(super) enum Order {
+    /// A scene begins, `pixels` wide and high: its swap chain is made and handed back.
+    Raise {
+        scene: u64,
+        pixels: (u32, u32),
+        made: SyncSender<core::result::Result<Chain, Trouble>>,
+    },
+    /// The scene's room is now `pixels` wide and high.
+    Sized { scene: u64, pixels: (u32, u32) },
+    /// What stands in the scene.
+    Forms { scene: u64, forms: Forms },
+    /// From where it is seen.
+    Sight { scene: u64, sight: Sight },
+    /// The light that falls on it, and the light its ground gives back.
+    Light {
+        scene: u64,
+        light: Light,
+        ground: Point,
+    },
+    /// The scene is gone.
+    Lower { scene: u64 },
+}
+
+/// Something Windows refused on the thread that draws, for the window's thread to tell the
+/// program: what was asked, Windows' code, and its words.
+#[derive(Debug)]
+pub(super) struct Trouble {
+    pub(super) what: &'static str,
+    pub(super) code: i32,
+    pub(super) message: String,
+}
+
+impl Trouble {
+    fn of(what: &'static str, error: &windows_core::Error) -> Self {
+        Self {
+            what,
+            code: error.code().0,
+            message: error.message(),
+        }
+    }
+}
+
+/// What every program of a frame is told, as the chip takes it: [`programs::FRAME`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Told {
+    to_glass: [f32; 16],
+    towards: [f32; 4],
+    key: [f32; 4],
+    above: [f32; 4],
+    below: [f32; 4],
+}
+
+/// The device and everything every scene is drawn by.
+struct Device {
+    device: b::ID3D11Device,
+    context: b::ID3D11DeviceContext,
+    factory: b::IDXGIFactory2,
+    stand: b::ID3D11VertexShader,
+    light: b::ID3D11PixelShader,
+    corners: b::ID3D11InputLayout,
+    told: b::ID3D11Buffer,
+    faces: b::ID3D11RasterizerState,
+    /// What is nearer covers what is further, and is written down as the nearest so far.
+    covers: b::ID3D11DepthStencilState,
+    /// What is seen through is covered by what is nearer, and covers nothing itself.
+    veiled: b::ID3D11DepthStencilState,
+    /// What is seen through is laid over what stands behind it as solid as it says.
+    through: b::ID3D11BlendState,
+}
+
+/// Windows' own word for a failure it says no more of.
+const E_FAIL: HRESULT = HRESULT(-2_147_467_259);
+
+fn failed() -> windows_core::Error {
+    windows_core::Error::from(E_FAIL)
+}
+
+fn size_of_val_u32<T>(of: &[T]) -> u32 {
+    u32::try_from(core::mem::size_of_val(of)).unwrap_or(u32::MAX)
+}
+
+impl Device {
+    fn made() -> Result<Self> {
+        let levels = [
+            b::D3D_FEATURE_LEVEL_11_1,
+            b::D3D_FEATURE_LEVEL_11_0,
+            b::D3D_FEATURE_LEVEL_10_1,
+            b::D3D_FEATURE_LEVEL_10_0,
+        ];
+        let mut device: Option<b::ID3D11Device> = None;
+        let mut context: Option<b::ID3D11DeviceContext> = None;
+        // The chip Windows itself draws with; where there is none, Windows gives its own
+        // device that draws by the processor.
+        let mut made = E_FAIL;
+        for (driver, from) in [
+            (b::D3D_DRIVER_TYPE_HARDWARE, 0),
+            // An older Windows 11 that does not know the newest level refuses the whole list.
+            (b::D3D_DRIVER_TYPE_HARDWARE, 1),
+            (b::D3D_DRIVER_TYPE_WARP, 1),
+        ] {
+            let asked = levels.get(from..).unwrap_or(&levels);
+            // SAFETY: the list of levels is given with its own length, and each of the two
+            // places written to is an `Option` of the interface asked for.
+            made = unsafe {
+                b::D3D11CreateDevice(
+                    None::<&b::IDXGIAdapter>,
+                    driver,
+                    core::ptr::null_mut(),
+                    b::D3D11_CREATE_DEVICE_BGRA_SUPPORT as u32,
+                    Some(asked.as_ptr()),
+                    asked.len() as u32,
+                    b::D3D11_SDK_VERSION as u32,
+                    Some(&raw mut device),
+                    None,
+                    Some(&raw mut context),
+                )
+            };
+            if made.is_ok() {
+                break;
+            }
+        }
+        made.ok()?;
+        let (device, context) = device.zip(context).ok_or_else(failed)?;
+        // SAFETY: each asks an interface of an object that holds it.
+        let factory: b::IDXGIFactory2 =
+            unsafe { device.cast::<b::IDXGIDevice>()?.GetAdapter()?.GetParent()? };
+        let stands = programs::made(programs::FORMS, s!("stand"), s!("vs_4_0"))?;
+        let lights = programs::made(programs::FORMS, s!("light"), s!("ps_4_0"))?;
+        let mut stand = None;
+        let mut light = None;
+        let mut corners = None;
+        let part = |name: PCSTR, format: b::DXGI_FORMAT, at: u32| b::D3D11_INPUT_ELEMENT_DESC {
+            SemanticName: name,
+            SemanticIndex: 0,
+            Format: format,
+            InputSlot: 0,
+            AlignedByteOffset: at,
+            InputSlotClass: b::D3D11_INPUT_PER_VERTEX_DATA,
+            InstanceDataStepRate: 0,
+        };
+        let parts = [
+            part(s!("POSITION"), b::DXGI_FORMAT_R32G32B32_FLOAT, 0),
+            part(s!("NORMAL"), b::DXGI_FORMAT_R32G32B32_FLOAT, 12),
+            part(s!("COLOR"), b::DXGI_FORMAT_R32G32B32A32_FLOAT, 24),
+        ];
+        let (code, long) = stands.bytes();
+        // SAFETY: each program's bytes are given with their own length and kept until the
+        // call is over; the three parts of a corner are named with their count.
+        unsafe {
+            device
+                .CreateVertexShader(code, long, None::<&b::ID3D11ClassLinkage>, Some(&raw mut stand))
+                .ok()?;
+            device
+                .CreateInputLayout(
+                    parts.as_ptr(),
+                    parts.len() as u32,
+                    code,
+                    long,
+                    Some(&raw mut corners),
+                )
+                .ok()?;
+            let (code, long) = lights.bytes();
+            device
+                .CreatePixelShader(code, long, None::<&b::ID3D11ClassLinkage>, Some(&raw mut light))
+                .ok()?;
+        }
+        let mut told = None;
+        let told_as = b::D3D11_BUFFER_DESC {
+            ByteWidth: core::mem::size_of::<Told>() as u32,
+            Usage: b::D3D11_USAGE_DEFAULT,
+            BindFlags: b::D3D11_BIND_CONSTANT_BUFFER as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+            StructureByteStride: 0,
+        };
+        let faces_as = b::D3D11_RASTERIZER_DESC {
+            FillMode: b::D3D11_FILL_SOLID,
+            CullMode: b::D3D11_CULL_BACK,
+            // A face is seen from the side where its corners run against the clock.
+            FrontCounterClockwise: true.into(),
+            DepthBias: 0,
+            DepthBiasClamp: 0.0,
+            SlopeScaledDepthBias: 0.0,
+            DepthClipEnable: true.into(),
+            ScissorEnable: false.into(),
+            MultisampleEnable: true.into(),
+            AntialiasedLineEnable: false.into(),
+        };
+        let depth_as = |writes: bool| b::D3D11_DEPTH_STENCIL_DESC {
+            DepthEnable: true.into(),
+            DepthWriteMask: if writes {
+                b::D3D11_DEPTH_WRITE_MASK_ALL
+            } else {
+                b::D3D11_DEPTH_WRITE_MASK_ZERO
+            },
+            DepthFunc: b::D3D11_COMPARISON_LESS_EQUAL,
+            ..Default::default()
+        };
+        let mut through_as = b::D3D11_BLEND_DESC::default();
+        if let Some(first) = through_as.RenderTarget.first_mut() {
+            *first = b::D3D11_RENDER_TARGET_BLEND_DESC {
+                BlendEnable: true.into(),
+                SrcBlend: b::D3D11_BLEND_SRC_ALPHA,
+                DestBlend: b::D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOp: b::D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha: b::D3D11_BLEND_ONE,
+                DestBlendAlpha: b::D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOpAlpha: b::D3D11_BLEND_OP_ADD,
+                RenderTargetWriteMask: b::D3D11_COLOR_WRITE_ENABLE_ALL as u8,
+            };
+        }
+        let (mut faces, mut covers, mut veiled, mut through) = (None, None, None, None);
+        let (covers_as, veiled_as) = (depth_as(true), depth_as(false));
+        // SAFETY: each is asked with a description of its own kind, and written to an
+        // `Option` of the interface asked for.
+        unsafe {
+            device
+                .CreateBuffer(&raw const told_as, None, Some(&raw mut told))
+                .ok()?;
+            device
+                .CreateRasterizerState(&raw const faces_as, Some(&raw mut faces))
+                .ok()?;
+            device
+                .CreateDepthStencilState(&raw const covers_as, Some(&raw mut covers))
+                .ok()?;
+            device
+                .CreateDepthStencilState(&raw const veiled_as, Some(&raw mut veiled))
+                .ok()?;
+            device
+                .CreateBlendState(&raw const through_as, Some(&raw mut through))
+                .ok()?;
+        }
+        Ok(Self {
+            device,
+            context,
+            factory,
+            stand: stand.ok_or_else(failed)?,
+            light: light.ok_or_else(failed)?,
+            corners: corners.ok_or_else(failed)?,
+            told: told.ok_or_else(failed)?,
+            faces: faces.ok_or_else(failed)?,
+            covers: covers.ok_or_else(failed)?,
+            veiled: veiled.ok_or_else(failed)?,
+            through: through.ok_or_else(failed)?,
+        })
+    }
+
+    /// A swap chain `pixels` wide and high, for the window's compositor to lay under its own
+    /// drawing.
+    fn chain(&self, pixels: (u32, u32)) -> Result<b::IDXGISwapChain1> {
+        let asked = b::DXGI_SWAP_CHAIN_DESC1 {
+            Width: pixels.0.max(1),
+            Height: pixels.1.max(1),
+            Format: b::DXGI_FORMAT_B8G8R8A8_UNORM,
+            Stereo: false.into(),
+            SampleDesc: b::DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            BufferUsage: b::DXGI_USAGE_RENDER_TARGET_OUTPUT,
+            BufferCount: 2,
+            Scaling: b::DXGI_SCALING_STRETCH,
+            SwapEffect: b::DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+            AlphaMode: b::DXGI_ALPHA_MODE_IGNORE,
+            Flags: 0,
+        };
+        // SAFETY: the device is the one the chain is to draw by, and the description is whole.
+        unsafe {
+            self.factory.CreateSwapChainForComposition(
+                &self.device,
+                &raw const asked,
+                None::<&b::IDXGIOutput>,
+            )
+        }
+    }
+
+    /// What a chain `pixels` wide and high is drawn into: its own picture, and before it one
+    /// with several samples to a point, and a depth to each, where the device makes them.
+    fn target(&self, chain: &b::IDXGISwapChain1, pixels: (u32, u32)) -> Result<Target> {
+        // SAFETY: a chain's first picture is a texture of the device that made the chain.
+        let back: b::ID3D11Texture2D = unsafe { chain.GetBuffer(0)? };
+        let picture = |format: b::DXGI_FORMAT, samples: u32, bound: i32| b::D3D11_TEXTURE2D_DESC {
+            Width: pixels.0.max(1),
+            Height: pixels.1.max(1),
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: b::DXGI_SAMPLE_DESC {
+                Count: samples,
+                Quality: 0,
+            },
+            Usage: b::D3D11_USAGE_DEFAULT,
+            BindFlags: bound as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        for samples in [4, 1] {
+            let made = (|| -> Result<Target> {
+                let (mut smoothed, mut depth) = (None, None);
+                let (mut onto, mut deep) = (None, None);
+                let depth_as = picture(b::DXGI_FORMAT_D32_FLOAT, samples, b::D3D11_BIND_DEPTH_STENCIL);
+                let smoothed_as = picture(
+                    b::DXGI_FORMAT_B8G8R8A8_UNORM,
+                    samples,
+                    b::D3D11_BIND_RENDER_TARGET,
+                );
+                // SAFETY: each picture is asked with a whole description, and each view of a
+                // picture this device made.
+                unsafe {
+                    self.device
+                        .CreateTexture2D(&raw const depth_as, None, Some(&raw mut depth))
+                        .ok()?;
+                    let depth = depth.ok_or_else(failed)?;
+                    self.device
+                        .CreateDepthStencilView(&depth, None, Some(&raw mut deep))
+                        .ok()?;
+                    if samples > 1 {
+                        self.device
+                            .CreateTexture2D(&raw const smoothed_as, None, Some(&raw mut smoothed))
+                            .ok()?;
+                        let smoothed = smoothed.as_ref().ok_or_else(failed)?;
+                        self.device
+                            .CreateRenderTargetView(smoothed, None, Some(&raw mut onto))
+                            .ok()?;
+                    } else {
+                        self.device
+                            .CreateRenderTargetView(&back, None, Some(&raw mut onto))
+                            .ok()?;
+                    }
+                }
+                Ok(Target {
+                    back: back.clone(),
+                    smoothed,
+                    onto: onto.ok_or_else(failed)?,
+                    deep: deep.ok_or_else(failed)?,
+                })
+            })();
+            if made.is_ok() || samples == 1 {
+                return made;
+            }
+        }
+        Err(failed())
+    }
+
+    /// `forms` as the chip holds them.
+    fn held(&self, forms: &Forms) -> Result<Option<Held>> {
+        if forms.corners.is_empty() || forms.order.is_empty() {
+            return Ok(None);
+        }
+        let buffer = |bytes: u32, bound: i32| b::D3D11_BUFFER_DESC {
+            ByteWidth: bytes,
+            Usage: b::D3D11_USAGE_DEFAULT,
+            BindFlags: bound as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+            StructureByteStride: 0,
+        };
+        let from = |at: *const core::ffi::c_void| b::D3D11_SUBRESOURCE_DATA {
+            pSysMem: at,
+            SysMemPitch: 0,
+            SysMemSlicePitch: 0,
+        };
+        let (mut corners, mut order) = (None, None);
+        let corners_as = buffer(size_of_val_u32(&forms.corners), b::D3D11_BIND_VERTEX_BUFFER);
+        let corners_from = from(forms.corners.as_ptr().cast());
+        let order_as = buffer(size_of_val_u32(&forms.order), b::D3D11_BIND_INDEX_BUFFER);
+        let order_from = from(forms.order.as_ptr().cast());
+        // SAFETY: each buffer is filled from a slice that is kept until the call is over,
+        // within the length the description gives.
+        unsafe {
+            self.device
+                .CreateBuffer(
+                    &raw const corners_as,
+                    Some(&raw const corners_from),
+                    Some(&raw mut corners),
+                )
+                .ok()?;
+            self.device
+                .CreateBuffer(
+                    &raw const order_as,
+                    Some(&raw const order_from),
+                    Some(&raw mut order),
+                )
+                .ok()?;
+        }
+        Ok(Some(Held {
+            corners: corners.ok_or_else(failed)?,
+            order: order.ok_or_else(failed)?,
+            solid: forms.solid.min(forms.order.len()) as u32,
+            all: forms.order.len() as u32,
+        }))
+    }
+}
+
+/// What a scene is drawn into.
+struct Target {
+    back: b::ID3D11Texture2D,
+    /// The picture with several samples to a point, where there is one.
+    smoothed: Option<b::ID3D11Texture2D>,
+    onto: b::ID3D11RenderTargetView,
+    deep: b::ID3D11DepthStencilView,
+}
+
+/// A scene's solids as the chip holds them.
+struct Held {
+    corners: b::ID3D11Buffer,
+    order: b::ID3D11Buffer,
+    solid: u32,
+    all: u32,
+}
+
+/// One scene.
+struct Scene {
+    chain: b::IDXGISwapChain1,
+    pixels: (u32, u32),
+    target: Option<Target>,
+    held: Option<Held>,
+    reach: (Point, Point),
+    sight: Option<Sight>,
+    light: Light,
+    ground: Point,
+    /// Whether something of it changed since it was last drawn.
+    stale: bool,
+}
+
+impl Scene {
+    fn moving(&self) -> bool {
+        self.sight.as_ref().is_some_and(|sight| sight.now().1)
+    }
+
+    fn draw(&mut self, device: &Device) -> Result<()> {
+        self.stale = false;
+        let Some(sight) = self.sight else {
+            return Ok(());
+        };
+        if self.pixels.0 == 0 || self.pixels.1 == 0 {
+            return Ok(());
+        }
+        if self.target.is_none() {
+            self.target = Some(device.target(&self.chain, self.pixels)?);
+        }
+        let Some(target) = &self.target else {
+            return Ok(());
+        };
+        let (seen, _) = sight.now();
+        let (least, most) = self.reach;
+        let towards = crate::logic::solid::unit(self.light.towards);
+        let wide = |of: Point, last: f64| {
+            let [one, two, three] = of;
+            [one as f32, two as f32, three as f32, last as f32]
+        };
+        let told = Told {
+            to_glass: lit::numbers(&lit::drawn_by(&seen, sight.room, least, most)),
+            towards: wide(towards, self.light.lamps),
+            key: wide(self.light.key, self.light.exposure),
+            above: wide(self.light.above, 0.0),
+            below: wide(self.light.below, 0.0),
+        };
+        // The ground beyond everything that stands, as open ground lies in this light.
+        let [tx, ty, tz] = towards;
+        let _ = (tx, tz);
+        let open = |ground: f64, key: f64, above: f64| {
+            lit::shown((ground * (key * ty.max(0.0) + above)) as f64, self.light.exposure) as f32
+        };
+        let [gr, gg, gb] = self.ground;
+        let [kr, kg, kb] = self.light.key;
+        let [ar, ag, ab] = self.light.above;
+        let clear = [open(gr, kr, ar), open(gg, kg, ag), open(gb, kb, ab), 1.0];
+        let context = &device.context;
+        let view = b::D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: self.pixels.0 as f32,
+            Height: self.pixels.1 as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        // SAFETY: every state, buffer and view named is of this device and kept until the
+        // frame is drawn; each array is given with its own count.
+        unsafe {
+            context.UpdateSubresource(
+                &device.told,
+                0,
+                None,
+                (&raw const told).cast(),
+                0,
+                0,
+            );
+            let onto = [Some(target.onto.clone())];
+            context.OMSetRenderTargets(1, Some(onto.as_ptr()), &target.deep);
+            context.RSSetViewports(1, Some(&raw const view));
+            context.ClearRenderTargetView(&target.onto, clear.as_ptr());
+            context.ClearDepthStencilView(&target.deep, b::D3D11_CLEAR_DEPTH as u32, 1.0, 0);
+            if let Some(held) = &self.held {
+                let told = [Some(device.told.clone())];
+                let corners = [Some(held.corners.clone())];
+                let (stride, from) = ([(CORNER * 4) as u32], [0_u32]);
+                context.IASetInputLayout(&device.corners);
+                context.IASetPrimitiveTopology(b::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                context.IASetVertexBuffers(
+                    0,
+                    1,
+                    Some(corners.as_ptr()),
+                    Some(stride.as_ptr()),
+                    Some(from.as_ptr()),
+                );
+                context.IASetIndexBuffer(&held.order, b::DXGI_FORMAT_R32_UINT, 0);
+                context.VSSetShader(&device.stand, None, 0);
+                context.PSSetShader(&device.light, None, 0);
+                context.VSSetConstantBuffers(0, 1, Some(told.as_ptr()));
+                context.PSSetConstantBuffers(0, 1, Some(told.as_ptr()));
+                context.RSSetState(&device.faces);
+                context.OMSetDepthStencilState(&device.covers, 0);
+                context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
+                context.DrawIndexed(held.solid, 0, 0);
+                if held.all > held.solid {
+                    context.OMSetDepthStencilState(&device.veiled, 0);
+                    context.OMSetBlendState(&device.through, None, u32::MAX);
+                    context.DrawIndexed(held.all - held.solid, held.solid, 0);
+                }
+            }
+            if let Some(smoothed) = &target.smoothed {
+                context.ResolveSubresource(
+                    &target.back,
+                    0,
+                    smoothed,
+                    0,
+                    b::DXGI_FORMAT_B8G8R8A8_UNORM,
+                );
+            }
+            // Shown at the screen's next picture: while a camera is on its way this is what
+            // paces the drawing.
+            self.chain.Present(1, 0).ok()?;
+        }
+        Ok(())
+    }
+
+    /// The scene's room is `pixels` wide and high from now on.
+    fn sized(&mut self, device: &Device, pixels: (u32, u32)) -> Result<()> {
+        if pixels == self.pixels {
+            return Ok(());
+        }
+        self.pixels = pixels;
+        // A chain's pictures are let go before it is given another size.
+        self.target = None;
+        // SAFETY: nothing holds the chain's pictures any longer.
+        unsafe {
+            device.context.OMSetRenderTargets(0, None, None::<&b::ID3D11DepthStencilView>);
+            device.context.Flush();
+            self.chain
+                .ResizeBuffers(0, pixels.0.max(1), pixels.1.max(1), b::DXGI_FORMAT_UNKNOWN, 0)
+                .ok()?;
+        }
+        self.stale = true;
+        Ok(())
+    }
+}
+
+/// Draws until the window's thread is gone: `orders` is what it asks, and `trouble` what it
+/// is told of.
+pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
+    let mut device: Option<Device> = None;
+    let mut scenes: HashMap<u64, Scene> = HashMap::new();
+    loop {
+        let busy = scenes.values().any(|scene| scene.stale || scene.moving());
+        // With nothing to draw, the thread sleeps until it is asked something.
+        let first = if busy {
+            match orders.try_recv() {
+                Ok(order) => Some(order),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => return,
+            }
+        } else {
+            match orders.recv() {
+                Ok(order) => Some(order),
+                Err(_) => return,
+            }
+        };
+        // Everything asked so far is taken before anything is drawn: ten changes are one
+        // picture.
+        let mut next = first;
+        while let Some(order) = next {
+            take(order, &mut device, &mut scenes, trouble);
+            next = orders.try_recv().ok();
+        }
+        let Some(device) = &device else {
+            continue;
+        };
+        for scene in scenes.values_mut() {
+            if (scene.stale || scene.moving())
+                && let Err(refused) = scene.draw(device)
+            {
+                let _ = trouble.send(Trouble::of("a scene's picture", &refused));
+                // Not tried again until something of it changes.
+                scene.sight = None;
+            }
+        }
+    }
+}
+
+fn take(
+    order: Order,
+    device: &mut Option<Device>,
+    scenes: &mut HashMap<u64, Scene>,
+    trouble: &Sender<Trouble>,
+) {
+    match order {
+        Order::Raise {
+            scene,
+            pixels,
+            made,
+        } => {
+            if device.is_none() {
+                match Device::made() {
+                    Ok(made) => *device = Some(made),
+                    Err(refused) => {
+                        let _ = made.send(Err(Trouble::of("a scene's device", &refused)));
+                        return;
+                    }
+                }
+            }
+            let Some(held) = device.as_ref() else {
+                return;
+            };
+            match held.chain(pixels) {
+                Ok(chain) => {
+                    scenes.insert(
+                        scene,
+                        Scene {
+                            chain: chain.clone(),
+                            pixels,
+                            target: None,
+                            held: None,
+                            reach: ([0.0; 3], [0.0; 3]),
+                            sight: None,
+                            light: Light::default(),
+                            ground: [0.0; 3],
+                            stale: false,
+                        },
+                    );
+                    let _ = made.send(Ok(Chain(chain)));
+                }
+                Err(refused) => {
+                    let _ = made.send(Err(Trouble::of("a scene's swap chain", &refused)));
+                }
+            }
+        }
+        Order::Sized { scene, pixels } => {
+            if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene))
+                && let Err(refused) = scene.sized(device, pixels)
+            {
+                let _ = trouble.send(Trouble::of("a scene's size", &refused));
+            }
+        }
+        Order::Forms { scene, forms } => {
+            if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene)) {
+                match device.held(&forms) {
+                    Ok(held) => {
+                        scene.held = held;
+                        scene.reach = (forms.least, forms.most);
+                        scene.stale = true;
+                    }
+                    Err(refused) => {
+                        let _ = trouble.send(Trouble::of("a scene's solids", &refused));
+                    }
+                }
+            }
+        }
+        Order::Sight { scene, sight } => {
+            if let Some(scene) = scenes.get_mut(&scene) {
+                scene.sight = Some(sight);
+                scene.stale = true;
+            }
+        }
+        Order::Light {
+            scene,
+            light,
+            ground,
+        } => {
+            if let Some(scene) = scenes.get_mut(&scene) {
+                scene.light = light;
+                scene.ground = ground;
+                scene.stale = true;
+            }
+        }
+        Order::Lower { scene } => {
+            scenes.remove(&scene);
+        }
+    }
+}
