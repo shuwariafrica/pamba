@@ -104,6 +104,11 @@ fn tell() {
             .map_or_else(Vec::new, |(_, trouble)| trouble.try_iter().collect())
     });
     for trouble in troubles {
+        // A picture that could not be drawn is not tried again: from the next drawing on,
+        // Windows' own renderer draws this program's scenes.
+        if trouble.what == drawer::PICTURE {
+            REFUSED.set(true);
+        }
         let refused = windows_core::Error::new(HRESULT(trouble.code), trouble.message);
         crate::windows::told::refused(trouble.what, &refused);
     }
@@ -113,7 +118,17 @@ fn tell() {
 /// has a ground of its own to lie on, no contrast theme asks for a line drawing, and the
 /// computer has not refused a device.
 pub(crate) fn draws(around: &Around) -> bool {
-    around.ground.is_some() && !around.contrast && !REFUSED.get()
+    around.ground.is_some() && !around.contrast && !REFUSED.get() && !left_to_windows()
+}
+
+/// Whether whoever runs the program has said that its scenes are to be drawn by Windows' own
+/// renderer: the environment's `PAMBA_SCENES` is `windows`. It is there for a computer whose
+/// graphics driver draws a scene wrongly, and to hold the two renderers beside each other.
+fn left_to_windows() -> bool {
+    thread_local! {
+        static SAID: bool = std::env::var_os("PAMBA_SCENES").is_some_and(|said| said == "windows");
+    }
+    SAID.with(|said| *said)
 }
 
 /// How many of the screen's own points a room of `room` effective pixels is, where each

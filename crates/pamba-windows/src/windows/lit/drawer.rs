@@ -1310,6 +1310,9 @@ impl Scene {
     }
 }
 
+/// What a picture that could not be drawn is told as.
+pub(super) const PICTURE: &str = "a scene's picture";
+
 /// Draws until the window's thread is gone: `orders` is what it asks, and `trouble` what it
 /// is told of.
 pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
@@ -1344,7 +1347,7 @@ pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
             if (scene.stale || scene.moving())
                 && let Err(refused) = scene.draw(device)
             {
-                let _ = trouble.send(Trouble::of("a scene's picture", &refused));
+                let _ = trouble.send(Trouble::of(PICTURE, &refused));
                 // Not tried again until something of it changes.
                 scene.sight = None;
             }
