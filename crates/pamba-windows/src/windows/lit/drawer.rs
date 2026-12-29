@@ -162,7 +162,7 @@ pub(super) enum Order {
         moving: Vec<Kindling>,
     },
     /// From where it is seen.
-    Sight { scene: u64, sight: Sight },
+    Sight { scene: u64, sight: Box<Sight> },
     /// The light that falls on it, and the light its ground gives back.
     Light {
         scene: u64,
@@ -212,7 +212,7 @@ struct Told {
 const PLAN: u32 = 1024;
 
 /// The device and everything every scene is drawn by.
-struct Device {
+struct Kit {
     device: b::ID3D11Device,
     context: b::ID3D11DeviceContext,
     factory: b::IDXGIFactory2,
@@ -257,7 +257,11 @@ fn size_of_val_u32<T>(of: &[T]) -> u32 {
     u32::try_from(core::mem::size_of_val(of)).unwrap_or(u32::MAX)
 }
 
-impl Device {
+impl Kit {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one device: each program, state and sampler it draws by, made once and in order"
+    )]
     fn made() -> Result<Self> {
         let levels = [
             b::D3D_FEATURE_LEVEL_11_1,
@@ -848,6 +852,10 @@ struct Patches {
 }
 
 /// One scene.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says of one picture whether it is to be made again"
+)]
 struct Scene {
     chain: b::IDXGISwapChain1,
     pixels: (u32, u32),
@@ -904,7 +912,7 @@ impl Scene {
     }
 
     /// Makes what is on its way corners for where each stands at this moment.
-    fn carry(&mut self, device: &Device) -> Result<()> {
+    fn carry(&mut self, device: &Kit) -> Result<()> {
         if self.arrived {
             return Ok(());
         }
@@ -928,16 +936,7 @@ impl Scene {
                 } else {
                     &mut solid
                 };
-                lit::stand(
-                    &mut corners,
-                    order,
-                    &moving.mesh,
-                    stands.scale,
-                    stands.turn,
-                    stands.place,
-                    stands.colour,
-                    moving.takes,
-                );
+                lit::stand(&mut corners, order, &moving.mesh, &stands, moving.takes);
             }
             let (casting, solids) = (casts.len(), casts.len() + solid.len());
             casts.extend(solid);
@@ -999,7 +998,7 @@ impl Scene {
     ///
     /// # Safety
     /// Both buffers are of `device`.
-    unsafe fn corners(device: &Device, corners: &b::ID3D11Buffer, order: &b::ID3D11Buffer) {
+    unsafe fn corners(device: &Kit, corners: &b::ID3D11Buffer, order: &b::ID3D11Buffer) {
         let context = &device.context;
         let held = [Some(corners.clone())];
         let (stride, from) = ([(CORNER * 4) as u32], [0_u32]);
@@ -1023,7 +1022,7 @@ impl Scene {
 
     /// Lays the lamps and the shade of things on their floors into the picture of the
     /// ground, each half by itself.
-    fn lay(&self, device: &Device, lamps: &Lamps) {
+    fn lay(&self, device: &Kit, lamps: &Lamps) {
         let context = &device.context;
         let half = |left: f32| b::D3D11_VIEWPORT {
             TopLeftX: left,
@@ -1063,7 +1062,7 @@ impl Scene {
 
     /// Draws the scene as the light that throws shade sees it: how near to the light the
     /// nearest thing stands, at every point of the light's own picture.
-    fn cast(&self, device: &Device, shade: &Shade) {
+    fn cast(&self, device: &Kit, shade: &Shade) {
         let context = &device.context;
         let whole = b::D3D11_VIEWPORT {
             TopLeftX: 0.0,
@@ -1094,7 +1093,15 @@ impl Scene {
         }
     }
 
-    fn draw(&mut self, device: &Device) -> Result<()> {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one picture: what it is told, and its three passes in order"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "the way to the light is held against the way the light's picture was made from"
+    )]
+    fn draw(&mut self, device: &Kit) -> Result<()> {
         self.stale = false;
         let Some(sight) = self.sight else {
             return Ok(());
@@ -1275,7 +1282,7 @@ impl Scene {
     }
 
     /// The scene's room is `pixels` wide and high from now on.
-    fn sized(&mut self, device: &Device, pixels: (u32, u32)) -> Result<()> {
+    fn sized(&mut self, device: &Kit, pixels: (u32, u32)) -> Result<()> {
         if pixels == self.pixels {
             return Ok(());
         }
@@ -1306,7 +1313,7 @@ impl Scene {
 /// Draws until the window's thread is gone: `orders` is what it asks, and `trouble` what it
 /// is told of.
 pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
-    let mut device: Option<Device> = None;
+    let mut device: Option<Kit> = None;
     let mut scenes: HashMap<u64, Scene> = HashMap::new();
     loop {
         let busy = scenes.values().any(|scene| scene.stale || scene.moving());
@@ -1345,9 +1352,13 @@ pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm for each thing the window's thread asks, each a few lines"
+)]
 fn take(
     order: Order,
-    device: &mut Option<Device>,
+    device: &mut Option<Kit>,
     scenes: &mut HashMap<u64, Scene>,
     trouble: &Sender<Trouble>,
 ) {
@@ -1358,7 +1369,7 @@ fn take(
             made,
         } => {
             if device.is_none() {
-                match Device::made() {
+                match Kit::made() {
                     Ok(made) => *device = Some(made),
                     Err(refused) => {
                         let _ = made.send(Err(Trouble::of("a scene's device", &refused)));
@@ -1465,7 +1476,7 @@ fn take(
         }
         Order::Sight { scene, sight } => {
             if let Some(scene) = scenes.get_mut(&scene) {
-                scene.sight = Some(sight);
+                scene.sight = Some(*sight);
                 scene.stale = true;
             }
         }

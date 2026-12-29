@@ -716,11 +716,10 @@ mod tests {
         );
         assert_eq!(parts[1].1.tints, [[1.0; 4]; 3]);
         // A file with no colour at any corner is tinted nowhere.
-        assert!(
-            wavefront("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")[0]
-                .1
-                .tints
-                .is_empty()
+        let untinted: &[[f64; 4]] = &[];
+        assert_eq!(
+            wavefront("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")[0].1.tints,
+            untinted
         );
     }
 }

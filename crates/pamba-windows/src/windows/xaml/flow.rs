@@ -197,7 +197,7 @@ fn watch(this: &Flowing_Impl, panel: &Panel, scroller: &ScrollViewer) {
         .cast::<UIElement>()
         .and_then(|panel| panel.downgrade())
     {
-        PANELS.with_borrow_mut(|panels| panels.insert(tag.to_string(), held));
+        PANELS.with_borrow_mut(|panels| panels.insert(tag.clone(), held));
     }
     let watched = scroller.cast::<FrameworkElement>().and_then(|scroller| {
         scroller.SizeChanged(move |_, changed| {

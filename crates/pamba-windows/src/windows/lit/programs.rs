@@ -190,6 +190,10 @@ impl Made {
     }
 }
 
+/// What the compiler is asked for: a strict reading, and as quick a program as it makes.
+const STRICT: u32 = 1 << 11;
+const QUICKEST: u32 = 1 << 15;
+
 /// Has Windows' compiler make the program `entry` of `text` for `model`: `vs_4_0` for one
 /// that stands corners, `ps_4_0` for one that paints. What the compiler says of a text it
 /// refuses goes with the refusal.
@@ -197,9 +201,6 @@ pub(super) fn made(text: &str, entry: PCSTR, model: PCSTR) -> Result<Made> {
     let whole = format!("{FRAME}{text}");
     let mut code: Option<b::ID3D10Blob> = None;
     let mut said: Option<b::ID3D10Blob> = None;
-    // Strict, and as quick a program as the compiler makes.
-    const STRICT: u32 = 1 << 11;
-    const QUICKEST: u32 = 1 << 15;
     #[allow(
         unsafe_code,
         reason = "the compiler reads the text within the length given and writes two blobs"

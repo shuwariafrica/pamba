@@ -739,9 +739,9 @@ mod tests {
 
     #[test]
     fn a_part_of_a_ring_that_is_nothing_has_no_outline_and_a_whole_one_does_not_meet_itself() {
-        assert!(arc(2.0, 1.0, 0.0, 0.0, 48).is_empty());
-        assert!(arc(1.0, 1.0, 0.0, 0.5, 48).is_empty());
-        assert!(arc(f64::NAN, 1.0, 0.0, 0.5, 48).is_empty());
+        assert_eq!(arc(2.0, 1.0, 0.0, 0.0, 48), []);
+        assert_eq!(arc(1.0, 1.0, 0.0, 0.5, 48), []);
+        assert_eq!(arc(f64::NAN, 1.0, 0.0, 0.5, 48), []);
         // A whole turn is cut just short of one: its two ends stand apart.
         let outline = arc(2.0, 1.5, 0.3, 4.0, 48);
         let (first, last_outer) = (outline[0], outline[outline.len() / 2 - 1]);

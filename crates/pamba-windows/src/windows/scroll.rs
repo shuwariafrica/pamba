@@ -238,6 +238,12 @@ impl Anchor {
             metrics.viewport_height,
             metrics.vertical_offset,
         );
+        // What Windows said of the list is held against what it said before: the same number
+        // is the same list.
+        #[allow(
+            clippy::float_cmp,
+            reason = "two readings of one measure are the same where Windows gives the same number"
+        )]
         let back = self
             .was
             .replace((extent, viewport, offset))

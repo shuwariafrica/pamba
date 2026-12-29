@@ -84,11 +84,7 @@ impl Light {
             return *other;
         }
         let mix = |from: f64, to: f64| from + (to - from) * share;
-        let mixed = |from: Point, to: Point| {
-            let [a, b, c] = from;
-            let [d, e, f] = to;
-            [mix(a, d), mix(b, e), mix(c, f)]
-        };
+        let mixed = |from: Point, to: Point| between(from, to, share);
         Self {
             towards: mixed(self.towards, other.towards),
             key: mixed(self.key, other.key),
@@ -119,6 +115,15 @@ pub fn light(held: f64) -> f64 {
     } else {
         ((held + 0.055) / 1.055).powf(2.4)
     }
+}
+
+/// The point `share` of the way from `from` to `to`.
+fn between(from: Point, to: Point, share: f64) -> Point {
+    let mut made = from;
+    for (made, to) in made.iter_mut().zip(to) {
+        *made += (to - *made) * share;
+    }
+    made
 }
 
 /// How much of the sum goes into the curve at an exposure of one.
@@ -185,47 +190,40 @@ impl Stands {
         if share >= 1.0 {
             return *other;
         }
-        let mix = |from: f64, to: f64| from + (to - from) * share;
-        let mixed = |from: Point, to: Point| {
-            let [a, b, c] = from;
-            let [d, e, f] = to;
-            [mix(a, d), mix(b, e), mix(c, f)]
-        };
-        let [x, y, z] = mixed(self.place, other.place);
-        let [a, b, c, d] = self.turn;
-        let [e, f, g, h] = other.turn;
+        let [right, up, towards] = between(self.place, other.place, share);
         // The shorter way round: a turn and its opposite number are the same turn.
-        let way = if a * e + b * f + c * g + d * h < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
-        let turn = [
-            mix(a, e * way),
-            mix(b, f * way),
-            mix(c, g * way),
-            mix(d, h * way),
-        ];
+        let along: f64 = self
+            .turn
+            .iter()
+            .zip(other.turn)
+            .map(|(one, other)| one * other)
+            .sum();
+        let way = if along < 0.0 { -1.0 } else { 1.0 };
+        let mut turn = self.turn;
+        for (turn, to) in turn.iter_mut().zip(other.turn) {
+            *turn += (to * way - *turn) * share;
+        }
         let long = turn.iter().map(|part| part * part).sum::<f64>().sqrt();
         let turn = if long > 1e-9 {
             turn.map(|part| part / long)
         } else {
             other.turn
         };
-        let [r, gr, bl, so] = self.colour;
-        let [r2, g2, b2, s2] = other.colour;
+        let mut colour = self.colour;
+        for (colour, to) in colour.iter_mut().zip(other.colour) {
+            *colour += (to - *colour) * share;
+        }
         Self {
-            scale: mixed(self.scale, other.scale),
+            scale: between(self.scale, other.scale, share),
             turn,
-            place: [x, y + over * 4.0 * share * (1.0 - share), z],
-            colour: [mix(r, r2), mix(gr, g2), mix(bl, b2), mix(so, s2)],
+            place: [right, up + over * 4.0 * share * (1.0 - share), towards],
+            colour,
         }
     }
 }
 
-/// Adds one solid to `corners` and `order`: `mesh` scaled by `scale`, turned by `turn` and
-/// stood at `place`, in the paint `colour` as a screen holds it, each corner tinted as the
-/// mesh says.
+/// Adds one solid to `corners` and `order`: `mesh` as large, turned, placed and painted as
+/// `stands` says, each corner tinted as the mesh says.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "a graphics chip holds its numbers as floats"
@@ -234,12 +232,15 @@ pub fn stand(
     corners: &mut Vec<f32>,
     order: &mut Vec<u32>,
     mesh: &Mesh,
-    scale: Point,
-    turn: Turn,
-    place: Point,
-    colour: [f64; 4],
+    stands: &Stands,
     takes: Takes,
 ) {
+    let Stands {
+        scale,
+        turn,
+        place,
+        colour,
+    } = *stands;
     let first = u32::try_from(corners.len() / CORNER).unwrap_or(u32::MAX);
     let [red, green, blue, solid] = colour;
     let paint = match takes {
@@ -264,35 +265,34 @@ pub fn stand(
     };
     // A face keeps its direction under a scale only if the direction is scaled by the
     // inverse: a flat disc's rim does not look outwards as a ball's does.
-    let [wide, high, deep] = scale;
-    let inverse = |by: f64| if by.abs() > 1e-9 { 1.0 / by } else { 0.0 };
+    let inverse = scale.map(|by| if by.abs() > 1e-9 { 1.0 / by } else { 0.0 });
+    let scaled = |of: Point, by: Point| {
+        let mut made = of;
+        for (made, by) in made.iter_mut().zip(by) {
+            *made *= by;
+        }
+        made
+    };
     for (number, at) in mesh.points.iter().enumerate() {
-        let [x, y, z] = *at;
-        let stood = turned(turn, [x * wide, y * high, z * deep]);
-        let [nx, ny, nz] = mesh.normals.get(number).copied().unwrap_or([0.0, 1.0, 0.0]);
-        let looks = super::solid::unit(turned(
-            turn,
-            [nx * inverse(wide), ny * inverse(high), nz * inverse(deep)],
-        ));
-        let [tr, tg, tb, ta] = mesh.tints.get(number).copied().unwrap_or([1.0; 4]);
-        let [px, py, pz] = place;
-        let [sx, sy, sz] = stood;
-        let [lx, ly, lz] = looks;
-        let [pr, pg, pb] = paint;
+        let stood = turned(turn, scaled(*at, scale));
+        let looks = mesh.normals.get(number).copied().unwrap_or([0.0, 1.0, 0.0]);
+        let looks = super::solid::unit(turned(turn, scaled(looks, inverse)));
+        let tint = mesh.tints.get(number).copied().unwrap_or([1.0; 4]);
+        let [tinted_red, tinted_green, tinted_blue, tinted_solid] = tint;
+        let [lit_red, lit_green, lit_blue] = paint;
         corners.extend(
-            [
-                px + sx,
-                py + sy,
-                pz + sz,
-                lx,
-                ly,
-                lz,
-                pr * tr,
-                pg * tg,
-                pb * tb,
-                solid * ta,
-            ]
-            .map(|part| part as f32),
+            place
+                .into_iter()
+                .zip(stood)
+                .map(|(place, stood)| place + stood)
+                .chain(looks)
+                .chain([
+                    lit_red * tinted_red,
+                    lit_green * tinted_green,
+                    lit_blue * tinted_blue,
+                    solid * tinted_solid,
+                ])
+                .map(|part| part as f32),
         );
     }
     order.extend(mesh.order.iter().map(|corner| corner.saturating_add(first)));
@@ -366,11 +366,8 @@ pub fn seen_by_light(towards: Point, least: Point, most: Point) -> Matrix {
     };
     let [sx, sy, sz] = level;
     let up = [fy * sz - fz * sy, fz * sx - fx * sz, fx * sy - fy * sx];
-    let along = |axis: Point, at: Point| {
-        let [a, b, c] = axis;
-        let [x, y, z] = at;
-        a * x + b * y + c * z
-    };
+    let along =
+        |axis: Point, at: Point| -> f64 { axis.iter().zip(at).map(|(axis, at)| axis * at).sum() };
     let mut reach = [(f64::INFINITY, f64::NEG_INFINITY); 3];
     let [lx, ly, lz] = least;
     let [mx, my, mz] = most;
@@ -691,18 +688,18 @@ mod tests {
             &mut corners,
             &mut order,
             &solid::block(),
-            [2.0, 1.0, 4.0],
-            UNTURNED,
-            [10.0, 0.5, -3.0],
-            [1.0, 1.0, 1.0, 1.0],
+            &Stands {
+                scale: [2.0, 1.0, 4.0],
+                turn: UNTURNED,
+                place: [10.0, 0.5, -3.0],
+                colour: [1.0, 1.0, 1.0, 1.0],
+            },
             Takes::Light,
         );
         assert_eq!(corners.len(), 24 * CORNER);
         assert_eq!(order.len(), 36);
-        for corner in corners.chunks_exact(CORNER) {
-            let [x, y, z, lx, ly, lz, red, _, _, solid] = corner else {
-                panic!("a corner is ten numbers");
-            };
+        for corner in corners.as_chunks::<CORNER>().0 {
+            let [x, y, z, lx, ly, lz, red, _, _, solid] = corner;
             assert!(
                 (9.0..=11.0).contains(x) && (0.0..=1.0).contains(y) && (-5.0..=-1.0).contains(z)
             );
@@ -714,10 +711,12 @@ mod tests {
             &mut corners,
             &mut order,
             &solid::block(),
-            [1.0; 3],
-            UNTURNED,
-            [0.0; 3],
-            [0.5, 0.5, 0.5, 1.0],
+            &Stands {
+                scale: [1.0; 3],
+                turn: UNTURNED,
+                place: [0.0; 3],
+                colour: [0.5, 0.5, 0.5, 1.0],
+            },
             Takes::Exactly(1.0),
         );
         assert_eq!(order.iter().skip(36).min().copied(), Some(24));
@@ -878,10 +877,12 @@ mod tests {
             &mut corners,
             &mut order,
             &solid::block(),
-            [1.0; 3],
-            UNTURNED,
-            [0.0; 3],
-            [1.0, 0.69, 0.13, 1.0],
+            &Stands {
+                scale: [1.0; 3],
+                turn: UNTURNED,
+                place: [0.0; 3],
+                colour: [1.0, 0.69, 0.13, 1.0],
+            },
             Takes::Glows(1.0),
         );
         let green = f64::from(corners[7]);

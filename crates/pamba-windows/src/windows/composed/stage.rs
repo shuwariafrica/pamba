@@ -723,7 +723,7 @@ impl Stage {
             room,
         };
         if let Some(Drawer::Lit(solids)) = self.state.borrow().solids.as_ref() {
-            solids.seen(sight);
+            solids.seen(&sight);
         }
     }
 

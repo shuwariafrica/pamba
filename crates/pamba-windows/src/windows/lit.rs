@@ -101,8 +101,7 @@ fn orders() -> Result<Sender<Order>> {
 fn tell() {
     let troubles: Vec<Trouble> = DRAWER.with_borrow(|held| {
         held.as_ref()
-            .map(|(_, trouble)| trouble.try_iter().collect())
-            .unwrap_or_default()
+            .map_or_else(Vec::new, |(_, trouble)| trouble.try_iter().collect())
     });
     for trouble in troubles {
         let refused = windows_core::Error::new(HRESULT(trouble.code), trouble.message);
@@ -141,6 +140,10 @@ fn scale_of(host: &cb::UIElement) -> f64 {
         .unwrap_or(1.0)
 }
 
+/// A rectangle on the ground by two of its corners, each so far to her right and towards
+/// her, and what it is drawn in.
+type Pulled = (((f64, f64), (f64, f64)), [f64; 4]);
+
 /// What Pamba's own renderer holds of a scene, on the window's thread.
 pub(crate) struct Solids {
     scene: u64,
@@ -157,7 +160,7 @@ pub(crate) struct Solids {
     /// The thing her pointer stands on.
     mark: Option<Key>,
     /// The rectangle she is pulling out on the ground, and what it is drawn in.
-    pulled: Option<(((f64, f64), (f64, f64)), [f64; 4])>,
+    pulled: Option<Pulled>,
     /// The solids that are on their way, and the lamps.
     apart: HashMap<Key, Apart>,
     kindling: HashMap<Key, Kindled>,
@@ -358,6 +361,14 @@ impl Solids {
 
     /// The solids a drawing gives, with what lies about them. Gives how long it is until
     /// something that travels has come to rest and [`settle`](Self::settle) is to be called.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one drawing held against the one before: each solid, then each lamp"
+    )]
+    #[allow(
+        clippy::float_cmp,
+        reason = "what a drawing gives is held against what the drawing before gave: the same number is the same"
+    )]
     pub(crate) fn set(
         &mut self,
         given: &[Body],
@@ -563,10 +574,10 @@ impl Solids {
     }
 
     /// From where the scene is seen.
-    pub(crate) fn seen(&self, sight: Sight) {
+    pub(crate) fn seen(&self, sight: &Sight) {
         self.ask(Order::Sight {
             scene: self.scene,
-            sight,
+            sight: Box::new(*sight),
         });
     }
 
@@ -594,6 +605,10 @@ impl Solids {
     /// Everything that stands is made corners again and handed to the thread that draws,
     /// with what is laid into the picture of the ground: each lamp, and the shade where each
     /// thing meets its floor.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one gathering: lamps, solids, the ground, and what lies over them, in order"
+    )]
     fn gather(&mut self) {
         let mut corners: Vec<f32> = Vec::new();
         // What throws shade, what is solid and throws none, and what is seen through.
@@ -674,10 +689,12 @@ impl Solids {
                 &mut corners,
                 order,
                 &mesh,
-                scale(&look.form),
-                look.turn,
-                [look.place.0, look.place.1, look.place.2],
-                look.colour,
+                &Stands {
+                    scale: scale(&look.form),
+                    turn: look.turn,
+                    place: [look.place.0, look.place.1, look.place.2],
+                    colour: look.colour,
+                },
                 takes,
             );
             if shades {
@@ -719,10 +736,12 @@ impl Solids {
                 &mut corners,
                 &mut solid,
                 &sheet(),
-                [mx - lx + 2.0 * beyond, 1.0, mz - lz + 2.0 * beyond],
-                UNTURNED,
-                [f64::midpoint(lx, mx), -0.02, f64::midpoint(lz, mz)],
-                ground,
+                &Stands {
+                    scale: [mx - lx + 2.0 * beyond, 1.0, mz - lz + 2.0 * beyond],
+                    turn: UNTURNED,
+                    place: [f64::midpoint(lx, mx), -0.02, f64::midpoint(lz, mz)],
+                    colour: ground,
+                },
                 Takes::Light,
             );
         }
@@ -739,10 +758,12 @@ impl Solids {
                     &mut corners,
                     &mut pale,
                     &mesh,
-                    [wide * 1.012, high * 1.012, deep * 1.012],
-                    look.turn,
-                    [look.place.0, look.place.1, look.place.2],
-                    self.around.mark,
+                    &Stands {
+                        scale: [wide * 1.012, high * 1.012, deep * 1.012],
+                        turn: look.turn,
+                        place: [look.place.0, look.place.1, look.place.2],
+                        colour: self.around.mark,
+                    },
                     Takes::Exactly(1.0),
                 );
             }
@@ -752,18 +773,20 @@ impl Solids {
                 &mut corners,
                 &mut pale,
                 &sheet(),
-                [
-                    (other.0 - one.0).abs().max(0.001),
-                    1.0,
-                    (other.1 - one.1).abs().max(0.001),
-                ],
-                UNTURNED,
-                [
-                    f64::midpoint(one.0, other.0),
-                    0.02,
-                    f64::midpoint(one.1, other.1),
-                ],
-                colour,
+                &Stands {
+                    scale: [
+                        (other.0 - one.0).abs().max(0.001),
+                        1.0,
+                        (other.1 - one.1).abs().max(0.001),
+                    ],
+                    turn: UNTURNED,
+                    place: [
+                        f64::midpoint(one.0, other.0),
+                        0.02,
+                        f64::midpoint(one.1, other.1),
+                    ],
+                    colour,
+                },
                 Takes::Exactly(1.0),
             );
         }
