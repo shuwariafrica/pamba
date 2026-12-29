@@ -42,6 +42,23 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - How large something came out: `Element::on_size` tells the program the width and height a
     view was laid out at, for what it places by another thing's size, as beneath a thing of a
     `plan` that is as tall as its words.
+  - A scene lit by a light of its own: `Scene::light` gives a place its hour. `Light::DAY`,
+    `Light::NIGHT` and every hour between (`Light::toward`) are one light with a place in the
+    sky, which throws each solid's shade on the ground and on the other solids, the sky itself,
+    and how much of its lamps a scene takes; so a place is said once, in the paints of what it
+    is made of, and is pale at noon and dim under its lamps at night. A `lamp` then lights
+    whatever stands in its pool, a cloth and whoever sits at it as much as the floor, on a
+    floor above the ground's as well. A thing sits in a soft shade where it meets its floor,
+    with nothing said for it. `Solid::glows` has a solid give light of its own: at once it
+    stands in exactly its paint, and at more it is brighter than white. A light that a later
+    drawing changes comes to the new one over a moment. A scene with a `ground` of its own is
+    drawn so by a renderer of Pamba's own (Direct3D 11, in a picture that Windows lays under
+    everything the window draws, on a thread of its own, so a camera on its way is drawn at
+    the screen's speed whatever the program is doing); a scene with none, every scene under a
+    contrast theme, and every scene on a computer that gives no device is drawn by Windows'
+    own scene renderer, in paints as the scene's light would show them. A program names
+    neither. `PAMBA_SCENES=windows` in the environment leaves every scene to Windows'.
+    `examples/evening` is a dining room from noon to night.
   - Things placed in depth: `scene`, a place under a `Camera` she turns by a drag and by the
     arrow keys, draws near in by the wheel, and that goes on turning a little after she lets
     go. Solids take its light and cast their shadows on its `ground`: `block`, `cylinder`,

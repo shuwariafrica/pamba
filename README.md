@@ -180,7 +180,7 @@ tooltip, a menu, an id the program asks the keyboard to, a transform and movemen
 | Many rows | `list` and `table`: only the rows in sight are built, so a hundred thousand cost what the screen holds |
 | What you draw | `shape` over a `Path` (lines, curves, arcs, rings), filled or stroked with a colour, a colour of Windows' theme or a `Gradient` |
 | Things placed by measure | `plan`: hours across and lanes down, a room in metres; she moves and scales it by wheel, touchpad and finger |
-| Things placed in depth | `scene`: a place seen as a plan with height, or under a camera she turns and draws near in. Solids (`block`, `cylinder`, `ball`, `cone`, `ring`, `arc` for a part of one, `prism`, and `solid` for any form you make or bring) take its light and cast their shadows on its ground; `lamp` lays a pool of light where something calls; `group` makes one thing of several; every other view stands among them, pressed, carried and read aloud like any other. It fits the room it is given under a lens that holds at every size, and is drawn the same where Windows draws in software. A scene that says no camera is a plan with height (`oblique`), as a place is drawn that is pressed all day: from straight above, each thing where it is and as large as it is wherever it stands, its height drawn up the glass |
+| Things placed in depth | `scene`: a place seen as a plan with height, or under a camera she turns and draws near in. Solids (`block`, `cylinder`, `ball`, `cone`, `ring`, `arc` for a part of one, `prism`, and `solid` for any form you make or bring) take its light and cast their shade on its ground and on each other; the scene says its `light`, so the same place is pale at noon and dim under its lamps at night; `lamp` lights whatever stands in its pool, and a solid that `glows` is brighter than white; `group` makes one thing of several; every other view stands among them, pressed, carried and read aloud like any other. It fits the room it is given under a lens that holds at every size, and is drawn the same where Windows draws in software. A scene that says no camera is a plan with height (`oblique`), as a place is drawn that is pressed all day: from straight above, each thing where it is and as large as it is wherever it stands, its height drawn up the glass |
 | A document | `document`: shown as its author wrote it, able to do nothing, and printed |
 
 **What comes and goes moves nothing else.** A row and a column take a tuple of views, an `Option` of
@@ -342,7 +342,8 @@ hundred bays as a place: found in, turned, drawn near and pressed), `model` (a f
 program modelled, brought as it is, each part pressed and named), `house` (rooms as one lit
 place: people walk to where the hour has them, and a room says more the larger it stands),
 `tables` (a floor of thirty tables as one lit place: one opens into all that happens at it, two
-are pushed together by hand), `kitchen` (an evening's rail of forty orders that goes on by
+are pushed together by hand), `evening` (a dining room from noon to night: the same paints
+throughout, and only the light changes), `kitchen` (an evening's rail of forty orders that goes on by
 itself: every plate in full and pressed where it stands, what came back standing forward),
 `sell` (a counter of goods chosen by a quick hand: each a pile as high as what is left, pressed
 where it stands), `yard` (pallets stacked in a yard, as a plan: a stack pressed by its top, its
