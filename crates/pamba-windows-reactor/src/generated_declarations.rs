@@ -1917,6 +1917,27 @@ macro_rules! attached_methods {
                 .property(PropertyId::AccessKey, PropertyValue::String(Rc::from(letter)));
             self
         }
+        /// The look the element and all it holds are drawn in: light or dark, whatever the
+        /// window's own, or with [`WindowTheme::System`] the look of what holds it. Windows'
+        /// own controls and every colour of its theme inside the element follow it. Under a
+        /// contrast theme Windows draws that theme, whatever is asked here.
+        ///
+        /// It is written to the element's own `RequestedTheme`.
+        pub fn requested_theme(mut self, theme: crate::WindowTheme) -> Self {
+            let variant = match theme {
+                crate::WindowTheme::System => "Default",
+                crate::WindowTheme::Light => "Light",
+                crate::WindowTheme::Dark => "Dark",
+            };
+            self.0 = self.0.property(
+                PropertyId::RequestedTheme,
+                PropertyValue::Enum {
+                    kind: "ElementTheme",
+                    variant,
+                },
+            );
+            self
+        }
         pub fn automation_heading_level(
             mut self,
             automation_heading_level: AutomationHeadingLevel,

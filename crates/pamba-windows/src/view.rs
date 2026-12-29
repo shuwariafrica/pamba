@@ -749,6 +749,16 @@ pub enum Live {
     Assertive,
 }
 
+/// One of the two modes Windows draws in where no contrast theme is on: what
+/// [`Element::mode`] asks for a view and all it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// Dark words on light grounds.
+    Light,
+    /// Light words on dark grounds.
+    Dark,
+}
+
 /// What every view takes, kept apart from what its kind holds. Nothing is allocated for a view
 /// of which none of it is said.
 #[doc(hidden)]
@@ -798,6 +808,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) description: Option<Box<str>>,
     pub(crate) heading: Option<u8>,
     pub(crate) live: Option<Live>,
+    pub(crate) mode: Option<Mode>,
     pub(crate) tooltip: Option<Box<str>>,
     pub(crate) menu: Option<Menu<M>>,
     pub(crate) flyout: Option<Box<Flyout<M>>>,
@@ -876,6 +887,7 @@ impl<M> Default for AttrSet<M> {
             description: None,
             heading: None,
             live: None,
+            mode: None,
             tooltip: None,
             menu: None,
             flyout: None,
@@ -1192,6 +1204,37 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn live(mut self, live: Live) -> Self {
         self.attrs().set().live = Some(live);
+        self
+    }
+
+    /// The view and all it holds are drawn in Windows' light mode, or in its dark one, whatever
+    /// mode the window is in: a sheet of paper on a dark ground, a dark console in a light
+    /// window. Every control of Windows' own inside it, every [`ThemeColor`] and every colour of
+    /// the program's [`Theme`](crate::Theme) follows, as if she had chosen that mode in Windows'
+    /// settings for this part alone. A view inside it may ask for the other mode again.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Mode, Surface, ThemeColor, View, column, surface, text, text_field};
+    ///
+    /// // A note on paper: its field and its words are light's, in a dark window too.
+    /// fn note<M: 'static>(words: &str) -> View<M> {
+    ///     surface(
+    ///         Surface::new().ground(ThemeColor::Card).padding(12.0),
+    ///         column((text("In her own words").caption(), text_field(words))),
+    ///     )
+    ///     .mode(Mode::Light)
+    ///     .into()
+    /// }
+    /// # let _ = note::<()>("no onion");
+    /// ```
+    ///
+    /// Under a contrast theme Windows draws that theme everywhere, and nothing asked here
+    /// changes it. A flyout or a menu opened from inside the view stands in the window's own
+    /// mode, since Windows opens those apart from what they were opened from. A `scene` takes
+    /// the paints it was given: it has no mode of its own.
+    #[must_use]
+    fn mode(mut self, mode: Mode) -> Self {
+        self.attrs().set().mode = Some(mode);
         self
     }
 

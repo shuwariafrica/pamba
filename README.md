@@ -166,7 +166,9 @@ writes a clock out.
 
 A view is plain data. A press, a typed letter and a chosen row each carry the message they
 send. Every view takes the same things: its size and place, the name a screen reader says, a
-tooltip, a menu, an id the program asks the keyboard to, a transform and movement.
+tooltip, a menu, an id the program asks the keyboard to, a transform and movement. Any of them
+can stand in Windows' light mode or its dark one whatever the window is in (`mode`): a sheet of
+paper on a dark ground has Windows' own field and its own colours as light draws them.
 
 | | |
 | --- | --- |

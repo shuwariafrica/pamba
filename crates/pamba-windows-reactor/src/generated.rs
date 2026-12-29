@@ -241,6 +241,7 @@ pub enum PropertyId {
     RelativeAlignRight,
     RelativeAlignTop,
     RelativeAlignVerticalCenter,
+    RequestedTheme,
     Resources,
     RowSpacing,
     Scale,
@@ -1054,6 +1055,15 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
                 return Some(PropertyContract {
                     id,
                     value: ValueType::String,
+                });
+            }
+            PropertyId::RequestedTheme => {
+                return Some(PropertyContract {
+                    id,
+                    value: ValueType::Enum {
+                        kind: "ElementTheme",
+                        variants: &["Default", "Light", "Dark"],
+                    },
                 });
             }
             PropertyId::AutomationHeadingLevel => {
@@ -2656,6 +2666,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
             PropertyId::Transitions => return 29,
             PropertyId::AccessKey => return 47,
             PropertyId::CanvasZIndex => return 48,
+            PropertyId::RequestedTheme => return 49,
             _ => {}
         }
     }

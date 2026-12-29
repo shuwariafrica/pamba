@@ -44,6 +44,12 @@ it is drawn.
   `src/native/winui/objects.rs` records each element made, released and given an access key, and
   writes the access key to no member. `src/nameless.rs` lends the read its rules for what is in
   sight.
+- An element says the look it and all it holds are drawn in: `src/generated.rs` declares
+  `RequestedTheme` as a property of every visual kind, sorted after every other;
+  `src/generated_declarations.rs` declares `requested_theme`, which takes a `WindowTheme`; and
+  `src/native/winui/objects.rs` writes it to the element's own `RequestedTheme`, since Windows
+  has no such dependency property on every kind, and clears it to the look of what holds the
+  element.
 - `src/reconcile/unheard.rs` is added: a property whose newest value a control has reported, and
   whose message still waits behind others, is left as the control holds it by every drawing made
   before the program is handed that message. The release wrote the program's older value over it.

@@ -501,6 +501,12 @@ fn own<M>(
     if let Some(opacity) = said.opacity {
         element = element.opacity(opacity);
     }
+    if let Some(mode) = said.mode {
+        element = element.requested_theme(match mode {
+            crate::view::Mode::Light => windows_reactor::WindowTheme::Light,
+            crate::view::Mode::Dark => windows_reactor::WindowTheme::Dark,
+        });
+    }
     if let Some(name) = &said.name {
         element = element.automation_name(name);
     }

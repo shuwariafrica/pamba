@@ -33,6 +33,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     as when it began and how long it lasts, so a ring goes on with the clock by itself and the
     program draws nothing for it. Each is read by a screen reader as how much there is, and
     `Tester::set_time` says what time it is in a case.
+  - A part of a window in a mode of its own: `mode(Mode::Light)` or `mode(Mode::Dark)` on any
+    view draws it and all it holds as Windows draws that mode, whatever mode the window is in.
+    Windows' own controls inside it, each `ThemeColor` and each colour of the program's `Theme`
+    follow. Under a contrast theme Windows draws that theme everywhere.
   - What stands above its page: `Surface::depth` casts a shadow by how high a surface stands,
     `Surface::shadow` says one whole, and `Surface::lamp` lights what calls from beneath. Each
     travels to what a later drawing gives, inside a press as well as outside one.

@@ -650,6 +650,26 @@ pub(super) fn set_properties(
             }
             continue;
         }
+        // Pamba: the look an element and all it holds are drawn in is the element's own member,
+        // and no dependency property of every kind: it is written there, and cleared to the look
+        // of whatever holds the element.
+        if property == PropertyId::RequestedTheme {
+            if let Some(element) = element.as_ref() {
+                let theme = match value {
+                    Some(PropertyValue::Enum {
+                        variant: "Light", ..
+                    }) => native::ElementTheme::Light,
+                    Some(PropertyValue::Enum {
+                        variant: "Dark", ..
+                    }) => native::ElementTheme::Dark,
+                    _ => native::ElementTheme::Default,
+                };
+                element
+                    .cast::<native::FrameworkElement>()?
+                    .SetRequestedTheme(theme)?;
+            }
+            continue;
+        }
         // Pamba: the layer reaches an element it tagged by what its declaration gives.
         if property == PropertyId::AutomationId
             && let Some(element) = element.as_ref()
