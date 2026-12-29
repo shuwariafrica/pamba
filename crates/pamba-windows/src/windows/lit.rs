@@ -51,13 +51,14 @@ use std::time::Duration;
 use windows_core::{HRESULT, IUnknown, Interface as _, Result};
 use windows_reactor::Key;
 
-use self::drawer::{Forms, Order, Trouble};
 pub(crate) use self::drawer::Sight;
+use self::drawer::{Forms, Order, Trouble};
 use super::composed::bindings as cb;
-use super::composed::solids::{Around, Body, Lamp, Look, Shape, glow, scale};
+use super::composed::solids::{Around, Body, Lamp, Look, Shape, scale};
 use crate::logic::gathered::{Stood, UNTURNED};
-use crate::logic::lit::{self, Light, Takes};
+use crate::logic::lit::{self, Light, Patch, Takes};
 use crate::logic::solid::{Mesh, Point, Ray};
+use crate::view::scene::Form;
 
 thread_local! {
     /// The thread that draws, as the window's thread reaches it: what it is asked through and
@@ -237,6 +238,7 @@ impl Solids {
                 line: 0.0,
                 mark: [1.0, 1.0, 1.0, 0.2],
                 reach: 0.0,
+                light: Light::default(),
             },
             light: Light::default(),
             forms: HashMap::new(),
@@ -252,9 +254,15 @@ impl Solids {
     }
 
     /// The solids a drawing gives, with what lies about them.
-    pub(crate) fn set(&mut self, given: &[Body], lamps: &Rc<[Lamp]>, around: Around) -> Option<Duration> {
+    pub(crate) fn set(
+        &mut self,
+        given: &[Body],
+        lamps: &Rc<[Lamp]>,
+        around: Around,
+    ) -> Option<Duration> {
         self.lamps = Rc::clone(lamps);
         self.around = around;
+        self.light = around.light;
         self.standing = given.to_vec();
         let ground = around.ground.unwrap_or([0.0, 0.0, 0.0, 1.0]);
         let [red, green, blue, _] = ground;
@@ -296,10 +304,14 @@ impl Solids {
         )
     }
 
-    /// Everything that stands is made corners again and handed to the thread that draws.
+    /// Everything that stands is made corners again and handed to the thread that draws,
+    /// with what is laid into the picture of the ground: each lamp, and the shade where each
+    /// thing meets its floor.
     fn gather(&mut self) {
         let mut corners: Vec<f32> = Vec::new();
-        let (mut solid, mut pale): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
+        // What throws shade, what is solid and throws none, and what is seen through.
+        let (mut casts, mut solid, mut pale): (Vec<u32>, Vec<u32>, Vec<u32>) =
+            (Vec::new(), Vec::new(), Vec::new());
         let mut least = [f64::INFINITY; 3];
         let mut most = [f64::NEG_INFINITY; 3];
         let mut reach = |middle: (f64, f64, f64), half: (f64, f64, f64)| {
@@ -308,39 +320,61 @@ impl Solids {
                 (middle.1 - half.1, middle.1 + half.1),
                 (middle.2 - half.2, middle.2 + half.2),
             ];
-            for ((low, high), (least, most)) in ends.into_iter().zip(least.iter_mut().zip(&mut most)) {
+            for ((low, high), (least, most)) in
+                ends.into_iter().zip(least.iter_mut().zip(&mut most))
+            {
                 *least = least.min(low);
                 *most = most.max(high);
             }
         };
-        let standing = std::mem::take(&mut self.standing);
-        // A lamp lies on the ground under whatever stands there, as light does.
-        let pool = glow();
+        // The floor above the ground's is where the lowest lamp that stands on one lies.
+        let upper = self
+            .lamps
+            .iter()
+            .map(|lamp| lamp.high)
+            .filter(|high| *high >= lit::UPPER_FROM)
+            .fold(None, |lowest: Option<f64>, high| {
+                Some(lowest.map_or(high, |lowest| lowest.min(high)))
+            });
+        // Whether a thing whose foot stands so high reads the upper floor, and how far its
+        // foot stands above the floor it reads.
+        let floor_of = |foot: f64| match upper {
+            Some(upper) if foot >= upper - lit::BENEATH_UPPER => (true, foot - upper),
+            _ => (false, foot),
+        };
+        let (mut laid, mut lower, mut higher): (Vec<f32>, Vec<u32>, Vec<u32>) =
+            (Vec::new(), Vec::new(), Vec::new());
         for lamp in self.lamps.iter() {
-            lit::stand(
-                &mut corners,
-                &mut pale,
-                &pool,
-                [lamp.reach.0, 1.0, lamp.reach.1],
-                UNTURNED,
-                [lamp.at.0, 0.012, lamp.at.1],
-                lamp.colour,
-                Takes::Glows(1.0),
+            let order = if floor_of(lamp.high).0 {
+                &mut higher
+            } else {
+                &mut lower
+            };
+            lit::lay(
+                &mut laid,
+                order,
+                lamp.at,
+                lamp.reach,
+                Patch::Lamp(lamp.colour),
             );
         }
+        let standing = std::mem::take(&mut self.standing);
         for body in &standing {
             let look = &body.look;
             if look.colour[3] <= 0.0 {
                 continue;
             }
             let mesh = self.form(look);
-            let takes = if look.exact {
-                Takes::Exactly(1.0)
-            } else {
-                Takes::Light
+            let takes = match (look.glows, look.exact) {
+                (Some(times), _) => Takes::Glows(times),
+                (None, true) => Takes::Exactly(1.0),
+                (None, false) => Takes::Light,
             };
+            let shades = look.casts && !look.floor && !look.exact && look.colour[3] >= 1.0;
             let order = if look.colour[3] < 1.0 {
                 &mut pale
+            } else if shades {
+                &mut casts
             } else {
                 &mut solid
             };
@@ -354,7 +388,53 @@ impl Solids {
                 look.colour,
                 takes,
             );
-            reach(look.middle(), look.reach());
+            let (middle, half) = (look.middle(), look.reach());
+            reach(middle, half);
+            if shades {
+                let (above_ground, above) = floor_of(middle.1 - half.1);
+                let dark = lit::shade_under(above);
+                if dark > 0.02 {
+                    let round = matches!(
+                        look.form,
+                        Form::Cylinder(..) | Form::Ball(_) | Form::Cone(..) | Form::Ring(..)
+                    );
+                    lit::lay(
+                        &mut laid,
+                        if above_ground {
+                            &mut higher
+                        } else {
+                            &mut lower
+                        },
+                        (middle.0, middle.2),
+                        (half.0 + 0.14, half.2 + 0.14),
+                        Patch::Shade {
+                            dark,
+                            round,
+                            soft: 0.6,
+                        },
+                    );
+                }
+            }
+        }
+        if least.iter().chain(&most).any(|part| !part.is_finite()) {
+            (least, most) = ([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0]);
+        }
+        // The ground itself, far beyond everything that stands on it: it takes the lamps
+        // and the shade like any floor, and is no part of what the scene is measured by.
+        if let Some(ground) = self.around.ground {
+            let [lx, _, lz] = least;
+            let [mx, _, mz] = most;
+            let beyond = ((mx - lx).max(mz - lz) * 4.0).max(40.0);
+            lit::stand(
+                &mut corners,
+                &mut solid,
+                &sheet(),
+                [mx - lx + 2.0 * beyond, 1.0, mz - lz + 2.0 * beyond],
+                UNTURNED,
+                [f64::midpoint(lx, mx), -0.02, f64::midpoint(lz, mz)],
+                ground,
+                Takes::Light,
+            );
         }
         // The thing her pointer stands on wears a light sheet, a hair larger than itself.
         if let Some(marked) = self.mark.clone() {
@@ -398,20 +478,28 @@ impl Solids {
             );
         }
         self.standing = standing;
-        if least.iter().chain(&most).any(|part| !part.is_finite()) {
-            (least, most) = ([-1.0, 0.0, -1.0], [1.0, 1.0, 1.0]);
-        }
-        let solids = solid.len();
-        solid.extend(pale);
+        let (casting, solids) = (casts.len(), casts.len() + solid.len());
+        casts.extend(solid);
+        casts.extend(pale);
         self.ask(Order::Forms {
             scene: self.scene,
             forms: Forms {
                 corners,
-                order: solid,
+                order: casts,
+                casts: casting,
                 solid: solids,
                 least,
                 most,
             },
+        });
+        let below = lower.len();
+        lower.extend(higher);
+        self.ask(Order::Laid {
+            scene: self.scene,
+            corners: laid,
+            order: lower,
+            lower: below,
+            upper,
         });
     }
 

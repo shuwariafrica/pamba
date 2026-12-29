@@ -2061,8 +2061,7 @@ impl Setting for Bodies {
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let host = native_element.cast::<b::UIElement>().ok()?;
         self.stage.state.borrow_mut().host = Some(host);
-        self.stage
-            .set_bodies(&self.given, &self.lamps, self.around);
+        self.stage.set_bodies(&self.given, &self.lamps, self.around);
         let raised = self.stage.state.borrow().solids.is_some();
         raised.then(|| Raised(Rc::clone(&self.stage)))
     }

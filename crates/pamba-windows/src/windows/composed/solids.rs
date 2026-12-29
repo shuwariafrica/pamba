@@ -97,6 +97,9 @@ pub(crate) struct Look {
     pub(crate) polish: f64,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
+    /// How many times its colour it gives as light of its own, where Pamba's own renderer
+    /// draws it and it glows.
+    pub(crate) glows: Option<f64>,
     /// What its edges are drawn in, and how, where it is drawn as a line drawing: under a
     /// contrast theme.
     pub(crate) edge: Option<([f64; 4], Lines)>,
@@ -177,6 +180,8 @@ pub(crate) struct Lamp {
     pub(crate) key: Key,
     /// Where on the ground its middle lies: to her right, and towards her.
     pub(crate) at: (f64, f64),
+    /// How high the floor it lies on stands.
+    pub(crate) high: f64,
     /// How far it reaches from its middle to her right and towards her, in units.
     pub(crate) reach: (f64, f64),
     /// Its colour, as solid as it is strong at its middle.
@@ -224,6 +229,8 @@ pub(crate) struct Around {
     pub(crate) mark: [f64; 4],
     /// How far a shadow falls from a thing for each unit the thing is high.
     pub(crate) reach: f64,
+    /// The light that falls on the scene, where Pamba's own renderer draws it.
+    pub(crate) light: crate::logic::lit::Light,
 }
 
 /// The forms a scene has met, each made once at a size of one.
@@ -393,7 +400,7 @@ fn scene_mesh(compositor: &b::Compositor, mesh: &Mesh, by: f64) -> Result<b::Sce
 /// A disc of radius one on the ground whose corners fade from its middle to nothing at its
 /// rim: a light. It holds its strength over its middle and still has three fifths of it half
 /// way out, so that a thing which stands in it is seen to stand in a pool and not on a spot.
-pub(crate) fn glow() -> Mesh {
+fn glow() -> Mesh {
     let (rings, sides) = (8_u32, 36_u32);
     // How much of the light is left so far out: all of it near the middle, then falling away
     // evenly to nothing, with no edge anywhere.
@@ -664,6 +671,7 @@ impl Solids {
                 line: 0.0,
                 mark: [1.0, 1.0, 1.0, 0.2],
                 reach: REACH,
+                light: crate::logic::lit::Light::default(),
             },
             levels: 0,
             pulled: None,

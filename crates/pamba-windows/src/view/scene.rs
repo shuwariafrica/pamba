@@ -2,6 +2,8 @@
 
 use std::rc::Rc;
 
+pub use crate::logic::lit::Light;
+
 use super::{
     Angle, Attrs, Edges, Paint, Sends, SendsOf, ThemeColor, View, Views, collected, element,
 };
@@ -140,6 +142,8 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) rise: Option<f64>,
     /// How far a shadow falls for each unit its thing is high, where the scene says.
     pub(crate) shade: Option<f64>,
+    /// The light that falls on the scene, where it says.
+    pub(crate) light: Option<Light>,
     /// What a rectangle she pulls out on the ground says while she pulls, and what it sends.
     pub(crate) span: Option<Spanned<M>>,
 }
@@ -393,6 +397,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             frames: None,
             rise: None,
             shade: None,
+            light: None,
             span: None,
         },
     }
@@ -603,6 +608,40 @@ impl<M> Scene<M> {
         } else {
             0.0
         });
+        self
+    }
+
+    /// The light that falls on the scene: one light that has a place in the sky and throws
+    /// each solid's shade on the ground and on the others, the sky, and how much of what its
+    /// [lamps](lamp) give the scene takes. A scene that says nothing stands in open daylight
+    /// ([`Light::OPEN`]), in which a face that looks up is near the colour the program gave
+    /// it.
+    ///
+    /// The paints of a place need not change with its hour: the same floor is pale under
+    /// [`Light::DAY`] and dim under [`Light::NIGHT`], where its lamps are the light there is,
+    /// and [`Light::toward`] gives every hour between.
+    ///
+    /// A scene is lit so where it has a [ground](Self::ground) of its own and the computer
+    /// draws it by Pamba's own renderer; under a contrast theme, and where Windows' own
+    /// scene renderer draws it, a solid is lit as that renderer lights every solid.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Light, ThemeColor, View, block, lamp, scene};
+    ///
+    /// // A room as the evening comes: `dusk` runs from 0 by day to 1 by night.
+    /// fn room(dusk: f64) -> View<()> {
+    ///     scene((
+    ///         block(1.2, 0.75, 0.8).place(0.0, 0.375, 0.0),
+    ///         lamp(4.0, 4.0).paint(ThemeColor::Caution).place(0.0, 0.0, 0.0),
+    ///     ))
+    ///     .ground(ThemeColor::GroundSecondary)
+    ///     .light(Light::DAY.toward(&Light::NIGHT, dusk))
+    ///     .into()
+    /// }
+    /// # let _ = room(0.5);
+    /// ```
+    pub fn light(mut self, light: Light) -> Self {
+        self.spec.light = Some(light);
         self
     }
 
@@ -886,6 +925,8 @@ pub(crate) struct SolidSpec<M> {
     pub(crate) lamp: Option<Paint>,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
+    /// How many times its colour it gives as light of its own, where it glows.
+    pub(crate) glows: Option<f64>,
     /// By what of it her pointer finds it.
     pub(crate) found: Found,
     pub(crate) press: Option<Sends<M>>,
@@ -921,6 +962,7 @@ fn of_form<M>(form: Form) -> Solid<M> {
             floor: false,
             lamp: None,
             exact: false,
+            glows: None,
             found: Found::Anywhere,
             press: None,
         },
@@ -1107,6 +1149,24 @@ impl<M> Solid<M> {
     /// top and sides, is left lit.
     pub fn exact(mut self) -> Self {
         self.spec.exact = true;
+        self
+    }
+
+    /// The solid gives light of its own: its paint, `times` over, on every face, with no
+    /// light falling on it. At more than once it is brighter than white, which a screen shows
+    /// as the colour at its fullest with a glow about it: a lit window by night, a plate
+    /// that waits, the part of a ring that says how long something has waited. It lights
+    /// nothing else; what should light the floor about it is a [`lamp`].
+    ///
+    /// Where the scene is not drawn by Pamba's own renderer (see [`Scene::light`]) it stands
+    /// in [exactly its paint](Self::exact).
+    pub fn glows(mut self, times: f64) -> Self {
+        self.spec.exact = true;
+        self.spec.glows = Some(if times.is_finite() {
+            times.clamp(0.0, 16.0)
+        } else {
+            1.0
+        });
         self
     }
 

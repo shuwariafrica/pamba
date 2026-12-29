@@ -1961,6 +1961,7 @@ impl<M: 'static> Sorted<'_, M> {
                         colour,
                         polish: solid.polish,
                         exact: solid.exact,
+                        glows: solid.glows,
                         edge,
                         casts: solid.casts,
                         floor: solid.floor,
@@ -1977,6 +1978,7 @@ impl<M: 'static> Sorted<'_, M> {
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
+                            high: middle.1 - reach.1,
                             reach: (about, about),
                             colour: colour::calls(lamp, self.appearance, self.against)
                                 .unwrap_or_else(|| colour::of(lamp, self.appearance)),
@@ -2059,6 +2061,7 @@ impl<M: 'static> Sorted<'_, M> {
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
+                            high: middle.1 - room.1 / 2.0,
                             reach: (about, about),
                             colour: colour::calls(lamp, self.appearance, self.against)
                                 .unwrap_or_else(|| colour::of(lamp, self.appearance)),
@@ -2088,6 +2091,7 @@ impl<M: 'static> Sorted<'_, M> {
                     self.lamps.push(Lamp {
                         key: key.clone(),
                         at: (place.0, place.2),
+                        high: place.1,
                         reach: lamp.reach,
                         colour,
                         travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
@@ -2195,6 +2199,7 @@ fn framed_of(frames: crate::view::scene::Frames) -> crate::logic::scene::Framed 
 fn around_of(
     ground: Option<&Paint>,
     shade: Option<f64>,
+    light: Option<crate::view::Light>,
     plan: bool,
     appearance: Appearance,
 ) -> crate::windows::composed::solids::Around {
@@ -2228,6 +2233,7 @@ fn around_of(
         line: 0.0,
         mark: colour::mark(appearance),
         reach: shade.unwrap_or(if plan { REACH_ON_PLAN } else { REACH }),
+        light: light.unwrap_or_default(),
     }
 }
 
@@ -2270,7 +2276,13 @@ fn scene_of<M: 'static>(
     let reach = said.is_none().then(|| reach_of(&bodies, &flats)).flatten();
     // A plan casts short where the scene says nothing: see `Scene::shade`.
     let plan = scene.camera.is_none() || scene.rise.is_some();
-    let around = around_of(scene.ground.as_ref(), scene.shade, plan, appearance);
+    let around = around_of(
+        scene.ground.as_ref(),
+        scene.shade,
+        scene.light,
+        plan,
+        appearance,
+    );
     let did = Rc::clone(&lowering.did);
     let told = scene
         .turned

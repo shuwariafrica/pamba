@@ -75,7 +75,9 @@ impl Sight {
 pub(super) struct Forms {
     pub(super) corners: Vec<f32>,
     pub(super) order: Vec<u32>,
-    /// How many numbers of `order` belong to what is solid.
+    /// How many numbers of `order` belong to what is solid and throws shade, which come
+    /// first, and how many to everything solid.
+    pub(super) casts: usize,
     pub(super) solid: usize,
     /// The corners between which everything stands.
     pub(super) least: Point,
@@ -94,6 +96,17 @@ pub(super) enum Order {
     Sized { scene: u64, pixels: (u32, u32) },
     /// What stands in the scene.
     Forms { scene: u64, forms: Forms },
+    /// What is laid into the picture of its ground: lamps, and shade where things meet their
+    /// floors. Four corners to a patch; the patches of the ground's own floor come first in
+    /// `order`, `lower` numbers of it, and those of the floor above after them.
+    Laid {
+        scene: u64,
+        corners: Vec<f32>,
+        order: Vec<u32>,
+        lower: usize,
+        /// How high the floor above the ground's lies, where a lamp stands on one.
+        upper: Option<f64>,
+    },
     /// From where it is seen.
     Sight { scene: u64, sight: Sight },
     /// The light that falls on it, and the light its ground gives back.
@@ -130,11 +143,17 @@ impl Trouble {
 #[derive(Clone, Copy)]
 struct Told {
     to_glass: [f32; 16],
+    to_light: [f32; 16],
     towards: [f32; 4],
     key: [f32; 4],
     above: [f32; 4],
     below: [f32; 4],
+    plan: [f32; 4],
+    has: [f32; 4],
 }
+
+/// How many points the picture of the ground is across each of its two halves and down.
+const PLAN: u32 = 1024;
 
 /// The device and everything every scene is drawn by.
 struct Device {
@@ -152,6 +171,22 @@ struct Device {
     veiled: b::ID3D11DepthStencilState,
     /// What is seen through is laid over what stands behind it as solid as it says.
     through: b::ID3D11BlendState,
+    /// The light's own sight of the scene, and what makes it.
+    cast: b::ID3D11VertexShader,
+    casts: b::ID3D11RasterizerState,
+    /// A patch of the picture of the ground, and how patches lie on each other: light is
+    /// added, and of shade the darkest is kept.
+    lay: b::ID3D11VertexShader,
+    patch: b::ID3D11PixelShader,
+    laid: b::ID3D11BlendState,
+    flat: b::ID3D11RasterizerState,
+    /// How the two pictures are read: evenly between their points, and by whether a point
+    /// stands nearer to the light than what the light saw there.
+    even: b::ID3D11SamplerState,
+    nearer: b::ID3D11SamplerState,
+    /// How many points the light's own picture is across and down; none where the computer
+    /// draws by its processor alone.
+    shade: u32,
 }
 
 /// Windows' own word for a failure it says no more of.
@@ -212,9 +247,13 @@ impl Device {
             unsafe { device.cast::<b::IDXGIDevice>()?.GetAdapter()?.GetParent()? };
         let stands = programs::made(programs::FORMS, s!("stand"), s!("vs_4_0"))?;
         let lights = programs::made(programs::FORMS, s!("light"), s!("ps_4_0"))?;
+        let casting = programs::made(programs::FORMS, s!("cast"), s!("vs_4_0"))?;
+        let laying = programs::made(programs::PLAN, s!("lay"), s!("vs_4_0"))?;
+        let patching = programs::made(programs::PLAN, s!("patch"), s!("ps_4_0"))?;
         let mut stand = None;
         let mut light = None;
         let mut corners = None;
+        let (mut cast, mut lay, mut patch) = (None, None, None);
         let part = |name: PCSTR, format: b::DXGI_FORMAT, at: u32| b::D3D11_INPUT_ELEMENT_DESC {
             SemanticName: name,
             SemanticIndex: 0,
@@ -234,7 +273,12 @@ impl Device {
         // call is over; the three parts of a corner are named with their count.
         unsafe {
             device
-                .CreateVertexShader(code, long, None::<&b::ID3D11ClassLinkage>, Some(&raw mut stand))
+                .CreateVertexShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut stand),
+                )
                 .ok()?;
             device
                 .CreateInputLayout(
@@ -247,7 +291,39 @@ impl Device {
                 .ok()?;
             let (code, long) = lights.bytes();
             device
-                .CreatePixelShader(code, long, None::<&b::ID3D11ClassLinkage>, Some(&raw mut light))
+                .CreatePixelShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut light),
+                )
+                .ok()?;
+            let (code, long) = casting.bytes();
+            device
+                .CreateVertexShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut cast),
+                )
+                .ok()?;
+            let (code, long) = laying.bytes();
+            device
+                .CreateVertexShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut lay),
+                )
+                .ok()?;
+            let (code, long) = patching.bytes();
+            device
+                .CreatePixelShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut patch),
+                )
                 .ok()?;
         }
         let mut told = None;
@@ -267,7 +343,9 @@ impl Device {
             DepthBias: 0,
             DepthBiasClamp: 0.0,
             SlopeScaledDepthBias: 0.0,
-            DepthClipEnable: true.into(),
+            // The ground reaches beyond the room the scene is measured by: what lies nearer
+            // or further than that room is still drawn, at the room's own edge of depth.
+            DepthClipEnable: false.into(),
             ScissorEnable: false.into(),
             MultisampleEnable: true.into(),
             AntialiasedLineEnable: false.into(),
@@ -297,6 +375,55 @@ impl Device {
         }
         let (mut faces, mut covers, mut veiled, mut through) = (None, None, None, None);
         let (covers_as, veiled_as) = (depth_as(true), depth_as(false));
+        // As the light sees it: both sides of every face, pushed a little away from the
+        // light by how steeply the face leans from it, so that no face shades itself.
+        let casts_as = b::D3D11_RASTERIZER_DESC {
+            CullMode: b::D3D11_CULL_NONE,
+            DepthBias: 8,
+            SlopeScaledDepthBias: 1.6,
+            MultisampleEnable: false.into(),
+            ..faces_as
+        };
+        let flat_as = b::D3D11_RASTERIZER_DESC {
+            CullMode: b::D3D11_CULL_NONE,
+            DepthClipEnable: false.into(),
+            MultisampleEnable: false.into(),
+            ..faces_as
+        };
+        let mut laid_as = b::D3D11_BLEND_DESC::default();
+        if let Some(first) = laid_as.RenderTarget.first_mut() {
+            *first = b::D3D11_RENDER_TARGET_BLEND_DESC {
+                BlendEnable: true.into(),
+                SrcBlend: b::D3D11_BLEND_ONE,
+                DestBlend: b::D3D11_BLEND_ONE,
+                BlendOp: b::D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha: b::D3D11_BLEND_ONE,
+                DestBlendAlpha: b::D3D11_BLEND_ONE,
+                BlendOpAlpha: b::D3D11_BLEND_OP_MAX,
+                RenderTargetWriteMask: b::D3D11_COLOR_WRITE_ENABLE_ALL as u8,
+            };
+        }
+        let even_as = b::D3D11_SAMPLER_DESC {
+            Filter: b::D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+            AddressU: b::D3D11_TEXTURE_ADDRESS_CLAMP,
+            AddressV: b::D3D11_TEXTURE_ADDRESS_CLAMP,
+            AddressW: b::D3D11_TEXTURE_ADDRESS_CLAMP,
+            MaxAnisotropy: 1,
+            ComparisonFunc: b::D3D11_COMPARISON_NEVER,
+            MaxLOD: f32::MAX,
+            ..Default::default()
+        };
+        // Beyond the light's own picture nothing stands between a point and the light.
+        let nearer_as = b::D3D11_SAMPLER_DESC {
+            Filter: b::D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT,
+            AddressU: b::D3D11_TEXTURE_ADDRESS_BORDER,
+            AddressV: b::D3D11_TEXTURE_ADDRESS_BORDER,
+            AddressW: b::D3D11_TEXTURE_ADDRESS_BORDER,
+            ComparisonFunc: b::D3D11_COMPARISON_LESS_EQUAL,
+            BorderColor: [1.0; 4],
+            ..even_as
+        };
+        let (mut casts, mut flat, mut laid, mut even, mut nearer) = (None, None, None, None, None);
         // SAFETY: each is asked with a description of its own kind, and written to an
         // `Option` of the interface asked for.
         unsafe {
@@ -315,6 +442,21 @@ impl Device {
             device
                 .CreateBlendState(&raw const through_as, Some(&raw mut through))
                 .ok()?;
+            device
+                .CreateRasterizerState(&raw const casts_as, Some(&raw mut casts))
+                .ok()?;
+            device
+                .CreateRasterizerState(&raw const flat_as, Some(&raw mut flat))
+                .ok()?;
+            device
+                .CreateBlendState(&raw const laid_as, Some(&raw mut laid))
+                .ok()?;
+            device
+                .CreateSamplerState(&raw const even_as, Some(&raw mut even))
+                .ok()?;
+            device
+                .CreateSamplerState(&raw const nearer_as, Some(&raw mut nearer))
+                .ok()?;
         }
         Ok(Self {
             device,
@@ -328,7 +470,174 @@ impl Device {
             covers: covers.ok_or_else(failed)?,
             veiled: veiled.ok_or_else(failed)?,
             through: through.ok_or_else(failed)?,
+            cast: cast.ok_or_else(failed)?,
+            casts: casts.ok_or_else(failed)?,
+            lay: lay.ok_or_else(failed)?,
+            patch: patch.ok_or_else(failed)?,
+            laid: laid.ok_or_else(failed)?,
+            flat: flat.ok_or_else(failed)?,
+            even: even.ok_or_else(failed)?,
+            nearer: nearer.ok_or_else(failed)?,
+            // Where the processor alone draws, a second sight of the whole scene is what a
+            // picture can least afford.
+            shade: if pamba_host::drawing::in_software() {
+                1024
+            } else {
+                2048
+            },
         })
+    }
+
+    /// A picture `wide` by `high` of `format` that is drawn into as `bound` says and read
+    /// afterwards, with what reads it.
+    fn picture(
+        &self,
+        (wide, high): (u32, u32),
+        format: b::DXGI_FORMAT,
+        bound: i32,
+        read_as: b::DXGI_FORMAT,
+    ) -> Result<(b::ID3D11Texture2D, b::ID3D11ShaderResourceView)> {
+        let asked = b::D3D11_TEXTURE2D_DESC {
+            Width: wide,
+            Height: high,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: format,
+            SampleDesc: b::DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: b::D3D11_USAGE_DEFAULT,
+            BindFlags: (bound | b::D3D11_BIND_SHADER_RESOURCE) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let read = b::D3D11_SHADER_RESOURCE_VIEW_DESC {
+            Format: read_as,
+            ViewDimension: b::D3D_SRV_DIMENSION_TEXTURE2D,
+            Anonymous: b::D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: b::D3D11_TEX2D_SRV {
+                    MostDetailedMip: 0,
+                    MipLevels: 1,
+                },
+            },
+        };
+        let (mut picture, mut reads) = (None, None);
+        // SAFETY: the picture is asked with a whole description, and read as its own kind.
+        unsafe {
+            self.device
+                .CreateTexture2D(&raw const asked, None, Some(&raw mut picture))
+                .ok()?;
+            let picture = picture.ok_or_else(failed)?;
+            self.device
+                .CreateShaderResourceView(&picture, Some(&raw const read), Some(&raw mut reads))
+                .ok()?;
+            Ok((picture, reads.ok_or_else(failed)?))
+        }
+    }
+
+    /// The picture of the ground that lamps are laid into.
+    fn plan(&self) -> Result<Lamps> {
+        let (picture, reads) = self.picture(
+            (PLAN * 2, PLAN),
+            b::DXGI_FORMAT_R16G16B16A16_FLOAT,
+            b::D3D11_BIND_RENDER_TARGET,
+            b::DXGI_FORMAT_R16G16B16A16_FLOAT,
+        )?;
+        let mut onto = None;
+        // SAFETY: a view of a picture this device made to be drawn into.
+        unsafe {
+            self.device
+                .CreateRenderTargetView(&picture, None, Some(&raw mut onto))
+                .ok()?;
+        }
+        Ok(Lamps {
+            onto: onto.ok_or_else(failed)?,
+            reads,
+        })
+    }
+
+    /// The light's own picture of the scene, where the computer draws one.
+    fn shade(&self) -> Result<Option<Shade>> {
+        if self.shade == 0 {
+            return Ok(None);
+        }
+        let (picture, reads) = self.picture(
+            (self.shade, self.shade),
+            b::DXGI_FORMAT_R32_TYPELESS,
+            b::D3D11_BIND_DEPTH_STENCIL,
+            b::DXGI_FORMAT_R32_FLOAT,
+        )?;
+        let deep_as = b::D3D11_DEPTH_STENCIL_VIEW_DESC {
+            Format: b::DXGI_FORMAT_D32_FLOAT,
+            ViewDimension: b::D3D11_DSV_DIMENSION_TEXTURE2D,
+            Flags: 0,
+            Anonymous: b::D3D11_DEPTH_STENCIL_VIEW_DESC_0 {
+                Texture2D: b::D3D11_TEX2D_DSV { MipSlice: 0 },
+            },
+        };
+        let mut deep = None;
+        // SAFETY: a view of a picture this device made to hold depths.
+        unsafe {
+            self.device
+                .CreateDepthStencilView(&picture, Some(&raw const deep_as), Some(&raw mut deep))
+                .ok()?;
+        }
+        Ok(Some(Shade {
+            deep: deep.ok_or_else(failed)?,
+            reads,
+        }))
+    }
+
+    /// `corners` and `order` as the chip holds them.
+    fn buffers(
+        &self,
+        corners: &[f32],
+        order: &[u32],
+    ) -> Result<Option<(b::ID3D11Buffer, b::ID3D11Buffer)>> {
+        if corners.is_empty() || order.is_empty() {
+            return Ok(None);
+        }
+        let buffer = |bytes: u32, bound: i32| b::D3D11_BUFFER_DESC {
+            ByteWidth: bytes,
+            Usage: b::D3D11_USAGE_DEFAULT,
+            BindFlags: bound as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+            StructureByteStride: 0,
+        };
+        let from = |at: *const core::ffi::c_void| b::D3D11_SUBRESOURCE_DATA {
+            pSysMem: at,
+            SysMemPitch: 0,
+            SysMemSlicePitch: 0,
+        };
+        let (mut held_corners, mut held_order) = (None, None);
+        let corners_as = buffer(size_of_val_u32(corners), b::D3D11_BIND_VERTEX_BUFFER);
+        let corners_from = from(corners.as_ptr().cast());
+        let order_as = buffer(size_of_val_u32(order), b::D3D11_BIND_INDEX_BUFFER);
+        let order_from = from(order.as_ptr().cast());
+        // SAFETY: each buffer is filled from a slice that is kept until the call is over,
+        // within the length the description gives.
+        unsafe {
+            self.device
+                .CreateBuffer(
+                    &raw const corners_as,
+                    Some(&raw const corners_from),
+                    Some(&raw mut held_corners),
+                )
+                .ok()?;
+            self.device
+                .CreateBuffer(
+                    &raw const order_as,
+                    Some(&raw const order_from),
+                    Some(&raw mut held_order),
+                )
+                .ok()?;
+        }
+        Ok(Some((
+            held_corners.ok_or_else(failed)?,
+            held_order.ok_or_else(failed)?,
+        )))
     }
 
     /// A swap chain `pixels` wide and high, for the window's compositor to lay under its own
@@ -384,7 +693,11 @@ impl Device {
             let made = (|| -> Result<Target> {
                 let (mut smoothed, mut depth) = (None, None);
                 let (mut onto, mut deep) = (None, None);
-                let depth_as = picture(b::DXGI_FORMAT_D32_FLOAT, samples, b::D3D11_BIND_DEPTH_STENCIL);
+                let depth_as = picture(
+                    b::DXGI_FORMAT_D32_FLOAT,
+                    samples,
+                    b::D3D11_BIND_DEPTH_STENCIL,
+                );
                 let smoothed_as = picture(
                     b::DXGI_FORMAT_B8G8R8A8_UNORM,
                     samples,
@@ -430,51 +743,15 @@ impl Device {
 
     /// `forms` as the chip holds them.
     fn held(&self, forms: &Forms) -> Result<Option<Held>> {
-        if forms.corners.is_empty() || forms.order.is_empty() {
-            return Ok(None);
-        }
-        let buffer = |bytes: u32, bound: i32| b::D3D11_BUFFER_DESC {
-            ByteWidth: bytes,
-            Usage: b::D3D11_USAGE_DEFAULT,
-            BindFlags: bound as u32,
-            CPUAccessFlags: 0,
-            MiscFlags: 0,
-            StructureByteStride: 0,
-        };
-        let from = |at: *const core::ffi::c_void| b::D3D11_SUBRESOURCE_DATA {
-            pSysMem: at,
-            SysMemPitch: 0,
-            SysMemSlicePitch: 0,
-        };
-        let (mut corners, mut order) = (None, None);
-        let corners_as = buffer(size_of_val_u32(&forms.corners), b::D3D11_BIND_VERTEX_BUFFER);
-        let corners_from = from(forms.corners.as_ptr().cast());
-        let order_as = buffer(size_of_val_u32(&forms.order), b::D3D11_BIND_INDEX_BUFFER);
-        let order_from = from(forms.order.as_ptr().cast());
-        // SAFETY: each buffer is filled from a slice that is kept until the call is over,
-        // within the length the description gives.
-        unsafe {
-            self.device
-                .CreateBuffer(
-                    &raw const corners_as,
-                    Some(&raw const corners_from),
-                    Some(&raw mut corners),
-                )
-                .ok()?;
-            self.device
-                .CreateBuffer(
-                    &raw const order_as,
-                    Some(&raw const order_from),
-                    Some(&raw mut order),
-                )
-                .ok()?;
-        }
-        Ok(Some(Held {
-            corners: corners.ok_or_else(failed)?,
-            order: order.ok_or_else(failed)?,
-            solid: forms.solid.min(forms.order.len()) as u32,
-            all: forms.order.len() as u32,
-        }))
+        Ok(self
+            .buffers(&forms.corners, &forms.order)?
+            .map(|(corners, order)| Held {
+                corners,
+                order,
+                casts: forms.casts.min(forms.order.len()) as u32,
+                solid: forms.solid.min(forms.order.len()) as u32,
+                all: forms.order.len() as u32,
+            }))
     }
 }
 
@@ -491,7 +768,28 @@ struct Target {
 struct Held {
     corners: b::ID3D11Buffer,
     order: b::ID3D11Buffer,
+    casts: u32,
     solid: u32,
+    all: u32,
+}
+
+/// The picture of the ground that lamps are laid into: what draws into it, and what reads it.
+struct Lamps {
+    onto: b::ID3D11RenderTargetView,
+    reads: b::ID3D11ShaderResourceView,
+}
+
+/// The light's own picture of the scene.
+struct Shade {
+    deep: b::ID3D11DepthStencilView,
+    reads: b::ID3D11ShaderResourceView,
+}
+
+/// What is laid into a scene's picture of the ground, as the chip holds it.
+struct Patches {
+    corners: b::ID3D11Buffer,
+    order: b::ID3D11Buffer,
+    lower: u32,
     all: u32,
 }
 
@@ -507,11 +805,120 @@ struct Scene {
     ground: Point,
     /// Whether something of it changed since it was last drawn.
     stale: bool,
+    /// The picture of its ground: what is laid into it, the ground it covers now, and
+    /// whether it is to be made again.
+    patches: Option<Patches>,
+    upper: Option<f64>,
+    lamps: Option<Lamps>,
+    plan: Option<lit::Plan>,
+    relay: bool,
+    /// The light's own picture, and whether it is to be made again.
+    shade: Option<Shade>,
+    recast: bool,
 }
 
 impl Scene {
     fn moving(&self) -> bool {
         self.sight.as_ref().is_some_and(|sight| sight.now().1)
+    }
+
+    /// Sets the corners and their order that the next drawing draws.
+    ///
+    /// # Safety
+    /// Both buffers are of `device`.
+    unsafe fn corners(device: &Device, corners: &b::ID3D11Buffer, order: &b::ID3D11Buffer) {
+        let context = &device.context;
+        let held = [Some(corners.clone())];
+        let (stride, from) = ([(CORNER * 4) as u32], [0_u32]);
+        let told = [Some(device.told.clone())];
+        // SAFETY: each array is given with its own count and kept until the call is over.
+        unsafe {
+            context.IASetInputLayout(&device.corners);
+            context.IASetPrimitiveTopology(b::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.IASetVertexBuffers(
+                0,
+                1,
+                Some(held.as_ptr()),
+                Some(stride.as_ptr()),
+                Some(from.as_ptr()),
+            );
+            context.IASetIndexBuffer(order, b::DXGI_FORMAT_R32_UINT, 0);
+            context.VSSetConstantBuffers(0, 1, Some(told.as_ptr()));
+            context.PSSetConstantBuffers(0, 1, Some(told.as_ptr()));
+        }
+    }
+
+    /// Lays the lamps and the shade of things on their floors into the picture of the
+    /// ground, each half by itself.
+    fn lay(&self, device: &Device, lamps: &Lamps) {
+        let context = &device.context;
+        let half = |left: f32| b::D3D11_VIEWPORT {
+            TopLeftX: left,
+            TopLeftY: 0.0,
+            Width: PLAN as f32,
+            Height: PLAN as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        // SAFETY: every state, buffer and view named is of this device and kept until the
+        // picture is drawn; each array is given with its own count.
+        unsafe {
+            let none = [None::<b::ID3D11ShaderResourceView>, None];
+            context.PSSetShaderResources(0, 2, Some(none.as_ptr()));
+            let onto = [Some(lamps.onto.clone())];
+            context.OMSetRenderTargets(1, Some(onto.as_ptr()), None::<&b::ID3D11DepthStencilView>);
+            context.ClearRenderTargetView(&lamps.onto, [0.0_f32; 4].as_ptr());
+            let Some(patches) = &self.patches else {
+                return;
+            };
+            Self::corners(device, &patches.corners, &patches.order);
+            context.VSSetShader(&device.lay, None, 0);
+            context.PSSetShader(&device.patch, None, 0);
+            context.RSSetState(&device.flat);
+            context.OMSetDepthStencilState(None::<&b::ID3D11DepthStencilState>, 0);
+            context.OMSetBlendState(&device.laid, None, u32::MAX);
+            let (left, right) = (half(0.0), half(PLAN as f32));
+            if patches.lower > 0 {
+                context.RSSetViewports(1, Some(&raw const left));
+                context.DrawIndexed(patches.lower, 0, 0);
+            }
+            if patches.all > patches.lower {
+                context.RSSetViewports(1, Some(&raw const right));
+                context.DrawIndexed(patches.all - patches.lower, patches.lower, 0);
+            }
+        }
+    }
+
+    /// Draws the scene as the light that throws shade sees it: how near to the light the
+    /// nearest thing stands, at every point of the light's own picture.
+    fn cast(&self, device: &Device, shade: &Shade) {
+        let context = &device.context;
+        let whole = b::D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: device.shade as f32,
+            Height: device.shade as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        // SAFETY: as in `lay`.
+        unsafe {
+            let none = [None::<b::ID3D11ShaderResourceView>, None];
+            context.PSSetShaderResources(0, 2, Some(none.as_ptr()));
+            context.OMSetRenderTargets(0, None, &shade.deep);
+            context.ClearDepthStencilView(&shade.deep, b::D3D11_CLEAR_DEPTH as u32, 1.0, 0);
+            let Some(held) = self.held.as_ref().filter(|held| held.casts > 0) else {
+                return;
+            };
+            Self::corners(device, &held.corners, &held.order);
+            context.VSSetShader(&device.cast, None, 0);
+            context.PSSetShader(None::<&b::ID3D11PixelShader>, None, 0);
+            context.RSSetState(&device.casts);
+            context.RSSetViewports(1, Some(&raw const whole));
+            context.OMSetDepthStencilState(&device.covers, 0);
+            context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
+            context.DrawIndexed(held.casts, 0, 0);
+        }
     }
 
     fn draw(&mut self, device: &Device) -> Result<()> {
@@ -525,28 +932,74 @@ impl Scene {
         if self.target.is_none() {
             self.target = Some(device.target(&self.chain, self.pixels)?);
         }
-        let Some(target) = &self.target else {
-            return Ok(());
-        };
-        let (seen, _) = sight.now();
+        if self.lamps.is_none() {
+            self.lamps = Some(device.plan()?);
+            self.relay = true;
+        }
+        if self.shade.is_none() && device.shade > 0 {
+            self.shade = device.shade()?;
+            self.recast = true;
+        }
+        let (seen, moving) = sight.now();
         let (least, most) = self.reach;
+        // The ground the picture of lamps covers: what the camera holds in sight where it
+        // rests and, while it is on its way, where it set out from as well, so that nothing
+        // she can see on the way lies outside it.
+        let sights: Vec<Seen> = match &sight.glide {
+            Some((steps, ..)) if moving => steps
+                .first()
+                .copied()
+                .into_iter()
+                .chain([sight.rest])
+                .collect(),
+            _ => vec![sight.rest],
+        };
+        let wanted = lit::Plan::under(&sights, sight.room, least, most, self.upper);
+        if self.plan.is_none_or(|plan| !plan.near(&wanted)) {
+            self.plan = Some(wanted);
+            self.relay = true;
+        }
+        let plan = self.plan.unwrap_or(wanted);
         let towards = crate::logic::solid::unit(self.light.towards);
+        // The light sees everything that stands, and the ground about it.
+        let [lx, _, lz] = least;
+        let [mx, my, mz] = most;
+        let to_light = lit::seen_by_light(towards, [lx, -0.1, lz], [mx, my + 0.1, mz]);
         let wide = |of: Point, last: f64| {
             let [one, two, three] = of;
             [one as f32, two as f32, three as f32, last as f32]
         };
-        let told = Told {
+        let (reads_from, upper_at) = plan.upper.map_or((f64::from(f32::MAX), 0.0), |upper| {
+            (upper - lit::BENEATH_UPPER, upper)
+        });
+        let mut told = Told {
             to_glass: lit::numbers(&lit::drawn_by(&seen, sight.room, least, most)),
+            to_light: lit::numbers(&to_light),
             towards: wide(towards, self.light.lamps),
             key: wide(self.light.key, self.light.exposure),
-            above: wide(self.light.above, 0.0),
-            below: wide(self.light.below, 0.0),
+            above: wide(self.light.above, reads_from),
+            below: wide(self.light.below, upper_at),
+            plan: [
+                plan.corner.0 as f32,
+                plan.corner.1 as f32,
+                (1.0 / plan.size.0) as f32,
+                (1.0 / plan.size.1) as f32,
+            ],
+            has: [
+                if self.shade.is_some() {
+                    1.0 / device.shade.max(1) as f32
+                } else {
+                    0.0
+                },
+                1.0,
+                0.0,
+                0.0,
+            ],
         };
         // The ground beyond everything that stands, as open ground lies in this light.
-        let [tx, ty, tz] = towards;
-        let _ = (tx, tz);
+        let [_, up, _] = towards;
         let open = |ground: f64, key: f64, above: f64| {
-            lit::shown((ground * (key * ty.max(0.0) + above)) as f64, self.light.exposure) as f32
+            lit::shown(ground * (key * up.max(0.0) + above), self.light.exposure) as f32
         };
         let [gr, gg, gb] = self.ground;
         let [kr, kg, kb] = self.light.key;
@@ -561,40 +1014,54 @@ impl Scene {
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
-        // SAFETY: every state, buffer and view named is of this device and kept until the
-        // frame is drawn; each array is given with its own count.
-        unsafe {
+        // SAFETY: what is told is read within its own size.
+        let tell = |told: &Told| unsafe {
             context.UpdateSubresource(
                 &device.told,
                 0,
                 None,
-                (&raw const told).cast(),
+                core::ptr::from_ref(told).cast(),
                 0,
                 0,
             );
+        };
+        tell(&told);
+        if self.relay
+            && let Some(lamps) = &self.lamps
+        {
+            self.lay(device, lamps);
+            self.relay = false;
+        }
+        if self.recast
+            && let Some(shade) = &self.shade
+        {
+            self.cast(device, shade);
+            self.recast = false;
+        }
+        let Some(target) = &self.target else {
+            return Ok(());
+        };
+        told.has[2] = 1.0;
+        tell(&told);
+        // SAFETY: every state, buffer and view named is of this device and kept until the
+        // frame is drawn; each array is given with its own count.
+        unsafe {
             let onto = [Some(target.onto.clone())];
             context.OMSetRenderTargets(1, Some(onto.as_ptr()), &target.deep);
             context.RSSetViewports(1, Some(&raw const view));
             context.ClearRenderTargetView(&target.onto, clear.as_ptr());
             context.ClearDepthStencilView(&target.deep, b::D3D11_CLEAR_DEPTH as u32, 1.0, 0);
             if let Some(held) = &self.held {
-                let told = [Some(device.told.clone())];
-                let corners = [Some(held.corners.clone())];
-                let (stride, from) = ([(CORNER * 4) as u32], [0_u32]);
-                context.IASetInputLayout(&device.corners);
-                context.IASetPrimitiveTopology(b::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-                context.IASetVertexBuffers(
-                    0,
-                    1,
-                    Some(corners.as_ptr()),
-                    Some(stride.as_ptr()),
-                    Some(from.as_ptr()),
-                );
-                context.IASetIndexBuffer(&held.order, b::DXGI_FORMAT_R32_UINT, 0);
+                Self::corners(device, &held.corners, &held.order);
+                let reads = [
+                    self.lamps.as_ref().map(|lamps| lamps.reads.clone()),
+                    self.shade.as_ref().map(|shade| shade.reads.clone()),
+                ];
+                let by = [Some(device.even.clone()), Some(device.nearer.clone())];
+                context.PSSetShaderResources(0, 2, Some(reads.as_ptr()));
+                context.PSSetSamplers(0, 2, Some(by.as_ptr()));
                 context.VSSetShader(&device.stand, None, 0);
                 context.PSSetShader(&device.light, None, 0);
-                context.VSSetConstantBuffers(0, 1, Some(told.as_ptr()));
-                context.PSSetConstantBuffers(0, 1, Some(told.as_ptr()));
                 context.RSSetState(&device.faces);
                 context.OMSetDepthStencilState(&device.covers, 0);
                 context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
@@ -631,10 +1098,18 @@ impl Scene {
         self.target = None;
         // SAFETY: nothing holds the chain's pictures any longer.
         unsafe {
-            device.context.OMSetRenderTargets(0, None, None::<&b::ID3D11DepthStencilView>);
+            device
+                .context
+                .OMSetRenderTargets(0, None, None::<&b::ID3D11DepthStencilView>);
             device.context.Flush();
             self.chain
-                .ResizeBuffers(0, pixels.0.max(1), pixels.1.max(1), b::DXGI_FORMAT_UNKNOWN, 0)
+                .ResizeBuffers(
+                    0,
+                    pixels.0.max(1),
+                    pixels.1.max(1),
+                    b::DXGI_FORMAT_UNKNOWN,
+                    0,
+                )
                 .ok()?;
         }
         self.stale = true;
@@ -722,6 +1197,13 @@ fn take(
                             light: Light::default(),
                             ground: [0.0; 3],
                             stale: false,
+                            patches: None,
+                            upper: None,
+                            lamps: None,
+                            plan: None,
+                            relay: false,
+                            shade: None,
+                            recast: false,
                         },
                     );
                     let _ = made.send(Ok(Chain(chain)));
@@ -745,9 +1227,36 @@ fn take(
                         scene.held = held;
                         scene.reach = (forms.least, forms.most);
                         scene.stale = true;
+                        scene.recast = true;
                     }
                     Err(refused) => {
                         let _ = trouble.send(Trouble::of("a scene's solids", &refused));
+                    }
+                }
+            }
+        }
+        Order::Laid {
+            scene,
+            corners,
+            order,
+            lower,
+            upper,
+        } => {
+            if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene)) {
+                match device.buffers(&corners, &order) {
+                    Ok(held) => {
+                        scene.patches = held.map(|(corners, held_order)| Patches {
+                            corners,
+                            order: held_order,
+                            lower: lower.min(order.len()) as u32,
+                            all: order.len() as u32,
+                        });
+                        scene.upper = upper;
+                        scene.relay = true;
+                        scene.stale = true;
+                    }
+                    Err(refused) => {
+                        let _ = trouble.send(Trouble::of("a scene's lamps", &refused));
                     }
                 }
             }
@@ -764,6 +1273,7 @@ fn take(
             ground,
         } => {
             if let Some(scene) = scenes.get_mut(&scene) {
+                scene.recast |= scene.light.towards != light.towards;
                 scene.light = light;
                 scene.ground = ground;
                 scene.stale = true;

@@ -8,35 +8,52 @@ use windows_core::{PCSTR, Result};
 
 use super::bindings as b;
 
-/// What every program of a frame is told: how a point of the scene comes to the glass, and
-/// the light that falls on the scene.
+/// What every program of a frame is told: how a point of the scene comes to the glass and to
+/// the light's own sight, the light that falls on the scene, and where the picture of the
+/// ground lies that lamps are laid into.
 pub(super) const FRAME: &str = r"
 cbuffer Frame : register(b0) {
     // A point of the scene, in its own units, to the room it is drawn in.
     row_major float4x4 to_glass;
-    // The way to the light that throws shade.
+    // The same point as the light that throws shade sees it.
+    row_major float4x4 to_light;
+    // The way to that light; and how much of what its lamps give the scene takes.
     float4 towards;
-    // What that light gives a face that looks at it, and by how much the sum is opened up.
+    // What that light gives a face that looks at it; and by how much the sum is opened up.
     float4 key;
-    // What the sky gives a face that looks up, and one that looks down.
+    // What the sky gives a face that looks up; and from what height a surface reads the
+    // lamps of the floor above the ground's.
     float4 above;
+    // What the sky gives a face that looks down; and how high that upper floor lies.
     float4 below;
+    // The ground the picture of lamps covers: its far left corner, and one over how far it
+    // reaches to her right and towards her.
+    float4 plan;
+    // One over the side of the light's own picture, nought where there is none; one where
+    // a picture of lamps is laid.
+    float4 has;
 };
-";
 
-/// A solid's corners: stood where they stand, each lit by the key and the sky where light
-/// falls on it, and the sum turned into what a screen shows.
-pub(super) const FORMS: &str = r"
 struct Corner {
     float3 at : POSITION;
     float3 looks : NORMAL;
     float4 paint : COLOR;
 };
+";
+
+/// A solid's corners: stood where they stand, each lit by the key where nothing shades it, by
+/// the sky, and by the lamps laid about it, and the sum turned into what a screen shows.
+pub(super) const FORMS: &str = r"
+Texture2D lamps : register(t0);
+SamplerState even : register(s0);
+Texture2D shaded : register(t1);
+SamplerComparisonState nearer : register(s1);
 
 struct Drawn {
     float4 on_glass : SV_Position;
     float3 looks : NORMAL;
     float4 paint : COLOR;
+    float3 at : TEXCOORD0;
 };
 
 Drawn stand(Corner corner) {
@@ -44,7 +61,13 @@ Drawn stand(Corner corner) {
     drawn.on_glass = mul(float4(corner.at, 1.0), to_glass);
     drawn.looks = corner.looks;
     drawn.paint = corner.paint;
+    drawn.at = corner.at;
     return drawn;
+}
+
+// The same corner as the light sees it: what stands nearest to the light is all it keeps.
+float4 cast(Corner corner) : SV_Position {
+    return mul(float4(corner.at, 1.0), to_light);
 }
 
 // What a screen shows of light: steep from the dark, bent over towards white.
@@ -54,21 +77,97 @@ float3 shown(float3 light) {
     return pow(saturate(bent), 1.0 / 2.2);
 }
 
+// How much of the key reaches a point: all of it where nothing stands between, by nine
+// looks about the point so that a shade's edge is soft.
+float reached(float3 at, float3 looks) {
+    if (has.x <= 0.0) {
+        return 1.0;
+    }
+    // A hair off the surface, so that a face does not shade itself.
+    float4 seen = mul(float4(at + looks * 0.04, 1.0), to_light);
+    float2 on = float2(seen.x * 0.5 + 0.5, 0.5 - seen.y * 0.5);
+    float sum = 0.0;
+    for (int across = -1; across <= 1; across++) {
+        for (int down = -1; down <= 1; down++) {
+            // What lies beyond the light's own sight stands in the light.
+            sum += shaded.SampleCmpLevelZero(
+                nearer, on + float2(across, down) * has.x * 1.4, min(seen.z, 1.0) - 0.0012);
+        }
+    }
+    return sum / 9.0;
+}
+
 float4 light(Drawn drawn) : SV_Target {
     float3 looks = drawn.looks;
     float3 given = drawn.paint.rgb;
     // A corner that looks nowhere takes no light: it gives its own.
     if (dot(looks, looks) > 0.25) {
         looks = normalize(looks);
-        float3 falls = key.rgb * saturate(dot(looks, towards.xyz))
-            + lerp(below.rgb, above.rgb, 0.5 + 0.5 * looks.y);
-        given *= falls * key.a;
+        float up = max(looks.y, 0.0);
+        // The floor it stands on: the ground's, or the one above it.
+        bool upper = drawn.at.y > above.a;
+        float high = drawn.at.y - (upper ? below.a : 0.0);
+        float4 laid = float4(0.0, 0.0, 0.0, 0.0);
+        if (has.y > 0.5) {
+            float2 on = (drawn.at.xz - plan.xy) * plan.zw;
+            if (all(on >= 0.0) && all(on <= 1.0)) {
+                // Two halves side by side, and never a look across the seam between them.
+                on.x = (clamp(on.x, 0.001, 0.999) + (upper ? 1.0 : 0.0)) * 0.5;
+                laid = lamps.Sample(even, on);
+            }
+        }
+        // Shade where a thing meets its floor: on faces that look up and lie near the floor.
+        float met = 1.0 - laid.a * up * (1.0 - smoothstep(0.25, 0.8, high));
+        float3 falls = key.rgb * saturate(dot(looks, towards.xyz)) * reached(drawn.at, looks)
+                * lerp(1.0, met, 0.55)
+            + lerp(below.rgb, above.rgb, 0.5 + 0.5 * looks.y) * met;
+        // A lamp lights what stands in its pool up to a person's height, a face that looks
+        // up the most; and the air itself a little, so that a pool is seen on a dark floor.
+        float within = 1.0 - smoothstep(1.5, 2.9, high);
+        float3 lamp = laid.rgb * within * towards.w * lerp(1.0, met, 0.35);
+        given = (given * falls + given * lamp * lerp(0.42, 1.0, up) + lamp * 0.035 * up) * key.a;
     }
     float3 colour = shown(given);
     // Half a step of a screen's own, a point: without it a dark ground shows bands.
     float grain = frac(52.9829189 * frac(dot(drawn.on_glass.xy, float2(0.06711056, 0.00583715))));
     colour += (grain - 0.5) / 255.0;
     return float4(colour, drawn.paint.a);
+}
+";
+
+/// A patch of the picture of the ground: a lamp's light, added to what lies there, or the
+/// shade where a thing meets its floor, of which the darkest is kept.
+pub(super) const PLAN: &str = r"
+struct Laid {
+    float4 on_plan : SV_Position;
+    float3 within : NORMAL;
+    float4 paint : COLOR;
+    float soft : TEXCOORD0;
+};
+
+Laid lay(Corner corner) {
+    Laid laid;
+    float2 at = (corner.at.xy - plan.xy) * plan.zw;
+    laid.on_plan = float4(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.5, 1.0);
+    laid.within = corner.looks;
+    laid.paint = corner.paint;
+    laid.soft = corner.at.z;
+    return laid;
+}
+
+float4 patch(Laid laid) : SV_Target {
+    float2 within = laid.within.xy;
+    if (laid.within.z < 0.5) {
+        // A lamp: a bright heart, a long soft skirt, nothing at its rim.
+        float out_of = saturate(length(within));
+        float back = 1.0 - out_of;
+        float soft = back * back * (3.0 - 2.0 * back);
+        float falls = soft * soft * (0.4 + 0.6 / (0.25 + 3.0 * out_of * out_of)) * 0.62;
+        return float4(laid.paint.rgb * falls, 0.0);
+    }
+    float out_of = laid.within.z < 1.5 ? length(within) : max(abs(within.x), abs(within.y));
+    float edge = 1.0 - smoothstep(1.0 - laid.soft, 1.0, out_of);
+    return float4(0.0, 0.0, 0.0, laid.paint.a * edge);
 }
 ";
 
@@ -83,7 +182,10 @@ impl Made {
             reason = "a blob says where its own bytes lie and how many there are"
         )]
         unsafe {
-            (self.0.GetBufferPointer().cast_const(), self.0.GetBufferSize())
+            (
+                self.0.GetBufferPointer().cast_const(),
+                self.0.GetBufferSize(),
+            )
         }
     }
 }

@@ -46,6 +46,13 @@ pub struct Light {
 }
 
 impl Light {
+    /// Open daylight, as a scene has it that says nothing: the day's own light, opened up so
+    /// far that a face which looks up stands near the colour the program gave it.
+    pub const OPEN: Self = Self {
+        exposure: 1.25,
+        ..Self::DAY
+    };
+
     /// A clear day: a warm sun high at her left that throws firm shade, under a pale sky.
     pub const DAY: Self = Self {
         towards: [-0.55, 0.78, 0.42],
@@ -95,7 +102,7 @@ impl Light {
 
 impl Default for Light {
     fn default() -> Self {
-        Self::DAY
+        Self::OPEN
     }
 }
 
@@ -182,8 +189,16 @@ pub fn stand(
             unshown(blue, exposure),
         ],
         Takes::Glows(times) => {
-            let times = if times.is_finite() { times.max(0.0) } else { 1.0 };
-            [light(red) * times, light(green) * times, light(blue) * times]
+            let times = if times.is_finite() {
+                times.max(0.0)
+            } else {
+                1.0
+            };
+            [
+                light(red) * times,
+                light(green) * times,
+                light(blue) * times,
+            ]
         }
     };
     // A face keeps its direction under a scale only if the direction is scaled by the
@@ -330,6 +345,201 @@ pub fn seen_by_light(towards: Point, least: Point, most: Point) -> Matrix {
     ]
 }
 
+/// The picture of the ground, seen from straight above, that lamps are laid into and every lit
+/// surface reads: the part of the ground it covers, and from what height a surface reads the
+/// floor above the ground's.
+///
+/// A lamp is no light that every point of the scene asks after. It is one soft round patch
+/// added into this picture, and a surface reads the picture once: a hundred lamps cost what
+/// one does. The picture has two halves, one for the ground's own floor and one for a floor
+/// above it, so that a lamp on a roof does not light the room beneath.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plan {
+    /// The corner of the ground it covers that lies furthest from her at her left: to her
+    /// right, and towards her.
+    pub corner: (f64, f64),
+    /// How far it reaches to her right and towards her.
+    pub size: (f64, f64),
+    /// How high the floor above the ground's lies, where a lamp stands on one: what stands
+    /// from a little beneath it reads that floor's half.
+    pub upper: Option<f64>,
+}
+
+/// How far beneath an upper floor a thing still reads that floor's lamps.
+pub const BENEATH_UPPER: f64 = 0.4;
+
+/// From what height a lamp is taken to stand on a floor above the ground's.
+pub const UPPER_FROM: f64 = 2.0;
+
+impl Plan {
+    /// The part of the ground a picture should cover so that everything `seen` holds in
+    /// sight in a room `room` effective pixels wide and high reads it, and no more: the
+    /// ground under the room's four corners with a little about it, held within the corners
+    /// `least` and `most` between which everything stands.
+    #[must_use]
+    pub fn under(
+        sights: &[Seen],
+        room: (f64, f64),
+        least: Point,
+        most: Point,
+        upper: Option<f64>,
+    ) -> Self {
+        let [lx, _, lz] = least;
+        let [mx, _, mz] = most;
+        // Everything that stands, with room about it for a pool that lies at its edge.
+        let about = 4.0;
+        let whole = ((lx - about, lz - about), (mx + about, mz + about));
+        let (half_wide, half_high) = (room.0 / 2.0, room.1 / 2.0);
+        let mut held = (
+            (f64::INFINITY, f64::INFINITY),
+            (f64::NEG_INFINITY, f64::NEG_INFINITY),
+        );
+        let mut all = !sights.is_empty();
+        for seen in sights {
+            for corner in [
+                (-half_wide, -half_high),
+                (half_wide, -half_high),
+                (-half_wide, half_high),
+                (half_wide, half_high),
+            ] {
+                match seen.ray(corner).meets_ground(0.0) {
+                    Some((x, z)) if x.is_finite() && z.is_finite() => {
+                        held.0 = (held.0.0.min(x), held.0.1.min(z));
+                        held.1 = (held.1.0.max(x), held.1.1.max(z));
+                    }
+                    // A corner of the room that looks over the ground's edge: all of it.
+                    _ => all = false,
+                }
+            }
+        }
+        let ((left, far), (right, near)) = if all {
+            let (wide, deep) = (held.1.0 - held.0.0, held.1.1 - held.0.1);
+            (
+                (
+                    (held.0.0 - wide * 0.1).max(whole.0.0),
+                    (held.0.1 - deep * 0.1).max(whole.0.1),
+                ),
+                (
+                    (held.1.0 + wide * 0.1).min(whole.1.0),
+                    (held.1.1 + deep * 0.1).min(whole.1.1),
+                ),
+            )
+        } else {
+            whole
+        };
+        Self {
+            corner: (left, far),
+            size: ((right - left).max(1.0), (near - far).max(1.0)),
+            upper,
+        }
+    }
+
+    /// Whether `other` covers so nearly the same ground that the picture need not be made
+    /// again.
+    #[must_use]
+    pub fn near(&self, other: &Self) -> bool {
+        let close = |one: f64, other: f64, of: f64| (one - other).abs() <= of * 0.04;
+        self.upper == other.upper
+            && close(self.corner.0, other.corner.0, self.size.0)
+            && close(self.corner.1, other.corner.1, self.size.1)
+            && close(self.size.0, other.size.0, self.size.0)
+            && close(self.size.1, other.size.1, self.size.1)
+    }
+}
+
+/// How much of a lamp's light falls `out` of the way from its middle to its rim: a bright
+/// heart, a long soft skirt, and nothing at the rim, with no edge anywhere.
+#[must_use]
+pub fn falls(out: f64) -> f64 {
+    let out = if out.is_finite() {
+        out.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    // Smooth from one at the middle to nought at the rim.
+    let back = 1.0 - out;
+    let soft = back * back * (3.0 - 2.0 * back);
+    soft * soft * (0.4 + 0.6 / (0.25 + 3.0 * out * out)) * 0.62
+}
+
+/// What a patch laid into the [plan](Plan) is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Patch {
+    /// A lamp: light of this colour, as a screen holds it, as strong as it is solid.
+    Lamp([f64; 4]),
+    /// Shade where a thing meets its floor: this dark at its middle, round or square, soft
+    /// from so much of the way out.
+    Shade { dark: f64, round: bool, soft: f64 },
+}
+
+/// Adds one patch to `corners` and `order`: about the point of the ground `at`, so far to
+/// her right and towards her, reaching `reach` each way. A patch is four corners of the same
+/// ten numbers as a solid's: where it lies and how soft it is; where in the patch the corner
+/// is, and its kind; its light, or how dark it is.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "a graphics chip holds its numbers as floats"
+)]
+pub fn lay(
+    corners: &mut Vec<f32>,
+    order: &mut Vec<u32>,
+    at: (f64, f64),
+    reach: (f64, f64),
+    patch: Patch,
+) {
+    let first = u32::try_from(corners.len() / CORNER).unwrap_or(u32::MAX);
+    let (kind, soft, paint) = match patch {
+        Patch::Lamp([red, green, blue, strong]) => (
+            0.0,
+            0.0,
+            [
+                light(red) * strong,
+                light(green) * strong,
+                light(blue) * strong,
+                0.0,
+            ],
+        ),
+        Patch::Shade { dark, round, soft } => (
+            if round { 1.0 } else { 2.0 },
+            soft.clamp(0.0, 1.0),
+            [0.0, 0.0, 0.0, dark.clamp(0.0, 1.0)],
+        ),
+    };
+    for (across, down) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let [red, green, blue, dark] = paint;
+        corners.extend(
+            [
+                at.0 + across * reach.0,
+                at.1 + down * reach.1,
+                soft,
+                across,
+                down,
+                kind,
+                red,
+                green,
+                blue,
+                dark,
+            ]
+            .map(|part| part as f32),
+        );
+    }
+    order.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+}
+
+/// How dark the shade is where a thing whose underside stands `above` its floor meets that
+/// floor: a thing that stands on the floor sits in its own shade, and one held well above
+/// it throws none there.
+#[must_use]
+pub fn shade_under(above: f64) -> f64 {
+    let above = if above.is_finite() {
+        above.max(0.0)
+    } else {
+        0.0
+    };
+    let gone = (above / 1.4).clamp(0.0, 1.0);
+    0.45 * (1.0 - gone * gone * (3.0 - 2.0 * gone))
+}
+
 /// `matrix` as the sixteen numbers a graphics chip takes, row by row.
 #[must_use]
 #[allow(
@@ -432,7 +642,9 @@ mod tests {
             let [x, y, z, lx, ly, lz, red, _, _, solid] = corner else {
                 panic!("a corner is ten numbers");
             };
-            assert!((9.0..=11.0).contains(x) && (0.0..=1.0).contains(y) && (-5.0..=-1.0).contains(z));
+            assert!(
+                (9.0..=11.0).contains(x) && (0.0..=1.0).contains(y) && (-5.0..=-1.0).contains(z)
+            );
             assert!(near(f64::from(lx * lx + ly * ly + lz * lz), 1.0, 1e-5));
             assert!(near(f64::from(*red), 1.0, 1e-6) && near(f64::from(*solid), 1.0, 1e-6));
         }
@@ -513,8 +725,69 @@ mod tests {
         // A point further along the way to the light stands nearer to it.
         let towards = solid::unit(Light::DAY.towards);
         let [_, _, low] = drawn_at(&matrix, [0.0, 0.0, 0.0]);
-        let [_, _, high] = drawn_at(&matrix, [towards[0] * 3.0, towards[1] * 3.0, towards[2] * 3.0]);
+        let [_, _, high] = drawn_at(
+            &matrix,
+            [towards[0] * 3.0, towards[1] * 3.0, towards[2] * 3.0],
+        );
         assert!(high < low);
+    }
+
+    #[test]
+    fn a_lamp_is_brightest_at_its_middle_and_gone_at_its_rim() {
+        assert!(near(falls(0.0), 1.736, 1e-3));
+        assert!(near(falls(1.0), 0.0, 1e-12));
+        let mut before = falls(0.0);
+        for step in 1..=50 {
+            let now = falls(f64::from(step) / 50.0);
+            assert!(now <= before);
+            before = now;
+        }
+    }
+
+    #[test]
+    fn the_plan_covers_what_is_in_sight_and_never_more_than_stands() {
+        let (least, most) = ([-60.0, 0.0, -40.0], [60.0, 8.0, 40.0]);
+        let room = (1600.0, 900.0);
+        // From far, tipped well over: the whole ground.
+        let far = Seen::new(Camera::FIRST.tilted(Angle::degrees(50.0)).from(400.0), 40.0)
+            .seen_from(Some(4000.0));
+        let whole = Plan::under(&[far], room, least, most, None);
+        assert!(near(whole.size.0, 128.0, 1e-9) && near(whole.size.1, 88.0, 1e-9));
+        // Near one place: that place, and so a finer picture of it.
+        let close = Seen::new(Camera::ABOVE.from(12.0).looking_at(20.0, 0.0, 10.0), 40.0)
+            .seen_from(Some(4000.0));
+        let part = Plan::under(&[close], room, least, most, None);
+        assert!(part.size.0 < 60.0 && part.size.1 < 40.0, "{part:?}");
+        assert!(part.corner.0 < 20.0 && part.corner.0 + part.size.0 > 20.0);
+        assert!(part.near(&part) && !part.near(&whole));
+    }
+
+    #[test]
+    fn a_patch_is_four_corners_about_its_place() {
+        let (mut corners, mut order) = (Vec::new(), Vec::new());
+        lay(
+            &mut corners,
+            &mut order,
+            (3.0, -2.0),
+            (1.5, 1.5),
+            Patch::Lamp([1.0, 1.0, 1.0, 0.5]),
+        );
+        lay(
+            &mut corners,
+            &mut order,
+            (0.0, 0.0),
+            (1.0, 2.0),
+            Patch::Shade {
+                dark: 0.4,
+                round: false,
+                soft: 0.6,
+            },
+        );
+        assert_eq!(corners.len(), 8 * CORNER);
+        assert_eq!(order, [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+        let first: Vec<f32> = corners.iter().take(CORNER).copied().collect();
+        assert_eq!(first, [1.5, -3.5, 0.0, -1.0, -1.0, 0.0, 0.5, 0.5, 0.5, 0.0]);
+        assert!(shade_under(0.0) > shade_under(0.7) && near(shade_under(2.0), 0.0, 1e-12));
     }
 
     #[test]
