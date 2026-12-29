@@ -231,6 +231,10 @@ pub(crate) struct Around {
     pub(crate) reach: f64,
     /// The light that falls on the scene, where Pamba's own renderer draws it.
     pub(crate) light: crate::logic::lit::Light,
+    /// Whether the scene said that light itself. Windows' renderer cannot light a scene; where
+    /// a scene says its light, each paint is drawn as it would show under that light, so that
+    /// a place said in the day's paints is still dim by night.
+    pub(crate) lit: bool,
 }
 
 /// The forms a scene has met, each made once at a size of one.
@@ -537,6 +541,34 @@ impl Stuff {
     }
 }
 
+/// What a drawing gives, as Windows' renderer is handed it where the scene says its light:
+/// each paint that light would fall on as it would show under it, and the ground likewise. A
+/// line drawing is in the theme's own colours whatever the hour, and a scene that says no
+/// light stands as it is given.
+fn under_its_light(given: &[Body], around: Around) -> (Option<Vec<Body>>, Around) {
+    if !around.lit || around.contrast {
+        return (None, around);
+    }
+    let shown = |colour: [f64; 4]| crate::logic::lit::stood_in(colour, &around.light);
+    let held = given
+        .iter()
+        .map(|body| {
+            let mut body = body.clone();
+            if !body.look.exact {
+                body.look.colour = shown(body.look.colour);
+            }
+            body
+        })
+        .collect();
+    (
+        Some(held),
+        Around {
+            ground: around.ground.map(shown),
+            ..around
+        },
+    )
+}
+
 /// One thing the renderer draws.
 struct Drawn {
     node: b::SceneNode,
@@ -672,6 +704,7 @@ impl Solids {
                 mark: [1.0, 1.0, 1.0, 0.2],
                 reach: REACH,
                 light: crate::logic::lit::Light::default(),
+                lit: false,
             },
             levels: 0,
             pulled: None,
@@ -981,6 +1014,8 @@ impl Solids {
         around: Around,
         tilt: f64,
     ) -> Option<Duration> {
+        let (held, around) = under_its_light(given, around);
+        let given = held.as_deref().unwrap_or(given);
         // A line drawing stands at once: its lines are made for where each solid stands.
         let moves = crate::windows::motion::shown() && self.stood && !around.contrast;
         self.lamps = Rc::clone(lamps);

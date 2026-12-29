@@ -341,6 +341,7 @@ impl Solids {
                 mark: [1.0, 1.0, 1.0, 0.2],
                 reach: 0.0,
                 light: Light::default(),
+                lit: false,
             },
             light: Light::default(),
             forms: HashMap::new(),

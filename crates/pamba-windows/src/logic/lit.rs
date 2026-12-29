@@ -155,6 +155,22 @@ pub fn unshown(held: f64, exposure: f64) -> f64 {
     x / (exposure.max(1e-6) * TAKEN)
 }
 
+/// The colour a face that looks up shows in open ground under `light`, where its paint is
+/// `colour` as a screen holds it: what a renderer that cannot light a scene paints a thing
+/// in, so that a place said in the day's paints is still dim by night. How solid the paint
+/// is stays as it was.
+#[must_use]
+pub fn stood_in(colour: [f64; 4], of: &Light) -> [f64; 4] {
+    let [_, up, _] = super::solid::unit(of.towards);
+    let mut shown_as = colour;
+    for (held, (key, above)) in shown_as.iter_mut().zip(of.key.into_iter().zip(of.above)) {
+        *held = shown(light(*held) * (key * up.max(0.0) + above), of.exposure);
+    }
+    let [red, green, blue, _] = shown_as;
+    let [.., solid] = colour;
+    [red, green, blue, solid]
+}
+
 /// How a solid's paint is taken.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Takes {
@@ -887,6 +903,18 @@ mod tests {
         );
         let green = f64::from(corners[7]);
         assert!(near(shown(green, 1.0), 0.69, 1e-4));
+    }
+
+    #[test]
+    fn a_paint_under_open_daylight_is_near_itself_and_dim_by_night() {
+        let paint = [0.58, 0.55, 0.50, 1.0];
+        let day = stood_in(paint, &Light::OPEN);
+        let night = stood_in(paint, &Light::NIGHT);
+        for ((day, night), paint) in day.iter().zip(night).zip(paint).take(3) {
+            assert!((day - paint).abs() < 0.08, "{day} is not near {paint}");
+            assert!(night < paint * 0.5);
+        }
+        assert!(near(day[3], 1.0, 1e-12));
     }
 
     #[test]

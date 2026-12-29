@@ -2234,6 +2234,7 @@ fn around_of(
         mark: colour::mark(appearance),
         reach: shade.unwrap_or(if plan { REACH_ON_PLAN } else { REACH }),
         light: light.unwrap_or_default(),
+        lit: light.is_some(),
     }
 }
 
