@@ -244,6 +244,8 @@ struct Kit {
     shade: u32,
     /// Whether the computer draws by its processor alone.
     software: bool,
+    /// What draws, in the words Windows has for it.
+    named: String,
 }
 
 /// Windows' own word for a failure it says no more of.
@@ -304,8 +306,21 @@ impl Kit {
         made.ok()?;
         let (device, context) = device.zip(context).ok_or_else(failed)?;
         // SAFETY: each asks an interface of an object that holds it.
-        let factory: b::IDXGIFactory2 =
-            unsafe { device.cast::<b::IDXGIDevice>()?.GetAdapter()?.GetParent()? };
+        let adapter = unsafe { device.cast::<b::IDXGIDevice>()?.GetAdapter()? };
+        let mut described = b::DXGI_ADAPTER_DESC::default();
+        // SAFETY: the adapter writes its own description into the place given for one.
+        let named = if unsafe { adapter.GetDesc(&raw mut described) }.is_ok() {
+            let long = described
+                .Description
+                .iter()
+                .position(|unit| *unit == 0)
+                .unwrap_or(described.Description.len());
+            String::from_utf16_lossy(described.Description.get(..long).unwrap_or(&[]))
+        } else {
+            String::new()
+        };
+        // SAFETY: an adapter's parent is the factory that listed it.
+        let factory: b::IDXGIFactory2 = unsafe { adapter.GetParent()? };
         let software = pamba_host::drawing::in_software();
         let stands = programs::made(programs::FORMS, s!("stand"), s!("vs_4_0"))?;
         let lights = programs::made(programs::FORMS, s!("light"), s!("ps_4_0"))?;
@@ -543,6 +558,7 @@ impl Kit {
             // Where the processor alone draws, the light's own picture is a quarter the size.
             shade: if software { 1024 } else { 2048 },
             software,
+            named,
         })
     }
 
@@ -1101,13 +1117,14 @@ impl Scene {
         clippy::float_cmp,
         reason = "the way to the light is held against the way the light's picture was made from"
     )]
-    fn draw(&mut self, device: &Kit) -> Result<()> {
+    fn draw(&mut self, device: &Kit) -> Result<Option<std::time::Duration>> {
+        let began = Instant::now();
         self.stale = false;
         let Some(sight) = self.sight else {
-            return Ok(());
+            return Ok(None);
         };
         if self.pixels.0 == 0 || self.pixels.1 == 0 {
-            return Ok(());
+            return Ok(None);
         }
         if self.target.is_none() {
             self.target = Some(device.target(&self.chain, self.pixels)?);
@@ -1225,7 +1242,7 @@ impl Scene {
             self.recast = false;
         }
         let Some(target) = &self.target else {
-            return Ok(());
+            return Ok(None);
         };
         told.has[2] = 1.0;
         tell(&told);
@@ -1274,11 +1291,14 @@ impl Scene {
                     b::DXGI_FORMAT_B8G8R8A8_UNORM,
                 );
             }
+            // Everything asked of the chip is handed over before the picture is timed.
+            context.Flush();
+            let made = began.elapsed();
             // Shown at the screen's next picture: while a camera is on its way this is what
             // paces the drawing.
             self.chain.Present(1, 0).ok()?;
+            Ok(Some(made))
         }
-        Ok(())
     }
 
     /// The scene's room is `pixels` wide and high from now on.
@@ -1310,12 +1330,123 @@ impl Scene {
     }
 }
 
+/// What the pictures of a program's scenes cost, written to a file for whoever asks: the
+/// environment's `PAMBA_SCENES_COST` names the file. A line for the device, then one for each
+/// second in which anything was drawn: how many pictures, how long lay between two, and how
+/// long this thread took to hand one over to the chip. Where a camera is on its way the
+/// pictures should come as often as the screen shows one; where they come less often, the
+/// computer cannot carry the scene. What the chip itself spent is not in it: read that from
+/// outside, as Task Manager does.
+struct Tally {
+    file: std::path::PathBuf,
+    /// Whether the device has been named in the file.
+    named: bool,
+    /// When this run of pictures began, how many there were, how long they took to make in
+    /// all and at the most, when the last was made, and the longest between two.
+    since: Instant,
+    pictures: u32,
+    making: std::time::Duration,
+    slowest: std::time::Duration,
+    last: Option<Instant>,
+    apart: std::time::Duration,
+    longest: std::time::Duration,
+}
+
+impl Tally {
+    fn asked() -> Option<Self> {
+        let file = std::env::var_os("PAMBA_SCENES_COST")?;
+        let now = Instant::now();
+        Some(Self {
+            file: file.into(),
+            named: false,
+            since: now,
+            pictures: 0,
+            making: std::time::Duration::ZERO,
+            slowest: std::time::Duration::ZERO,
+            last: None,
+            apart: std::time::Duration::ZERO,
+            longest: std::time::Duration::ZERO,
+        })
+    }
+
+    fn write(&self, line: &str) {
+        use std::io::Write as _;
+        // A file that cannot be written costs the program nothing: the figures are lost.
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.file)
+        {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+
+    /// One picture was drawn, which took `made` to make.
+    fn drew(&mut self, device: &Kit, made: std::time::Duration) {
+        let now = Instant::now();
+        if !self.named {
+            self.named = true;
+            self.write(&format!(
+                "{}{}; the light's own picture {} points across",
+                device.named,
+                if device.software {
+                    " (draws by the processor alone)"
+                } else {
+                    ""
+                },
+                device.shade
+            ));
+        }
+        // A picture that comes long after the one before begins a run of its own.
+        let gap = self.last.map(|last| now.duration_since(last));
+        if gap.is_none_or(|gap| gap.as_millis() > 250) {
+            self.told();
+            self.since = now;
+        } else if let Some(gap) = gap {
+            self.apart += gap;
+            self.longest = self.longest.max(gap);
+        }
+        self.last = Some(now);
+        self.pictures += 1;
+        self.making += made;
+        self.slowest = self.slowest.max(made);
+        if now.duration_since(self.since).as_millis() >= 1000 {
+            self.told();
+            self.since = now;
+        }
+    }
+
+    /// Writes the run so far, where it holds more than a picture, and begins another.
+    fn told(&mut self) {
+        if self.pictures > 1 {
+            let each = |whole: std::time::Duration, of: u32| {
+                whole.as_secs_f64() * 1000.0 / f64::from(of.max(1))
+            };
+            let ms = |one: std::time::Duration| one.as_secs_f64() * 1000.0;
+            self.write(&format!(
+                "{} pictures; {:.1} ms between two, {:.1} the longest; {:.1} ms of this thread to hand one over, {:.1} the most",
+                self.pictures,
+                each(self.apart, self.pictures - 1),
+                ms(self.longest),
+                each(self.making, self.pictures),
+                ms(self.slowest),
+            ));
+        }
+        self.pictures = 0;
+        self.making = std::time::Duration::ZERO;
+        self.slowest = std::time::Duration::ZERO;
+        self.apart = std::time::Duration::ZERO;
+        self.longest = std::time::Duration::ZERO;
+    }
+}
+
 /// What a picture that could not be drawn is told as.
 pub(super) const PICTURE: &str = "a scene's picture";
 
 /// Draws until the window's thread is gone: `orders` is what it asks, and `trouble` what it
 /// is told of.
 pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
+    let mut tally = Tally::asked();
     let mut device: Option<Kit> = None;
     let mut scenes: HashMap<u64, Scene> = HashMap::new();
     loop {
@@ -1344,12 +1475,21 @@ pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
             continue;
         };
         for scene in scenes.values_mut() {
-            if (scene.stale || scene.moving())
-                && let Err(refused) = scene.draw(device)
-            {
-                let _ = trouble.send(Trouble::of(PICTURE, &refused));
-                // Not tried again until something of it changes.
-                scene.sight = None;
+            if !(scene.stale || scene.moving()) {
+                continue;
+            }
+            match scene.draw(device) {
+                Ok(Some(made)) => {
+                    if let Some(tally) = &mut tally {
+                        tally.drew(device, made);
+                    }
+                }
+                Ok(None) => {}
+                Err(refused) => {
+                    let _ = trouble.send(Trouble::of(PICTURE, &refused));
+                    // Not tried again until something of it changes.
+                    scene.sight = None;
+                }
             }
         }
     }

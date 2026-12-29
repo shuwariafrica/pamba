@@ -6,6 +6,15 @@
 //!
 //! Lengths are metres. She turns the room with a hand or with Ctrl and the arrows, and draws
 //! near with the wheel.
+//!
+//! Started with `turns` and a number of seconds, the room turns by itself for so long, at
+//! dusk, and the program then ends: with `PAMBA_SCENES_COST` naming a file in the environment,
+//! that file then says what the pictures cost on this computer.
+//!
+//! ```text
+//! set PAMBA_SCENES_COST=%TEMP%\evening.txt
+//! evening turns 20
+//! ```
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -13,7 +22,7 @@ use pamba_windows::view::{
     Angle, Camera, Color, Element as _, Light, View, ball, block, button, column, cone, cylinder,
     each, lamp, ring, row, scene, spacer, text,
 };
-use pamba_windows::{Fault, Program, Window, run};
+use pamba_windows::{App, Fault, Performer, Program, Request, Sender, Window, app, quit};
 
 /// How high a table top stands.
 const TOP: f64 = 0.76;
@@ -43,26 +52,61 @@ const GUESTS: [Color; 5] = [
     Color::hex(0xD8_D1_D6),
 ];
 
+/// How long the room waits before it turns on where it turns by itself: a little less than a
+/// turn takes, so that it is on its way all the time and never comes to rest.
+const EVERY: std::time::Duration = std::time::Duration::from_millis(380);
+
 struct Evening {
     /// How far the day has gone: nought at noon, one at night.
     dusk: f64,
+    /// How far the room is turned from where it is first seen, in degrees.
+    turned: f64,
+    /// How many turns it still makes by itself.
+    turns: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Message {
     Hour(f64),
+    /// The room turns on by itself.
+    Turn,
+}
+
+#[derive(Debug, PartialEq)]
+enum Effect {
+    /// Wait, and then turn on.
+    Wait,
+    Window(Request),
 }
 
 impl Program for Evening {
     type Message = Message;
-    type Effect = !;
+    type Effect = Effect;
     type Subscription = !;
 
-    fn update(&mut self, message: Message) -> Vec<!> {
+    fn update(&mut self, message: Message) -> Vec<Effect> {
         match message {
-            Message::Hour(dusk) => self.dusk = dusk,
+            Message::Hour(dusk) => {
+                self.dusk = dusk;
+                Vec::new()
+            }
+            Message::Turn if self.turns == 0 => vec![Effect::Window(quit())],
+            Message::Turn => {
+                self.turns -= 1;
+                self.turned += 30.0;
+                vec![Effect::Wait]
+            }
         }
-        Vec::new()
+    }
+}
+
+fn perform(effect: Effect, messages: &Sender<Message>) {
+    match effect {
+        Effect::Wait => messages.spawn(|| {
+            std::thread::sleep(EVERY);
+            Message::Turn
+        }),
+        Effect::Window(request) => request.perform(),
     }
 }
 
@@ -275,7 +319,7 @@ fn view(evening: &Evening) -> Window<Message> {
     let place = scene((each(room()), each(things)))
         .camera(
             Camera::FIRST
-                .turned(Angle::degrees(-24.0))
+                .turned(Angle::degrees(-24.0 + evening.turned))
                 .tilted(Angle::degrees(46.0)),
         )
         .lens(Angle::degrees(26.0))
@@ -301,6 +345,38 @@ fn view(evening: &Evening) -> Window<Message> {
     Window::new("Evening", column((head, place.grow(1.0))))
 }
 
+/// The program as it is run: begun at night; or, with `turns` seconds to turn by itself, at
+/// dusk.
+fn evening(turns: Option<u32>) -> App<Evening, impl Performer<Evening>> {
+    let begun = Evening {
+        dusk: if turns.is_some() { 0.75 } else { 1.0 },
+        turned: 0.0,
+        turns: turns.unwrap_or(0),
+    };
+    app(begun, view)
+        .perform(perform)
+        .begin_with(if turns.is_some() {
+            vec![Effect::Wait]
+        } else {
+            Vec::new()
+        })
+}
+
 fn main() -> Result<(), Fault> {
-    run(Evening { dusk: 1.0 }, view)
+    let mut given = std::env::args().skip(1);
+    // So many seconds of turning are so many turns, each with its rest.
+    let turns = (given.next().as_deref() == Some("turns")).then(|| {
+        let seconds: f64 = given
+            .next()
+            .and_then(|said| said.parse().ok())
+            .unwrap_or(20.0);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "some tens of turns, and never fewer than one"
+        )]
+        let turns = (seconds / EVERY.as_secs_f64()).clamp(1.0, 10_000.0) as u32;
+        turns
+    });
+    evening(turns).run()
 }
