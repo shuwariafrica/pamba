@@ -20,7 +20,7 @@ const TOP: f64 = 0.76;
 
 // The room's own materials, said once: what light falls on them is the hour's.
 const GROUND: Color = Color::hex(0x77_73_6B);
-const DECK: Color = Color::hex(0xA5_82_5B);
+const DECK: Color = Color::hex(0xB0_9A_7C);
 const FLOOR: Color = Color::hex(0x94_8C_7F);
 const WALL: Color = Color::hex(0xEC_E7_DD);
 const WOOD: Color = Color::hex(0xA8_79_4C);
@@ -117,7 +117,7 @@ fn seats(table: &Table) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn table(number: usize, table: &Table) -> Vec<View<Message>> {
+fn table(number: usize, table: &Table, dusk: f64) -> Vec<View<Message>> {
     let (x, z) = table.at;
     let taken = table.guests > 0;
     let key = number * 100;
@@ -188,7 +188,9 @@ fn table(number: usize, table: &Table) -> Vec<View<Message>> {
         things.push(
             ring(about, about - 0.12, 0.02)
                 .paint(CALLS)
-                .glows(2.4)
+                // By day what calls stands in exactly its colour; by night it is brighter
+                // than white, and glows.
+                .glows(1.0 + 1.4 * dusk)
                 .no_shade()
                 .place(x, 0.08, z)
                 .key(key + 91)
@@ -269,7 +271,7 @@ fn view(evening: &Evening) -> Window<Message> {
     let things = tables
         .iter()
         .enumerate()
-        .flat_map(|(number, one)| table(number, one));
+        .flat_map(|(number, one)| table(number, one, evening.dusk));
     let place = scene((each(room()), each(things)))
         .camera(
             Camera::FIRST

@@ -157,9 +157,70 @@ pub enum Takes {
     Light,
     /// No light falls on it, and it stands in exactly its colour at this exposure.
     Exactly(f64),
-    /// No light falls on it, and it gives this many times its colour by itself: more than
-    /// once, it is brighter than white.
+    /// No light falls on it, and it gives this many times the light that shows exactly its
+    /// colour: at once it stands in exactly its colour, and at more it is brighter than
+    /// white.
     Glows(f64),
+}
+
+/// How a solid stands at one moment: how large, how turned, where, and in what paint.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stands {
+    pub scale: Point,
+    pub turn: Turn,
+    pub place: Point,
+    /// Its paint as a screen holds it, and how solid it is.
+    pub colour: [f64; 4],
+}
+
+impl Stands {
+    /// How it stands `share` of the way to standing as `other` does: its size, its place and
+    /// its paint go evenly, its turn the shorter way round, and the way of its place rises
+    /// `over` at its middle, as a thing lifted over others is carried.
+    #[must_use]
+    pub fn toward(&self, other: &Self, share: f64, over: f64) -> Self {
+        if share.is_nan() || share <= 0.0 {
+            return *self;
+        }
+        if share >= 1.0 {
+            return *other;
+        }
+        let mix = |from: f64, to: f64| from + (to - from) * share;
+        let mixed = |from: Point, to: Point| {
+            let [a, b, c] = from;
+            let [d, e, f] = to;
+            [mix(a, d), mix(b, e), mix(c, f)]
+        };
+        let [x, y, z] = mixed(self.place, other.place);
+        let [a, b, c, d] = self.turn;
+        let [e, f, g, h] = other.turn;
+        // The shorter way round: a turn and its opposite number are the same turn.
+        let way = if a * e + b * f + c * g + d * h < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let turn = [
+            mix(a, e * way),
+            mix(b, f * way),
+            mix(c, g * way),
+            mix(d, h * way),
+        ];
+        let long = turn.iter().map(|part| part * part).sum::<f64>().sqrt();
+        let turn = if long > 1e-9 {
+            turn.map(|part| part / long)
+        } else {
+            other.turn
+        };
+        let [r, gr, bl, so] = self.colour;
+        let [r2, g2, b2, s2] = other.colour;
+        Self {
+            scale: mixed(self.scale, other.scale),
+            turn,
+            place: [x, y + over * 4.0 * share * (1.0 - share), z],
+            colour: [mix(r, r2), mix(gr, g2), mix(bl, b2), mix(so, s2)],
+        }
+    }
 }
 
 /// Adds one solid to `corners` and `order`: `mesh` scaled by `scale`, turned by `turn` and
@@ -195,9 +256,9 @@ pub fn stand(
                 1.0
             };
             [
-                light(red) * times,
-                light(green) * times,
-                light(blue) * times,
+                unshown(red, 1.0) * times,
+                unshown(green, 1.0) * times,
+                unshown(blue, 1.0) * times,
             ]
         }
     };
@@ -788,6 +849,43 @@ mod tests {
         let first: Vec<f32> = corners.iter().take(CORNER).copied().collect();
         assert_eq!(first, [1.5, -3.5, 0.0, -1.0, -1.0, 0.0, 0.5, 0.5, 0.5, 0.0]);
         assert!(shade_under(0.0) > shade_under(0.7) && near(shade_under(2.0), 0.0, 1e-12));
+    }
+
+    #[test]
+    fn a_thing_on_its_way_stands_between_and_rises_over_at_the_middle() {
+        let from = Stands {
+            scale: [1.0, 1.0, 1.0],
+            turn: UNTURNED,
+            place: [0.0, 0.5, 0.0],
+            colour: [1.0, 0.0, 0.0, 1.0],
+        };
+        let to = Stands {
+            scale: [1.0, 2.0, 1.0],
+            turn: crate::logic::gathered::about([0.0, 1.0, 0.0], std::f64::consts::FRAC_PI_2),
+            place: [4.0, 0.5, 0.0],
+            colour: [0.0, 0.0, 1.0, 1.0],
+        };
+        assert_eq!(from.toward(&to, 0.0, 1.0), from);
+        assert_eq!(from.toward(&to, 1.0, 1.0), to);
+        let half = from.toward(&to, 0.5, 1.0);
+        assert!(near(half.place[0], 2.0, 1e-12) && near(half.place[1], 1.5, 1e-12));
+        assert!(near(half.scale[1], 1.5, 1e-12) && near(half.colour[0], 0.5, 1e-12));
+        let long: f64 = half.turn.iter().map(|part| part * part).sum();
+        assert!(near(long, 1.0, 1e-9));
+        // What glows once stands in exactly its colour.
+        let (mut corners, mut order) = (Vec::new(), Vec::new());
+        stand(
+            &mut corners,
+            &mut order,
+            &solid::block(),
+            [1.0; 3],
+            UNTURNED,
+            [0.0; 3],
+            [1.0, 0.69, 0.13, 1.0],
+            Takes::Glows(1.0),
+        );
+        let green = f64::from(corners[7]);
+        assert!(near(shown(green, 1.0), 0.69, 1e-4));
     }
 
     #[test]

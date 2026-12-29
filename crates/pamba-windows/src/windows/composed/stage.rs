@@ -274,7 +274,7 @@ impl Drawer {
     fn settle(&mut self) -> Option<std::time::Duration> {
         match self {
             Self::Composed(solids) => solids.settle(),
-            Self::Lit(_) => None,
+            Self::Lit(solids) => solids.settle(),
         }
     }
 

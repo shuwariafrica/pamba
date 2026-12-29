@@ -45,18 +45,20 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel, sync_channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows_core::{HRESULT, IUnknown, Interface as _, Result};
 use windows_reactor::Key;
 
 pub(crate) use self::drawer::Sight;
-use self::drawer::{Forms, Order, Trouble};
+use self::drawer::{Forms, Kindling, Moving, Order, Trouble, Way};
 use super::composed::bindings as cb;
+use super::composed::moving::Travel;
 use super::composed::solids::{Around, Body, Lamp, Look, Shape, scale};
 use crate::logic::gathered::{Stood, UNTURNED};
-use crate::logic::lit::{self, Light, Patch, Takes};
+use crate::logic::lit::{self, Light, Patch, Stands, Takes};
 use crate::logic::solid::{Mesh, Point, Ray};
 use crate::view::scene::Form;
 
@@ -156,6 +158,103 @@ pub(crate) struct Solids {
     mark: Option<Key>,
     /// The rectangle she is pulling out on the ground, and what it is drawn in.
     pulled: Option<(((f64, f64), (f64, f64)), [f64; 4])>,
+    /// The solids that are on their way, and the lamps.
+    apart: HashMap<Key, Apart>,
+    kindling: HashMap<Key, Kindled>,
+    /// The forms of what is on its way, as the thread that draws holds them.
+    shared: HashMap<Shape, Arc<Mesh>>,
+    /// Whether a drawing has stood here before: the first stands at once.
+    stood: bool,
+}
+
+/// A solid on its way: from how it stood to how it stands, or sinking away.
+struct Apart {
+    mesh: Arc<Mesh>,
+    from: Stands,
+    to: Stands,
+    takes: Takes,
+    casts: bool,
+    way: Way,
+    /// When it has come to rest.
+    until: Instant,
+    /// Whether it is going from the scene, and is gone when it has come to rest.
+    going: bool,
+}
+
+impl Apart {
+    /// How it stands at `now`.
+    fn stands(&self, now: Instant) -> Stands {
+        let elapsed = now.saturating_duration_since(self.way.began).as_secs_f64() - self.way.after;
+        if self.way.lasts <= 0.0 || elapsed >= self.way.lasts {
+            return self.to;
+        }
+        let share = self.way.gait.share((elapsed / self.way.lasts).max(0.0));
+        self.from.toward(&self.to, share, self.way.over)
+    }
+}
+
+/// A lamp on its way: from what it gave to what it gives, or going out.
+struct Kindled {
+    from: ((f64, f64), (f64, f64), [f64; 4]),
+    to: ((f64, f64), (f64, f64), [f64; 4]),
+    high: f64,
+    way: Way,
+    until: Instant,
+    going: bool,
+}
+
+/// How `look` stands.
+fn stands_of(look: &Look) -> Stands {
+    Stands {
+        scale: scale(&look.form),
+        turn: look.turn,
+        place: [look.place.0, look.place.1, look.place.2],
+        colour: look.colour,
+    }
+}
+
+/// How `look` takes its paint.
+fn takes_of(look: &Look) -> Takes {
+    match (look.glows, look.exact) {
+        (Some(times), _) => Takes::Glows(times),
+        (None, true) => Takes::Exactly(1.0),
+        (None, false) => Takes::Light,
+    }
+}
+
+/// Whether `look` throws shade.
+fn shades(look: &Look) -> bool {
+    look.casts && !look.floor && !look.exact && look.colour[3] >= 1.0
+}
+
+/// `look` sunk into the floor it stands on: next to no height, its foot where it was. What
+/// is new rises from this, and what goes sinks to it.
+fn sunk(look: &Look) -> Stands {
+    let stands = stands_of(look);
+    let foot = look.middle().1 - look.reach().1;
+    let [wide, high, deep] = stands.scale;
+    let [x, y, z] = stands.place;
+    Stands {
+        scale: [wide, high * 0.02, deep],
+        place: [x, foot + (y - foot) * 0.02, z],
+        ..stands
+    }
+}
+
+/// The way a movement that begins at `now` goes, as `travel` says.
+fn way_of(travel: Travel, now: Instant) -> Way {
+    Way {
+        began: now,
+        after: travel.after.as_secs_f64(),
+        lasts: travel.lasts.as_secs_f64(),
+        gait: travel.gait,
+        over: travel.over,
+    }
+}
+
+/// When a thing that travels as `travel` says from `now` has come to rest.
+fn rest_of(travel: Travel, now: Instant) -> Instant {
+    now + travel.whole() + Duration::from_millis(40)
 }
 
 impl Solids {
@@ -244,6 +343,10 @@ impl Solids {
             forms: HashMap::new(),
             mark: None,
             pulled: None,
+            apart: HashMap::new(),
+            kindling: HashMap::new(),
+            shared: HashMap::new(),
+            stood: false,
         })
     }
 
@@ -253,13 +356,161 @@ impl Solids {
         tell();
     }
 
-    /// The solids a drawing gives, with what lies about them.
+    /// The solids a drawing gives, with what lies about them. Gives how long it is until
+    /// something that travels has come to rest and [`settle`](Self::settle) is to be called.
     pub(crate) fn set(
         &mut self,
         given: &[Body],
         lamps: &Rc<[Lamp]>,
         around: Around,
     ) -> Option<Duration> {
+        // Nothing moves for somebody who has turned Windows' animations off, and the first
+        // drawing stands at once.
+        let moves = crate::windows::motion::shown() && self.stood;
+        let now = Instant::now();
+        let before: HashMap<Key, Look> = std::mem::take(&mut self.standing)
+            .into_iter()
+            .map(|body| (body.key, body.look))
+            .collect();
+        for body in given {
+            let look = &body.look;
+            if look.colour[3] <= 0.0 || look.floor {
+                // Nothing of it is drawn, or it is part of the ground, which lies anew.
+                self.apart.remove(&body.key);
+                continue;
+            }
+            let was = before.get(&body.key).filter(|was| was.colour[3] > 0.0);
+            // How it would travel is no part of how it stands.
+            let changed = was.is_some_and(|was| {
+                Look {
+                    travel: look.travel,
+                    ..was.clone()
+                } != *look
+            });
+            let same_form = was.is_none_or(|was| Shape::of(&was.form) == Shape::of(&look.form));
+            let on_way = self.apart.get(&body.key).map(|apart| apart.stands(now));
+            match look.travel {
+                Some(travel) if moves && same_form && (changed || was.is_none()) => {
+                    // From where it stands at this moment, which may be on its way; from the
+                    // floor, where it is new.
+                    let from = on_way
+                        .or_else(|| was.map(stands_of))
+                        .unwrap_or_else(|| sunk(look));
+                    let mesh = self.shared_form(look);
+                    self.apart.insert(
+                        body.key.clone(),
+                        Apart {
+                            mesh,
+                            from,
+                            to: stands_of(look),
+                            takes: takes_of(look),
+                            casts: shades(look),
+                            way: way_of(travel, now),
+                            until: rest_of(travel, now),
+                            going: false,
+                        },
+                    );
+                }
+                // On its way already, to where it is still sent.
+                _ if on_way.is_some()
+                    && !changed
+                    && self.apart.get(&body.key).is_some_and(|apart| !apart.going) => {}
+                _ => {
+                    self.apart.remove(&body.key);
+                }
+            }
+        }
+        // What is no longer given sinks away, or is gone at once.
+        let given_keys: std::collections::HashSet<&Key> =
+            given.iter().map(|body| &body.key).collect();
+        for (key, look) in &before {
+            if given_keys.contains(key) || look.colour[3] <= 0.0 || look.floor {
+                continue;
+            }
+            match look.travel {
+                Some(travel) if moves && look.colour[3] >= 1.0 => {
+                    let from = self
+                        .apart
+                        .get(key)
+                        .map_or_else(|| stands_of(look), |apart| apart.stands(now));
+                    let mesh = self.shared_form(look);
+                    self.apart.insert(
+                        key.clone(),
+                        Apart {
+                            mesh,
+                            from,
+                            to: sunk(look),
+                            takes: takes_of(look),
+                            casts: false,
+                            way: way_of(travel, now),
+                            until: rest_of(travel, now),
+                            going: true,
+                        },
+                    );
+                }
+                _ => {
+                    self.apart.remove(key);
+                }
+            }
+        }
+        // The lamps likewise: one that gives another light comes to it, a new one comes
+        // up from nothing, and one that is gone goes out.
+        let dark = |colour: [f64; 4]| {
+            let [red, green, blue, _] = colour;
+            [red, green, blue, 0.0]
+        };
+        for lamp in lamps.iter() {
+            let was = self.lamps.iter().find(|was| was.key == lamp.key);
+            let same = was.is_some_and(|was| {
+                was.at == lamp.at && was.reach == lamp.reach && was.colour == lamp.colour
+            });
+            match lamp.travel {
+                Some(travel) if moves && !same => {
+                    let to = (lamp.at, lamp.reach, lamp.colour);
+                    let from = was.map_or((lamp.at, lamp.reach, dark(lamp.colour)), |was| {
+                        (was.at, was.reach, was.colour)
+                    });
+                    self.kindling.insert(
+                        lamp.key.clone(),
+                        Kindled {
+                            from,
+                            to,
+                            high: lamp.high,
+                            way: way_of(travel, now),
+                            until: rest_of(travel, now),
+                            going: false,
+                        },
+                    );
+                }
+                _ if same && self.kindling.get(&lamp.key).is_some_and(|lamp| !lamp.going) => {}
+                _ => {
+                    self.kindling.remove(&lamp.key);
+                }
+            }
+        }
+        for was in self.lamps.iter() {
+            if lamps.iter().any(|lamp| lamp.key == was.key) {
+                continue;
+            }
+            match was.travel {
+                Some(travel) if moves => {
+                    self.kindling.insert(
+                        was.key.clone(),
+                        Kindled {
+                            from: (was.at, was.reach, was.colour),
+                            to: (was.at, was.reach, dark(was.colour)),
+                            high: was.high,
+                            way: way_of(travel, now),
+                            until: rest_of(travel, now),
+                            going: true,
+                        },
+                    );
+                }
+                _ => {
+                    self.kindling.remove(&was.key);
+                }
+            }
+        }
         self.lamps = Rc::clone(lamps);
         self.around = around;
         self.light = around.light;
@@ -270,9 +521,45 @@ impl Solids {
             scene: self.scene,
             light: self.light,
             ground: [lit::light(red), lit::light(green), lit::light(blue)],
+            dawns: moves,
         });
+        self.stood = true;
         self.gather();
-        None
+        self.next_rest()
+    }
+
+    /// How long it is until the next thing that travels has come to rest.
+    fn next_rest(&self) -> Option<Duration> {
+        let now = Instant::now();
+        self.apart
+            .values()
+            .map(|apart| apart.until)
+            .chain(self.kindling.values().map(|lamp| lamp.until))
+            .min()
+            .map(|until| until.saturating_duration_since(now))
+    }
+
+    /// What has come to rest stands with everything else again, and what has gone is taken
+    /// away. Gives how long it is until the next comes to rest.
+    pub(crate) fn settle(&mut self) -> Option<Duration> {
+        let now = Instant::now();
+        let (solids, lamps) = (self.apart.len(), self.kindling.len());
+        self.apart.retain(|_, apart| apart.until > now);
+        self.kindling.retain(|_, lamp| lamp.until > now);
+        if self.apart.len() != solids || self.kindling.len() != lamps {
+            self.gather();
+        }
+        self.next_rest()
+    }
+
+    /// The form of `look` as the thread that draws may hold it.
+    fn shared_form(&mut self, look: &Look) -> Arc<Mesh> {
+        let shape = Shape::of(&look.form);
+        Arc::clone(
+            self.shared
+                .entry(shape.clone())
+                .or_insert_with(|| Arc::new((*shape.mesh(&look.form)).clone())),
+        )
     }
 
     /// From where the scene is seen.
@@ -345,6 +632,10 @@ impl Solids {
         let (mut laid, mut lower, mut higher): (Vec<f32>, Vec<u32>, Vec<u32>) =
             (Vec::new(), Vec::new(), Vec::new());
         for lamp in self.lamps.iter() {
+            // A lamp on its way is laid by the thread that draws, where it is at each moment.
+            if self.kindling.contains_key(&lamp.key) {
+                continue;
+            }
             let order = if floor_of(lamp.high).0 {
                 &mut higher
             } else {
@@ -361,16 +652,17 @@ impl Solids {
         let standing = std::mem::take(&mut self.standing);
         for body in &standing {
             let look = &body.look;
-            if look.colour[3] <= 0.0 {
+            let (middle, half) = (look.middle(), look.reach());
+            // What is on its way is still measured with what stands.
+            if look.colour[3] > 0.0 {
+                reach(middle, half);
+            }
+            if look.colour[3] <= 0.0 || self.apart.contains_key(&body.key) {
                 continue;
             }
             let mesh = self.form(look);
-            let takes = match (look.glows, look.exact) {
-                (Some(times), _) => Takes::Glows(times),
-                (None, true) => Takes::Exactly(1.0),
-                (None, false) => Takes::Light,
-            };
-            let shades = look.casts && !look.floor && !look.exact && look.colour[3] >= 1.0;
+            let takes = takes_of(look);
+            let shades = shades(look);
             let order = if look.colour[3] < 1.0 {
                 &mut pale
             } else if shades {
@@ -388,8 +680,6 @@ impl Solids {
                 look.colour,
                 takes,
             );
-            let (middle, half) = (look.middle(), look.reach());
-            reach(middle, half);
             if shades {
                 let (above_ground, above) = floor_of(middle.1 - half.1);
                 let dark = lit::shade_under(above);
@@ -481,6 +771,18 @@ impl Solids {
         let (casting, solids) = (casts.len(), casts.len() + solid.len());
         casts.extend(solid);
         casts.extend(pale);
+        let moving = self
+            .apart
+            .values()
+            .map(|apart| Moving {
+                mesh: Arc::clone(&apart.mesh),
+                from: apart.from,
+                to: apart.to,
+                takes: apart.takes,
+                casts: apart.casts,
+                way: apart.way,
+            })
+            .collect();
         self.ask(Order::Forms {
             scene: self.scene,
             forms: Forms {
@@ -491,15 +793,27 @@ impl Solids {
                 least,
                 most,
             },
+            moving,
         });
         let below = lower.len();
         lower.extend(higher);
+        let kindling = self
+            .kindling
+            .values()
+            .map(|lamp| Kindling {
+                from: lamp.from,
+                to: lamp.to,
+                upper: floor_of(lamp.high).0,
+                way: lamp.way,
+            })
+            .collect();
         self.ask(Order::Laid {
             scene: self.scene,
             corners: laid,
             order: lower,
             lower: below,
             upper,
+            moving: kindling,
         });
     }
 

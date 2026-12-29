@@ -20,6 +20,7 @@
 )]
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError};
 use std::time::Instant;
 
@@ -27,9 +28,10 @@ use windows_core::{HRESULT, Interface as _, PCSTR, Result, s};
 
 use super::bindings as b;
 use super::programs;
-use crate::logic::lit::{self, CORNER, Light};
+use crate::logic::lit::{self, CORNER, Light, Stands, Takes};
+use crate::logic::moment::Gait;
 use crate::logic::scene::{STEPS, Seen};
-use crate::logic::solid::Point;
+use crate::logic::solid::{Mesh, Point};
 
 /// A swap chain on its way from the thread that draws into it to the window's thread, which
 /// lays it under the window's own drawing.
@@ -84,6 +86,52 @@ pub(super) struct Forms {
     pub(super) most: Point,
 }
 
+/// A solid on its way from how it stood to how it stands: drawn by itself until it has come
+/// to rest, when the window's thread hands it over with everything that stands still.
+pub(super) struct Moving {
+    pub(super) mesh: Arc<Mesh>,
+    pub(super) from: Stands,
+    pub(super) to: Stands,
+    pub(super) takes: Takes,
+    /// Whether it throws shade.
+    pub(super) casts: bool,
+    pub(super) way: Way,
+}
+
+/// A lamp on its way: where it lies, how far it reaches and what it gives, before and after.
+pub(super) struct Kindling {
+    pub(super) from: ((f64, f64), (f64, f64), [f64; 4]),
+    pub(super) to: ((f64, f64), (f64, f64), [f64; 4]),
+    /// Whether it stands on the floor above the ground's.
+    pub(super) upper: bool,
+    pub(super) way: Way,
+}
+
+/// When a movement began and how it goes: how many seconds it waits and then takes, by what
+/// gait, and how high the way of a place rises at its middle.
+#[derive(Clone, Copy)]
+pub(super) struct Way {
+    pub(super) began: Instant,
+    pub(super) after: f64,
+    pub(super) lasts: f64,
+    pub(super) gait: Gait,
+    pub(super) over: f64,
+}
+
+impl Way {
+    /// How much of the way is made at `now`, and whether it is still on its way.
+    fn share(&self, now: Instant) -> (f64, bool) {
+        let elapsed = now.saturating_duration_since(self.began).as_secs_f64() - self.after;
+        if self.lasts <= 0.0 || elapsed >= self.lasts {
+            return (1.0, false);
+        }
+        (self.gait.share((elapsed / self.lasts).max(0.0)), true)
+    }
+}
+
+/// How long a scene's light takes to become another, in seconds.
+const DAWNS: f64 = 0.6;
+
 /// What the window's thread asks of the thread that draws.
 pub(super) enum Order {
     /// A scene begins, `pixels` wide and high: its swap chain is made and handed back.
@@ -94,8 +142,12 @@ pub(super) enum Order {
     },
     /// The scene's room is now `pixels` wide and high.
     Sized { scene: u64, pixels: (u32, u32) },
-    /// What stands in the scene.
-    Forms { scene: u64, forms: Forms },
+    /// What stands in the scene, and what of it is on its way.
+    Forms {
+        scene: u64,
+        forms: Forms,
+        moving: Vec<Moving>,
+    },
     /// What is laid into the picture of its ground: lamps, and shade where things meet their
     /// floors. Four corners to a patch; the patches of the ground's own floor come first in
     /// `order`, `lower` numbers of it, and those of the floor above after them.
@@ -106,6 +158,8 @@ pub(super) enum Order {
         lower: usize,
         /// How high the floor above the ground's lies, where a lamp stands on one.
         upper: Option<f64>,
+        /// The lamps that are on their way.
+        moving: Vec<Kindling>,
     },
     /// From where it is seen.
     Sight { scene: u64, sight: Sight },
@@ -114,6 +168,8 @@ pub(super) enum Order {
         scene: u64,
         light: Light,
         ground: Point,
+        /// Whether the light becomes this one over a moment, or is this one at once.
+        dawns: bool,
     },
     /// The scene is gone.
     Lower { scene: u64 },
@@ -184,9 +240,10 @@ struct Device {
     /// stands nearer to the light than what the light saw there.
     even: b::ID3D11SamplerState,
     nearer: b::ID3D11SamplerState,
-    /// How many points the light's own picture is across and down; none where the computer
-    /// draws by its processor alone.
+    /// How many points the light's own picture is across and down.
     shade: u32,
+    /// Whether the computer draws by its processor alone.
+    software: bool,
 }
 
 /// Windows' own word for a failure it says no more of.
@@ -245,6 +302,7 @@ impl Device {
         // SAFETY: each asks an interface of an object that holds it.
         let factory: b::IDXGIFactory2 =
             unsafe { device.cast::<b::IDXGIDevice>()?.GetAdapter()?.GetParent()? };
+        let software = pamba_host::drawing::in_software();
         let stands = programs::made(programs::FORMS, s!("stand"), s!("vs_4_0"))?;
         let lights = programs::made(programs::FORMS, s!("light"), s!("ps_4_0"))?;
         let casting = programs::made(programs::FORMS, s!("cast"), s!("vs_4_0"))?;
@@ -478,13 +536,9 @@ impl Device {
             flat: flat.ok_or_else(failed)?,
             even: even.ok_or_else(failed)?,
             nearer: nearer.ok_or_else(failed)?,
-            // Where the processor alone draws, a second sight of the whole scene is what a
-            // picture can least afford.
-            shade: if pamba_host::drawing::in_software() {
-                1024
-            } else {
-                2048
-            },
+            // Where the processor alone draws, the light's own picture is a quarter the size.
+            shade: if software { 1024 } else { 2048 },
+            software,
         })
     }
 
@@ -815,11 +869,130 @@ struct Scene {
     /// The light's own picture, and whether it is to be made again.
     shade: Option<Shade>,
     recast: bool,
+    /// What is on its way, as it was last drawn, and whether all of it has been drawn where
+    /// it comes to rest.
+    moving: Vec<Moving>,
+    moved: Option<Held>,
+    kindling: Vec<Kindling>,
+    kindled: Option<Patches>,
+    arrived: bool,
+    /// The light it had, and since when it is becoming the light it has.
+    dawning: Option<(Light, Instant)>,
+    /// The way to the light that the light's own picture was last made from.
+    cast_from: Point,
 }
 
 impl Scene {
     fn moving(&self) -> bool {
         self.sight.as_ref().is_some_and(|sight| sight.now().1)
+            || !self.arrived
+            || self.dawning.is_some()
+    }
+
+    /// The light that falls on the scene now: the one it has, or one between that and the
+    /// one it had, while it dawns.
+    fn light_now(&mut self) -> Light {
+        let Some((was, since)) = self.dawning else {
+            return self.light;
+        };
+        let through = since.elapsed().as_secs_f64() / DAWNS;
+        if through >= 1.0 {
+            self.dawning = None;
+            return self.light;
+        }
+        was.toward(&self.light, through * through * (3.0 - 2.0 * through))
+    }
+
+    /// Makes what is on its way corners for where each stands at this moment.
+    fn carry(&mut self, device: &Device) -> Result<()> {
+        if self.arrived {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let mut still = false;
+        if self.moving.is_empty() {
+            self.moved = None;
+        } else {
+            let mut corners: Vec<f32> = Vec::new();
+            let (mut casts, mut solid, mut pale): (Vec<u32>, Vec<u32>, Vec<u32>) =
+                (Vec::new(), Vec::new(), Vec::new());
+            for moving in &self.moving {
+                let (share, goes) = moving.way.share(now);
+                still |= goes;
+                let stands = moving.from.toward(&moving.to, share, moving.way.over);
+                let [_, _, _, how_solid] = stands.colour;
+                let order = if how_solid < 1.0 {
+                    &mut pale
+                } else if moving.casts {
+                    &mut casts
+                } else {
+                    &mut solid
+                };
+                lit::stand(
+                    &mut corners,
+                    order,
+                    &moving.mesh,
+                    stands.scale,
+                    stands.turn,
+                    stands.place,
+                    stands.colour,
+                    moving.takes,
+                );
+            }
+            let (casting, solids) = (casts.len(), casts.len() + solid.len());
+            casts.extend(solid);
+            casts.extend(pale);
+            self.moved = device
+                .buffers(&corners, &casts)?
+                .map(|(corners, order)| Held {
+                    corners,
+                    order,
+                    casts: casting as u32,
+                    solid: solids as u32,
+                    all: casts.len() as u32,
+                });
+            // Where the chip draws, what is carried throws its shade as it goes.
+            if casting > 0 && !device.software {
+                self.recast = true;
+            }
+        }
+        if self.kindling.is_empty() {
+            if self.kindled.take().is_some() {
+                self.relay = true;
+            }
+        } else {
+            let mut corners: Vec<f32> = Vec::new();
+            let (mut lower, mut upper): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
+            for lamp in &self.kindling {
+                let (share, goes) = lamp.way.share(now);
+                still |= goes;
+                let mix = |from: f64, to: f64| from + (to - from) * share;
+                let (from_at, from_reach, from_colour) = lamp.from;
+                let (to_at, to_reach, to_colour) = lamp.to;
+                let [r, g, b, a] = from_colour;
+                let [r2, g2, b2, a2] = to_colour;
+                lit::lay(
+                    &mut corners,
+                    if lamp.upper { &mut upper } else { &mut lower },
+                    (mix(from_at.0, to_at.0), mix(from_at.1, to_at.1)),
+                    (mix(from_reach.0, to_reach.0), mix(from_reach.1, to_reach.1)),
+                    lit::Patch::Lamp([mix(r, r2), mix(g, g2), mix(b, b2), mix(a, a2)]),
+                );
+            }
+            let below = lower.len();
+            lower.extend(upper);
+            self.kindled = device
+                .buffers(&corners, &lower)?
+                .map(|(corners, order)| Patches {
+                    corners,
+                    order,
+                    lower: below as u32,
+                    all: lower.len() as u32,
+                });
+            self.relay = true;
+        }
+        self.arrived = !still;
+        Ok(())
     }
 
     /// Sets the corners and their order that the next drawing draws.
@@ -868,23 +1041,22 @@ impl Scene {
             let onto = [Some(lamps.onto.clone())];
             context.OMSetRenderTargets(1, Some(onto.as_ptr()), None::<&b::ID3D11DepthStencilView>);
             context.ClearRenderTargetView(&lamps.onto, [0.0_f32; 4].as_ptr());
-            let Some(patches) = &self.patches else {
-                return;
-            };
-            Self::corners(device, &patches.corners, &patches.order);
             context.VSSetShader(&device.lay, None, 0);
             context.PSSetShader(&device.patch, None, 0);
             context.RSSetState(&device.flat);
             context.OMSetDepthStencilState(None::<&b::ID3D11DepthStencilState>, 0);
             context.OMSetBlendState(&device.laid, None, u32::MAX);
             let (left, right) = (half(0.0), half(PLAN as f32));
-            if patches.lower > 0 {
-                context.RSSetViewports(1, Some(&raw const left));
-                context.DrawIndexed(patches.lower, 0, 0);
-            }
-            if patches.all > patches.lower {
-                context.RSSetViewports(1, Some(&raw const right));
-                context.DrawIndexed(patches.all - patches.lower, patches.lower, 0);
+            for patches in self.patches.iter().chain(&self.kindled) {
+                Self::corners(device, &patches.corners, &patches.order);
+                if patches.lower > 0 {
+                    context.RSSetViewports(1, Some(&raw const left));
+                    context.DrawIndexed(patches.lower, 0, 0);
+                }
+                if patches.all > patches.lower {
+                    context.RSSetViewports(1, Some(&raw const right));
+                    context.DrawIndexed(patches.all - patches.lower, patches.lower, 0);
+                }
             }
         }
     }
@@ -907,17 +1079,18 @@ impl Scene {
             context.PSSetShaderResources(0, 2, Some(none.as_ptr()));
             context.OMSetRenderTargets(0, None, &shade.deep);
             context.ClearDepthStencilView(&shade.deep, b::D3D11_CLEAR_DEPTH as u32, 1.0, 0);
-            let Some(held) = self.held.as_ref().filter(|held| held.casts > 0) else {
-                return;
-            };
-            Self::corners(device, &held.corners, &held.order);
             context.VSSetShader(&device.cast, None, 0);
             context.PSSetShader(None::<&b::ID3D11PixelShader>, None, 0);
             context.RSSetState(&device.casts);
             context.RSSetViewports(1, Some(&raw const whole));
             context.OMSetDepthStencilState(&device.covers, 0);
             context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
-            context.DrawIndexed(held.casts, 0, 0);
+            for held in self.held.iter().chain(&self.moved) {
+                if held.casts > 0 {
+                    Self::corners(device, &held.corners, &held.order);
+                    context.DrawIndexed(held.casts, 0, 0);
+                }
+            }
         }
     }
 
@@ -940,6 +1113,12 @@ impl Scene {
             self.shade = device.shade()?;
             self.recast = true;
         }
+        self.carry(device)?;
+        let light = self.light_now();
+        if light.towards != self.cast_from {
+            self.cast_from = light.towards;
+            self.recast = true;
+        }
         let (seen, moving) = sight.now();
         let (least, most) = self.reach;
         // The ground the picture of lamps covers: what the camera holds in sight where it
@@ -960,7 +1139,7 @@ impl Scene {
             self.relay = true;
         }
         let plan = self.plan.unwrap_or(wanted);
-        let towards = crate::logic::solid::unit(self.light.towards);
+        let towards = crate::logic::solid::unit(light.towards);
         // The light sees everything that stands, and the ground about it.
         let [lx, _, lz] = least;
         let [mx, my, mz] = most;
@@ -975,10 +1154,10 @@ impl Scene {
         let mut told = Told {
             to_glass: lit::numbers(&lit::drawn_by(&seen, sight.room, least, most)),
             to_light: lit::numbers(&to_light),
-            towards: wide(towards, self.light.lamps),
-            key: wide(self.light.key, self.light.exposure),
-            above: wide(self.light.above, reads_from),
-            below: wide(self.light.below, upper_at),
+            towards: wide(towards, light.lamps),
+            key: wide(light.key, light.exposure),
+            above: wide(light.above, reads_from),
+            below: wide(light.below, upper_at),
             plan: [
                 plan.corner.0 as f32,
                 plan.corner.1 as f32,
@@ -999,11 +1178,11 @@ impl Scene {
         // The ground beyond everything that stands, as open ground lies in this light.
         let [_, up, _] = towards;
         let open = |ground: f64, key: f64, above: f64| {
-            lit::shown(ground * (key * up.max(0.0) + above), self.light.exposure) as f32
+            lit::shown(ground * (key * up.max(0.0) + above), light.exposure) as f32
         };
         let [gr, gg, gb] = self.ground;
-        let [kr, kg, kb] = self.light.key;
-        let [ar, ag, ab] = self.light.above;
+        let [kr, kg, kb] = light.key;
+        let [ar, ag, ab] = light.above;
         let clear = [open(gr, kr, ar), open(gg, kg, ag), open(gb, kb, ab), 1.0];
         let context = &device.context;
         let view = b::D3D11_VIEWPORT {
@@ -1051,24 +1230,31 @@ impl Scene {
             context.RSSetViewports(1, Some(&raw const view));
             context.ClearRenderTargetView(&target.onto, clear.as_ptr());
             context.ClearDepthStencilView(&target.deep, b::D3D11_CLEAR_DEPTH as u32, 1.0, 0);
-            if let Some(held) = &self.held {
-                Self::corners(device, &held.corners, &held.order);
-                let reads = [
-                    self.lamps.as_ref().map(|lamps| lamps.reads.clone()),
-                    self.shade.as_ref().map(|shade| shade.reads.clone()),
-                ];
-                let by = [Some(device.even.clone()), Some(device.nearer.clone())];
-                context.PSSetShaderResources(0, 2, Some(reads.as_ptr()));
-                context.PSSetSamplers(0, 2, Some(by.as_ptr()));
-                context.VSSetShader(&device.stand, None, 0);
-                context.PSSetShader(&device.light, None, 0);
-                context.RSSetState(&device.faces);
-                context.OMSetDepthStencilState(&device.covers, 0);
-                context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
-                context.DrawIndexed(held.solid, 0, 0);
+            let reads = [
+                self.lamps.as_ref().map(|lamps| lamps.reads.clone()),
+                self.shade.as_ref().map(|shade| shade.reads.clone()),
+            ];
+            let by = [Some(device.even.clone()), Some(device.nearer.clone())];
+            context.PSSetShaderResources(0, 2, Some(reads.as_ptr()));
+            context.PSSetSamplers(0, 2, Some(by.as_ptr()));
+            context.VSSetShader(&device.stand, None, 0);
+            context.PSSetShader(&device.light, None, 0);
+            context.RSSetState(&device.faces);
+            // Everything solid, what stands and what is on its way; and then, over all of
+            // it, everything that is seen through.
+            context.OMSetDepthStencilState(&device.covers, 0);
+            context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
+            for held in self.held.iter().chain(&self.moved) {
+                if held.solid > 0 {
+                    Self::corners(device, &held.corners, &held.order);
+                    context.DrawIndexed(held.solid, 0, 0);
+                }
+            }
+            context.OMSetDepthStencilState(&device.veiled, 0);
+            context.OMSetBlendState(&device.through, None, u32::MAX);
+            for held in self.held.iter().chain(&self.moved) {
                 if held.all > held.solid {
-                    context.OMSetDepthStencilState(&device.veiled, 0);
-                    context.OMSetBlendState(&device.through, None, u32::MAX);
+                    Self::corners(device, &held.corners, &held.order);
                     context.DrawIndexed(held.all - held.solid, held.solid, 0);
                 }
             }
@@ -1204,6 +1390,13 @@ fn take(
                             relay: false,
                             shade: None,
                             recast: false,
+                            moving: Vec::new(),
+                            moved: None,
+                            kindling: Vec::new(),
+                            kindled: None,
+                            arrived: true,
+                            dawning: None,
+                            cast_from: [0.0; 3],
                         },
                     );
                     let _ = made.send(Ok(Chain(chain)));
@@ -1220,12 +1413,18 @@ fn take(
                 let _ = trouble.send(Trouble::of("a scene's size", &refused));
             }
         }
-        Order::Forms { scene, forms } => {
+        Order::Forms {
+            scene,
+            forms,
+            moving,
+        } => {
             if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene)) {
                 match device.held(&forms) {
                     Ok(held) => {
                         scene.held = held;
                         scene.reach = (forms.least, forms.most);
+                        scene.moving = moving;
+                        scene.arrived = false;
                         scene.stale = true;
                         scene.recast = true;
                     }
@@ -1241,6 +1440,7 @@ fn take(
             order,
             lower,
             upper,
+            moving,
         } => {
             if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene)) {
                 match device.buffers(&corners, &order) {
@@ -1252,6 +1452,8 @@ fn take(
                             all: order.len() as u32,
                         });
                         scene.upper = upper;
+                        scene.kindling = moving;
+                        scene.arrived = false;
                         scene.relay = true;
                         scene.stale = true;
                     }
@@ -1271,10 +1473,15 @@ fn take(
             scene,
             light,
             ground,
+            dawns,
         } => {
             if let Some(scene) = scenes.get_mut(&scene) {
-                scene.recast |= scene.light.towards != light.towards;
-                scene.light = light;
+                if light != scene.light {
+                    // From the light it has at this moment, which may itself be on its way.
+                    let now = scene.light_now();
+                    scene.dawning = (dawns && scene.sight.is_some()).then(|| (now, Instant::now()));
+                    scene.light = light;
+                }
                 scene.ground = ground;
                 scene.stale = true;
             }
