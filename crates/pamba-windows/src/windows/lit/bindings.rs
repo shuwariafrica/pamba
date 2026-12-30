@@ -1,4 +1,21 @@
 #[inline]
+pub unsafe fn D2D1CreateFactory(
+    factorytype: D2D1_FACTORY_TYPE,
+    riid: *const IID,
+    pfactoryoptions: Option<*const D2D1_FACTORY_OPTIONS>,
+    ppifactory: *mut *mut core::ffi::c_void,
+) -> windows_core::HRESULT {
+    windows_core::link!("d2d1.dll" "system" fn D2D1CreateFactory(factorytype : D2D1_FACTORY_TYPE, riid : *const IID, pfactoryoptions : *const D2D1_FACTORY_OPTIONS, ppifactory : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+    unsafe {
+        D2D1CreateFactory(
+            factorytype,
+            riid,
+            pfactoryoptions.unwrap_or(core::mem::zeroed()) as _,
+            ppifactory as _,
+        )
+    }
+}
+#[inline]
 pub unsafe fn D3D11CreateDevice<P0>(
     padapter: P0,
     drivertype: D3D_DRIVER_TYPE,
@@ -66,6 +83,104 @@ where
             pperrormsgs as _,
         )
     }
+}
+#[inline]
+pub unsafe fn DWriteCreateFactory(
+    factorytype: DWRITE_FACTORY_TYPE,
+    iid: *const IID,
+) -> windows_core::Result<windows_core::IUnknown> {
+    windows_core::link!("dwrite.dll" "system" fn DWriteCreateFactory(factorytype : DWRITE_FACTORY_TYPE, iid : *const IID, factory : *mut *mut core::ffi::c_void) -> windows_core::HRESULT);
+    unsafe {
+        let mut result__ = core::mem::zeroed();
+        DWriteCreateFactory(factorytype, iid, &mut result__)
+            .and_then(|| windows_core::imp::from_abi(result__))
+    }
+}
+pub type D2D1_ALPHA_MODE = i32;
+pub const D2D1_ALPHA_MODE_FORCE_DWORD: D2D1_ALPHA_MODE = -1;
+pub const D2D1_ALPHA_MODE_IGNORE: D2D1_ALPHA_MODE = 3;
+pub const D2D1_ALPHA_MODE_PREMULTIPLIED: D2D1_ALPHA_MODE = 1;
+pub const D2D1_ALPHA_MODE_STRAIGHT: D2D1_ALPHA_MODE = 2;
+pub const D2D1_ALPHA_MODE_UNKNOWN: D2D1_ALPHA_MODE = 0;
+pub type D2D1_ANTIALIAS_MODE = i32;
+pub const D2D1_ANTIALIAS_MODE_ALIASED: D2D1_ANTIALIAS_MODE = 1;
+pub const D2D1_ANTIALIAS_MODE_FORCE_DWORD: D2D1_ANTIALIAS_MODE = -1;
+pub const D2D1_ANTIALIAS_MODE_PER_PRIMITIVE: D2D1_ANTIALIAS_MODE = 0;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct D2D1_BRUSH_PROPERTIES {
+    pub opacity: FLOAT,
+    pub transform: windows_numerics::Matrix3x2,
+}
+pub type D2D1_COLOR_F = D3DCOLORVALUE;
+pub type D2D1_DEBUG_LEVEL = i32;
+pub const D2D1_DEBUG_LEVEL_ERROR: D2D1_DEBUG_LEVEL = 1;
+pub const D2D1_DEBUG_LEVEL_FORCE_DWORD: D2D1_DEBUG_LEVEL = -1;
+pub const D2D1_DEBUG_LEVEL_INFORMATION: D2D1_DEBUG_LEVEL = 3;
+pub const D2D1_DEBUG_LEVEL_NONE: D2D1_DEBUG_LEVEL = 0;
+pub const D2D1_DEBUG_LEVEL_WARNING: D2D1_DEBUG_LEVEL = 2;
+pub type D2D1_DRAW_TEXT_OPTIONS = i32;
+pub const D2D1_DRAW_TEXT_OPTIONS_CLIP: D2D1_DRAW_TEXT_OPTIONS = 2;
+pub const D2D1_DRAW_TEXT_OPTIONS_DISABLE_COLOR_BITMAP_SNAPPING: D2D1_DRAW_TEXT_OPTIONS = 8;
+pub const D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT: D2D1_DRAW_TEXT_OPTIONS = 4;
+pub const D2D1_DRAW_TEXT_OPTIONS_FORCE_DWORD: D2D1_DRAW_TEXT_OPTIONS = -1;
+pub const D2D1_DRAW_TEXT_OPTIONS_NONE: D2D1_DRAW_TEXT_OPTIONS = 0;
+pub const D2D1_DRAW_TEXT_OPTIONS_NO_SNAP: D2D1_DRAW_TEXT_OPTIONS = 1;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct D2D1_FACTORY_OPTIONS {
+    pub debugLevel: D2D1_DEBUG_LEVEL,
+}
+pub type D2D1_FACTORY_TYPE = i32;
+pub const D2D1_FACTORY_TYPE_FORCE_DWORD: D2D1_FACTORY_TYPE = -1;
+pub const D2D1_FACTORY_TYPE_MULTI_THREADED: D2D1_FACTORY_TYPE = 1;
+pub const D2D1_FACTORY_TYPE_SINGLE_THREADED: D2D1_FACTORY_TYPE = 0;
+pub type D2D1_FEATURE_LEVEL = i32;
+pub const D2D1_FEATURE_LEVEL_10: D2D1_FEATURE_LEVEL = 40960;
+pub const D2D1_FEATURE_LEVEL_9: D2D1_FEATURE_LEVEL = 37120;
+pub const D2D1_FEATURE_LEVEL_DEFAULT: D2D1_FEATURE_LEVEL = 0;
+pub const D2D1_FEATURE_LEVEL_FORCE_DWORD: D2D1_FEATURE_LEVEL = -1;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct D2D1_PIXEL_FORMAT {
+    pub format: DXGI_FORMAT,
+    pub alphaMode: D2D1_ALPHA_MODE,
+}
+pub type D2D1_RECT_F = D2D_RECT_F;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct D2D1_RENDER_TARGET_PROPERTIES {
+    pub r#type: D2D1_RENDER_TARGET_TYPE,
+    pub pixelFormat: D2D1_PIXEL_FORMAT,
+    pub dpiX: FLOAT,
+    pub dpiY: FLOAT,
+    pub usage: D2D1_RENDER_TARGET_USAGE,
+    pub minLevel: D2D1_FEATURE_LEVEL,
+}
+pub type D2D1_RENDER_TARGET_TYPE = i32;
+pub const D2D1_RENDER_TARGET_TYPE_DEFAULT: D2D1_RENDER_TARGET_TYPE = 0;
+pub const D2D1_RENDER_TARGET_TYPE_FORCE_DWORD: D2D1_RENDER_TARGET_TYPE = -1;
+pub const D2D1_RENDER_TARGET_TYPE_HARDWARE: D2D1_RENDER_TARGET_TYPE = 2;
+pub const D2D1_RENDER_TARGET_TYPE_SOFTWARE: D2D1_RENDER_TARGET_TYPE = 1;
+pub type D2D1_RENDER_TARGET_USAGE = i32;
+pub const D2D1_RENDER_TARGET_USAGE_FORCE_BITMAP_REMOTING: D2D1_RENDER_TARGET_USAGE = 1;
+pub const D2D1_RENDER_TARGET_USAGE_FORCE_DWORD: D2D1_RENDER_TARGET_USAGE = -1;
+pub const D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE: D2D1_RENDER_TARGET_USAGE = 2;
+pub const D2D1_RENDER_TARGET_USAGE_NONE: D2D1_RENDER_TARGET_USAGE = 0;
+pub type D2D1_TAG = u64;
+pub type D2D1_TEXT_ANTIALIAS_MODE = i32;
+pub const D2D1_TEXT_ANTIALIAS_MODE_ALIASED: D2D1_TEXT_ANTIALIAS_MODE = 3;
+pub const D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE: D2D1_TEXT_ANTIALIAS_MODE = 1;
+pub const D2D1_TEXT_ANTIALIAS_MODE_DEFAULT: D2D1_TEXT_ANTIALIAS_MODE = 0;
+pub const D2D1_TEXT_ANTIALIAS_MODE_FORCE_DWORD: D2D1_TEXT_ANTIALIAS_MODE = -1;
+pub const D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE: D2D1_TEXT_ANTIALIAS_MODE = 2;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct D2D_RECT_F {
+    pub left: FLOAT,
+    pub top: FLOAT,
+    pub right: FLOAT,
+    pub bottom: FLOAT,
 }
 pub const D3D10_1_SRV_DIMENSION_BUFFER: D3D_SRV_DIMENSION = 1;
 pub const D3D10_1_SRV_DIMENSION_TEXTURE1D: D3D_SRV_DIMENSION = 2;
@@ -763,6 +878,14 @@ pub struct D3D11_VIEWPORT {
     pub MinDepth: FLOAT,
     pub MaxDepth: FLOAT,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct D3DCOLORVALUE {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
 pub type D3D_DRIVER_TYPE = i32;
 pub const D3D_DRIVER_TYPE_HARDWARE: D3D_DRIVER_TYPE = 1;
 pub const D3D_DRIVER_TYPE_NULL: D3D_DRIVER_TYPE = 3;
@@ -847,6 +970,85 @@ pub const D3D_SRV_DIMENSION_TEXTURECUBE: D3D_SRV_DIMENSION = 9;
 pub const D3D_SRV_DIMENSION_TEXTURECUBEARRAY: D3D_SRV_DIMENSION = 10;
 pub const D3D_SRV_DIMENSION_UNKNOWN: D3D_SRV_DIMENSION = 0;
 pub type DWORD = u32;
+pub type DWRITE_AUTOMATIC_FONT_AXES = i32;
+pub const DWRITE_AUTOMATIC_FONT_AXES_NONE: DWRITE_AUTOMATIC_FONT_AXES = 0;
+pub const DWRITE_AUTOMATIC_FONT_AXES_OPTICAL_SIZE: DWRITE_AUTOMATIC_FONT_AXES = 1;
+pub type DWRITE_FACTORY_TYPE = i32;
+pub const DWRITE_FACTORY_TYPE_ISOLATED: DWRITE_FACTORY_TYPE = 1;
+pub const DWRITE_FACTORY_TYPE_SHARED: DWRITE_FACTORY_TYPE = 0;
+pub type DWRITE_FONT_STRETCH = i32;
+pub const DWRITE_FONT_STRETCH_CONDENSED: DWRITE_FONT_STRETCH = 3;
+pub const DWRITE_FONT_STRETCH_EXPANDED: DWRITE_FONT_STRETCH = 7;
+pub const DWRITE_FONT_STRETCH_EXTRA_CONDENSED: DWRITE_FONT_STRETCH = 2;
+pub const DWRITE_FONT_STRETCH_EXTRA_EXPANDED: DWRITE_FONT_STRETCH = 8;
+pub const DWRITE_FONT_STRETCH_MEDIUM: DWRITE_FONT_STRETCH = 5;
+pub const DWRITE_FONT_STRETCH_NORMAL: DWRITE_FONT_STRETCH = 5;
+pub const DWRITE_FONT_STRETCH_SEMI_CONDENSED: DWRITE_FONT_STRETCH = 4;
+pub const DWRITE_FONT_STRETCH_SEMI_EXPANDED: DWRITE_FONT_STRETCH = 6;
+pub const DWRITE_FONT_STRETCH_ULTRA_CONDENSED: DWRITE_FONT_STRETCH = 1;
+pub const DWRITE_FONT_STRETCH_ULTRA_EXPANDED: DWRITE_FONT_STRETCH = 9;
+pub const DWRITE_FONT_STRETCH_UNDEFINED: DWRITE_FONT_STRETCH = 0;
+pub type DWRITE_FONT_STYLE = i32;
+pub const DWRITE_FONT_STYLE_ITALIC: DWRITE_FONT_STYLE = 2;
+pub const DWRITE_FONT_STYLE_NORMAL: DWRITE_FONT_STYLE = 0;
+pub const DWRITE_FONT_STYLE_OBLIQUE: DWRITE_FONT_STYLE = 1;
+pub type DWRITE_FONT_WEIGHT = i32;
+pub const DWRITE_FONT_WEIGHT_BLACK: DWRITE_FONT_WEIGHT = 900;
+pub const DWRITE_FONT_WEIGHT_BOLD: DWRITE_FONT_WEIGHT = 700;
+pub const DWRITE_FONT_WEIGHT_DEMI_BOLD: DWRITE_FONT_WEIGHT = 600;
+pub const DWRITE_FONT_WEIGHT_EXTRA_BLACK: DWRITE_FONT_WEIGHT = 950;
+pub const DWRITE_FONT_WEIGHT_EXTRA_BOLD: DWRITE_FONT_WEIGHT = 800;
+pub const DWRITE_FONT_WEIGHT_EXTRA_LIGHT: DWRITE_FONT_WEIGHT = 200;
+pub const DWRITE_FONT_WEIGHT_HEAVY: DWRITE_FONT_WEIGHT = 900;
+pub const DWRITE_FONT_WEIGHT_LIGHT: DWRITE_FONT_WEIGHT = 300;
+pub const DWRITE_FONT_WEIGHT_MEDIUM: DWRITE_FONT_WEIGHT = 500;
+pub const DWRITE_FONT_WEIGHT_NORMAL: DWRITE_FONT_WEIGHT = 400;
+pub const DWRITE_FONT_WEIGHT_REGULAR: DWRITE_FONT_WEIGHT = 400;
+pub const DWRITE_FONT_WEIGHT_SEMI_BOLD: DWRITE_FONT_WEIGHT = 600;
+pub const DWRITE_FONT_WEIGHT_SEMI_LIGHT: DWRITE_FONT_WEIGHT = 350;
+pub const DWRITE_FONT_WEIGHT_THIN: DWRITE_FONT_WEIGHT = 100;
+pub const DWRITE_FONT_WEIGHT_ULTRA_BLACK: DWRITE_FONT_WEIGHT = 950;
+pub const DWRITE_FONT_WEIGHT_ULTRA_BOLD: DWRITE_FONT_WEIGHT = 800;
+pub const DWRITE_FONT_WEIGHT_ULTRA_LIGHT: DWRITE_FONT_WEIGHT = 200;
+pub type DWRITE_PARAGRAPH_ALIGNMENT = i32;
+pub const DWRITE_PARAGRAPH_ALIGNMENT_CENTER: DWRITE_PARAGRAPH_ALIGNMENT = 2;
+pub const DWRITE_PARAGRAPH_ALIGNMENT_FAR: DWRITE_PARAGRAPH_ALIGNMENT = 1;
+pub const DWRITE_PARAGRAPH_ALIGNMENT_NEAR: DWRITE_PARAGRAPH_ALIGNMENT = 0;
+pub type DWRITE_TEXT_ALIGNMENT = i32;
+pub const DWRITE_TEXT_ALIGNMENT_CENTER: DWRITE_TEXT_ALIGNMENT = 2;
+pub const DWRITE_TEXT_ALIGNMENT_JUSTIFIED: DWRITE_TEXT_ALIGNMENT = 3;
+pub const DWRITE_TEXT_ALIGNMENT_LEADING: DWRITE_TEXT_ALIGNMENT = 0;
+pub const DWRITE_TEXT_ALIGNMENT_TRAILING: DWRITE_TEXT_ALIGNMENT = 1;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DWRITE_TEXT_METRICS {
+    pub left: FLOAT,
+    pub top: FLOAT,
+    pub width: FLOAT,
+    pub widthIncludingTrailingWhitespace: FLOAT,
+    pub height: FLOAT,
+    pub layoutWidth: FLOAT,
+    pub layoutHeight: FLOAT,
+    pub maxBidiReorderingDepth: UINT32,
+    pub lineCount: UINT32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DWRITE_TRIMMING {
+    pub granularity: DWRITE_TRIMMING_GRANULARITY,
+    pub delimiter: UINT32,
+    pub delimiterCount: UINT32,
+}
+pub type DWRITE_TRIMMING_GRANULARITY = i32;
+pub const DWRITE_TRIMMING_GRANULARITY_CHARACTER: DWRITE_TRIMMING_GRANULARITY = 1;
+pub const DWRITE_TRIMMING_GRANULARITY_NONE: DWRITE_TRIMMING_GRANULARITY = 0;
+pub const DWRITE_TRIMMING_GRANULARITY_WORD: DWRITE_TRIMMING_GRANULARITY = 2;
+pub type DWRITE_WORD_WRAPPING = i32;
+pub const DWRITE_WORD_WRAPPING_CHARACTER: DWRITE_WORD_WRAPPING = 4;
+pub const DWRITE_WORD_WRAPPING_EMERGENCY_BREAK: DWRITE_WORD_WRAPPING = 2;
+pub const DWRITE_WORD_WRAPPING_NO_WRAP: DWRITE_WORD_WRAPPING = 1;
+pub const DWRITE_WORD_WRAPPING_WHOLE_WORD: DWRITE_WORD_WRAPPING = 3;
+pub const DWRITE_WORD_WRAPPING_WRAP: DWRITE_WORD_WRAPPING = 0;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DXGI_ADAPTER_DESC {
@@ -1040,6 +1242,305 @@ pub struct HINSTANCE__ {
     pub unused: i32,
 }
 pub type HMODULE = *mut HINSTANCE__;
+windows_core::imp::define_interface!(
+    ID2D1Brush,
+    ID2D1Brush_Vtbl,
+    0x2cd906a8_12e2_11dc_9fed_001143a055f9
+);
+impl core::ops::Deref for ID2D1Brush {
+    type Target = ID2D1Resource;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(ID2D1Brush, windows_core::IUnknown, ID2D1Resource);
+#[repr(C)]
+pub struct ID2D1Brush_Vtbl {
+    pub base__: ID2D1Resource_Vtbl,
+    SetOpacity: usize,
+    SetTransform: usize,
+    GetOpacity: usize,
+    GetTransform: usize,
+}
+impl windows_core::RuntimeName for ID2D1Brush {}
+windows_core::imp::define_interface!(
+    ID2D1Factory,
+    ID2D1Factory_Vtbl,
+    0x06152247_6f50_465a_9245_118bfd3b6007
+);
+windows_core::imp::interface_hierarchy!(ID2D1Factory, windows_core::IUnknown);
+impl ID2D1Factory {
+    pub unsafe fn CreateDxgiSurfaceRenderTarget<P0>(
+        &self,
+        dxgisurface: P0,
+        rendertargetproperties: *const D2D1_RENDER_TARGET_PROPERTIES,
+    ) -> windows_core::Result<ID2D1RenderTarget>
+    where
+        P0: windows_core::Param<IDXGISurface>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateDxgiSurfaceRenderTarget)(
+                windows_core::Interface::as_raw(self),
+                dxgisurface.param().abi(),
+                rendertargetproperties,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct ID2D1Factory_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    ReloadSystemMetrics: usize,
+    GetDesktopDpi: usize,
+    CreateRectangleGeometry: usize,
+    CreateRoundedRectangleGeometry: usize,
+    CreateEllipseGeometry: usize,
+    CreateGeometryGroup: usize,
+    CreateTransformedGeometry: usize,
+    CreatePathGeometry: usize,
+    CreateStrokeStyle: usize,
+    CreateDrawingStateBlock: usize,
+    CreateWicBitmapRenderTarget: usize,
+    CreateHwndRenderTarget: usize,
+    pub CreateDxgiSurfaceRenderTarget: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *const D2D1_RENDER_TARGET_PROPERTIES,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateDCRenderTarget: usize,
+}
+impl windows_core::RuntimeName for ID2D1Factory {}
+windows_core::imp::define_interface!(
+    ID2D1RenderTarget,
+    ID2D1RenderTarget_Vtbl,
+    0x2cd90694_12e2_11dc_9fed_001143a055f9
+);
+impl core::ops::Deref for ID2D1RenderTarget {
+    type Target = ID2D1Resource;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(ID2D1RenderTarget, windows_core::IUnknown, ID2D1Resource);
+impl ID2D1RenderTarget {
+    pub unsafe fn CreateSolidColorBrush(
+        &self,
+        color: *const D2D1_COLOR_F,
+        brushproperties: Option<*const D2D1_BRUSH_PROPERTIES>,
+    ) -> windows_core::Result<ID2D1SolidColorBrush> {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateSolidColorBrush)(
+                windows_core::Interface::as_raw(self),
+                color,
+                brushproperties.unwrap_or(core::mem::zeroed()) as _,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn DrawTextLayout<P1, P2>(
+        &self,
+        origin: windows_numerics::Vector2,
+        textlayout: P1,
+        defaultfillbrush: P2,
+        options: D2D1_DRAW_TEXT_OPTIONS,
+    ) where
+        P1: windows_core::Param<IDWriteTextLayout>,
+        P2: windows_core::Param<ID2D1Brush>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).DrawTextLayout)(
+                windows_core::Interface::as_raw(self),
+                origin,
+                textlayout.param().abi(),
+                defaultfillbrush.param().abi(),
+                options,
+            );
+        }
+    }
+    pub unsafe fn SetTextAntialiasMode(&self, textantialiasmode: D2D1_TEXT_ANTIALIAS_MODE) {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTextAntialiasMode)(
+                windows_core::Interface::as_raw(self),
+                textantialiasmode,
+            );
+        }
+    }
+    pub unsafe fn PushAxisAlignedClip(
+        &self,
+        cliprect: *const D2D1_RECT_F,
+        antialiasmode: D2D1_ANTIALIAS_MODE,
+    ) {
+        unsafe {
+            (windows_core::Interface::vtable(self).PushAxisAlignedClip)(
+                windows_core::Interface::as_raw(self),
+                cliprect,
+                antialiasmode,
+            );
+        }
+    }
+    pub unsafe fn PopAxisAlignedClip(&self) {
+        unsafe {
+            (windows_core::Interface::vtable(self).PopAxisAlignedClip)(
+                windows_core::Interface::as_raw(self),
+            );
+        }
+    }
+    pub unsafe fn Clear(&self, clearcolor: Option<*const D2D1_COLOR_F>) {
+        unsafe {
+            (windows_core::Interface::vtable(self).Clear)(
+                windows_core::Interface::as_raw(self),
+                clearcolor.unwrap_or(core::mem::zeroed()) as _,
+            );
+        }
+    }
+    pub unsafe fn BeginDraw(&self) {
+        unsafe {
+            (windows_core::Interface::vtable(self).BeginDraw)(windows_core::Interface::as_raw(
+                self,
+            ));
+        }
+    }
+    pub unsafe fn EndDraw(
+        &self,
+        tag1: Option<*mut D2D1_TAG>,
+        tag2: Option<*mut D2D1_TAG>,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).EndDraw)(
+                windows_core::Interface::as_raw(self),
+                tag1.unwrap_or(core::mem::zeroed()) as _,
+                tag2.unwrap_or(core::mem::zeroed()) as _,
+            )
+        }
+    }
+}
+#[repr(C)]
+pub struct ID2D1RenderTarget_Vtbl {
+    pub base__: ID2D1Resource_Vtbl,
+    CreateBitmap: usize,
+    CreateBitmapFromWicBitmap: usize,
+    CreateSharedBitmap: usize,
+    CreateBitmapBrush: usize,
+    pub CreateSolidColorBrush: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *const D2D1_COLOR_F,
+        *const D2D1_BRUSH_PROPERTIES,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateGradientStopCollection: usize,
+    CreateLinearGradientBrush: usize,
+    CreateRadialGradientBrush: usize,
+    CreateCompatibleRenderTarget: usize,
+    CreateLayer: usize,
+    CreateMesh: usize,
+    DrawLine: usize,
+    DrawRectangle: usize,
+    FillRectangle: usize,
+    DrawRoundedRectangle: usize,
+    FillRoundedRectangle: usize,
+    DrawEllipse: usize,
+    FillEllipse: usize,
+    DrawGeometry: usize,
+    FillGeometry: usize,
+    FillMesh: usize,
+    FillOpacityMask: usize,
+    DrawBitmap: usize,
+    DrawText: usize,
+    pub DrawTextLayout: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        windows_numerics::Vector2,
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        D2D1_DRAW_TEXT_OPTIONS,
+    ),
+    DrawGlyphRun: usize,
+    SetTransform: usize,
+    GetTransform: usize,
+    SetAntialiasMode: usize,
+    GetAntialiasMode: usize,
+    pub SetTextAntialiasMode:
+        unsafe extern "system" fn(*mut core::ffi::c_void, D2D1_TEXT_ANTIALIAS_MODE),
+    GetTextAntialiasMode: usize,
+    SetTextRenderingParams: usize,
+    GetTextRenderingParams: usize,
+    SetTags: usize,
+    GetTags: usize,
+    PushLayer: usize,
+    PopLayer: usize,
+    Flush: usize,
+    SaveDrawingState: usize,
+    RestoreDrawingState: usize,
+    pub PushAxisAlignedClip:
+        unsafe extern "system" fn(*mut core::ffi::c_void, *const D2D1_RECT_F, D2D1_ANTIALIAS_MODE),
+    pub PopAxisAlignedClip: unsafe extern "system" fn(*mut core::ffi::c_void),
+    pub Clear: unsafe extern "system" fn(*mut core::ffi::c_void, *const D2D1_COLOR_F),
+    pub BeginDraw: unsafe extern "system" fn(*mut core::ffi::c_void),
+    pub EndDraw: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut D2D1_TAG,
+        *mut D2D1_TAG,
+    ) -> windows_core::HRESULT,
+    GetPixelFormat: usize,
+    SetDpi: usize,
+    GetDpi: usize,
+    GetSize: usize,
+    GetPixelSize: usize,
+    GetMaximumBitmapSize: usize,
+    IsSupported: usize,
+}
+impl windows_core::RuntimeName for ID2D1RenderTarget {}
+windows_core::imp::define_interface!(
+    ID2D1Resource,
+    ID2D1Resource_Vtbl,
+    0x2cd90691_12e2_11dc_9fed_001143a055f9
+);
+windows_core::imp::interface_hierarchy!(ID2D1Resource, windows_core::IUnknown);
+#[repr(C)]
+pub struct ID2D1Resource_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    GetFactory: usize,
+}
+impl windows_core::RuntimeName for ID2D1Resource {}
+windows_core::imp::define_interface!(
+    ID2D1SolidColorBrush,
+    ID2D1SolidColorBrush_Vtbl,
+    0x2cd906a9_12e2_11dc_9fed_001143a055f9
+);
+impl core::ops::Deref for ID2D1SolidColorBrush {
+    type Target = ID2D1Brush;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(
+    ID2D1SolidColorBrush,
+    windows_core::IUnknown,
+    ID2D1Resource,
+    ID2D1Brush
+);
+impl ID2D1SolidColorBrush {
+    pub unsafe fn SetColor(&self, color: *const D2D1_COLOR_F) {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetColor)(
+                windows_core::Interface::as_raw(self),
+                color,
+            );
+        }
+    }
+}
+#[repr(C)]
+pub struct ID2D1SolidColorBrush_Vtbl {
+    pub base__: ID2D1Brush_Vtbl,
+    pub SetColor: unsafe extern "system" fn(*mut core::ffi::c_void, *const D2D1_COLOR_F),
+    GetColor: usize,
+}
+impl windows_core::RuntimeName for ID2D1SolidColorBrush {}
 windows_core::imp::define_interface!(
     ID3D10Blob,
     ID3D10Blob_Vtbl,
@@ -2453,6 +2954,454 @@ pub struct ID3DInclude_Vtbl {
     Close: usize,
 }
 windows_core::imp::define_interface!(
+    IDWriteFactory,
+    IDWriteFactory_Vtbl,
+    0xb859ee5a_d838_4b5b_a2e8_1adc7d93db48
+);
+windows_core::imp::interface_hierarchy!(IDWriteFactory, windows_core::IUnknown);
+impl IDWriteFactory {
+    pub unsafe fn CreateTextFormat<P1>(
+        &self,
+        fontfamilyname: *const WCHAR,
+        fontcollection: P1,
+        fontweight: DWRITE_FONT_WEIGHT,
+        fontstyle: DWRITE_FONT_STYLE,
+        fontstretch: DWRITE_FONT_STRETCH,
+        fontsize: FLOAT,
+        localename: *const WCHAR,
+    ) -> windows_core::Result<IDWriteTextFormat>
+    where
+        P1: windows_core::Param<IDWriteFontCollection>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateTextFormat)(
+                windows_core::Interface::as_raw(self),
+                fontfamilyname,
+                fontcollection.param().abi(),
+                fontweight,
+                fontstyle,
+                fontstretch,
+                fontsize,
+                localename,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn CreateTextLayout<P2>(
+        &self,
+        string: *const WCHAR,
+        stringlength: UINT32,
+        textformat: P2,
+        maxwidth: FLOAT,
+        maxheight: FLOAT,
+    ) -> windows_core::Result<IDWriteTextLayout>
+    where
+        P2: windows_core::Param<IDWriteTextFormat>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateTextLayout)(
+                windows_core::Interface::as_raw(self),
+                string,
+                stringlength,
+                textformat.param().abi(),
+                maxwidth,
+                maxheight,
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+    pub unsafe fn CreateEllipsisTrimmingSign<P0>(
+        &self,
+        textformat: P0,
+    ) -> windows_core::Result<IDWriteInlineObject>
+    where
+        P0: windows_core::Param<IDWriteTextFormat>,
+    {
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            (windows_core::Interface::vtable(self).CreateEllipsisTrimmingSign)(
+                windows_core::Interface::as_raw(self),
+                textformat.param().abi(),
+                &mut result__,
+            )
+            .and_then(|| windows_core::imp::from_abi(result__))
+        }
+    }
+}
+#[repr(C)]
+pub struct IDWriteFactory_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    GetSystemFontCollection: usize,
+    CreateCustomFontCollection: usize,
+    RegisterFontCollectionLoader: usize,
+    UnregisterFontCollectionLoader: usize,
+    CreateFontFileReference: usize,
+    CreateCustomFontFileReference: usize,
+    CreateFontFace: usize,
+    CreateRenderingParams: usize,
+    CreateMonitorRenderingParams: usize,
+    CreateCustomRenderingParams: usize,
+    RegisterFontFileLoader: usize,
+    UnregisterFontFileLoader: usize,
+    pub CreateTextFormat: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *const WCHAR,
+        *mut core::ffi::c_void,
+        DWRITE_FONT_WEIGHT,
+        DWRITE_FONT_STYLE,
+        DWRITE_FONT_STRETCH,
+        FLOAT,
+        *const WCHAR,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateTypography: usize,
+    GetGdiInterop: usize,
+    pub CreateTextLayout: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *const WCHAR,
+        UINT32,
+        *mut core::ffi::c_void,
+        FLOAT,
+        FLOAT,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateGdiCompatibleTextLayout: usize,
+    pub CreateEllipsisTrimmingSign: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    CreateTextAnalyzer: usize,
+    CreateNumberSubstitution: usize,
+    CreateGlyphRunAnalysis: usize,
+}
+impl windows_core::RuntimeName for IDWriteFactory {}
+windows_core::imp::define_interface!(
+    IDWriteFontCollection,
+    IDWriteFontCollection_Vtbl,
+    0xa84cee02_3eea_4eee_a827_87c1a02a0fcc
+);
+windows_core::imp::interface_hierarchy!(IDWriteFontCollection, windows_core::IUnknown);
+#[repr(C)]
+pub struct IDWriteFontCollection_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    GetFontFamilyCount: usize,
+    GetFontFamily: usize,
+    FindFamilyName: usize,
+    GetFontFromFontFace: usize,
+}
+impl windows_core::RuntimeName for IDWriteFontCollection {}
+windows_core::imp::define_interface!(
+    IDWriteInlineObject,
+    IDWriteInlineObject_Vtbl,
+    0x8339fde3_106f_47ab_8373_1c6295eb10b3
+);
+windows_core::imp::interface_hierarchy!(IDWriteInlineObject, windows_core::IUnknown);
+#[repr(C)]
+pub struct IDWriteInlineObject_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    Draw: usize,
+    GetMetrics: usize,
+    GetOverhangMetrics: usize,
+    GetBreakConditions: usize,
+}
+impl windows_core::RuntimeName for IDWriteInlineObject {}
+windows_core::imp::define_interface!(
+    IDWriteTextFormat,
+    IDWriteTextFormat_Vtbl,
+    0x9c906818_31d7_4fd3_a151_7c5e225db55a
+);
+windows_core::imp::interface_hierarchy!(IDWriteTextFormat, windows_core::IUnknown);
+impl IDWriteTextFormat {
+    pub unsafe fn SetTextAlignment(
+        &self,
+        textalignment: DWRITE_TEXT_ALIGNMENT,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTextAlignment)(
+                windows_core::Interface::as_raw(self),
+                textalignment,
+            )
+        }
+    }
+    pub unsafe fn SetParagraphAlignment(
+        &self,
+        paragraphalignment: DWRITE_PARAGRAPH_ALIGNMENT,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetParagraphAlignment)(
+                windows_core::Interface::as_raw(self),
+                paragraphalignment,
+            )
+        }
+    }
+    pub unsafe fn SetWordWrapping(
+        &self,
+        wordwrapping: DWRITE_WORD_WRAPPING,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetWordWrapping)(
+                windows_core::Interface::as_raw(self),
+                wordwrapping,
+            )
+        }
+    }
+    pub unsafe fn SetTrimming<P1>(
+        &self,
+        trimmingoptions: *const DWRITE_TRIMMING,
+        trimmingsign: P1,
+    ) -> windows_core::HRESULT
+    where
+        P1: windows_core::Param<IDWriteInlineObject>,
+    {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTrimming)(
+                windows_core::Interface::as_raw(self),
+                trimmingoptions,
+                trimmingsign.param().abi(),
+            )
+        }
+    }
+}
+#[repr(C)]
+pub struct IDWriteTextFormat_Vtbl {
+    pub base__: windows_core::IUnknown_Vtbl,
+    pub SetTextAlignment: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        DWRITE_TEXT_ALIGNMENT,
+    ) -> windows_core::HRESULT,
+    pub SetParagraphAlignment: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        DWRITE_PARAGRAPH_ALIGNMENT,
+    ) -> windows_core::HRESULT,
+    pub SetWordWrapping: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        DWRITE_WORD_WRAPPING,
+    ) -> windows_core::HRESULT,
+    SetReadingDirection: usize,
+    SetFlowDirection: usize,
+    SetIncrementalTabStop: usize,
+    pub SetTrimming: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *const DWRITE_TRIMMING,
+        *mut core::ffi::c_void,
+    ) -> windows_core::HRESULT,
+    SetLineSpacing: usize,
+    GetTextAlignment: usize,
+    GetParagraphAlignment: usize,
+    GetWordWrapping: usize,
+    GetReadingDirection: usize,
+    GetFlowDirection: usize,
+    GetIncrementalTabStop: usize,
+    GetTrimming: usize,
+    GetLineSpacing: usize,
+    GetFontCollection: usize,
+    GetFontFamilyNameLength: usize,
+    GetFontFamilyName: usize,
+    GetFontWeight: usize,
+    GetFontStyle: usize,
+    GetFontStretch: usize,
+    GetFontSize: usize,
+    GetLocaleNameLength: usize,
+    GetLocaleName: usize,
+}
+impl windows_core::RuntimeName for IDWriteTextFormat {}
+windows_core::imp::define_interface!(
+    IDWriteTextFormat1,
+    IDWriteTextFormat1_Vtbl,
+    0x5f174b49_0d8b_4cfb_8bca_f1cce9d06c67
+);
+impl core::ops::Deref for IDWriteTextFormat1 {
+    type Target = IDWriteTextFormat;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(
+    IDWriteTextFormat1,
+    windows_core::IUnknown,
+    IDWriteTextFormat
+);
+#[repr(C)]
+pub struct IDWriteTextFormat1_Vtbl {
+    pub base__: IDWriteTextFormat_Vtbl,
+    SetVerticalGlyphOrientation: usize,
+    GetVerticalGlyphOrientation: usize,
+    SetLastLineWrapping: usize,
+    GetLastLineWrapping: usize,
+    SetOpticalAlignment: usize,
+    GetOpticalAlignment: usize,
+    SetFontFallback: usize,
+    GetFontFallback: usize,
+}
+impl windows_core::RuntimeName for IDWriteTextFormat1 {}
+windows_core::imp::define_interface!(
+    IDWriteTextFormat2,
+    IDWriteTextFormat2_Vtbl,
+    0xf67e0edd_9e3d_4ecc_8c32_4183253dfe70
+);
+impl core::ops::Deref for IDWriteTextFormat2 {
+    type Target = IDWriteTextFormat1;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(
+    IDWriteTextFormat2,
+    windows_core::IUnknown,
+    IDWriteTextFormat,
+    IDWriteTextFormat1
+);
+#[repr(C)]
+pub struct IDWriteTextFormat2_Vtbl {
+    pub base__: IDWriteTextFormat1_Vtbl,
+    SetLineSpacing: usize,
+    GetLineSpacing: usize,
+}
+impl windows_core::RuntimeName for IDWriteTextFormat2 {}
+windows_core::imp::define_interface!(
+    IDWriteTextFormat3,
+    IDWriteTextFormat3_Vtbl,
+    0x6d3b5641_e550_430d_a85b_b7bf48a93427
+);
+impl core::ops::Deref for IDWriteTextFormat3 {
+    type Target = IDWriteTextFormat2;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(
+    IDWriteTextFormat3,
+    windows_core::IUnknown,
+    IDWriteTextFormat,
+    IDWriteTextFormat1,
+    IDWriteTextFormat2
+);
+impl IDWriteTextFormat3 {
+    pub unsafe fn SetAutomaticFontAxes(
+        &self,
+        automaticfontaxes: DWRITE_AUTOMATIC_FONT_AXES,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetAutomaticFontAxes)(
+                windows_core::Interface::as_raw(self),
+                automaticfontaxes,
+            )
+        }
+    }
+}
+#[repr(C)]
+pub struct IDWriteTextFormat3_Vtbl {
+    pub base__: IDWriteTextFormat2_Vtbl,
+    SetFontAxisValues: usize,
+    GetFontAxisValueCount: usize,
+    GetFontAxisValues: usize,
+    GetAutomaticFontAxes: usize,
+    pub SetAutomaticFontAxes: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        DWRITE_AUTOMATIC_FONT_AXES,
+    ) -> windows_core::HRESULT,
+}
+impl windows_core::RuntimeName for IDWriteTextFormat3 {}
+windows_core::imp::define_interface!(
+    IDWriteTextLayout,
+    IDWriteTextLayout_Vtbl,
+    0x53737037_6d14_410b_9bfe_0b182bb70961
+);
+impl core::ops::Deref for IDWriteTextLayout {
+    type Target = IDWriteTextFormat;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(
+    IDWriteTextLayout,
+    windows_core::IUnknown,
+    IDWriteTextFormat
+);
+impl IDWriteTextLayout {
+    pub unsafe fn SetMaxWidth(&self, maxwidth: FLOAT) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMaxWidth)(
+                windows_core::Interface::as_raw(self),
+                maxwidth,
+            )
+        }
+    }
+    pub unsafe fn SetMaxHeight(&self, maxheight: FLOAT) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetMaxHeight)(
+                windows_core::Interface::as_raw(self),
+                maxheight,
+            )
+        }
+    }
+    pub unsafe fn GetMetrics(
+        &self,
+        textmetrics: *mut DWRITE_TEXT_METRICS,
+    ) -> windows_core::HRESULT {
+        unsafe {
+            (windows_core::Interface::vtable(self).GetMetrics)(
+                windows_core::Interface::as_raw(self),
+                textmetrics as _,
+            )
+        }
+    }
+}
+#[repr(C)]
+pub struct IDWriteTextLayout_Vtbl {
+    pub base__: IDWriteTextFormat_Vtbl,
+    pub SetMaxWidth:
+        unsafe extern "system" fn(*mut core::ffi::c_void, FLOAT) -> windows_core::HRESULT,
+    pub SetMaxHeight:
+        unsafe extern "system" fn(*mut core::ffi::c_void, FLOAT) -> windows_core::HRESULT,
+    SetFontCollection: usize,
+    SetFontFamilyName: usize,
+    SetFontWeight: usize,
+    SetFontStyle: usize,
+    SetFontStretch: usize,
+    SetFontSize: usize,
+    SetUnderline: usize,
+    SetStrikethrough: usize,
+    SetDrawingEffect: usize,
+    SetInlineObject: usize,
+    SetTypography: usize,
+    SetLocaleName: usize,
+    GetMaxWidth: usize,
+    GetMaxHeight: usize,
+    GetFontCollection: usize,
+    GetFontFamilyNameLength: usize,
+    GetFontFamilyName: usize,
+    GetFontWeight: usize,
+    GetFontStyle: usize,
+    GetFontStretch: usize,
+    GetFontSize: usize,
+    GetUnderline: usize,
+    GetStrikethrough: usize,
+    GetDrawingEffect: usize,
+    GetInlineObject: usize,
+    GetTypography: usize,
+    GetLocaleNameLength: usize,
+    GetLocaleName: usize,
+    Draw: usize,
+    GetLineMetrics: usize,
+    pub GetMetrics: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut DWRITE_TEXT_METRICS,
+    ) -> windows_core::HRESULT,
+    GetOverhangMetrics: usize,
+    GetClusterMetrics: usize,
+    DetermineMinWidth: usize,
+    HitTestPoint: usize,
+    HitTestTextPosition: usize,
+    HitTestTextRange: usize,
+}
+impl windows_core::RuntimeName for IDWriteTextLayout {}
+windows_core::imp::define_interface!(
     IDXGIAdapter,
     IDXGIAdapter_Vtbl,
     0x2411e7e1_12ac_4ccf_bd14_9798e8534dc0
@@ -2715,6 +3664,31 @@ pub struct IDXGIOutput_Vtbl {
 }
 impl windows_core::RuntimeName for IDXGIOutput {}
 windows_core::imp::define_interface!(
+    IDXGISurface,
+    IDXGISurface_Vtbl,
+    0xcafcb56c_6ac3_4889_bf47_9e23bbd260ec
+);
+impl core::ops::Deref for IDXGISurface {
+    type Target = IDXGIDeviceSubObject;
+    fn deref(&self) -> &Self::Target {
+        unsafe { core::mem::transmute(self) }
+    }
+}
+windows_core::imp::interface_hierarchy!(
+    IDXGISurface,
+    windows_core::IUnknown,
+    IDXGIObject,
+    IDXGIDeviceSubObject
+);
+#[repr(C)]
+pub struct IDXGISurface_Vtbl {
+    pub base__: IDXGIDeviceSubObject_Vtbl,
+    GetDesc: usize,
+    Map: usize,
+    Unmap: usize,
+}
+impl windows_core::RuntimeName for IDXGISurface {}
+windows_core::imp::define_interface!(
     IDXGISwapChain,
     IDXGISwapChain_Vtbl,
     0x310d36a0_d2e7_4c0a_aa04_6a9d23b8886a
@@ -2851,5 +3825,6 @@ pub struct LUID {
 }
 pub type SIZE_T = usize;
 pub type UINT = u32;
+pub type UINT32 = u32;
 pub type UINT8 = u8;
 pub type WCHAR = u16;

@@ -161,6 +161,10 @@ struct Flat {
     /// How far above its page it stands.
     forward: i32,
     rank: i32,
+    /// Whether the renderer that draws the solids draws what is seen of it too, into the
+    /// same picture: its element is then kept unseen, and is still what is pressed, reached
+    /// by keys and read aloud.
+    mirrored: bool,
 }
 
 /// What her hand is doing with the scene.
@@ -241,6 +245,9 @@ struct State {
     pulls: bool,
     /// The words beside her hand while she pulls.
     said: Option<super::held::Said>,
+    /// What hears that Windows has drawn the window again: what is seen of the flat things
+    /// is then read anew for the renderer that draws them with the solids.
+    rendered: Option<windows_core::EventRevoker>,
 }
 
 /// What draws a scene's solids: Windows' own scene renderer, or Pamba's
@@ -459,6 +466,7 @@ impl Stage {
                 span: None,
                 pulls: false,
                 said: None,
+                rendered: None,
             }),
             busy: Cell::new(false),
         }))
@@ -1103,6 +1111,7 @@ impl Stage {
                 scaled,
                 forward,
                 rank: i32::MIN,
+                mirrored: false,
             },
         );
         Ok(number)
@@ -1220,9 +1229,97 @@ impl Stage {
     }
 
     /// The solids a drawing gives, with what lies about them.
+    /// Has what is seen of the scene's flat things read anew each time Windows has drawn
+    /// the window: a word, a colour or a size that a drawing changed is then in the picture
+    /// the solids are drawn into, at the next one.
+    fn watch(self: &Rc<Self>) {
+        if self.state.borrow().rendered.is_some() {
+            return;
+        }
+        let stage = Ui::new(Rc::downgrade(self));
+        let heard = b::CompositionTarget::Rendered(move |_, _| {
+            if let Some(stage) = stage.get().and_then(Weak::upgrade) {
+                stage.mirror();
+            }
+        });
+        match heard {
+            Ok(heard) => self.state.borrow_mut().rendered = Some(heard),
+            Err(refused) => {
+                crate::windows::told::refused("a scene's watch of what Windows drew", &refused);
+            }
+        }
+    }
+
+    /// Reads what Windows has laid out of every flat thing that faces her at its own size,
+    /// and hands it to the renderer that draws the scene's solids, where that is Pamba's
+    /// own and writes words: each such thing is then drawn in the solids' own picture, and
+    /// its element kept unseen. A thing that holds more than words and plain surfaces, and
+    /// every thing where Windows' renderer draws the scene, is Windows' to show.
+    fn mirror(&self) {
+        let writes = matches!(self.state.borrow().solids, Some(Drawer::Lit(_)))
+            && crate::windows::lit::writes();
+        let letters = crate::windows::text_scale();
+        let flats: Vec<_> = self
+            .state
+            .borrow()
+            .flats
+            .iter()
+            .map(|(number, flat)| {
+                (
+                    *number,
+                    flat.rank,
+                    flat.element.clone(),
+                    flat.place,
+                    matches!(flat.stance, Stance::Facing) && !flat.scaled,
+                    flat.mirrored,
+                )
+            })
+            .collect();
+        let mut things: Vec<(i32, crate::logic::marks::Thing)> = Vec::new();
+        let mut changed: Vec<(u64, bool)> = Vec::new();
+        let began = Instant::now();
+        for (number, rank, element, place, facing, mirrored) in flats {
+            let marks = (writes && facing)
+                .then(|| super::mirror::read(&element, AROUND / 2.0, letters))
+                .flatten();
+            let drawn = marks.is_some();
+            if let Some(marks) = marks {
+                things.push((
+                    rank,
+                    crate::logic::marks::Thing {
+                        key: number,
+                        place,
+                        marks,
+                    },
+                ));
+            }
+            if drawn != mirrored {
+                if let Err(refused) = element.SetOpacity(if drawn { 0.0 } else { 1.0 }) {
+                    crate::windows::told::refused("a thing of a scene kept unseen", &refused);
+                }
+                changed.push((number, drawn));
+            }
+        }
+        if writes {
+            crate::windows::lit::read_back(began.elapsed());
+        }
+        // What is painted over what, as Windows' own elements are ranked.
+        things.sort_by_key(|(rank, thing)| (*rank, thing.key));
+        let mut state = self.state.borrow_mut();
+        for (number, drawn) in changed {
+            if let Some(flat) = state.flats.get_mut(&number) {
+                flat.mirrored = drawn;
+            }
+        }
+        if let Some(Drawer::Lit(solids)) = state.solids.as_mut() {
+            solids.marked(things.into_iter().map(|(_, thing)| thing).collect());
+        }
+    }
+
     fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, mut around: Around) {
         around.line = self.line();
         self.drawn_as(&around);
+        self.watch();
         // As the renderer's light has it tipped, which for a plan is not as the camera says.
         let tilt = self.seen().lit();
         let wait = {

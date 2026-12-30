@@ -311,6 +311,7 @@ dependencies = [
  "windows-collections",
  "windows-core",
  "windows-future",
+ "windows-numerics",
  "windows-reference",
  "windows-threading 0.100.0",
  "zune-jpeg",
@@ -589,6 +590,15 @@ name = "windows-metadata"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b06b04dbee535e647455a4c3c13084db6bccd737b0ba53c2a4909c979f80cc6a"
+
+[[package]]
+name = "windows-numerics"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d54e417b9761be91da0ab663a5e393e9e54820e55fa9a1d902b978bda3a71ba"
+dependencies = [
+ "windows-core",
+]
 
 [[package]]
 name = "windows-reference"

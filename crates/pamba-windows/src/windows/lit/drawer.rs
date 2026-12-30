@@ -19,16 +19,20 @@
               declared signed and taken unsigned"
 )]
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError};
 use std::time::Instant;
 
 use windows_core::{HRESULT, Interface as _, PCSTR, Result, s};
 
 use super::bindings as b;
+use super::inks::{self, Inks};
 use super::programs;
 use crate::logic::lit::{self, CORNER, Light, Stands, Takes};
+use crate::logic::marks;
 use crate::logic::moment::Gait;
 use crate::logic::scene::{STEPS, Seen};
 use crate::logic::solid::{Mesh, Point};
@@ -171,6 +175,14 @@ pub(super) enum Order {
         /// Whether the light becomes this one over a moment, or is this one at once.
         dawns: bool,
     },
+    /// What stands flat in it, as it is seen: its words and plain surfaces, each thing where
+    /// it stands. A thing that kept its key and stands elsewhere goes there by `way`, where
+    /// one is given.
+    Marks {
+        scene: u64,
+        things: Vec<marks::Thing>,
+        way: Option<Way>,
+    },
     /// The scene is gone.
     Lower { scene: u64 },
 }
@@ -246,6 +258,18 @@ struct Kit {
     software: bool,
     /// What draws, in the words Windows has for it.
     named: String,
+    /// What stands flat in a scene: how a mark's corners are stood and painted, how one is
+    /// laid over what is drawn already, as solid as it says and whatever stands nearer; the
+    /// picture every run of words is written into, made with the first mark; whether the
+    /// computer refused that picture; and what it refused, until the window's thread is told.
+    mark: b::ID3D11VertexShader,
+    ink: b::ID3D11PixelShader,
+    marked: b::ID3D11InputLayout,
+    over: b::ID3D11BlendState,
+    plain: b::ID3D11DepthStencilState,
+    inks: RefCell<Option<Inks>>,
+    unwritten: Cell<bool>,
+    refused: RefCell<Option<Trouble>>,
 }
 
 /// Windows' own word for a failure it says no more of.
@@ -327,6 +351,8 @@ impl Kit {
         let casting = programs::made(programs::FORMS, s!("cast"), s!("vs_4_0"))?;
         let laying = programs::made(programs::PLAN, s!("lay"), s!("vs_4_0"))?;
         let patching = programs::made(programs::PLAN, s!("patch"), s!("ps_4_0"))?;
+        let marking = programs::made(programs::MARKS, s!("mark"), s!("vs_4_0"))?;
+        let inking = programs::made(programs::MARKS, s!("ink"), s!("ps_4_0"))?;
         let mut stand = None;
         let mut light = None;
         let mut corners = None;
@@ -344,6 +370,24 @@ impl Kit {
             part(s!("POSITION"), b::DXGI_FORMAT_R32G32B32_FLOAT, 0),
             part(s!("NORMAL"), b::DXGI_FORMAT_R32G32B32_FLOAT, 12),
             part(s!("COLOR"), b::DXGI_FORMAT_R32G32B32A32_FLOAT, 24),
+        ];
+        let (mut mark, mut ink, mut marked) = (None, None, None);
+        let mark_parts = [
+            part(s!("POSITION"), b::DXGI_FORMAT_R32G32_FLOAT, 0),
+            part(s!("TEXCOORD"), b::DXGI_FORMAT_R32G32B32A32_FLOAT, 8),
+            b::D3D11_INPUT_ELEMENT_DESC {
+                SemanticIndex: 1,
+                ..part(s!("TEXCOORD"), b::DXGI_FORMAT_R32G32_FLOAT, 24)
+            },
+            part(s!("COLOR"), b::DXGI_FORMAT_R32G32B32A32_FLOAT, 32),
+            b::D3D11_INPUT_ELEMENT_DESC {
+                SemanticIndex: 1,
+                ..part(s!("COLOR"), b::DXGI_FORMAT_R32G32B32A32_FLOAT, 48)
+            },
+            b::D3D11_INPUT_ELEMENT_DESC {
+                SemanticIndex: 2,
+                ..part(s!("TEXCOORD"), b::DXGI_FORMAT_R32G32B32A32_FLOAT, 64)
+            },
         ];
         let (code, long) = stands.bytes();
         // SAFETY: each program's bytes are given with their own length and kept until the
@@ -400,6 +444,33 @@ impl Kit {
                     long,
                     None::<&b::ID3D11ClassLinkage>,
                     Some(&raw mut patch),
+                )
+                .ok()?;
+            let (code, long) = marking.bytes();
+            device
+                .CreateVertexShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut mark),
+                )
+                .ok()?;
+            device
+                .CreateInputLayout(
+                    mark_parts.as_ptr(),
+                    mark_parts.len() as u32,
+                    code,
+                    long,
+                    Some(&raw mut marked),
+                )
+                .ok()?;
+            let (code, long) = inking.bytes();
+            device
+                .CreatePixelShader(
+                    code,
+                    long,
+                    None::<&b::ID3D11ClassLinkage>,
+                    Some(&raw mut ink),
                 )
                 .ok()?;
         }
@@ -501,6 +572,28 @@ impl Kit {
             ..even_as
         };
         let (mut casts, mut flat, mut laid, mut even, mut nearer) = (None, None, None, None, None);
+        // A mark's colours come each times how solid it is, so one laid over another, and a
+        // run of words over a surface, keep their edges clean.
+        let mut over_as = b::D3D11_BLEND_DESC::default();
+        if let Some(first) = over_as.RenderTarget.first_mut() {
+            *first = b::D3D11_RENDER_TARGET_BLEND_DESC {
+                BlendEnable: true.into(),
+                SrcBlend: b::D3D11_BLEND_ONE,
+                DestBlend: b::D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOp: b::D3D11_BLEND_OP_ADD,
+                SrcBlendAlpha: b::D3D11_BLEND_ONE,
+                DestBlendAlpha: b::D3D11_BLEND_INV_SRC_ALPHA,
+                BlendOpAlpha: b::D3D11_BLEND_OP_ADD,
+                RenderTargetWriteMask: b::D3D11_COLOR_WRITE_ENABLE_ALL as u8,
+            };
+        }
+        let plain_as = b::D3D11_DEPTH_STENCIL_DESC {
+            DepthEnable: false.into(),
+            DepthWriteMask: b::D3D11_DEPTH_WRITE_MASK_ZERO,
+            DepthFunc: b::D3D11_COMPARISON_ALWAYS,
+            ..Default::default()
+        };
+        let (mut over, mut plain) = (None, None);
         // SAFETY: each is asked with a description of its own kind, and written to an
         // `Option` of the interface asked for.
         unsafe {
@@ -534,6 +627,12 @@ impl Kit {
             device
                 .CreateSamplerState(&raw const nearer_as, Some(&raw mut nearer))
                 .ok()?;
+            device
+                .CreateBlendState(&raw const over_as, Some(&raw mut over))
+                .ok()?;
+            device
+                .CreateDepthStencilState(&raw const plain_as, Some(&raw mut plain))
+                .ok()?;
         }
         Ok(Self {
             device,
@@ -559,6 +658,14 @@ impl Kit {
             shade: if software { 1024 } else { 2048 },
             software,
             named,
+            mark: mark.ok_or_else(failed)?,
+            ink: ink.ok_or_else(failed)?,
+            marked: marked.ok_or_else(failed)?,
+            over: over.ok_or_else(failed)?,
+            plain: plain.ok_or_else(failed)?,
+            inks: RefCell::new(None),
+            unwritten: Cell::new(false),
+            refused: RefCell::new(None),
         })
     }
 
@@ -801,10 +908,25 @@ impl Kit {
                             .ok()?;
                     }
                 }
+                let onto = onto.ok_or_else(failed)?;
+                // What is laid over the finished picture is drawn into the chain's own.
+                let shown = if samples > 1 {
+                    let mut shown = None;
+                    // SAFETY: a view of the chain's own picture, which this device made.
+                    unsafe {
+                        self.device
+                            .CreateRenderTargetView(&back, None, Some(&raw mut shown))
+                            .ok()?;
+                    }
+                    shown.ok_or_else(failed)?
+                } else {
+                    onto.clone()
+                };
                 Ok(Target {
                     back: back.clone(),
                     smoothed,
-                    onto: onto.ok_or_else(failed)?,
+                    onto,
+                    shown,
                     deep: deep.ok_or_else(failed)?,
                 })
             })();
@@ -835,7 +957,34 @@ struct Target {
     /// The picture with several samples to a point, where there is one.
     smoothed: Option<b::ID3D11Texture2D>,
     onto: b::ID3D11RenderTargetView,
+    /// The chain's own picture, as what is laid over the finished one is drawn into it.
+    shown: b::ID3D11RenderTargetView,
     deep: b::ID3D11DepthStencilView,
+}
+
+/// A flat thing of a scene as it is drawn: its marks, and where it comes from while it is on
+/// its way to where it stands.
+struct Marked {
+    thing: marks::Thing,
+    from: Option<((f64, f64, f64), Way)>,
+}
+
+impl Marked {
+    /// Where it stands at `now`, and whether it is still on its way.
+    fn place_at(&self, now: Instant) -> ((f64, f64, f64), bool) {
+        let to = self.thing.place;
+        match &self.from {
+            Some((from, way)) => {
+                let (share, goes) = way.share(now);
+                let mix = |from: f64, to: f64| from + (to - from) * share;
+                (
+                    (mix(from.0, to.0), mix(from.1, to.1), mix(from.2, to.2)),
+                    goes,
+                )
+            }
+            None => (to, false),
+        }
+    }
 }
 
 /// A scene's solids as the chip holds them.
@@ -904,6 +1053,9 @@ struct Scene {
     dawning: Option<(Light, Instant)>,
     /// The way to the light that the light's own picture was last made from.
     cast_from: Point,
+    /// What stands flat in it, and whether words of it are still to be written.
+    marks: Vec<Marked>,
+    owed: Cell<bool>,
 }
 
 impl Scene {
@@ -911,6 +1063,8 @@ impl Scene {
         self.sight.as_ref().is_some_and(|sight| sight.now().1)
             || !self.arrived
             || self.dawning.is_some()
+            || self.marks.iter().any(|marked| marked.from.is_some())
+            || self.owed.get()
     }
 
     /// The light that falls on the scene now: the one it has, or one between that and the
@@ -1138,6 +1292,16 @@ impl Scene {
             self.recast = true;
         }
         self.carry(device)?;
+        // A flat thing that has come to where it stands is at rest from this picture on.
+        for marked in &mut self.marks {
+            if marked
+                .from
+                .as_ref()
+                .is_some_and(|(_, way)| !way.share(began).1)
+            {
+                marked.from = None;
+            }
+        }
         let light = self.light_now();
         if light.towards != self.cast_from {
             self.cast_from = light.towards;
@@ -1291,6 +1455,15 @@ impl Scene {
                     b::DXGI_FORMAT_B8G8R8A8_UNORM,
                 );
             }
+            // What stands flat, over all of it and in the same picture: a word is where its
+            // thing is at every picture.
+            if !self.marks.is_empty()
+                && !device.unwritten.get()
+                && let Err(refused) = self.mark(device, target, &seen, moving, sight.room)
+            {
+                device.unwritten.set(true);
+                *device.refused.borrow_mut() = Some(Trouble::of(WORDS, &refused));
+            }
             // Everything asked of the chip is handed over before the picture is timed.
             context.Flush();
             let made = began.elapsed();
@@ -1299,6 +1472,187 @@ impl Scene {
             self.chain.Present(1, 0).ok()?;
             Ok(Some(made))
         }
+    }
+
+    /// The corners of everything that stands flat in the scene, each where it is drawn at
+    /// `now` as `seen` sees the scene: every surface, and every run of words where it lies
+    /// in the picture `inks` writes them into. `travels` says that the camera is on its way:
+    /// nothing is then held to whole points, so that nothing steps.
+    fn marked(
+        &self,
+        inks: &mut Inks,
+        seen: &Seen,
+        travels: bool,
+        room: (f64, f64),
+        now: Instant,
+    ) -> Result<(Vec<f32>, Vec<u32>)> {
+        let by = marks::scale(room, self.pixels);
+        let (wide, high) = (f64::from(self.pixels.0), f64::from(self.pixels.1));
+        let whole = Inks::side();
+        let (mut corners, mut order): (Vec<f32>, Vec<u32>) = (Vec::new(), Vec::new());
+        // Where the picture of words has no room left it is emptied, and everything this
+        // picture shows is written into it anew: once.
+        for again in [false, true] {
+            corners.clear();
+            order.clear();
+            let mut full = false;
+            'things: for marked in &self.marks {
+                let (stands, going) = marked.place_at(now);
+                let rests = !(travels || going);
+                let Some(at) = marks::stands_at(seen, stands, room, self.pixels, rests) else {
+                    continue;
+                };
+                for mark in &marked.thing.marks {
+                    let (left, top, across, down) = mark.room;
+                    let mut corner = (at.0 + left * by.0, at.1 + top * by.1);
+                    if rests {
+                        corner = (corner.0.round(), corner.1.round());
+                    }
+                    let reach = (across * by.0, down * by.1);
+                    // What lies wholly outside the picture is neither written nor drawn.
+                    if corner.0 > wide
+                        || corner.1 > high
+                        || corner.0 + reach.0 < 0.0
+                        || corner.1 + reach.1 < 0.0
+                    {
+                        continue;
+                    }
+                    match &mark.shown {
+                        marks::Shown::Plate(plate) => marks::lay(
+                            &mut corners,
+                            &mut order,
+                            corner,
+                            reach,
+                            self.pixels,
+                            marks::Paint::Plate {
+                                plate: *plate,
+                                seen: 1.0,
+                                by: by.0,
+                            },
+                        ),
+                        marks::Shown::Words(words) => match inks.lie(words, (across, down), by.0) {
+                            Ok(Some((x, y, w, h))) => {
+                                let (x, y, w, h) =
+                                    (f64::from(x), f64::from(y), f64::from(w), f64::from(h));
+                                marks::lay(
+                                    &mut corners,
+                                    &mut order,
+                                    corner,
+                                    (w, h),
+                                    self.pixels,
+                                    marks::Paint::Words {
+                                        lie: (
+                                            x / whole,
+                                            y / whole,
+                                            (x + w) / whole,
+                                            (y + h) / whole,
+                                        ),
+                                        seen: 1.0,
+                                    },
+                                );
+                            }
+                            Ok(None) => {}
+                            Err(inks::Full) => {
+                                full = true;
+                                break 'things;
+                            }
+                        },
+                    }
+                }
+            }
+            if !full {
+                break;
+            }
+            if !again {
+                inks.empty()?;
+            }
+        }
+        Ok((corners, order))
+    }
+
+    /// Draws what stands flat in the scene over its finished picture, in one drawing: the
+    /// words read from the one picture they are written into. A run that is new is written
+    /// first, as many as this picture can spare the time for.
+    fn mark(
+        &self,
+        device: &Kit,
+        target: &Target,
+        seen: &Seen,
+        travels: bool,
+        room: (f64, f64),
+    ) -> Result<()> {
+        let mut held = device.inks.borrow_mut();
+        if held.is_none() {
+            *held = Some(Inks::made(&device.device)?);
+        }
+        let Some(inks) = held.as_mut() else {
+            return Ok(());
+        };
+        let (corners, order) = self.marked(inks, seen, travels, room, Instant::now())?;
+        let context = &device.context;
+        let writing = Instant::now();
+        let wrote = inks.write()?;
+        if wrote > 0 {
+            // What Windows' drawing of text asked of the chip is done before it is timed.
+            // SAFETY: the device's own context, which this thread alone calls.
+            unsafe { context.Flush() };
+            let lasted = writing.elapsed();
+            inks.took(wrote, lasted);
+            WRITTEN.fetch_add(wrote as u64, Ordering::Relaxed);
+            WRITING.fetch_add(lasted.as_micros() as u64, Ordering::Relaxed);
+        }
+        MARKS.store((order.len() / 6) as u64, Ordering::Relaxed);
+        // A run that is not written yet shows nothing: the picture is drawn again for it.
+        self.owed.set(inks.owes());
+        let Some((held_corners, held_order)) = device.buffers(&corners, &order)? else {
+            return Ok(());
+        };
+        let view = b::D3D11_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: self.pixels.0 as f32,
+            Height: self.pixels.1 as f32,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        // SAFETY: every state, buffer and view named is of this device and kept until the
+        // marks are drawn; each array is given with its own count.
+        unsafe {
+            // Windows' drawing of text leaves the device as it pleases: everything a mark is
+            // drawn by is set anew, and the next picture sets everything of its own.
+            if wrote > 0 {
+                context.ClearState();
+            }
+            let onto = [Some(target.shown.clone())];
+            context.OMSetRenderTargets(1, Some(onto.as_ptr()), None::<&b::ID3D11DepthStencilView>);
+            context.RSSetViewports(1, Some(&raw const view));
+            let buffers = [Some(held_corners)];
+            let (stride, from) = ([(marks::CORNER * 4) as u32], [0_u32]);
+            context.IASetInputLayout(&device.marked);
+            context.IASetPrimitiveTopology(b::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context.IASetVertexBuffers(
+                0,
+                1,
+                Some(buffers.as_ptr()),
+                Some(stride.as_ptr()),
+                Some(from.as_ptr()),
+            );
+            context.IASetIndexBuffer(&held_order, b::DXGI_FORMAT_R32_UINT, 0);
+            context.VSSetShader(&device.mark, None, 0);
+            context.PSSetShader(&device.ink, None, 0);
+            let reads = [Some(inks.reads.clone())];
+            let evenly = [Some(device.even.clone())];
+            context.PSSetShaderResources(0, 1, Some(reads.as_ptr()));
+            context.PSSetSamplers(0, 1, Some(evenly.as_ptr()));
+            context.RSSetState(&device.flat);
+            context.OMSetDepthStencilState(&device.plain, 0);
+            context.OMSetBlendState(&device.over, None, u32::MAX);
+            context.DrawIndexed(order.len() as u32, 0, 0);
+            // The picture of words is let go: it is written into before it is next read.
+            let none = [None::<b::ID3D11ShaderResourceView>];
+            context.PSSetShaderResources(0, 1, Some(none.as_ptr()));
+        }
+        Ok(())
     }
 
     /// The scene's room is `pixels` wide and high from now on.
@@ -1329,6 +1683,16 @@ impl Scene {
         Ok(())
     }
 }
+
+/// What a program's scenes' words cost since it was last told, for whoever asks what its
+/// pictures cost: how many marks the last picture held, how many runs of words were written
+/// and how many millionths of a second that took, and how often the window's thread read
+/// back what Windows laid out, with how long that took it.
+pub(super) static MARKS: AtomicU64 = AtomicU64::new(0);
+pub(super) static WRITTEN: AtomicU64 = AtomicU64::new(0);
+pub(super) static WRITING: AtomicU64 = AtomicU64::new(0);
+pub(super) static READS: AtomicU64 = AtomicU64::new(0);
+pub(super) static READING: AtomicU64 = AtomicU64::new(0);
 
 /// What the pictures of a program's scenes cost, written to a file for whoever asks: the
 /// environment's `PAMBA_SCENES_COST` names the file. A line for the device, then one for each
@@ -1423,13 +1787,23 @@ impl Tally {
                 whole.as_secs_f64() * 1000.0 / f64::from(of.max(1))
             };
             let ms = |one: std::time::Duration| one.as_secs_f64() * 1000.0;
+            let (written, reads) = (
+                WRITTEN.swap(0, Ordering::Relaxed),
+                READS.swap(0, Ordering::Relaxed),
+            );
+            let thousandths = |millionths: u64| millionths as f64 / 1000.0;
+            let (writing, reading) = (
+                thousandths(WRITING.swap(0, Ordering::Relaxed)),
+                thousandths(READING.swap(0, Ordering::Relaxed)),
+            );
             self.write(&format!(
-                "{} pictures; {:.1} ms between two, {:.1} the longest; {:.1} ms of this thread to hand one over, {:.1} the most",
+                "{} pictures; {:.1} ms between two, {:.1} the longest; {:.1} ms of this thread to hand one over, {:.1} the most; {} marks, {written} runs of words written in {writing:.1} ms; what Windows laid out read {reads} times in {reading:.1} ms of the window's thread",
                 self.pictures,
                 each(self.apart, self.pictures - 1),
                 ms(self.longest),
                 each(self.making, self.pictures),
                 ms(self.slowest),
+                MARKS.load(Ordering::Relaxed),
             ));
         }
         self.pictures = 0;
@@ -1442,6 +1816,10 @@ impl Tally {
 
 /// What a picture that could not be drawn is told as.
 pub(super) const PICTURE: &str = "a scene's picture";
+
+/// What words that could not be written into a scene's picture are told as: the scene's
+/// solids are drawn on, and Windows' own elements show its words again.
+pub(super) const WORDS: &str = "a scene's words";
 
 /// Draws until the window's thread is gone: `orders` is what it asks, and `trouble` what it
 /// is told of.
@@ -1482,6 +1860,9 @@ pub(super) fn run(orders: &Receiver<Order>, trouble: &Sender<Trouble>) {
                 Ok(Some(made)) => {
                     if let Some(tally) = &mut tally {
                         tally.drew(device, made);
+                    }
+                    if let Some(refused) = device.refused.borrow_mut().take() {
+                        let _ = trouble.send(refused);
                     }
                 }
                 Ok(None) => {}
@@ -1551,6 +1932,8 @@ fn take(
                             arrived: true,
                             dawning: None,
                             cast_from: [0.0; 3],
+                            marks: Vec::new(),
+                            owed: Cell::new(false),
                         },
                     );
                     let _ = made.send(Ok(Chain(chain)));
@@ -1637,6 +2020,32 @@ fn take(
                     scene.light = light;
                 }
                 scene.ground = ground;
+                scene.stale = true;
+            }
+        }
+        Order::Marks { scene, things, way } => {
+            if let Some(scene) = scenes.get_mut(&scene) {
+                let now = Instant::now();
+                let mut before: HashMap<u64, Marked> = std::mem::take(&mut scene.marks)
+                    .into_iter()
+                    .map(|marked| (marked.thing.key, marked))
+                    .collect();
+                scene.marks = things
+                    .into_iter()
+                    .map(|thing| {
+                        let from = before.remove(&thing.key).and_then(|was| {
+                            if was.thing.place == thing.place {
+                                // Still on the way it was on, or at rest where it rests.
+                                was.from
+                            } else {
+                                // From where it stands at this moment, which may itself be
+                                // on a way.
+                                way.map(|way| (was.place_at(now).0, way))
+                            }
+                        });
+                        Marked { thing, from }
+                    })
+                    .collect();
                 scene.stale = true;
             }
         }

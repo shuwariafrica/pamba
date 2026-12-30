@@ -171,6 +171,57 @@ float4 patch(Laid laid) : SV_Target {
 }
 ";
 
+/// A scene's words and plain surfaces, drawn over its solids in the same picture: each a
+/// rectangle that stands in the picture's own measure. A run of words reads its room of the
+/// picture of words point for point; a surface is filled within its rounded edge, which is
+/// reckoned at every point so that it is smooth at any size, with a line inside that edge.
+pub(super) const MARKS: &str = r"
+Texture2D written : register(t0);
+SamplerState even : register(s0);
+
+struct Marked {
+    float2 at : POSITION;
+    // Where in its own room a point lies, from the room's middle; and how far the room reaches.
+    float4 within : TEXCOORD0;
+    float2 lies : TEXCOORD1;
+    float4 fill : COLOR0;
+    float4 edge : COLOR1;
+    // How round its corners are, how thick its line, and whether it is words.
+    float4 how : TEXCOORD2;
+};
+
+struct Inked {
+    float4 on_glass : SV_Position;
+    float4 within : TEXCOORD0;
+    float2 lies : TEXCOORD1;
+    float4 fill : COLOR0;
+    float4 edge : COLOR1;
+    float4 how : TEXCOORD2;
+};
+
+Inked mark(Marked marked) {
+    Inked inked;
+    inked.on_glass = float4(marked.at, 0.0, 1.0);
+    inked.within = marked.within;
+    inked.lies = marked.lies;
+    inked.fill = marked.fill;
+    inked.edge = marked.edge;
+    inked.how = marked.how;
+    return inked;
+}
+
+float4 ink(Inked inked) : SV_Target {
+    float4 words = written.Sample(even, inked.lies);
+    // How far a point lies outside the rounded edge, in the picture's points.
+    float2 beyond = abs(inked.within.xy) - inked.within.zw + inked.how.x;
+    float out_of = length(max(beyond, 0.0)) + min(max(beyond.x, beyond.y), 0.0) - inked.how.x;
+    float covered = saturate(0.5 - out_of);
+    float inside = inked.how.y > 0.0 ? saturate(0.5 - (out_of + inked.how.y)) : 1.0;
+    float4 surface = lerp(inked.edge, inked.fill, inside) * covered;
+    return inked.how.z > 0.5 ? words * inked.fill.a : surface;
+}
+";
+
 /// A program as Windows' compiler made it.
 pub(super) struct Made(b::ID3D10Blob);
 

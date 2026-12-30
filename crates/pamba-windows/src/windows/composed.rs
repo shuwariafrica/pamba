@@ -21,6 +21,7 @@ pub(crate) mod cast;
 pub(crate) mod colour;
 pub(crate) mod held;
 pub(crate) mod level;
+mod mirror;
 pub(crate) mod moving;
 pub(crate) mod refused;
 pub(crate) mod solids;

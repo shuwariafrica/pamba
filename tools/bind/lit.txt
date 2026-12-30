@@ -86,3 +86,48 @@ DXGI_ERROR_DEVICE_HUNG
 // The small programs that draw, made of their text as the scene is first drawn.
 D3DCompile
 ID3D10Blob
+
+// The words of a scene, drawn into the scene's own picture: Windows' own text layout measures and breaks them, and
+// its own drawing of text writes each once into a picture the chip then reads.
+DWriteCreateFactory
+DWRITE_FACTORY_TYPE
+IDWriteFactory::{CreateTextFormat, CreateTextLayout, CreateEllipsisTrimmingSign}
+IDWriteTextFormat::{SetWordWrapping, SetTextAlignment, SetParagraphAlignment, SetTrimming}
+IDWriteTextFormat1::{}
+IDWriteTextFormat2::{}
+IDWriteTextFormat3::{SetAutomaticFontAxes}
+IDWriteTextLayout::{GetMetrics, SetMaxWidth, SetMaxHeight}
+IDWriteInlineObject::{}
+IDWriteFontCollection::{}
+DWRITE_FONT_WEIGHT
+DWRITE_FONT_STYLE
+DWRITE_FONT_STRETCH
+DWRITE_WORD_WRAPPING
+DWRITE_TEXT_ALIGNMENT
+DWRITE_PARAGRAPH_ALIGNMENT
+DWRITE_TRIMMING
+DWRITE_TRIMMING_GRANULARITY
+DWRITE_TEXT_METRICS
+DWRITE_AUTOMATIC_FONT_AXES
+D2D1CreateFactory
+D2D1_FACTORY_TYPE
+D2D1_FACTORY_OPTIONS
+D2D1_DEBUG_LEVEL
+ID2D1Factory::{CreateDxgiSurfaceRenderTarget}
+ID2D1Resource::{}
+ID2D1RenderTarget::{BeginDraw, EndDraw, Clear, CreateSolidColorBrush, DrawTextLayout, SetTextAntialiasMode, PushAxisAlignedClip, PopAxisAlignedClip}
+ID2D1Brush::{}
+ID2D1SolidColorBrush::{SetColor}
+D2D1_RENDER_TARGET_PROPERTIES
+D2D1_RENDER_TARGET_TYPE
+D2D1_RENDER_TARGET_USAGE
+D2D1_FEATURE_LEVEL
+D2D1_PIXEL_FORMAT
+D2D1_ALPHA_MODE
+D2D1_COLOR_F
+D2D1_BRUSH_PROPERTIES
+D2D_RECT_F
+D2D1_DRAW_TEXT_OPTIONS
+D2D1_TEXT_ANTIALIAS_MODE
+D2D1_ANTIALIAS_MODE
+IDXGISurface::{}

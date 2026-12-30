@@ -38,6 +38,7 @@
 pub(crate) mod bindings;
 
 mod drawer;
+mod inks;
 mod interop;
 mod programs;
 
@@ -70,6 +71,9 @@ thread_local! {
     static NEXT: Cell<u64> = const { Cell::new(1) };
     /// Whether the computer refused a device: nothing is asked of it again.
     static REFUSED: Cell<bool> = const { Cell::new(false) };
+    /// Whether the computer refused to write words into a scene's picture: Windows' own
+    /// elements show every scene's words from then on.
+    static UNWRITTEN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Windows' own word for a failure it says no more of.
@@ -109,6 +113,9 @@ fn tell() {
         if trouble.what == drawer::PICTURE {
             REFUSED.set(true);
         }
+        if trouble.what == drawer::WORDS {
+            UNWRITTEN.set(true);
+        }
         let refused = windows_core::Error::new(HRESULT(trouble.code), trouble.message);
         crate::windows::told::refused(trouble.what, &refused);
     }
@@ -119,6 +126,30 @@ fn tell() {
 /// computer has not refused a device.
 pub(crate) fn draws(around: &Around) -> bool {
     around.ground.is_some() && !around.contrast && !REFUSED.get() && !left_to_windows()
+}
+
+/// Whether this renderer draws what stands flat in a scene as well, its words and plain
+/// surfaces, into the scene's own picture: it does unless the computer refused the picture
+/// words are written into, or whoever runs the program has said that Windows' own elements
+/// are to show them (the environment's `PAMBA_SCENES_WORDS` is `windows`, to hold the two
+/// beside each other).
+pub(crate) fn writes() -> bool {
+    thread_local! {
+        static SAID: bool = std::env::var_os("PAMBA_SCENES_WORDS").is_some_and(|said| said == "windows");
+    }
+    tell();
+    !UNWRITTEN.get() && !SAID.with(|said| *said)
+}
+
+/// The window's thread read back what Windows laid out of a scene's flat things, which took
+/// it `lasted`: told to whoever asked what the scenes' pictures cost.
+pub(crate) fn read_back(lasted: Duration) {
+    use std::sync::atomic::Ordering;
+    drawer::READS.fetch_add(1, Ordering::Relaxed);
+    drawer::READING.fetch_add(
+        u64::try_from(lasted.as_micros()).unwrap_or(u64::MAX),
+        Ordering::Relaxed,
+    );
 }
 
 /// Whether whoever runs the program has said that its scenes are to be drawn by Windows' own
@@ -183,6 +214,8 @@ pub(crate) struct Solids {
     shared: HashMap<Shape, Arc<Mesh>>,
     /// Whether a drawing has stood here before: the first stands at once.
     stood: bool,
+    /// What stands flat in the scene, as the thread that draws was last told it.
+    marks: Vec<crate::logic::marks::Thing>,
 }
 
 /// A solid on its way: from how it stood to how it stands, or sinking away.
@@ -366,6 +399,7 @@ impl Solids {
             kindling: HashMap::new(),
             shared: HashMap::new(),
             stood: false,
+            marks: Vec::new(),
         })
     }
 
@@ -590,6 +624,22 @@ impl Solids {
     }
 
     /// From where the scene is seen.
+    /// What stands flat in the scene, as it is seen now: drawn into the scene's own picture
+    /// from here on. A thing that kept its key and stands elsewhere than it did travels
+    /// there, unless she has turned Windows' animations off.
+    pub(crate) fn marked(&mut self, things: Vec<crate::logic::marks::Thing>) {
+        if things == self.marks {
+            return;
+        }
+        self.marks.clone_from(&things);
+        let way = crate::windows::motion::shown().then(|| way_of(Travel::USUAL, Instant::now()));
+        self.ask(Order::Marks {
+            scene: self.scene,
+            things,
+            way,
+        });
+    }
+
     pub(crate) fn seen(&self, sight: &Sight) {
         self.ask(Order::Sight {
             scene: self.scene,
