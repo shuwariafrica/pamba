@@ -153,7 +153,9 @@ fn walk(
             shown: Shown::Words(Words {
                 text: said,
                 face,
-                size: text.FontSize().ok()? * scaled,
+                // As high as Windows' own text stands at her size of letters, which is no
+                // plain multiple: in the room Windows gave them, the words then fit.
+                size: crate::logic::marks::scaled(text.FontSize().ok()?, scaled),
                 weight: text.FontWeight().ok()?.Weight,
                 slanted: text.FontStyle().ok()? != b::FontStyle::Normal,
                 colour,

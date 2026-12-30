@@ -32,6 +32,26 @@ pub enum Across {
     End,
 }
 
+/// How high letters of `size` stand where Windows' text is set to `factor` times its size
+/// ("Make text bigger", from 1 to 2.25), as Windows' own text does it.
+///
+/// Windows does not multiply. Small letters grow by nearly the whole factor and large ones by
+/// less, so that a heading does not push everything else off the glass: a size gains
+/// `max(18 - e ln(size), 0)` for each whole step of the factor. Measured against Windows' own
+/// layout at a factor of 1.5: 12 becomes 17.6, 14 becomes 19.4, 16.5 becomes 21.7.
+///
+/// Words drawn by anything but Windows' own text (a scene's own picture) are written at this
+/// size, in the room Windows gave them. Written at `size * factor` they were up to a third
+/// too large for that room, and nearly every word of a scene was cut for whoever reads large
+/// letters.
+#[must_use]
+pub fn scaled(size: f64, factor: f64) -> f64 {
+    if !(size.is_finite() && factor.is_finite()) || size <= 0.0 || factor <= 1.0 {
+        return size;
+    }
+    size + (18.0 - std::f64::consts::E * size.ln()).max(0.0) * (factor - 1.0)
+}
+
 /// A run of words as it is written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Words {
@@ -305,6 +325,23 @@ mod tests {
     use super::*;
     use crate::logic::lit;
     use crate::view::{Angle, Camera};
+
+    /// Letters grow as Windows' own text grows them: by nearly the whole factor where they
+    /// are small, by less where they are large, and not at all at a factor of one. The
+    /// figures are Windows' own, measured from what it laid out at a factor of 1.5.
+    #[test]
+    fn letters_grow_as_windows_own_text_grows_them() {
+        let near = |size: f64, grown: f64| (scaled(size, 1.5) - grown).abs() < 0.15;
+        assert!(near(12.0, 17.6) && near(14.0, 19.4) && near(16.5, 21.7));
+        // Never by the whole factor, and the larger the less.
+        assert!(scaled(12.0, 1.5) / 12.0 > scaled(28.0, 1.5) / 28.0);
+        assert!(scaled(28.0, 2.25) < 28.0 * 2.25);
+        // At the usual size, and for a size that is none, nothing changes.
+        assert!((scaled(13.5, 1.0) - 13.5).abs() < f64::EPSILON);
+        assert!((scaled(0.0, 1.5)).abs() < f64::EPSILON);
+        // Letters never shrink, however large they are.
+        assert!(scaled(900.0, 2.25) >= 900.0);
+    }
 
     fn near(one: f64, other: f64, within: f64) -> bool {
         (one - other).abs() <= within
