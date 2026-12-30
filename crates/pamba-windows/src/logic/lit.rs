@@ -345,10 +345,19 @@ pub fn stand(
         }
         made
     };
+    // What takes no light looks nowhere: a renderer gives such a corner exactly the light it
+    // carries, and lights only a corner that looks some way. (Until this was so, a solid said
+    // to stand in exactly its paint was lit like any other, and stood near its paint only
+    // while the scene's light was near white: under a night it went as dim as its floor.)
+    let lit = matches!(takes, Takes::Light);
     for (number, at) in mesh.points.iter().enumerate() {
         let stood = turned(turn, scaled(*at, scale));
-        let looks = mesh.normals.get(number).copied().unwrap_or([0.0, 1.0, 0.0]);
-        let looks = super::solid::unit(turned(turn, scaled(looks, inverse)));
+        let looks = if lit {
+            let looks = mesh.normals.get(number).copied().unwrap_or([0.0, 1.0, 0.0]);
+            super::solid::unit(turned(turn, scaled(looks, inverse)))
+        } else {
+            [0.0; 3]
+        };
         let tint = mesh.tints.get(number).copied().unwrap_or([1.0; 4]);
         let [tinted_red, tinted_green, tinted_blue, tinted_solid] = tint;
         let [lit_red, lit_green, lit_blue] = paint;
@@ -959,6 +968,35 @@ mod tests {
         );
         let green = f64::from(corners[7]);
         assert!(near(shown(green, 1.0), 0.69, 1e-4));
+    }
+
+    #[test]
+    fn what_takes_no_light_looks_nowhere_and_what_is_lit_looks_some_way() {
+        let stands = Stands {
+            scale: [1.0; 3],
+            turn: UNTURNED,
+            place: [0.0; 3],
+            colour: [1.0, 0.69, 0.13, 1.0],
+        };
+        let ways = |takes: Takes| -> Vec<f64> {
+            let (mut corners, mut order) = (Vec::new(), Vec::new());
+            stand(&mut corners, &mut order, &solid::block(), &stands, takes);
+            corners
+                .as_chunks::<CORNER>()
+                .0
+                .iter()
+                .map(|corner| {
+                    let [_, _, _, lx, ly, lz, ..] = corner;
+                    f64::from(lx * lx + ly * ly + lz * lz)
+                })
+                .collect()
+        };
+        // A renderer lights a corner by the way it looks, and gives one that looks nowhere
+        // exactly what it carries: so a paint said to stand as it is stands so under any light.
+        assert!(ways(Takes::Light).iter().all(|long| near(*long, 1.0, 1e-5)));
+        assert!(ways(Takes::Exactly(0.0)).iter().all(|long| *long == 0.0));
+        assert!(ways(Takes::Exactly(1.0)).iter().all(|long| *long == 0.0));
+        assert!(ways(Takes::Glows(1.3, 0.0)).iter().all(|long| *long == 0.0));
     }
 
     #[test]
