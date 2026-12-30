@@ -2155,6 +2155,10 @@ impl<M: 'static> Sorted<'_, M> {
                         place: written,
                         listed: false,
                     };
+                    // What answers no pointer lets one through to what stands behind it: the
+                    // name written on a solid is where a hand lands first, and a press there
+                    // is a press on the solid.
+                    let passes = !child.answers_a_pointer();
                     self.flats.push(crate::windows::staged::Flat {
                         key,
                         // What stands higher above its page is painted over what stands
@@ -2165,7 +2169,7 @@ impl<M: 'static> Sorted<'_, M> {
                         stance,
                         size,
                         under,
-                        passes: false,
+                        passes,
                         scaled: false,
                     });
                 }

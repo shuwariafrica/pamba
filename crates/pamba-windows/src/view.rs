@@ -167,6 +167,45 @@ impl<M> View<M> {
         Self::of(Kind::Empty)
     }
 
+    /// Whether anything of this view answers a pointer: a press, a field, a list, a tip, a
+    /// menu, something taken hold of or let go on it. Words, a picture, a shape and a plain
+    /// surface answer nothing, and neither does a line or a surface that holds only such.
+    ///
+    /// What answers nothing stands in nobody's way. Words that lie on a solid of a
+    /// [`scene`] let a press through to the solid: the name written on a thing is where a
+    /// hand lands first. A view whose inside cannot be seen from here (a part with messages
+    /// of its own, a drawing in the older vocabulary) is taken to answer.
+    pub(crate) fn answers_a_pointer(&self) -> bool {
+        let said = self.attrs.get().is_some_and(|said| {
+            said.tooltip.is_some()
+                || said.menu.is_some()
+                || said.flyout.is_some()
+                || said.drag.is_some()
+                || said.carried.is_some()
+                || said.accepts.is_some()
+                || said.files.is_some()
+                || said.words_in.is_some()
+                || said.pointed.is_some()
+        });
+        said || match &self.kind {
+            Kind::Empty
+            | Kind::Icon(_)
+            | Kind::Divider
+            | Kind::Badge(_)
+            | Kind::Picture(_)
+            | Kind::Progress(_)
+            | Kind::Spacer(_)
+            | Kind::Lamp(_)
+            | Kind::Shape(_) => false,
+            Kind::Text(text) => text.selectable == Some(true),
+            Kind::Line(line) => line.children.iter().any(Self::answers_a_pointer),
+            Kind::Grid(grid) => grid.children.iter().any(Self::answers_a_pointer),
+            Kind::Layers(layers) => layers.iter().any(Self::answers_a_pointer),
+            Kind::Surface(surface) => surface.content.answers_a_pointer(),
+            _ => true,
+        }
+    }
+
     /// This view, with each message it sends made a message of a larger program by `wrap`.
     ///
     /// A part written with messages of its own is drawn by a function that returns
@@ -1939,7 +1978,25 @@ pub(crate) type SendsAt<M> = Rc<dyn Fn(usize) -> Option<M>>;
 mod tests {
     use std::collections::HashSet;
 
-    use super::{Place, Views, collected, each, text, text_field};
+    use super::{Element as _, Place, Surface, View, Views, button, collected, column, each, surface, text, text_field};
+
+    /// What answers no pointer stands in nobody's way: words, and a line or a surface that
+    /// holds only words. A press among them, a tip on them, or words she can select, answer.
+    #[test]
+    fn words_answer_no_pointer_and_a_press_among_them_does() {
+        let words: View<()> = text("Grill").into();
+        assert!(!words.answers_a_pointer());
+        let label: View<()> = column((text("Grill"), text("13 asked"))).into();
+        assert!(!label.answers_a_pointer());
+        let plate: View<()> = surface(Surface::new(), column((text("Grill"), text("13 asked")))).into();
+        assert!(!plate.answers_a_pointer());
+        let tipped: View<()> = text("Grill").tooltip("Thirteen things are asked of it").into();
+        assert!(tipped.answers_a_pointer());
+        let pressed: View<()> = column((text("Grill"), button("Open").on_press(()))).into();
+        assert!(pressed.answers_a_pointer());
+        let chosen: View<()> = text("0722 000 000").selectable(true).into();
+        assert!(chosen.answers_a_pointer());
+    }
 
     fn places(children: impl Views<()>) -> Vec<Place> {
         let children = collected(children).into_iter();

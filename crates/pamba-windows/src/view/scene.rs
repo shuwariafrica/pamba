@@ -301,6 +301,11 @@ element! {
 /// and read by a screen reader by its name; a solid too, where it is given a
 /// [press](Solid::on_press) or a [name](super::Element::name).
 ///
+/// **Words on a thing are no wall before it.** A flat thing that answers no pointer (words, a
+/// picture, a plain surface, with no press, tip or menu anywhere in it) lets a press through
+/// to whatever stands behind it. So a name written on a solid can be pressed as the solid:
+/// the name is where a hand lands first.
+///
 /// ```
 /// use pamba_windows::view::{Camera, Element as _, ThemeColor, View, block, each, scene, text};
 ///
