@@ -124,6 +124,8 @@ pub(crate) struct SceneSpec<M> {
     /// as have everything in sight in the room the scene is given.
     pub(crate) unit: Option<f64>,
     pub(crate) turned: Option<SendsOf<Camera, M>>,
+    /// What the program is sent of how the scene is seen where her hand left the camera.
+    pub(crate) seen: Option<SendsOf<Framing, M>>,
     pub(crate) still: bool,
     pub(crate) clear: Edges,
     /// What the ground beneath the solids is painted in, where the scene has one.
@@ -364,6 +366,17 @@ impl Framing {
         }
     }
 
+    /// How the scene is seen from `camera` in a room `room` wide and high, as the stage that
+    /// draws it reckons: what a program is sent where her hand has left the camera
+    /// ([`Scene::on_seen`]).
+    pub(crate) const fn seen_as(
+        seen: crate::logic::scene::Seen,
+        camera: Camera,
+        room: (f64, f64),
+    ) -> Self {
+        Self { seen, camera, room }
+    }
+
     /// How many effective pixels one unit of the scene is across the glass at `place`, so far
     /// to her right, up and towards her: what a thing that faces her there is sized by.
     /// Nought where the place stands at her eye or behind it.
@@ -511,6 +524,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             camera: None,
             unit: None,
             turned: None,
+            seen: None,
             still: false,
             clear: Edges::NONE,
             ground: None,
@@ -560,6 +574,48 @@ impl<M> Scene<M> {
     /// time her hand has left it and it has come to rest.
     pub fn on_camera(mut self, message: impl Fn(Camera) -> M + 'static) -> Self {
         self.spec.turned = Some(Rc::new(message));
+        self
+    }
+
+    /// The program is sent what `message` makes of how the scene is seen, each time her hand
+    /// has left the camera and it has come to rest: a [`Framing`], which answers how large a
+    /// thing stands at any place of the scene from there, and where on the glass.
+    ///
+    /// It is how the things of a scene say more as she draws near to them by herself, with
+    /// the wheel, a drag or the keys, and less as she draws away: a map that names its
+    /// streets once they are wide enough to hold a name. The program keeps what it is sent
+    /// and writes on each thing as much as [`unit_at`](Framing::unit_at) gives it room for,
+    /// exactly as it does with the [`Framing`] it reckons itself for a sight it
+    /// [frames](Self::frames). Nothing is sent while the camera travels, so what is costly
+    /// to make is made once, where the eye rests.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Framing, View, block, each, scene, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Seen(Framing),
+    /// }
+    ///
+    /// // A yard of forty bays. Each says its number where a bay is forty effective pixels
+    /// // wide or more, from wherever she has brought her eye.
+    /// fn yard(seen: Option<Framing>) -> View<Message> {
+    ///     let at = |bay: u32| (f64::from(bay % 10) * 4.0 - 18.0, f64::from(bay / 10) * 6.0 - 9.0);
+    ///     let named = |bay: &u32| {
+    ///         let (right, towards) = at(*bay);
+    ///         seen.is_some_and(|seen| seen.unit_at((right, 0.2, towards)) * 3.0 >= 40.0)
+    ///     };
+    ///     scene((
+    ///         each((0..40).map(|bay| block(3.0, 0.2, 5.0).place(at(bay).0, 0.1, at(bay).1).key(bay))),
+    ///         each((0..40).filter(named).map(|bay| text(bay.to_string()).place(at(bay).0, 0.3, at(bay).1))),
+    ///     ))
+    ///     .on_seen(Message::Seen)
+    ///     .into()
+    /// }
+    /// # let _ = yard(None);
+    /// ```
+    pub fn on_seen(mut self, message: impl Fn(Framing) -> M + 'static) -> Self {
+        self.spec.seen = Some(Rc::new(message));
         self
     }
 

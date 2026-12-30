@@ -405,7 +405,11 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
-    let engine = if said.walked { engine.setting(crate::windows::walked::Walked) } else { engine };
+    let engine = if said.walked {
+        engine.setting(crate::windows::walked::Walked)
+    } else {
+        engine
+    };
     let engine = match &said.pointed {
         Some(pointed) => {
             let (pointed, did) = (Rc::clone(pointed), Rc::clone(&lowering.did));
@@ -2219,6 +2223,28 @@ fn reach_of(
         .then_some((least, most))
 }
 
+/// What tells the program where her hand has left a scene's camera: the camera itself, and how
+/// the scene is seen from it, each to whichever the scene asked for.
+fn told_of<M: 'static>(
+    turned: Option<crate::view::SendsOf<crate::view::Camera, M>>,
+    seen: Option<crate::view::SendsOf<crate::view::Framing, M>>,
+    did: &Rc<dyn Fn(M)>,
+) -> Option<crate::windows::composed::stage::Told> {
+    if turned.is_none() && seen.is_none() {
+        return None;
+    }
+    let did = Rc::clone(did);
+    let told: crate::windows::composed::stage::Told = Rc::new(move |camera, framing| {
+        if let Some(turned) = &turned {
+            did(turned(camera));
+        }
+        if let Some(seen) = &seen {
+            did(seen(framing));
+        }
+    });
+    Some(told)
+}
+
 /// What tells the program that a scene's camera has come to rest, where the scene asks.
 fn arrived_of<M: 'static>(
     rested: Option<crate::view::Sends<M>>,
@@ -2336,12 +2362,7 @@ fn scene_of<M: 'static>(
         plan,
         appearance,
     );
-    let did = Rc::clone(&lowering.did);
-    let told = scene
-        .turned
-        .map(|turned| -> crate::windows::composed::stage::Told {
-            Rc::new(move |camera| did(turned(camera)))
-        });
+    let told = told_of(scene.turned, scene.seen, &lowering.did);
     let did = Rc::clone(&lowering.did);
     let viewed = scene
         .viewed

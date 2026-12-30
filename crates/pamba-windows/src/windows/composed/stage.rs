@@ -133,8 +133,8 @@ pub(crate) fn on_glass(
     None
 }
 
-/// What takes the camera she has made of a scene.
-pub(crate) type Told = Rc<dyn Fn(Camera)>;
+/// What takes the camera she has made of a scene, and how the scene is seen from it.
+pub(crate) type Told = Rc<dyn Fn(Camera, crate::view::Framing)>;
 
 /// What is told that a scene's camera has come to rest.
 pub(crate) type Arrived = Rc<dyn Fn()>;
@@ -982,10 +982,13 @@ impl Stage {
             let mut state = self.state.borrow_mut();
             let told = state.told.clone().filter(|_| state.hers);
             state.hers = false;
-            told.map(|told| (told, state.rest))
+            told.map(|told| (told, state.rest, state.room))
         };
-        if let Some((told, camera)) = tell {
-            told(camera);
+        if let Some((told, camera, room)) = tell {
+            told(
+                camera,
+                crate::view::Framing::seen_as(self.sight(camera), camera, room),
+            );
         }
         // And that it has arrived, wherever it was sent from: the program may then add what it
         // held back while the eye travelled.
