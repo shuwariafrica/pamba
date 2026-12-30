@@ -264,11 +264,11 @@ fn stands_of(look: &Look) -> Stands {
     }
 }
 
-/// How `look` takes its paint.
-fn takes_of(look: &Look) -> Takes {
+/// How `look` takes its paint, under a light whose curve is `film` a film's.
+fn takes_of(look: &Look, film: f64) -> Takes {
     match (look.glows, look.exact) {
-        (Some(times), _) => Takes::Glows(times),
-        (None, true) => Takes::Exactly(1.0),
+        (Some(times), _) => Takes::Glows(times, film),
+        (None, true) => Takes::Exactly(film),
         (None, false) => Takes::Light,
     }
 }
@@ -464,7 +464,7 @@ impl Solids {
                             mesh,
                             from,
                             to: stands_of(look),
-                            takes: takes_of(look),
+                            takes: takes_of(look, around.light.film),
                             casts: shades(look),
                             way: way_of(travel, now),
                             until: rest_of(travel, now),
@@ -501,7 +501,7 @@ impl Solids {
                             mesh,
                             from,
                             to: sunk(look),
-                            takes: takes_of(look),
+                            takes: takes_of(look, around.light.film),
                             casts: false,
                             way: way_of(travel, now),
                             until: rest_of(travel, now),
@@ -742,7 +742,7 @@ impl Solids {
                 continue;
             }
             let mesh = self.form(look);
-            let takes = takes_of(look);
+            let takes = takes_of(look, self.light.film);
             let shades = shades(look);
             let order = if look.colour[3] < 1.0 {
                 &mut pale
@@ -830,7 +830,7 @@ impl Solids {
                         place: [look.place.0, look.place.1, look.place.2],
                         colour: self.around.mark,
                     },
-                    Takes::Exactly(1.0),
+                    Takes::Exactly(self.light.film),
                 );
             }
         }
@@ -853,7 +853,7 @@ impl Solids {
                     ],
                     colour,
                 },
-                Takes::Exactly(1.0),
+                Takes::Exactly(self.light.film),
             );
         }
         self.standing = standing;

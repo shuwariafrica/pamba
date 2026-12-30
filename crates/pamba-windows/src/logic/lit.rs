@@ -43,6 +43,13 @@ pub struct Light {
     /// How many times the sum is taken before the curve: a dim scene is opened up, as an eye
     /// does by night.
     pub exposure: f64,
+    /// How much of the way from light to what a screen shows is a film's curve, which rises
+    /// steeply from the dark and bends over towards white: all of it at one, where a lamp
+    /// on a cloth never goes flat white and nothing dim is lost. At nought the sum is shown
+    /// as it is reckoned, so that a paint in a white light of one stands in exactly the
+    /// colour the program gave it: for a place drawn in paints that were chosen as they are
+    /// to be seen.
+    pub film: f64,
 }
 
 impl Light {
@@ -61,6 +68,7 @@ impl Light {
         below: [0.232, 0.187, 0.121],
         lamps: 0.18,
         exposure: 1.0,
+        film: 1.0,
     };
 
     /// A night: a faint cool light from high up, a dark sky, and the lamps.
@@ -71,6 +79,7 @@ impl Light {
         below: [0.001, 0.001, 0.002],
         lamps: 1.0,
         exposure: 1.12,
+        film: 1.0,
     };
 
     /// The light `share` of the way from this one to `other`: every part of it goes evenly,
@@ -92,6 +101,7 @@ impl Light {
             below: mixed(self.below, other.below),
             lamps: mix(self.lamps, other.lamps),
             exposure: mix(self.exposure, other.exposure),
+            film: mix(self.film, other.film),
         }
     }
 }
@@ -155,6 +165,47 @@ pub fn unshown(held: f64, exposure: f64) -> f64 {
     x / (exposure.max(1e-6) * TAKEN)
 }
 
+/// What a screen holds of light `of` shown as it is reckoned, at `exposure`: what [`light`]
+/// turns back into the same light, and never more than white.
+#[must_use]
+pub fn plain(of: f64, exposure: f64) -> f64 {
+    let x = if of.is_finite() {
+        (of * exposure).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if x <= 0.003_130_8 {
+        x * 12.92
+    } else {
+        1.055 * x.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// What a screen shows of light `of`, at `exposure`, where `film` of the way from light to
+/// what a screen shows is a film's curve ([`Light::film`]).
+#[must_use]
+pub fn shown_by(of: f64, exposure: f64, film: f64) -> f64 {
+    let film = if film.is_finite() {
+        film.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    plain(of, exposure) * (1.0 - film) + shown(of, exposure) * film
+}
+
+/// The light that a screen shows as `held`, at `exposure`, under a light whose curve is `film`
+/// a film's: what [`shown_by`] turns back into `held`, exactly where the curve is all a
+/// film's or none of it, and by the nearer of the two between them (a light is between
+/// them only while one becomes another).
+#[must_use]
+pub fn unshown_by(held: f64, exposure: f64, film: f64) -> f64 {
+    if film >= 0.5 {
+        unshown(held, exposure)
+    } else {
+        light(held) / exposure.max(1e-6)
+    }
+}
+
 /// The colour a face that looks up shows in open ground under `light`, where its paint is
 /// `colour` as a screen holds it: what a renderer that cannot light a scene paints a thing
 /// in, so that a place said in the day's paints is still dim by night. How solid the paint
@@ -164,7 +215,11 @@ pub fn stood_in(colour: [f64; 4], of: &Light) -> [f64; 4] {
     let [_, up, _] = super::solid::unit(of.towards);
     let mut shown_as = colour;
     for (held, (key, above)) in shown_as.iter_mut().zip(of.key.into_iter().zip(of.above)) {
-        *held = shown(light(*held) * (key * up.max(0.0) + above), of.exposure);
+        *held = shown_by(
+            light(*held) * (key * up.max(0.0) + above),
+            of.exposure,
+            of.film,
+        );
     }
     let [red, green, blue, _] = shown_as;
     let [.., solid] = colour;
@@ -176,12 +231,13 @@ pub fn stood_in(colour: [f64; 4], of: &Light) -> [f64; 4] {
 pub enum Takes {
     /// The scene's light falls on it.
     Light,
-    /// No light falls on it, and it stands in exactly its colour at this exposure.
+    /// No light falls on it, and it stands in exactly its colour, under a light whose curve
+    /// is this much a film's ([`Light::film`]).
     Exactly(f64),
     /// No light falls on it, and it gives this many times the light that shows exactly its
     /// colour: at once it stands in exactly its colour, and at more it is brighter than
-    /// white.
-    Glows(f64),
+    /// white. Under a light whose curve is the second number a film's.
+    Glows(f64, f64),
 }
 
 /// How a solid stands at one moment: how large, how turned, where, and in what paint.
@@ -261,21 +317,21 @@ pub fn stand(
     let [red, green, blue, solid] = colour;
     let paint = match takes {
         Takes::Light => [light(red), light(green), light(blue)],
-        Takes::Exactly(exposure) => [
-            unshown(red, exposure),
-            unshown(green, exposure),
-            unshown(blue, exposure),
+        Takes::Exactly(film) => [
+            unshown_by(red, 1.0, film),
+            unshown_by(green, 1.0, film),
+            unshown_by(blue, 1.0, film),
         ],
-        Takes::Glows(times) => {
+        Takes::Glows(times, film) => {
             let times = if times.is_finite() {
                 times.max(0.0)
             } else {
                 1.0
             };
             [
-                unshown(red, 1.0) * times,
-                unshown(green, 1.0) * times,
-                unshown(blue, 1.0) * times,
+                unshown_by(red, 1.0, film) * times,
+                unshown_by(green, 1.0, film) * times,
+                unshown_by(blue, 1.0, film) * times,
             ]
         }
     };
@@ -899,10 +955,37 @@ mod tests {
                 place: [0.0; 3],
                 colour: [1.0, 0.69, 0.13, 1.0],
             },
-            Takes::Glows(1.0),
+            Takes::Glows(1.0, 1.0),
         );
         let green = f64::from(corners[7]);
         assert!(near(shown(green, 1.0), 0.69, 1e-4));
+    }
+
+    #[test]
+    fn shown_as_it_is_reckoned_a_paint_in_white_light_of_one_is_itself() {
+        for held in [0.0, 0.002, 0.1, 0.42, 0.87, 1.0] {
+            // Light, and back: the same colour, at any share of the film's curve that is none.
+            assert!(near(plain(light(held), 1.0), held, 1e-9), "{held}");
+            assert!(near(shown_by(light(held), 1.0, 0.0), held, 1e-9));
+            assert!(near(
+                shown_by(unshown_by(held, 1.0, 0.0), 1.0, 0.0),
+                held,
+                1e-9
+            ));
+        }
+        // More than white is white, and half the light is not half the colour.
+        assert!(near(plain(3.0, 1.0), 1.0, 1e-12));
+        assert!(plain(0.5, 1.0) > 0.7);
+        // Between the two curves the picture is between the two.
+        let (film, as_it_is) = (shown(0.3, 1.0), plain(0.3, 1.0));
+        let between = shown_by(0.3, 1.0, 0.5);
+        assert!(between > film.min(as_it_is) && between < film.max(as_it_is));
+        // A light on its way from one curve to the other has a curve between them.
+        let plainly = Light {
+            film: 0.0,
+            ..Light::DAY
+        };
+        assert!(near(Light::DAY.toward(&plainly, 0.25).film, 0.75, 1e-12));
     }
 
     #[test]

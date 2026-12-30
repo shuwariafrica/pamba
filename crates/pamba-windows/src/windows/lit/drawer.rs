@@ -1360,13 +1360,17 @@ impl Scene {
                 },
                 1.0,
                 0.0,
-                0.0,
+                light.film.clamp(0.0, 1.0) as f32,
             ],
         };
         // The ground beyond everything that stands, as open ground lies in this light.
         let [_, up, _] = towards;
         let open = |ground: f64, key: f64, above: f64| {
-            lit::shown(ground * (key * up.max(0.0) + above), light.exposure) as f32
+            lit::shown_by(
+                ground * (key * up.max(0.0) + above),
+                light.exposure,
+                light.film,
+            ) as f32
         };
         let [gr, gg, gb] = self.ground;
         let [kr, kg, kb] = light.key;

@@ -30,7 +30,8 @@ cbuffer Frame : register(b0) {
     // reaches to her right and towards her.
     float4 plan;
     // One over the side of the light's own picture, nought where there is none; one where
-    // a picture of lamps is laid.
+    // a picture of lamps is laid; one while the scene itself is drawn; and how much of the
+    // way from light to what a screen shows is a film's curve.
     float4 has;
 };
 
@@ -70,11 +71,16 @@ float4 cast(Corner corner) : SV_Position {
     return mul(float4(corner.at, 1.0), to_light);
 }
 
-// What a screen shows of light: steep from the dark, bent over towards white.
+// What a screen shows of light. As a film shows it: steep from the dark, bent over towards
+// white. Or as it is reckoned: what a screen holds of exactly that light, and never more
+// than white. And between the two, while one light becomes another.
 float3 shown(float3 light) {
     float3 x = max(light * 0.6, 0.0);
     float3 bent = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
-    return pow(saturate(bent), 1.0 / 2.2);
+    float3 film = pow(saturate(bent), 1.0 / 2.2);
+    float3 held = saturate(light);
+    float3 plain = lerp(held * 12.92, 1.055 * pow(held, 1.0 / 2.4) - 0.055, step(0.0031308, held));
+    return lerp(plain, film, has.w);
 }
 
 // How much of the key reaches a point: all of it where nothing stands between, by nine
