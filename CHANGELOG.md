@@ -147,6 +147,13 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   lies on the ground however the camera is turned and tipped, and `fitted(size, room)`, the
   size at which words stand within a room at her size of letters. `SceneView` has a third
   field, so one written out by hand names it.
+- `Framing` says how a scene that `frames` a part of itself is seen in a room, before the scene
+  is drawn: `Framing::new(camera, lens, least, most, margins, room)` takes what the scene is
+  given and the room it will have, and answers `unit_at(place)`, how many effective pixels a
+  unit is at a place; `on_glass(place)`, where the place comes to stand; and
+  `lying(place, wide, deep)`, the room of a rectangle that lies there. Under a lens what is
+  further is drawn the smaller, so one measure does not hold all over a scene: a program that
+  writes on its things as much as each has room for asks the measure where the thing stands.
 - In a `row`, what has no height of its own takes the row's: a `scene`, a `plan`, a `list`,
   a `table`, a `document` and what scrolls. Before, each stood in the middle of the row at the
   height it needed, which is none, and was drawn nowhere.
@@ -337,6 +344,11 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   to its rim, where it died out a little way from its middle before.
 - `Solid::exact()` draws a solid in exactly its paint on every face, with no light on it: a
   colour that is itself the fact, as a plate that is up.
+- A solid that is `exact`, or that `glows`, takes no light in a scene that Pamba's own renderer
+  draws, as both have always said. Until now that renderer lit it like any other solid, so it
+  stood near its paint only while the scene's light was near white: under a night it went as
+  dim as the floor beneath it, and a ring or a flag in a colour that means something lost that
+  colour.
 - A flat thing of a scene is carried by hand and takes what is carried onto it, as any view:
   the picture in her hand is taken where the scene draws the thing, the place under her hand
   answers before she lets go, and the thing goes back to where the scene draws it. Until now a

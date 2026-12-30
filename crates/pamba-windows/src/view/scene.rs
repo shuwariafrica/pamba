@@ -277,6 +277,123 @@ impl SceneView {
     }
 }
 
+/// How a scene that [frames](Scene::frames) a part of itself is seen in its room, reckoned
+/// before the scene is drawn: where a place of it comes to stand on the glass, and how large
+/// a thing stands there.
+///
+/// Under a [lens](Scene::lens) what is further from her is drawn the smaller, so one measure
+/// does not hold all over a scene: a table at the far wall has less room on the glass than
+/// the same table at the near one. A program that writes on its things as much as each has
+/// room for asks the measure at the place where the thing stands. It gives what it gives the
+/// scene (its camera, its lens, the corners it frames and their margins) and the room the
+/// scene will have, and is answered as the scene will be drawn in that room.
+///
+/// ```
+/// use pamba_windows::view::{Angle, Camera, Framing};
+///
+/// // A floor twenty metres by fourteen, tipped towards her, seen through a lens of 30 degrees
+/// // in a room 1200 by 800 with 24 clear at each side.
+/// let camera = Camera::FIRST.turned(Angle::ZERO).tilted(Angle::degrees(52.0));
+/// let framing = Framing::new(
+///     camera,
+///     Angle::degrees(30.0),
+///     (-10.0, 0.0, -7.0),
+///     (10.0, 0.0, 7.0),
+///     24.0,
+///     (1200.0, 800.0),
+/// );
+/// // A table at the far wall has less room than the same table at the near one.
+/// let (far, near) = (framing.unit_at((0.0, 0.0, -7.0)), framing.unit_at((0.0, 0.0, 7.0)));
+/// assert!(far < near);
+/// // What the frame names stands within the margins.
+/// let (left, _) = framing.on_glass((-10.0, 0.0, 7.0)).unwrap();
+/// assert!(left >= 23.0);
+/// // With no lens nothing narrows, and one measure holds everywhere.
+/// let flat = Framing::new(camera, Angle::ZERO, (-10.0, 0.0, -7.0), (10.0, 0.0, 7.0), 24.0, (1200.0, 800.0));
+/// assert!((flat.unit_at((0.0, 0.0, -7.0)) - flat.unit_at((0.0, 0.0, 7.0))).abs() < 0.01);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Framing {
+    seen: crate::logic::scene::Seen,
+    camera: Camera,
+    room: (f64, f64),
+}
+
+impl Framing {
+    /// How a scene is seen that is given `camera` and `lens`, and
+    /// [frames](Scene::frames) what stands between `least` and `most` with `margins` clear
+    /// about it, in a room `room` effective pixels wide and high.
+    #[must_use]
+    pub fn new(
+        camera: Camera,
+        lens: Angle,
+        least: (f64, f64, f64),
+        most: (f64, f64, f64),
+        margins: impl Into<Edges>,
+        room: (f64, f64),
+    ) -> Self {
+        use crate::logic::scene::{Eye, Framed, Seen, framed};
+        let margins = margins.into();
+        let corner = |a: f64, b: f64| (a.min(b), a.max(b));
+        let (right, up, towards) = (
+            corner(least.0, most.0),
+            corner(least.1, most.1),
+            corner(least.2, most.2),
+        );
+        let frame = Framed {
+            least: [right.0, up.0, towards.0],
+            most: [right.1, up.1, towards.1],
+            margins: (
+                margins.left.max(0.0),
+                margins.top.max(0.0),
+                margins.right.max(0.0),
+                margins.bottom.max(0.0),
+            ),
+        };
+        // Any measure will do: the frame says how large the scene is drawn.
+        let unit = 48.0;
+        let eye = Eye::Lens(lens.as_degrees()).pixels(room.1, unit);
+        let sight = |by: Camera| Seen::new(by, unit).seen_from(Some(eye));
+        let camera = framed(camera, &frame, room, |by, spot| sight(by).drawn(spot));
+        Self {
+            seen: sight(camera),
+            camera,
+            room,
+        }
+    }
+
+    /// How many effective pixels one unit of the scene is across the glass at `place`, so far
+    /// to her right, up and towards her: what a thing that faces her there is sized by.
+    /// Nought where the place stands at her eye or behind it.
+    #[must_use]
+    pub fn unit_at(&self, place: (f64, f64, f64)) -> f64 {
+        self.seen
+            .scale(place)
+            .map_or(0.0, |by| by * self.seen.unit())
+    }
+
+    /// Where `place` comes to stand: so many effective pixels from the room's left and from
+    /// its top. None where it stands at her eye or behind it.
+    #[must_use]
+    pub fn on_glass(&self, place: (f64, f64, f64)) -> Option<(f64, f64)> {
+        self.seen
+            .drawn(place)
+            .map(|(right, down)| (right + self.room.0 / 2.0, down + self.room.1 / 2.0))
+    }
+
+    /// The upright room on the glass, in effective pixels, of a rectangle that lies level
+    /// with its middle at `place`: `wide` units to her right and `deep` units towards her at
+    /// no turn. It is what a face laid over a table top, a roof or a bay is sized by, there.
+    #[must_use]
+    pub fn lying(&self, place: (f64, f64, f64), wide: f64, deep: f64) -> (f64, f64) {
+        let (turn, tilt) = (self.camera.turn.as_radians(), self.camera.tilt.as_radians());
+        let by = self.unit_at(place);
+        let across = (wide * turn.cos()).abs() + (deep * turn.sin()).abs();
+        let away = (wide * turn.sin()).abs() + (deep * turn.cos()).abs();
+        (across * by, away * tilt.sin().abs() * by)
+    }
+}
+
 element! {
     /// Things placed in depth, as [`scene`] gives them.
     Scene<M>(SceneSpec<M>) => Scene
