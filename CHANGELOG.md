@@ -344,6 +344,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   to its rim, where it died out a little way from its middle before.
 - `Solid::exact()` draws a solid in exactly its paint on every face, with no light on it: a
   colour that is itself the fact, as a plate that is up.
+- A press on a part of the ground that takes none (`Solid::floor` with no `on_press`) is a
+  press on the floor beneath it: a slab laid on a plot she presses no longer takes the plot's
+  press away. A solid that stands still hides what stands behind it.
 - A solid that is `exact`, or that `glows`, takes no light in a scene that Pamba's own renderer
   draws, as both have always said. Until now that renderer lit it like any other solid, so it
   stood near its paint only while the scene's light was near white: under a night it went as

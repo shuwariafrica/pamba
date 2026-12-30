@@ -1968,17 +1968,18 @@ impl Solids {
 
     // ----- Her pointer.
 
-    /// The solid that stands first on `ray`, in the scene's units: its place among those that
-    /// stand, where it takes a press. A solid that takes none still hides what stands behind
-    /// it.
+    /// The solid her press on `ray` falls on, in the scene's units: its place among those
+    /// that stand. A solid that takes no press still hides what stands behind it; a part of
+    /// the ground that takes none lies on the ground beneath it, and her press is that
+    /// ground's ([`pressed`](crate::logic::solid::pressed)).
     pub(crate) fn under(&mut self, ray: &Ray) -> Option<usize> {
-        let mut nearest: Option<(usize, f64)> = None;
-        let looks: Vec<(Look, bool)> = self
+        let looks: Vec<(Look, bool, bool)> = self
             .standing
             .iter()
-            .map(|body| (body.look.clone(), body.by_top))
+            .map(|body| (body.look.clone(), body.by_top, body.press.is_some()))
             .collect();
-        for (number, (look, by_top)) in looks.iter().enumerate() {
+        let mut met: Vec<(f64, bool, bool)> = Vec::with_capacity(looks.len());
+        for (look, by_top, takes) in &looks {
             let (_, mesh) = self.form(look);
             let stood = Stood {
                 mesh: &mesh,
@@ -1986,22 +1987,14 @@ impl Solids {
                 turn: turn_of(look),
                 place: [look.place.0, look.place.1, look.place.2],
             };
-            let met = if *by_top {
+            let far = if *by_top {
                 stood.met_on_top_by(ray)
             } else {
                 stood.met_by(ray)
             };
-            if let Some(far) = met
-                && nearest.is_none_or(|(_, held)| far < held)
-            {
-                nearest = Some((number, far));
-            }
+            met.push((far.unwrap_or(f64::INFINITY), look.floor, *takes));
         }
-        let (number, _) = nearest?;
-        self.standing
-            .get(number)
-            .is_some_and(|body| body.press.is_some())
-            .then_some(number)
+        crate::logic::solid::pressed(met)
     }
 
     /// What tells the thing the solid at `number` is, or is a part of, from every other thing

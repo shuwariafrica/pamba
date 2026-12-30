@@ -1302,7 +1302,10 @@ impl<M> Solid<M> {
     /// stands on. It is laid flat in its paint beneath everything that stands, it casts
     /// nothing, and what stands over it casts its shadow on it. How high it is is not seen;
     /// of two floors one over the other, the one placed higher lies on top. It is still
-    /// pressed where it lies.
+    /// pressed where it lies; and where it takes no press of its own, her press on it is a
+    /// press on the floor beneath it, so that a rug or a slab laid on a floor she presses
+    /// takes nothing away from that floor. (A solid that stands and takes no press hides what
+    /// stands behind it.)
     ///
     /// Shadows fall on the ground and on floors alone: a thing that should carry another's
     /// shadow is made a floor.

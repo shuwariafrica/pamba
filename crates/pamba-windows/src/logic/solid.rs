@@ -565,6 +565,28 @@ pub fn shade(outline: &[(f64, f64)], soft: f64) -> Mesh {
     mesh
 }
 
+/// Of the solids her pointer's line of sight meets, the one her press falls on: each given by
+/// how far along the line it is met, whether it is part of the ground, and whether it takes a
+/// press. The number of the first that stands in the way, where that one takes a press.
+///
+/// A solid that stands hides what stands behind it, whether or not it takes a press: nobody
+/// presses what she cannot see. A part of the ground that takes none lies *on* the ground
+/// beneath it: a rug on a room's floor, a slab on a plot. Her press on it is a press on that
+/// ground, since a floor is laid flat beneath everything and hides nothing that stands.
+#[must_use]
+pub fn pressed(met: impl IntoIterator<Item = (f64, bool, bool)>) -> Option<usize> {
+    let mut first: Option<(usize, f64, bool)> = None;
+    for (number, (far, floor, takes)) in met.into_iter().enumerate() {
+        if floor && !takes {
+            continue;
+        }
+        if far.is_finite() && first.is_none_or(|(_, held, _)| far < held) {
+            first = Some((number, far, takes));
+        }
+    }
+    first.filter(|(.., takes)| *takes).map(|(number, ..)| number)
+}
+
 /// A line of sight: where it begins, and the way it runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ray {
@@ -713,7 +735,29 @@ impl Ray {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mesh, Ray, arc, area, ball, block, cone, cylinder, filled, prism, ring, shade};
+    use super::{
+        Mesh, Ray, arc, area, ball, block, cone, cylinder, filled, pressed, prism, ring, shade,
+    };
+
+    #[test]
+    fn a_press_falls_through_a_floor_that_takes_none_and_never_through_what_stands() {
+        // Each: how far along her line of sight, whether it is part of the ground, whether it
+        // takes a press. A solid she never meets is given as infinitely far.
+        let never = f64::INFINITY;
+        // A slab that takes no press lies on a plot that takes one: the press is the plot's.
+        assert_eq!(pressed([(9.0, true, false), (9.1, true, true)]), Some(1));
+        // A table on that slab takes its own press, being nearer.
+        assert_eq!(
+            pressed([(9.0, true, false), (9.1, true, true), (8.0, false, true)]),
+            Some(2)
+        );
+        // A wall that takes none hides the table behind it: nothing is pressed.
+        assert_eq!(pressed([(5.0, false, false), (8.0, false, true)]), None);
+        // What is not met is not pressed, and nothing at all gives nothing.
+        assert_eq!(pressed([(never, false, true), (7.0, true, true)]), Some(1));
+        assert_eq!(pressed([(never, true, true)]), None);
+        assert_eq!(pressed(std::iter::empty()), None);
+    }
 
     #[test]
     fn a_part_of_a_ring_begins_at_the_far_side_and_runs_with_the_clock() {
