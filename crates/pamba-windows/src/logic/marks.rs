@@ -98,6 +98,141 @@ pub struct Mark {
     pub shown: Shown,
 }
 
+/// How a flat thing of a scene gives way where it would lie over another: the number says
+/// how pressing it is, and of two that give way the one with the lower number is laid first
+/// and keeps its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GivesWay {
+    /// It moves straight up the glass by as little as frees it, and a hair joins it to
+    /// where it belongs: a flag over a table that would cover its neighbour's.
+    Up(u8),
+    /// It is not seen while something lies where it would: a small figure beside a thing,
+    /// which is still there for the keyboard and for whoever hears the window.
+    Out(u8),
+}
+
+/// A flat thing as it would lie on the glass: where its middle is drawn, so far right of the
+/// scene's middle and so far down; the room all its marks take about that middle (its left,
+/// its top, how wide, how high); and how it gives way, where it does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lying {
+    pub at: (f64, f64),
+    pub room: (f64, f64, f64, f64),
+    pub gives: Option<GivesWay>,
+}
+
+/// Where a flat thing lies once every thing has been laid: how far up the glass it moved,
+/// in effective pixels, and whether it is seen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lies {
+    pub up: f64,
+    pub seen: bool,
+}
+
+/// What is kept clear between two flat things, across and down, in effective pixels.
+const CLEAR: (f64, f64) = (3.0, 2.0);
+/// How many times its own height a thing moves up at most; where that does not free it, it
+/// stands as far up as that.
+const UP_MOST: f64 = 4.0;
+
+/// Lays flat things against each other so that none lies over another once the eye rests.
+///
+/// What says nothing of giving way stands where it is drawn, and is laid first: a table's
+/// number never moves. Then each thing that gives way, the most pressing first and of two
+/// alike the one given first: where it would lie over something laid before it, it moves up
+/// or steps out, as it says ([`GivesWay`]). A thing that takes no room at all is seen and
+/// stands in nobody's way.
+///
+/// The answer for each thing is given in the order the things were given. It depends on
+/// nothing but where each would lie, so the same sight is laid the same way every time.
+#[must_use]
+pub fn laid(things: &[Lying]) -> Vec<Lies> {
+    // A thing's room on the glass: its left, its top, its right, its foot.
+    let room_of = |thing: &Lying, up: f64| {
+        let (left, top, wide, high) = thing.room;
+        (
+            thing.at.0 + left,
+            thing.at.1 + top - up,
+            thing.at.0 + left + wide,
+            thing.at.1 + top + high - up,
+        )
+    };
+    let empty = |thing: &Lying| !(thing.room.2 > 0.0 && thing.room.3 > 0.0);
+    let meets = |one: (f64, f64, f64, f64), other: (f64, f64, f64, f64)| {
+        one.0 < other.2 + CLEAR.0
+            && one.2 > other.0 - CLEAR.0
+            && one.1 < other.3 + CLEAR.1
+            && one.3 > other.1 - CLEAR.1
+    };
+    let mut lies = vec![
+        Lies {
+            up: 0.0,
+            seen: true
+        };
+        things.len()
+    ];
+    // What stands where it is drawn, first.
+    let mut taken: Vec<(f64, f64, f64, f64)> = things
+        .iter()
+        .filter(|thing| thing.gives.is_none() && !empty(thing))
+        .map(|thing| room_of(thing, 0.0))
+        .collect();
+    let mut giving: Vec<(usize, u8)> = things
+        .iter()
+        .enumerate()
+        .filter(|(_, thing)| !empty(thing))
+        .filter_map(|(number, thing)| match thing.gives {
+            Some(GivesWay::Up(rank) | GivesWay::Out(rank)) => Some((number, rank)),
+            None => None,
+        })
+        .collect();
+    giving.sort_by_key(|(number, rank)| (*rank, *number));
+    for (number, _) in giving {
+        let Some(thing) = things.get(number) else {
+            continue;
+        };
+        match thing.gives {
+            Some(GivesWay::Out(_)) => {
+                let room = room_of(thing, 0.0);
+                if taken.iter().any(|held| meets(room, *held)) {
+                    if let Some(lies) = lies.get_mut(number) {
+                        lies.seen = false;
+                    }
+                } else {
+                    taken.push(room);
+                }
+            }
+            Some(GivesWay::Up(_)) => {
+                let most = thing.room.3 * UP_MOST;
+                let mut up = 0.0_f64;
+                // Each step clears the thing it met that reaches highest; a few bring it free.
+                for _ in 0..8 {
+                    let room = room_of(thing, up);
+                    let Some(above) = taken
+                        .iter()
+                        .filter(|held| meets(room, **held))
+                        .map(|held| held.1)
+                        .min_by(f64::total_cmp)
+                    else {
+                        break;
+                    };
+                    let free = (room.3 - above + CLEAR.1).ceil();
+                    up = (up + free.max(1.0)).min(most);
+                    if up >= most {
+                        break;
+                    }
+                }
+                if let Some(lies) = lies.get_mut(number) {
+                    lies.up = up;
+                }
+                taken.push(room_of(thing, up));
+            }
+            None => {}
+        }
+    }
+    lies
+}
+
 /// A flat thing of a scene as it is seen: where it stands in the scene, and its marks from
 /// the one that lies beneath the others to the one that lies over them.
 #[derive(Clone, Debug, PartialEq)]
@@ -323,6 +458,59 @@ impl Shelves {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flat_things_are_laid_so_that_none_lies_over_another() {
+        let lying = |at: (f64, f64), wide: f64, high: f64, gives: Option<GivesWay>| Lying {
+            at,
+            room: (-wide / 2.0, -high / 2.0, wide, high),
+            gives,
+        };
+        // A table's number, which gives way to nothing; a flag over it that would cover the
+        // number moves up until it is clear of it.
+        let number = lying((100.0, 100.0), 30.0, 20.0, None);
+        let flag = lying((100.0, 96.0), 80.0, 18.0, Some(GivesWay::Up(1)));
+        let lies = laid(&[number, flag]);
+        assert_eq!(
+            lies[0],
+            Lies {
+                up: 0.0,
+                seen: true
+            }
+        );
+        assert!(lies[1].seen);
+        // Its foot stands clear above the number's top: 90 less two.
+        assert!(96.0 + 9.0 - lies[1].up <= 90.0 - CLEAR.1);
+        // Two flags that would lie over each other: the more pressing keeps its place, and
+        // the other moves up; given the other way round, the answer is the same.
+        let hers = lying((300.0, 50.0), 90.0, 18.0, Some(GivesWay::Up(1)));
+        let theirs = lying((340.0, 54.0), 90.0, 18.0, Some(GivesWay::Up(2)));
+        let lies = laid(&[theirs, hers]);
+        assert_eq!(lies[1].up, 0.0);
+        assert!(lies[0].up > 0.0);
+        assert!(54.0 + 9.0 - lies[0].up <= 50.0 - 9.0 - CLEAR.1);
+        // A small figure steps out where something lies there, and is seen where nothing does.
+        let figures = lying((300.0, 52.0), 40.0, 12.0, Some(GivesWay::Out(3)));
+        let apart = lying((600.0, 52.0), 40.0, 12.0, Some(GivesWay::Out(3)));
+        let lies = laid(&[hers, figures, apart]);
+        assert!(!lies[1].seen && lies[2].seen);
+        // What does not meet anything stays where it is, and a thing with no room at all is
+        // in nobody's way.
+        let alone = lying((900.0, 400.0), 60.0, 18.0, Some(GivesWay::Up(1)));
+        let nothing = lying((900.0, 400.0), 0.0, 0.0, None);
+        assert_eq!(
+            laid(&[nothing, alone])[1],
+            Lies {
+                up: 0.0,
+                seen: true
+            }
+        );
+        // It never moves further than four times its own height, however much lies above.
+        let wall = lying((100.0, 0.0), 30.0, 400.0, None);
+        let stuck = lying((100.0, 150.0), 80.0, 18.0, Some(GivesWay::Up(1)));
+        assert_eq!(laid(&[wall, stuck])[1].up, 18.0 * UP_MOST);
+        assert_eq!(laid(&[]), Vec::new());
+    }
     use crate::logic::lit;
     use crate::view::{Angle, Camera};
 

@@ -32,6 +32,8 @@ pub(crate) struct Flat {
     /// How far above its page it stands: what stands higher is painted over what stands
     /// lower, whichever is nearer her in the scene.
     pub(crate) forward: i32,
+    /// How it gives way where it would lie over another flat thing, where it says.
+    pub(crate) gives: Option<crate::logic::marks::GivesWay>,
 }
 
 /// What a drawing gives a scene.
@@ -144,6 +146,7 @@ impl Component for Staged {
                     size: flat.size,
                     scaled: flat.scaled,
                     forward: flat.forward,
+                    gives: flat.gives,
                     seen,
                 });
             let keyed = KeyedView::new(flat.key.clone(), thing);

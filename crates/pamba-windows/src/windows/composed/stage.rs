@@ -165,6 +165,11 @@ struct Flat {
     /// same picture: its element is then kept unseen, and is still what is pressed, reached
     /// by keys and read aloud.
     mirrored: bool,
+    /// How it gives way where it would lie over another flat thing, where it says; and how
+    /// it lies since the camera last came to rest: how far up the glass it moved, and
+    /// whether it is seen.
+    gives: Option<crate::logic::marks::GivesWay>,
+    lies: crate::logic::marks::Lies,
 }
 
 /// What her hand is doing with the scene.
@@ -345,6 +350,118 @@ pub(crate) struct Stage {
 }
 
 /// The expression for a number that is written as it is.
+/// The room all of a flat thing's marks take about its middle: its left, its top, how wide and
+/// how high. None where it has no mark.
+fn room_of(marks: &[crate::logic::marks::Mark]) -> Option<(f64, f64, f64, f64)> {
+    let mut bounds: Option<(f64, f64, f64, f64)> = None;
+    for mark in marks {
+        let (left, top, wide, high) = mark.room;
+        let (right, foot) = (left + wide, top + high);
+        bounds = Some(match bounds {
+            Some(held) => (
+                held.0.min(left),
+                held.1.min(top),
+                held.2.max(right),
+                held.3.max(foot),
+            ),
+            None => (left, top, right, foot),
+        });
+    }
+    bounds.map(|(left, top, right, foot)| (left, top, right - left, foot - top))
+}
+
+/// `marks` of a flat thing that moved `up` the glass to give way: each that far up, and
+/// beneath them a hair from where the thing stood to where it stands, in the colour of its own
+/// surface, so that it is seen whose it is.
+fn moved_up(marks: &mut Vec<crate::logic::marks::Mark>, up: f64) {
+    use crate::logic::marks::{Mark, Plate, Shown};
+    if up <= 0.0 {
+        return;
+    }
+    let foot = room_of(marks).map_or(0.0, |(_, top, _, high)| top + high);
+    let ink = marks
+        .iter()
+        .find_map(|mark| match &mark.shown {
+            Shown::Plate(plate) if plate.line[3] > 0.05 => Some(plate.line),
+            Shown::Plate(plate) if plate.fill[3] > 0.05 => Some(plate.fill),
+            _ => None,
+        })
+        .or_else(|| {
+            marks.iter().find_map(|mark| match &mark.shown {
+                Shown::Words(words) => Some(words.colour),
+                Shown::Plate(_) => None,
+            })
+        });
+    for mark in marks.iter_mut() {
+        mark.room.1 -= up;
+    }
+    if let Some([red, green, blue, solid]) = ink {
+        marks.insert(
+            0,
+            Mark {
+                room: (-0.75, foot - up, 1.5, up),
+                shown: Shown::Plate(Plate {
+                    fill: [red, green, blue, solid * 0.7],
+                    line: [0.0; 4],
+                    thick: 0.0,
+                    round: 0.0,
+                }),
+            },
+        );
+    }
+}
+
+/// A flat thing whose marks were read: its number, its rank, where it stands, its marks, how
+/// it gives way, how it lay, and what holds its place for the compositor.
+type Read = (
+    u64,
+    i32,
+    (f64, f64, f64),
+    Vec<crate::logic::marks::Mark>,
+    Option<crate::logic::marks::GivesWay>,
+    crate::logic::marks::Lies,
+    b::CompositionPropertySet,
+);
+
+/// Lays the flat things `read` against each other as `seen` sees them, where any of them
+/// gives way: each is told how it now lies, and so is the compositor, so that a thing is
+/// pressed where it is seen. Those that lie otherwise than they did, each by its number.
+fn lay_anew(read: &mut [Read], seen: &Seen) -> Vec<(u64, crate::logic::marks::Lies)> {
+    use crate::logic::marks::{Lying, laid};
+    let mut moved = Vec::new();
+    if !read.iter().any(|(.., gives, _, _)| gives.is_some()) {
+        return moved;
+    }
+    let lying: Vec<Lying> = read
+        .iter()
+        .map(
+            |(_, _, place, marks, gives, ..)| match (seen.drawn(*place), room_of(marks)) {
+                (Some(at), Some(room)) => Lying {
+                    at,
+                    room,
+                    gives: *gives,
+                },
+                // What is not in sight, or shows nothing, is in nobody's way.
+                _ => Lying {
+                    at: (0.0, 0.0),
+                    room: (0.0, 0.0, 0.0, 0.0),
+                    gives: *gives,
+                },
+            },
+        )
+        .collect();
+    for ((number, _, _, _, _, lies, spot), now) in read.iter_mut().zip(laid(&lying)) {
+        if *lies != now {
+            *lies = now;
+            moved.push((*number, now));
+            if let Err(refused) = spot.InsertVector3(&text("o"), vector((0.0, -now.up, 0.0))) {
+                crate::windows::told::refused("a thing of a scene moved aside", &refused);
+            }
+        }
+    }
+    moved
+}
+
 fn written(value: f64) -> String {
     format!("{value:.9}")
 }
@@ -853,6 +970,8 @@ impl Stage {
     fn rested(&self) {
         self.rank();
         self.reline();
+        // What gives way is laid anew for where the eye now rests.
+        self.mirror();
         let tell = {
             let mut state = self.state.borrow_mut();
             let told = state.told.clone().filter(|_| state.hers);
@@ -1065,9 +1184,11 @@ impl Stage {
             .StartAnimation(&text("s"), &turned)?;
         // What stands nearer is drawn further from the middle; what stands at her eye or
         // behind it is held far from it.
+        // And as far up the glass as it moved to give way (`o`), so that it is pressed
+        // where it is seen.
         let drawn = "Matrix4x4.CreateTranslation(Vector3(\
-             Round(k.s.X / Max(1 + k.s.Z * c.narrows, 0.05)), \
-             Round(k.s.Y / Max(1 + k.s.Z * c.narrows, 0.05)), 0))";
+             Round(k.s.X / Max(1 + k.s.Z * c.narrows, 0.05)) + k.o.X, \
+             Round(k.s.Y / Max(1 + k.s.Z * c.narrows, 0.05)) + k.o.Y, 0))";
         let follows = self
             .compositor
             .CreateExpressionAnimationWithExpression(&text(drawn))?;
@@ -1080,6 +1201,10 @@ impl Stage {
 
     /// Stands a flat thing in the scene: `element` is drawn at `place` in `stance` from now
     /// on, and is told by the number given back.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one flat thing: where and how it stands, how large, and how it gives way"
+    )]
     fn stand(
         &self,
         element: &b::UIElement,
@@ -1088,6 +1213,7 @@ impl Stage {
         size: (f64, f64),
         scaled: bool,
         forward: i32,
+        gives: Option<crate::logic::marks::GivesWay>,
     ) -> Result<u64> {
         let spot = self.compositor.CreatePropertySet()?;
         let unit = self.state.borrow().unit;
@@ -1096,6 +1222,7 @@ impl Stage {
             vector(Seen::new(Camera::FIRST, unit).pixels(place)),
         )?;
         spot.InsertVector3(&text("s"), vector((0.0, 0.0, 0.0)))?;
+        spot.InsertVector3(&text("o"), vector((0.0, 0.0, 0.0)))?;
         self.follow(element, &spot, stance, scaled)?;
         let mut state = self.state.borrow_mut();
         state.next += 1;
@@ -1112,6 +1239,11 @@ impl Stage {
                 forward,
                 rank: i32::MIN,
                 mirrored: false,
+                gives,
+                lies: crate::logic::marks::Lies {
+                    up: 0.0,
+                    seen: true,
+                },
             },
         );
         Ok(number)
@@ -1125,6 +1257,7 @@ impl Stage {
         stance: Stance,
         size: (f64, f64),
         forward: i32,
+        gives: Option<crate::logic::marks::GivesWay>,
     ) {
         let (unit, moved, turned) = {
             let mut state = self.state.borrow_mut();
@@ -1137,6 +1270,7 @@ impl Stage {
             flat.stance = stance;
             flat.size = size;
             flat.forward = forward;
+            flat.gives = gives;
             (unit, moved, turned)
         };
         let state = self.state.borrow();
@@ -1259,39 +1393,43 @@ impl Stage {
         let writes = matches!(self.state.borrow().solids, Some(Drawer::Lit(_)))
             && crate::windows::lit::writes();
         let letters = crate::windows::text_scale();
-        let flats: Vec<_> = self
-            .state
-            .borrow()
-            .flats
-            .iter()
-            .map(|(number, flat)| {
-                (
-                    *number,
-                    flat.rank,
-                    flat.element.clone(),
-                    flat.place,
-                    matches!(flat.stance, Stance::Facing) && !flat.scaled,
-                    flat.mirrored,
-                )
-            })
-            .collect();
-        let mut things: Vec<(i32, crate::logic::marks::Thing)> = Vec::new();
+        // Whether the eye rests: only then are the things that give way laid against each
+        // other. While it travels, or her hand turns the scene, each keeps to its thing as
+        // it was last laid.
+        let (flats, resting): (Vec<_>, bool) = {
+            let state = self.state.borrow();
+            let flats = state
+                .flats
+                .iter()
+                .map(|(number, flat)| {
+                    (
+                        *number,
+                        flat.rank,
+                        flat.element.clone(),
+                        flat.place,
+                        matches!(flat.stance, Stance::Facing) && !flat.scaled,
+                        flat.mirrored,
+                        flat.gives,
+                        flat.lies,
+                        flat.spot.clone(),
+                    )
+                })
+                .collect();
+            let resting =
+                state.glide.is_none() && !matches!(state.hand, Some(Hand::Turning { .. }));
+            (flats, resting)
+        };
+        let seen = self.seen();
+        let mut read: Vec<Read> = Vec::new();
         let mut changed: Vec<(u64, bool)> = Vec::new();
         let began = Instant::now();
-        for (number, rank, element, place, facing, mirrored) in flats {
+        for (number, rank, element, place, facing, mirrored, gives, lies, spot) in flats {
             let marks = (writes && facing)
                 .then(|| super::mirror::read(&element, AROUND / 2.0, letters))
                 .flatten();
             let drawn = marks.is_some();
             if let Some(marks) = marks {
-                things.push((
-                    rank,
-                    crate::logic::marks::Thing {
-                        key: number,
-                        place,
-                        marks,
-                    },
-                ));
+                read.push((number, rank, place, marks, gives, lies, spot));
             }
             if drawn != mirrored {
                 if let Err(refused) = element.SetOpacity(if drawn { 0.0 } else { 1.0 }) {
@@ -1303,12 +1441,39 @@ impl Stage {
         if writes {
             crate::windows::lit::read_back(began.elapsed());
         }
+        // Where anything gives way and the eye rests, all of them are laid against each
+        // other; what came of it is kept with each thing.
+        let moved = if resting {
+            lay_anew(&mut read, &seen)
+        } else {
+            Vec::new()
+        };
+        let mut things: Vec<(i32, crate::logic::marks::Thing)> = Vec::new();
+        for (number, rank, place, mut marks, _, lies, _) in read {
+            if !lies.seen {
+                continue;
+            }
+            moved_up(&mut marks, lies.up);
+            things.push((
+                rank,
+                crate::logic::marks::Thing {
+                    key: number,
+                    place,
+                    marks,
+                },
+            ));
+        }
         // What is painted over what, as Windows' own elements are ranked.
         things.sort_by_key(|(rank, thing)| (*rank, thing.key));
         let mut state = self.state.borrow_mut();
         for (number, drawn) in changed {
             if let Some(flat) = state.flats.get_mut(&number) {
                 flat.mirrored = drawn;
+            }
+        }
+        for (number, lies) in moved {
+            if let Some(flat) = state.flats.get_mut(&number) {
+                flat.lies = lies;
             }
         }
         if let Some(Drawer::Lit(solids)) = state.solids.as_mut() {
@@ -1985,6 +2150,8 @@ pub(crate) struct Stood {
     pub(crate) scaled: bool,
     /// How far above its page it stands.
     pub(crate) forward: i32,
+    /// How it gives way where it would lie over another flat thing, where it says.
+    pub(crate) gives: Option<crate::logic::marks::GivesWay>,
     /// What draws it where there is no stage.
     pub(crate) seen: Seen,
 }
@@ -2001,6 +2168,7 @@ impl PartialEq for Stood {
             && self.size == other.size
             && self.scaled == other.scaled
             && self.forward == other.forward
+            && self.gives == other.gives
     }
 }
 
@@ -2058,6 +2226,7 @@ impl Setting for Stood {
             self.size,
             self.scaled,
             self.forward,
+            self.gives,
         );
         match stood {
             Ok(number) => {
@@ -2088,7 +2257,14 @@ impl Setting for Stood {
                         .get(number)
                         .is_some_and(|flat| flat.scaled == self.scaled) =>
             {
-                stage.restand(*number, self.place, self.stance, self.size, self.forward);
+                stage.restand(
+                    *number,
+                    self.place,
+                    self.stance,
+                    self.size,
+                    self.forward,
+                    self.gives,
+                );
                 stage.rank();
                 held
             }

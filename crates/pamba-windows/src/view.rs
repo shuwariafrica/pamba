@@ -57,6 +57,7 @@ pub(crate) mod surface;
 pub(crate) mod table;
 pub(crate) mod text;
 
+pub use crate::logic::marks::GivesWay;
 pub use control::{
     Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
 };
@@ -841,6 +842,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) pinned: (bool, bool),
     pub(crate) spot: Option<(f64, f64, f64)>,
     pub(crate) stance: Stance,
+    pub(crate) gives: Option<GivesWay>,
     pub(crate) opacity: Option<f64>,
     pub(crate) hidden: bool,
     pub(crate) name: Option<Box<str>>,
@@ -922,6 +924,7 @@ impl<M> Default for AttrSet<M> {
             pinned: (false, false),
             spot: None,
             stance: Stance::Facing,
+            gives: None,
             opacity: None,
             hidden: false,
             name: None,
@@ -1193,6 +1196,51 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn stance(mut self, stance: Stance) -> Self {
         self.attrs().set().stance = stance;
+        self
+    }
+
+    /// In a [`scene`], how the view gives way where it would lie over another flat thing once
+    /// her eye rests: it moves up its own post, or steps out, as [`GivesWay`] says. A view
+    /// that says nothing stands where it is drawn, and whatever gives way gives way to it.
+    ///
+    /// The things of a place stand where they stand, and what is written about them is laid
+    /// on a glass where two neighbours' words would meet. Say which words are most pressing
+    /// and the scene lays them: a table's number never moves, the flag that calls keeps its
+    /// place, the next flag stands clear above it with a hair down to its table, and a small
+    /// figure that finds no room is not seen until there is some. While the eye travels,
+    /// every thing keeps to its place as it was laid.
+    ///
+    /// It holds where Pamba's own renderer draws the scene's words (see [`Scene::light`]).
+    /// Where Windows draws them, each stands where it is drawn.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, GivesWay, View, block, each, scene, text};
+    ///
+    /// // Tables close together: each number stands on its table; a flag over a table that
+    /// // waits moves clear of its neighbour's, and how long each has sat is said where there
+    /// // is room for it.
+    /// fn floor(tables: &[(u32, f64, Option<&str>, &str)]) -> View<()> {
+    ///     scene((
+    ///         each(tables.iter().map(|(number, right, _, _)| {
+    ///             block(1.2, 0.75, 1.2).place(*right, 0.375, 0.0).key(*number)
+    ///         })),
+    ///         each(tables.iter().map(|(number, right, _, _)| {
+    ///             text(number.to_string()).strong().place(*right, 0.76, 0.0)
+    ///         })),
+    ///         each(tables.iter().filter_map(|(_, right, waits, _)| {
+    ///             waits.map(|waits| text(waits).place(*right, 1.6, 0.0).gives_way(GivesWay::Up(1)))
+    ///         })),
+    ///         each(tables.iter().map(|(_, right, _, sat)| {
+    ///             text(*sat).caption().place(*right, 0.0, 0.9).gives_way(GivesWay::Out(2))
+    ///         })),
+    ///     ))
+    ///     .into()
+    /// }
+    /// # let _ = floor(&[(1, 0.0, Some("2 ready"), "40 min"), (2, 1.6, Some("bill asked"), "1 h 10")]);
+    /// ```
+    #[must_use]
+    fn gives_way(mut self, how: GivesWay) -> Self {
+        self.attrs().set().gives = Some(how);
         self
     }
 

@@ -147,6 +147,15 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   lies on the ground however the camera is turned and tipped, and `fitted(size, room)`, the
   size at which words stand within a room at her size of letters. `SceneView` has a third
   field, so one written out by hand names it.
+- `gives_way(GivesWay::Up(rank))` and `gives_way(GivesWay::Out(rank))` on a flat thing of a
+  scene have it give way where it would lie over another once her eye rests: it moves straight
+  up the glass by as little as frees it, with a hair down to where it belongs, or it is not seen
+  until there is room. The lower the rank, the sooner it is laid; what says nothing stands where
+  it is drawn, and everything gives way to it. So the words of things that stand close together
+  never lie over one another: a table's number stays, the flag that calls keeps its place, its
+  neighbour's flag stands clear above it. It is pressed where it is seen. While the camera
+  travels each keeps to its thing as it was laid. It holds where Pamba's own renderer draws the
+  scene's words.
 - `Framing` says how a scene that `frames` a part of itself is seen in a room, before the scene
   is drawn: `Framing::new(camera, lens, least, most, margins, room)` takes what the scene is
   given and the room it will have, and answers `unit_at(place)`, how many effective pixels a

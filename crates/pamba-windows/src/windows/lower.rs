@@ -1900,6 +1900,7 @@ impl<M: 'static> Sorted<'_, M> {
             passes: true,
             scaled: true,
             forward: 0,
+            gives: None,
         });
     }
 
@@ -1941,6 +1942,7 @@ impl<M: 'static> Sorted<'_, M> {
                     )
                 },
             );
+            let yields = child.attrs.get().and_then(|said| said.gives);
             // How it travels: as it says itself, else as the group it stands in says.
             let motion = child
                 .attrs
@@ -2171,6 +2173,7 @@ impl<M: 'static> Sorted<'_, M> {
                         under,
                         passes,
                         scaled: false,
+                        gives: yields,
                     });
                 }
             }

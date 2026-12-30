@@ -584,7 +584,9 @@ pub fn pressed(met: impl IntoIterator<Item = (f64, bool, bool)>) -> Option<usize
             first = Some((number, far, takes));
         }
     }
-    first.filter(|(.., takes)| *takes).map(|(number, ..)| number)
+    first
+        .filter(|(.., takes)| *takes)
+        .map(|(number, ..)| number)
 }
 
 /// A line of sight: where it begins, and the way it runs.
