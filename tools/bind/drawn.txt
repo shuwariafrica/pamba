@@ -173,6 +173,11 @@ Microsoft.UI.Xaml.Controls.Primitives.ButtonBase::{add_Click, remove_Click}
 Microsoft.UI.Xaml.UIElement::{TransformToVisual, get_ActualOffset}
 Microsoft.UI.Xaml.Media.GeneralTransform::{TransformPoint}
 
+// A view that Tab comes to once and the arrows walk.
+Microsoft.UI.Xaml.UIElement::{put_TabFocusNavigation, put_XYFocusKeyboardNavigation}
+Microsoft.UI.Xaml.Input.KeyboardNavigationMode
+Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode
+
 // A mouse or a pen coming over a view, and leaving it.
 Microsoft.UI.Xaml.UIElement::{add_PointerEntered, remove_PointerEntered, add_PointerExited, remove_PointerExited}
 

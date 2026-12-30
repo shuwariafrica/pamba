@@ -46,6 +46,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - How large something came out: `Element::on_size` tells the program the width and height a
     view was laid out at, for what it places by another thing's size, as beneath a thing of a
     `plan` that is as tall as its words.
+  - Many presses as one stop of the keyboard: `Element::walked_by_arrows` has Tab come into a
+    view once and the arrows go from thing to thing in it by where each stands, for whatever a
+    program lays out by hand: the marks of a chart, the days of a month, the visits on a `plan`.
   - A pointer over a thing: `Element::on_pointer_over` tells the program when a mouse or a pen
     comes over a view and when it has left, each once, for what a program shows of a thing
     while she points at it. A finger tells nothing there, and `Tester::point` says it in a case.

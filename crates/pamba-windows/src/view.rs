@@ -821,6 +821,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) focus_in: Option<Sends<M>>,
     pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
     pub(crate) pointed: Option<SendsOf<bool, M>>,
+    pub(crate) walked: bool,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
@@ -901,6 +902,7 @@ impl<M> Default for AttrSet<M> {
             focus_in: None,
             sized: None,
             pointed: None,
+            walked: false,
             transform: None,
             motion: None,
             perspective: None,
@@ -1620,6 +1622,49 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn on_size(mut self, message: impl Fn(f64, f64) -> M + 'static) -> Self {
         self.attrs().set().sized = Some(Rc::new(move |(wide, high)| message(wide, high)));
+        self
+    }
+
+    /// The view and all it holds as one stop of the keyboard: Tab comes into it once, to the
+    /// thing in it that last had the keyboard (the first, the first time), and the next Tab
+    /// goes on past all of it; an arrow goes to the nearest thing in it that way, by where each
+    /// stands on the screen.
+    ///
+    /// It is for many like things that stand together and are each a press: the marks of a
+    /// chart, the days of a month, the keys of a pad, the visits of a day laid on a
+    /// [`plan`](crate::view::plan). Reached one by one, forty of them are forty presses of Tab
+    /// between her and whatever comes after; as one stop they are one, and she walks them as
+    /// they lie. A [`scene`](crate::view::scene) is walked so by itself, and so are a
+    /// [`list`](crate::view::list) and a [`table`](crate::view::table): this is for everything
+    /// else a program lays out by hand. A box she types in keeps its arrows to itself, as
+    /// Windows gives them to it.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, each, plan, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Day(u32),
+    /// }
+    ///
+    /// // A month as seven columns of days: one stop of Tab, walked by the arrows.
+    /// fn month(days: u32) -> View<Message> {
+    ///     plan(each((0..days).map(|day| {
+    ///         button(text((day + 1).to_string()))
+    ///             .on_press(Message::Day(day + 1))
+    ///             .frame(f64::from(day % 7), f64::from(day / 7), 1.0, 1.0)
+    ///             .key(day)
+    ///     })))
+    ///     .scale(44.0, 36.0)
+    ///     .walked_by_arrows()
+    ///     .name("January")
+    ///     .into()
+    /// }
+    /// # let _ = month(31);
+    /// ```
+    #[must_use]
+    fn walked_by_arrows(mut self) -> Self {
+        self.attrs().set().walked = true;
         self
     }
 

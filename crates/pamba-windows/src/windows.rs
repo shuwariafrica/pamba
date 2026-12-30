@@ -64,6 +64,7 @@ mod scroll;
 mod sized;
 mod sizes;
 mod spooler;
+mod walked;
 pub(crate) mod staged;
 mod struck;
 mod table;

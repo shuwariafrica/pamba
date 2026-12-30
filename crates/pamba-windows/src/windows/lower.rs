@@ -405,6 +405,7 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
+    let engine = if said.walked { engine.setting(crate::windows::walked::Walked) } else { engine };
     let engine = match &said.pointed {
         Some(pointed) => {
             let (pointed, did) = (Rc::clone(pointed), Rc::clone(&lowering.did));
