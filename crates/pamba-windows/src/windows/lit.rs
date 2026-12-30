@@ -180,6 +180,35 @@ fn pixels(room: (f64, f64), scale: f64) -> (u32, u32) {
 }
 
 /// How many of the screen's own points an effective pixel is where `host` stands.
+/// Has the picture's visual show the swap chain point for point in a room of `room` effective
+/// pixels, where each of those is `scale` of the screen's own points.
+///
+/// The compositor shows a swap chain's picture one of its points to an effective pixel, and
+/// does not fit it to the visual it is painted on: at 150 per cent a picture made as large as
+/// the screen's own points stood one and a half times too large and ran out of the window at
+/// its right and its foot. So the visual is as large as the picture, and is drawn as much
+/// smaller as an effective pixel is larger than a point of the screen.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the compositor takes a size and a scale as floats"
+)]
+fn fit(visual: &cb::Visual, room: (f64, f64), scale: f64) -> Result<()> {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    visual.SetSize(cb::Vector2 {
+        X: (room.0 * scale).max(0.0) as f32,
+        Y: (room.1 * scale).max(0.0) as f32,
+    })?;
+    visual.SetScale(cb::Vector3 {
+        X: (1.0 / scale) as f32,
+        Y: (1.0 / scale) as f32,
+        Z: 1.0,
+    })
+}
+
 fn scale_of(host: &cb::UIElement) -> f64 {
     host.XamlRoot()
         .and_then(|root| root.RasterizationScale())
@@ -361,8 +390,7 @@ impl Solids {
             let sprite = compositor.CreateSpriteVisual()?;
             sprite.SetBrush(&brush)?;
             let visual: cb::Visual = sprite.cast()?;
-            // As large as the element it lies on, whatever size that is given.
-            visual.SetRelativeSizeAdjustment(cb::Vector2 { X: 1.0, Y: 1.0 })?;
+            fit(&visual, room, scale_of(host))?;
             cb::ElementCompositionPreview::SetElementChildVisual(host, &visual)?;
             Ok(visual)
         })();
@@ -649,6 +677,9 @@ impl Solids {
 
     /// The scene's room is now `room` effective pixels wide and high.
     pub(crate) fn sized(&mut self, room: (f64, f64)) {
+        if let Err(refused) = fit(&self._visual, room, scale_of(&self.host)) {
+            crate::windows::told::refused("a scene's picture given its room", &refused);
+        }
         let pixels = pixels(room, scale_of(&self.host));
         if pixels != self.pixels {
             self.pixels = pixels;
