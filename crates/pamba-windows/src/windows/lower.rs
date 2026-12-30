@@ -2219,6 +2219,17 @@ fn reach_of(
         .then_some((least, most))
 }
 
+/// What tells the program that a scene's camera has come to rest, where the scene asks.
+fn arrived_of<M: 'static>(
+    rested: Option<crate::view::Sends<M>>,
+    did: &Rc<dyn Fn(M)>,
+) -> Option<crate::windows::composed::stage::Arrived> {
+    let did = Rc::clone(did);
+    rested.map(|rested| -> crate::windows::composed::stage::Arrived {
+        Rc::new(move || did(rested()))
+    })
+}
+
 /// What a scene's camera holds in sight, as the stage reckons with it: the two corners in
 /// order, and no margin less than nothing.
 fn framed_of(frames: crate::view::scene::Frames) -> crate::logic::scene::Framed {
@@ -2337,6 +2348,7 @@ fn scene_of<M: 'static>(
         .map(|viewed| -> crate::windows::composed::stage::Viewed {
             Rc::new(move |view| did(viewed(view)))
         });
+    let arrived = arrived_of(scene.rested, &lowering.did);
     // A rectangle she pulls out on the ground is drawn in her accent, let through.
     let did = Rc::clone(&lowering.did);
     let span = scene.span.map(|(says, message)| {
@@ -2379,6 +2391,7 @@ fn scene_of<M: 'static>(
         rests: scene.rests,
         reach,
         viewed,
+        arrived,
         name,
         frames: scene.frames.map(framed_of),
         rise,

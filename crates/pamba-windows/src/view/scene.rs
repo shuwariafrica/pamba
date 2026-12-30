@@ -136,6 +136,8 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) rests: Option<u32>,
     /// What the program is told of the room the scene stands in.
     pub(crate) viewed: Option<SendsOf<SceneView, M>>,
+    /// What the program is sent each time the camera has come to rest.
+    pub(crate) rested: Option<Sends<M>>,
     /// What the camera holds in sight, where the scene says.
     pub(crate) frames: Option<Frames>,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
@@ -516,6 +518,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             lens: None,
             rests: None,
             viewed: None,
+            rested: None,
             frames: None,
             rise: None,
             shade: None,
@@ -566,6 +569,53 @@ impl<M> Scene<M> {
     /// screen and as the eye draws near, with no press.
     pub fn on_view(mut self, message: impl Fn(SceneView) -> M + 'static) -> Self {
         self.spec.viewed = Some(Rc::new(message));
+        self
+    }
+
+    /// The program is sent `message` each time the camera has come to rest after going
+    /// somewhere: where a drawing sent it (another [`camera`](Self::camera), other corners to
+    /// [frame](Self::frames)), and where her hand left it. Where she has turned movement off
+    /// it comes at once.
+    ///
+    /// It is how a scene answers a press before it has made everything the press leads to:
+    /// the program draws the new sight with what already stands, so that the eye sets out
+    /// in the same moment, and adds what is costly to make (the words of every thing of a
+    /// place she has gone into) once the eye is there and nothing moves. A drawing that
+    /// gives the scene the sight it already has sends nothing, since nothing went anywhere.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, block, each, scene, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Arrived,
+    /// }
+    ///
+    /// // A yard seen whole, or one bay of it from near. The bays' names are written only
+    /// // once her eye has arrived, so that it sets out at her press.
+    /// fn yard(near: Option<f64>, arrived: bool) -> View<Message> {
+    ///     let bays = [-6.0, -2.0, 2.0, 6.0];
+    ///     let place = scene((
+    ///         each(bays.iter().map(|right| block(3.0, 0.2, 5.0).place(*right, 0.1, 0.0).key(right.to_bits()))),
+    ///         each(bays.iter().filter(|_| near.is_some() && arrived).map(|right| {
+    ///             text(format!("Bay at {right}")).place(*right, 0.3, 0.0)
+    ///         })),
+    ///     ))
+    ///     .on_rest(Message::Arrived);
+    ///     match near {
+    ///         Some(right) => place.frames((right - 2.0, 0.0, -3.0), (right + 2.0, 0.2, 3.0), 24.0),
+    ///         None => place.frames((-8.0, 0.0, -3.0), (8.0, 0.2, 3.0), 24.0),
+    ///     }
+    ///     .into()
+    /// }
+    /// # let _ = yard(None, true);
+    /// ```
+    pub fn on_rest(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.spec.rested = Some(Rc::new(move || message.clone()));
         self
     }
 

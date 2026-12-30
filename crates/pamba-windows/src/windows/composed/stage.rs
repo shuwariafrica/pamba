@@ -136,6 +136,9 @@ pub(crate) fn on_glass(
 /// What takes the camera she has made of a scene.
 pub(crate) type Told = Rc<dyn Fn(Camera)>;
 
+/// What is told that a scene's camera has come to rest.
+pub(crate) type Arrived = Rc<dyn Fn()>;
+
 /// What a rectangle she pulls out on a scene's ground says while she pulls, what takes it when
 /// she lets go, and what it is drawn in.
 #[derive(Clone)]
@@ -234,6 +237,8 @@ struct State {
     /// What is told the room and its measure, and what it was last told.
     viewed: Option<Viewed>,
     told_view: Option<crate::view::SceneView>,
+    /// What is told that the camera has come to rest, where the program asks.
+    arrived: Option<Arrived>,
     /// How the scene is brought to another camera, where the program says.
     brought: Option<super::moving::Travel>,
     /// What the scene is called, which is said as the keyboard comes to its ground.
@@ -574,6 +579,7 @@ impl Stage {
                 room: (0.0, 0.0),
                 fit: 1.0,
                 viewed: None,
+                arrived: None,
                 told_view: None,
                 brought: None,
                 name: None,
@@ -981,6 +987,12 @@ impl Stage {
         if let Some((told, camera)) = tell {
             told(camera);
         }
+        // And that it has arrived, wherever it was sent from: the program may then add what it
+        // held back while the eye travelled.
+        let arrived = self.state.borrow().arrived.clone();
+        if let Some(arrived) = arrived {
+            arrived();
+        }
     }
 
     /// Stops the camera where it stands now: a hand that takes hold of a scene on its way.
@@ -1041,6 +1053,7 @@ impl Stage {
             state.rests = asked.rests.filter(|parts| *parts > 0);
             state.reach = asked.reach;
             state.viewed.clone_from(&asked.viewed);
+            state.arrived.clone_from(&asked.arrived);
             state.brought = asked.brought;
             let changed = state.given != camera;
             state.given = camera;
@@ -2391,6 +2404,8 @@ pub(crate) struct Ground {
     pub(crate) reach: Option<([f64; 3], [f64; 3])>,
     /// What is told the room the scene stands in and its measure there.
     pub(crate) viewed: Option<Viewed>,
+    /// What is told that the camera has come to rest.
+    pub(crate) arrived: Option<Arrived>,
     /// How long the scene takes to be brought to another camera, and how it goes, where the
     /// program says.
     pub(crate) brought: Option<super::moving::Travel>,
@@ -2430,6 +2445,11 @@ impl PartialEq for Ground {
                 _ => false,
             }
             && match (&self.told, &other.told) {
+                (Some(one), Some(other)) => Rc::ptr_eq(one, other),
+                (None, None) => true,
+                _ => false,
+            }
+            && match (&self.arrived, &other.arrived) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                 (None, None) => true,
                 _ => false,

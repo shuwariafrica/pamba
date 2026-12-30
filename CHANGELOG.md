@@ -156,6 +156,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   neighbour's flag stands clear above it. It is pressed where it is seen. While the camera
   travels each keeps to its thing as it was laid. It holds where Pamba's own renderer draws the
   scene's words.
+- `Scene::on_rest(message)` sends the program a message each time the camera has come to rest
+  after going somewhere: where a drawing sent it, and where her hand left it. A program draws
+  the new sight with what already stands, so that the eye sets out at her press, and adds what
+  is costly to make once the eye is there and nothing moves.
 - `Framing` says how a scene that `frames` a part of itself is seen in a room, before the scene
   is drawn: `Framing::new(camera, lens, least, most, margins, room)` takes what the scene is
   given and the room it will have, and answers `unit_at(place)`, how many effective pixels a
