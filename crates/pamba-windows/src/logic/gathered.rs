@@ -66,6 +66,15 @@ pub fn turned(turn: Turn, point: Point) -> Point {
     ]
 }
 
+/// Where a thing stands that says `spot` inside a group which stands at `place`, is turned by
+/// `turn` and is drawn `size` times its own size: that many times as far from the group's
+/// place as it says, turned as the group is.
+#[must_use]
+pub fn within(place: Point, turn: Turn, size: f64, spot: Point) -> Point {
+    let turned = turned(turn, [spot[0] * size, spot[1] * size, spot[2] * size]);
+    [place[0] + turned[0], place[1] + turned[1], place[2] + turned[2]]
+}
+
 /// `point` turned back by `turn`.
 #[must_use]
 pub fn turned_back(turn: Turn, point: Point) -> Point {
@@ -532,7 +541,7 @@ fn part(whole: &Mesh, order: &[u32]) -> Mesh {
 mod tests {
     use std::f64::consts::FRAC_PI_2;
 
-    use super::{Stood, UNTURNED, about, and_then, gathered, lathed, smooth, turned, wavefront};
+    use super::{Stood, UNTURNED, about, and_then, gathered, lathed, smooth, turned, wavefront, within};
     use crate::logic::solid::{Ray, block};
 
     fn near(one: [f64; 3], other: [f64; 3]) -> bool {
@@ -547,6 +556,22 @@ mod tests {
         assert!(near(turned(turn, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]));
         assert!(near(turned(turn, [0.0, 3.0, 0.0]), [0.0, 3.0, 0.0]));
         assert!(near(turned(UNTURNED, [1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn a_thing_in_a_group_drawn_at_half_its_size_stands_half_as_far_from_the_groups_place() {
+        let place = [10.0, 0.0, -4.0];
+        // Untouched at a size of one.
+        assert!(near(within(place, UNTURNED, 1.0, [2.0, 1.0, 6.0]), [12.0, 1.0, 2.0]));
+        // Half the size: half as far each way, about the group's own place.
+        assert!(near(within(place, UNTURNED, 0.5, [2.0, 1.0, 6.0]), [11.0, 0.5, -1.0]));
+        // And turned as the group is: what stood towards her now stands to her right.
+        let quarter = about([0.0, 1.0, 0.0], FRAC_PI_2);
+        assert!(near(within(place, quarter, 0.5, [0.0, 0.0, 6.0]), [13.0, 0.0, -4.0]));
+        // A group in a group is drawn at both sizes: the inner one's place is found by the
+        // outer's size, and what stands in it by the two together.
+        let inner = within(place, UNTURNED, 0.5, [4.0, 0.0, 0.0]);
+        assert!(near(within(inner, UNTURNED, 0.5 * 0.5, [4.0, 0.0, 0.0]), [13.0, 0.0, -4.0]));
     }
 
     #[test]

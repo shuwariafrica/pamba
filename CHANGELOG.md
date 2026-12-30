@@ -73,7 +73,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     `Mesh` (faceted, smooth, a profile turned, or the parts of a Wavefront model). `arc` is a
     part of a ring, from one turn round to another: how much of something has run, laid round
     the thing it is of. `group` makes
-    one thing of several: placed, turned, pressed, named and lit together. A solid that calls
+    one thing of several: placed, turned, pressed, named and lit together, and `Group::scaled`
+    draws it and all it holds at another size, so that a place written once in its own measure
+    is a model on a map and itself where she walks into it. A solid that calls
     stands over a `lamp`. A scene that says no `unit` fits the room it is given, on a small
     screen and on a large one. What faces her stands at its own size, so words in a scene are
     as sharp as any others. A solid that changes its place, size, turn or paint travels there,

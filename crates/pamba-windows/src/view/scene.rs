@@ -1305,6 +1305,8 @@ pub(crate) struct GroupSpec<M> {
     /// A line through its own place and how far it is turned about it, after its turn about
     /// the upright axis.
     pub(crate) lean: Option<((f64, f64, f64), Angle)>,
+    /// How many times its own size it is drawn.
+    pub(crate) size: f64,
     /// The light it stands over, where it calls.
     pub(crate) lamp: Option<Paint>,
     pub(crate) press: Option<Sends<M>>,
@@ -1364,6 +1366,7 @@ pub fn group<M>(children: impl Views<M>) -> Group<M> {
             children: collected(children),
             turn: Angle::ZERO,
             lean: None,
+            size: 1.0,
             lamp: None,
             press: None,
         },
@@ -1371,6 +1374,44 @@ pub fn group<M>(children: impl Views<M>) -> Group<M> {
 }
 
 impl<M> Group<M> {
+    /// The group drawn `by` times its own size, everything in it with it: each solid that
+    /// many times as large, each thing that many times as far from the group's own place,
+    /// each light reaching that many times as far. What the group holds is written at one
+    /// size and shown at any: a house as a model on a map of a town and the same house at
+    /// its own size where she walks into it, a part beside the machine it belongs to.
+    ///
+    /// A flat thing in the group (words, a card, a button) stands where the size puts it
+    /// and keeps its own size, since letters are read at the size they were written in;
+    /// what a program sizes by how large a thing stands on the glass
+    /// ([`SceneView::on_glass`]) it reckons with this size too. A group in a group is drawn
+    /// at both sizes, one times the other. A size of nought or less, or one that is no
+    /// number, is taken for one.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Group, View, block, each, group, scene};
+    ///
+    /// // A house, written in metres about the middle of its foot.
+    /// fn house<M>() -> Group<M> {
+    ///     group((
+    ///         block(8.0, 3.0, 6.0).place(0.0, 1.5, 0.0),
+    ///         block(8.4, 0.3, 6.4).place(0.0, 3.15, 0.0),
+    ///     ))
+    /// }
+    ///
+    /// // A street of them as models on a table, each a twentieth of its size.
+    /// fn street(houses: usize) -> View<()> {
+    ///     scene(each((0..houses).map(|number| {
+    ///         house().scaled(0.05).place(0.6 * number as f64, 0.0, 0.0).key(number)
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = street(3);
+    /// ```
+    pub const fn scaled(mut self, by: f64) -> Self {
+        self.spec.size = by;
+        self
+    }
+
     /// The group turned by `turn` about the upright axis through its own place, everything in
     /// it with it.
     pub fn turned(mut self, turn: Angle) -> Self {

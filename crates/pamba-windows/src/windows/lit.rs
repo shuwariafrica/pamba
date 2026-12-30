@@ -57,7 +57,7 @@ pub(crate) use self::drawer::Sight;
 use self::drawer::{Forms, Kindling, Moving, Order, Trouble, Way};
 use super::composed::bindings as cb;
 use super::composed::moving::Travel;
-use super::composed::solids::{Around, Body, Lamp, Look, Shape, scale};
+use super::composed::solids::{Around, Body, Lamp, Look, Shape};
 use crate::logic::gathered::{Stood, UNTURNED};
 use crate::logic::lit::{self, Light, Patch, Stands, Takes};
 use crate::logic::solid::{Mesh, Point, Ray};
@@ -286,7 +286,7 @@ struct Kindled {
 /// How `look` stands.
 fn stands_of(look: &Look) -> Stands {
     Stands {
-        scale: scale(&look.form),
+        scale: look.scale(),
         turn: look.turn,
         place: [look.place.0, look.place.1, look.place.2],
         colour: look.colour,
@@ -787,7 +787,7 @@ impl Solids {
                 order,
                 &mesh,
                 &Stands {
-                    scale: scale(&look.form),
+                    scale: look.scale(),
                     turn: look.turn,
                     place: [look.place.0, look.place.1, look.place.2],
                     colour: look.colour,
@@ -810,7 +810,7 @@ impl Solids {
                             &mut lower
                         },
                         (middle.0, middle.2),
-                        (half.0 + 0.14, half.2 + 0.14),
+                        (half.0 + 0.14 * look.size, half.2 + 0.14 * look.size),
                         Patch::Shade {
                             dark,
                             round,
@@ -850,7 +850,7 @@ impl Solids {
                     continue;
                 }
                 let mesh = self.form(look);
-                let [wide, high, deep] = scale(&look.form);
+                let [wide, high, deep] = look.scale();
                 lit::stand(
                     &mut corners,
                     &mut pale,
@@ -961,7 +961,7 @@ impl Solids {
             let mesh = self.form(look);
             let stood = Stood {
                 mesh: &mesh,
-                scale: scale(&look.form),
+                scale: look.scale(),
                 turn: look.turn,
                 place: [look.place.0, look.place.1, look.place.2],
             };

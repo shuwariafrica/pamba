@@ -1784,20 +1784,39 @@ struct Sorted<'a, M> {
 struct Frame {
     place: [f64; 3],
     turn: crate::logic::gathered::Turn,
+    /// How many times its own size everything in it is drawn, and how many times as far from
+    /// the frame's place each thing in it stands.
+    size: f64,
     /// How what stands in it travels, where the group says and the thing itself does not.
     motion: Option<crate::view::Motion>,
 }
 
 impl Frame {
+    /// The scene's own frame: at its centre, unturned, each thing at its own size.
+    const SCENE: Self = Self {
+        place: [0.0; 3],
+        turn: crate::logic::gathered::UNTURNED,
+        size: 1.0,
+        motion: None,
+    };
+
     /// Where a thing stands that says `spot` inside this frame.
     fn at(&self, spot: (f64, f64, f64)) -> (f64, f64, f64) {
-        let turned = crate::logic::gathered::turned(self.turn, [spot.0, spot.1, spot.2]);
-        (
-            self.place[0] + turned[0],
-            self.place[1] + turned[1],
-            self.place[2] + turned[2],
-        )
+        let [right, up, towards] = crate::logic::gathered::within(
+            self.place,
+            self.turn,
+            self.size,
+            [spot.0, spot.1, spot.2],
+        );
+        (right, up, towards)
     }
+}
+
+/// A size a group says, as it is taken: one for a size that is no size (nought, less, or no
+/// number), so that a slip of a program's arithmetic draws the group as written and not at
+/// all or inside out.
+fn sized(by: f64) -> f64 {
+    if by.is_finite() && by > 0.0 { by } else { 1.0 }
 }
 
 /// The group a solid is part of, where the group takes a press: her press on the solid is the
@@ -1971,6 +1990,7 @@ impl<M: 'static> Sorted<'_, M> {
                     let named = attrs.get().is_some_and(|said| said.name.is_some());
                     let look = Look {
                         form: solid.form,
+                        size: frame.size,
                         place,
                         turn: and_then(turn_of(solid.turn, solid.lean), frame.turn),
                         colour,
@@ -1989,7 +2009,7 @@ impl<M: 'static> Sorted<'_, M> {
                         self.met(&key, attrs, written, solid.press, middle, room);
                     }
                     if let Some(lamp) = &solid.lamp {
-                        let about = reach.0.hypot(reach.2) + 0.9;
+                        let about = reach.0.hypot(reach.2) + 0.9 * frame.size;
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
@@ -2030,6 +2050,7 @@ impl<M: 'static> Sorted<'_, M> {
                     let inner = Frame {
                         place: [place.0, place.1, place.2],
                         turn: and_then(turn_of(group.turn, group.lean), frame.turn),
+                        size: frame.size * sized(group.size),
                         motion,
                     };
                     let mine = pressed.map(|press| Owner {
@@ -2072,7 +2093,7 @@ impl<M: 'static> Sorted<'_, M> {
                         (place, (0.0, 0.0, 0.0))
                     };
                     if let Some(lamp) = &group.lamp {
-                        let about = room.0.hypot(room.2) / 2.0 + 0.9;
+                        let about = room.0.hypot(room.2) / 2.0 + 0.9 * inner.size;
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
@@ -2103,17 +2124,19 @@ impl<M: 'static> Sorted<'_, M> {
                     if let Some(ring) = colour::calls(&lamp.paint, self.appearance, self.against) {
                         colour = [ring[0], ring[1], ring[2], f64::from(colour[3] > 0.0)];
                     }
+                    // A lamp in a group drawn at another size reaches that many times as far.
+                    let reach = (lamp.reach.0 * frame.size, lamp.reach.1 * frame.size);
                     self.lamps.push(Lamp {
                         key: key.clone(),
                         at: (place.0, place.2),
                         high: place.1,
-                        reach: lamp.reach,
+                        reach,
                         colour,
                         travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
                     });
                     let named = attrs.get().is_some_and(|said| said.name.is_some());
                     if named {
-                        let room = (2.0 * lamp.reach.0, 0.0, 2.0 * lamp.reach.1);
+                        let room = (2.0 * reach.0, 0.0, 2.0 * reach.1);
                         self.met(&key, attrs, written, None, place, room);
                     }
                 }
@@ -2276,12 +2299,7 @@ fn scene_of<M: 'static>(
         lamps: Vec::new(),
         unkeyed: 0,
     };
-    let whole = Frame {
-        place: [0.0; 3],
-        turn: crate::logic::gathered::UNTURNED,
-        motion: None,
-    };
-    sorted.stand_in(scene.children, whole, None, None);
+    sorted.stand_in(scene.children, Frame::SCENE, None, None);
     let Sorted {
         flats,
         bodies,

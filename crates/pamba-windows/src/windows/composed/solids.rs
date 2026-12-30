@@ -87,6 +87,9 @@ pub(crate) enum Lines {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Look {
     pub(crate) form: Form,
+    /// How many times its form's own size it is drawn: what the groups it stands in say
+    /// ([`crate::view::Group::scaled`]), one where none does.
+    pub(crate) size: f64,
     /// Where its centre stands: to her right, up, and towards her.
     pub(crate) place: (f64, f64, f64),
     /// How it is turned about its own middle.
@@ -116,10 +119,23 @@ impl Look {
         self.colour[3] > 0.0
     }
 
-    /// The room its form takes about its own place, before it is turned: where the room's
-    /// middle lies, and half its width, height and depth. A form of the program's own need not
-    /// stand about its own middle: each part of a model keeps the model's.
+    /// How its form's mesh, made at a size of one, is scaled to the size it is drawn at, in
+    /// units.
+    pub(crate) fn scale(&self) -> [f64; 3] {
+        scale(&self.form).map(|part| part * self.size)
+    }
+
+    /// The room it takes about its own place, before it is turned: where the room's middle
+    /// lies, and half its width, height and depth, at the size it is drawn. A form of the
+    /// program's own need not stand about its own middle: each part of a model keeps the
+    /// model's.
     fn own_room(&self) -> ([f64; 3], [f64; 3]) {
+        let (middle, half) = self.form_room();
+        (middle.map(|part| part * self.size), half.map(|part| part * self.size))
+    }
+
+    /// The room its form takes at its own size.
+    fn form_room(&self) -> ([f64; 3], [f64; 3]) {
         if let Form::Mesh(mesh) = &self.form {
             let (least, most) = mesh.0.reach();
             let part = |axis: usize| {
@@ -973,9 +989,9 @@ impl Solids {
     /// pixels: a form of the program's own is made in pixels already.
     fn node_scale(&self, look: &Look) -> [f64; 3] {
         if matches!(look.form, Form::Mesh(_)) {
-            [1.0, 1.0, 1.0]
+            [look.size; 3]
         } else {
-            scale(&look.form).map(|part| part * self.unit)
+            look.scale().map(|part| part * self.unit)
         }
     }
 
@@ -1291,7 +1307,7 @@ impl Solids {
         };
         // It begins as it stood, or flat at its foot where it is new, and travels from there.
         let (begins_at, begins_size) = if rises {
-            let high = scale(&look.form)[1] * self.unit;
+            let high = look.scale()[1] * self.unit;
             let mut at = self.node_place(look);
             at[1] -= high / 2.0;
             let mut size = self.node_scale(look);
@@ -1346,7 +1362,7 @@ impl Solids {
             };
             self.stand_apart(&body, None, Some(until), tilt, false)?;
         }
-        let high = scale(&look.form)[1] * self.unit;
+        let high = look.scale()[1] * self.unit;
         let mut at = self.node_place(look);
         at[1] -= high / 2.0;
         let mut size = self.node_scale(look);
@@ -1449,7 +1465,7 @@ impl Solids {
     fn stood_in<'a>(&self, look: &Look, mesh: &'a Mesh) -> Stood<'a> {
         Stood {
             mesh,
-            scale: scale(&look.form).map(|part| part * self.unit),
+            scale: look.scale().map(|part| part * self.unit),
             turn: turn_of(look),
             place: self.node_place(look),
         }
@@ -1540,7 +1556,7 @@ impl Solids {
         for look in looks {
             Shape::of(&look.form).hash(&mut hasher);
             let (wide, high, deep) = look.form.room();
-            for part in [wide, high, deep, look.place.0, look.place.1, look.place.2] {
+            for part in [wide, high, deep, look.size, look.place.0, look.place.1, look.place.2] {
                 part.to_bits().hash(&mut hasher);
             }
             for part in look.turn {
@@ -1630,9 +1646,10 @@ impl Solids {
         if look.edge.is_some_and(|(_, lines)| lines == Lines::Hollow) {
             // The form at its own size, about its own place.
             let (_, mesh) = self.form(look);
-            return lined::hollow(&lined::sized(&mesh, scale(&look.form)), line);
+            return lined::hollow(&lined::sized(&mesh, look.scale()), line);
         }
         let (wide, high, deep) = look.form.room();
+        let (wide, high, deep) = (wide * look.size, high * look.size, deep * look.size);
         let mut lined = match &look.form {
             Form::Block(..) => lined::block([wide, high, deep], line),
             Form::Cylinder(..) => lined::cylinder(wide / 2.0, high, ROUND, line),
@@ -1645,7 +1662,11 @@ impl Solids {
                 };
                 lined::ring(outer, outer * inner, high, ROUND, line)
             }
-            Form::Prism(outline, _) => lined::prism(outline, high, line),
+            Form::Prism(outline, _) => {
+                let sized: Vec<(f64, f64)> =
+                    outline.iter().map(|(right, towards)| (right * look.size, towards * look.size)).collect();
+                lined::prism(&sized, high, line)
+            }
             Form::Ball(_) => lined::rounded(
                 lined::sized(&solid::ball(ROUND), [wide / 2.0, high / 2.0, deep / 2.0]),
                 line,
@@ -1654,7 +1675,7 @@ impl Solids {
                 lined::sized(&solid::cone(ROUND), [wide / 2.0, high, deep / 2.0]),
                 line,
             ),
-            Form::Mesh(mesh) => lined::rounded((*mesh.0).clone(), line),
+            Form::Mesh(mesh) => lined::rounded(lined::sized(&mesh.0, [look.size; 3]), line),
         };
         // Laid flat, the outline about a round body lies on the body: such a floor is its
         // fill alone.
@@ -1961,7 +1982,7 @@ impl Solids {
             let (_, mesh) = self.form(look);
             let stood = Stood {
                 mesh: &mesh,
-                scale: scale(&look.form),
+                scale: look.scale(),
                 turn: turn_of(look),
                 place: [look.place.0, look.place.1, look.place.2],
             };
