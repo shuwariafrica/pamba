@@ -225,7 +225,7 @@ pub(crate) struct Solids {
     orders: Sender<Order>,
     host: cb::UIElement,
     /// Kept so that the picture stands while the scene does.
-    _visual: cb::Visual,
+    visual: cb::Visual,
     pixels: (u32, u32),
     standing: Vec<Body>,
     lamps: Rc<[Lamp]>,
@@ -405,7 +405,7 @@ impl Solids {
             scene,
             orders,
             host: host.clone(),
-            _visual: visual,
+            visual,
             pixels,
             standing: Vec::new(),
             lamps: Rc::from([]),
@@ -677,7 +677,7 @@ impl Solids {
 
     /// The scene's room is now `room` effective pixels wide and high.
     pub(crate) fn sized(&mut self, room: (f64, f64)) {
-        if let Err(refused) = fit(&self._visual, room, scale_of(&self.host)) {
+        if let Err(refused) = fit(&self.visual, room, scale_of(&self.host)) {
             crate::windows::told::refused("a scene's picture given its room", &refused);
         }
         let pixels = pixels(room, scale_of(&self.host));
