@@ -46,6 +46,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - How large something came out: `Element::on_size` tells the program the width and height a
     view was laid out at, for what it places by another thing's size, as beneath a thing of a
     `plan` that is as tall as its words.
+  - A pointer over a thing: `Element::on_pointer_over` tells the program when a mouse or a pen
+    comes over a view and when it has left, each once, for what a program shows of a thing
+    while she points at it. A finger tells nothing there, and `Tester::point` says it in a case.
   - A scene lit by a light of its own: `Scene::light` gives a place its hour. `Light::DAY`,
     `Light::NIGHT` and every hour between (`Light::toward`) are one light with a place in the
     sky, which throws each solid's shade on the ground and on the other solids, the sky itself,

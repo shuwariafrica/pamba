@@ -820,6 +820,7 @@ pub(crate) struct AttrSet<M> {
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) focus_in: Option<Sends<M>>,
     pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
+    pub(crate) pointed: Option<SendsOf<bool, M>>,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
@@ -899,6 +900,7 @@ impl<M> Default for AttrSet<M> {
             keys: Vec::new(),
             focus_in: None,
             sized: None,
+            pointed: None,
             transform: None,
             motion: None,
             perspective: None,
@@ -1618,6 +1620,49 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn on_size(mut self, message: impl Fn(f64, f64) -> M + 'static) -> Self {
         self.attrs().set().sized = Some(Rc::new(move |(wide, high)| message(wide, high)));
+        self
+    }
+
+    /// What the program is sent when a mouse or a pen comes over the view, and when it has
+    /// left: `true` as it comes over the view or anything the view holds, `false` once it is
+    /// over none of it any more. Each is said once, however the pointer moves inside.
+    ///
+    /// It is for what a program shows of a thing while she points at it and has not pressed:
+    /// the place on a map that a row of a list is about, the line a figure of a chart belongs
+    /// to. The program keeps what it is told and draws with it. A [tip](Self::tooltip) needs
+    /// none of this: Windows raises it by itself.
+    ///
+    /// A finger tells nothing here: it has no rest over a thing, only a press. So nothing a
+    /// program shows this way may be the only way to it; what is shown to a pointer at rest
+    /// should also come with the keyboard ([`on_focus_in`](Self::on_focus_in)) or on a press.
+    /// A view that goes while the pointer is over it says nothing more: what the program
+    /// draws next no longer holds it, which is how the program knows.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, column, each, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Open(usize),
+    ///     Points(Option<usize>),
+    /// }
+    ///
+    /// // Each town of a list; the map beside it rings the one she points at.
+    /// fn towns(names: &[&str], pointed: Option<usize>) -> View<Message> {
+    ///     column(each(names.iter().enumerate().map(|(at, name)| {
+    ///         let words = if pointed == Some(at) { text(*name).strong() } else { text(*name) };
+    ///         button(words)
+    ///             .on_press(Message::Open(at))
+    ///             .on_pointer_over(move |over| Message::Points(over.then_some(at)))
+    ///             .key(*name)
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = towns(&["Lamu", "Malindi"], Some(1));
+    /// ```
+    #[must_use]
+    fn on_pointer_over(mut self, message: impl Fn(bool) -> M + 'static) -> Self {
+        self.attrs().set().pointed = Some(Rc::new(message));
         self
     }
 

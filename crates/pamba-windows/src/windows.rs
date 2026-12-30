@@ -53,6 +53,7 @@ pub(crate) mod own;
 mod paste;
 mod pictures;
 mod plan;
+mod pointed;
 mod press;
 mod printers;
 pub(crate) mod pulse;

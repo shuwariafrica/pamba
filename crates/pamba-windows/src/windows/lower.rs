@@ -405,6 +405,15 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
+    let engine = match &said.pointed {
+        Some(pointed) => {
+            let (pointed, did) = (Rc::clone(pointed), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::pointed::Pointed(Rc::new(move |over| {
+                did(pointed(over));
+            })))
+        }
+        None => engine,
+    };
     let engine = match &said.accepts {
         Some(accepts) => engine.setting(accepting(accepts, lowering, false)),
         None => engine,
