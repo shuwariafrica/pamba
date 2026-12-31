@@ -262,6 +262,9 @@ pub(crate) struct Around {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Shape {
     Block,
+    /// A block with eased top edges, by the bits of its size and of its ease: it is made at
+    /// its own size, since an edge cut by so much does not grow with the block.
+    Eased([u64; 4]),
     Cylinder,
     Ball,
     Cone,
@@ -277,6 +280,9 @@ impl Shape {
     pub(crate) fn of(form: &Form) -> Self {
         match form {
             Form::Block(..) => Self::Block,
+            Form::Eased(wide, high, deep, ease) => {
+                Self::Eased([wide, high, deep, ease].map(|part| part.to_bits()))
+            }
             Form::Cylinder(..) => Self::Cylinder,
             Form::Ball(_) => Self::Ball,
             Form::Cone(..) => Self::Cone,
@@ -303,6 +309,9 @@ impl Shape {
         match (self, form) {
             (_, Form::Mesh(mesh)) => Rc::clone(&mesh.0),
             (_, Form::Prism(outline, _)) => Rc::new(solid::prism(outline)),
+            (_, Form::Eased(wide, high, deep, ease)) => {
+                Rc::new(solid::eased([*wide, *high, *deep], *ease))
+            }
             (Self::Cylinder, _) => Rc::new(solid::cylinder(ROUND)),
             (Self::Ball, _) => Rc::new(solid::ball(ROUND)),
             (Self::Cone, _) => Rc::new(solid::cone(ROUND)),
@@ -320,7 +329,7 @@ pub(crate) fn scale(form: &Form) -> [f64; 3] {
         Form::Cylinder(..) | Form::Cone(..) | Form::Ring(..) => [wide / 2.0, high, deep / 2.0],
         Form::Ball(_) => [wide / 2.0, high / 2.0, deep / 2.0],
         Form::Prism(..) => [1.0, high, 1.0],
-        Form::Mesh(_) => [1.0, 1.0, 1.0],
+        Form::Eased(..) | Form::Mesh(_) => [1.0, 1.0, 1.0],
     }
 }
 
@@ -1665,7 +1674,7 @@ impl Solids {
         let (wide, high, deep) = look.form.room();
         let (wide, high, deep) = (wide * look.size, high * look.size, deep * look.size);
         let mut lined = match &look.form {
-            Form::Block(..) => lined::block([wide, high, deep], line),
+            Form::Block(..) | Form::Eased(..) => lined::block([wide, high, deep], line),
             Form::Cylinder(..) => lined::cylinder(wide / 2.0, high, ROUND, line),
             Form::Ring(outer, inner, _) => {
                 let (outer, inner) = (wide / 2.0, if *outer > 0.0 { inner / outer } else { 0.0 });

@@ -121,6 +121,75 @@ pub fn block() -> Mesh {
     mesh
 }
 
+/// A block so wide, so high and so deep about its middle, at its own size, whose four top
+/// edges are eased: each cut by `ease`, so that its top is that much smaller all round and a
+/// narrow face slopes from it to each side. An ease greater than the block allows is the
+/// greatest it allows: half its width, half its depth, or its height.
+///
+/// A hard edge shows as a line only where the two faces it parts are lit differently. An
+/// eased one is a face of its own that looks half up, and takes a light neither neighbour
+/// takes: under a low light it is most of what makes a block read as a body.
+#[must_use]
+pub fn eased(size: Point, ease: f64) -> Mesh {
+    let [wide, high, deep] = size.map(|side| if side.is_finite() { side.max(0.0) } else { 0.0 });
+    let ease = if ease.is_finite() {
+        ease.clamp(0.0, (wide / 2.0).min(deep / 2.0).min(high))
+    } else {
+        0.0
+    };
+    let (x, y, z) = (wide / 2.0, high / 2.0, deep / 2.0);
+    // The shoulder its sides rise to, and its top, smaller all round by the ease.
+    let (s, tx, tz) = (y - ease, x - ease, z - ease);
+    let slope = std::f64::consts::FRAC_1_SQRT_2;
+    let mut mesh = Mesh::default();
+    // Each face against the clock as seen from outside.
+    mesh.quad(
+        [[-tx, y, tz], [tx, y, tz], [tx, y, -tz], [-tx, y, -tz]],
+        [0.0, 1.0, 0.0],
+    );
+    mesh.quad(
+        [[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z]],
+        [0.0, -1.0, 0.0],
+    );
+    // Towards her: the side, and the eased face over it.
+    mesh.quad(
+        [[-x, -y, z], [x, -y, z], [x, s, z], [-x, s, z]],
+        [0.0, 0.0, 1.0],
+    );
+    mesh.quad(
+        [[-x, s, z], [x, s, z], [tx, y, tz], [-tx, y, tz]],
+        [0.0, slope, slope],
+    );
+    // Away from her.
+    mesh.quad(
+        [[x, -y, -z], [-x, -y, -z], [-x, s, -z], [x, s, -z]],
+        [0.0, 0.0, -1.0],
+    );
+    mesh.quad(
+        [[x, s, -z], [-x, s, -z], [-tx, y, -tz], [tx, y, -tz]],
+        [0.0, slope, -slope],
+    );
+    // To her right.
+    mesh.quad(
+        [[x, -y, z], [x, -y, -z], [x, s, -z], [x, s, z]],
+        [1.0, 0.0, 0.0],
+    );
+    mesh.quad(
+        [[x, s, z], [x, s, -z], [tx, y, -tz], [tx, y, tz]],
+        [slope, slope, 0.0],
+    );
+    // To her left.
+    mesh.quad(
+        [[-x, -y, -z], [-x, -y, z], [-x, s, z], [-x, s, -z]],
+        [-1.0, 0.0, 0.0],
+    );
+    mesh.quad(
+        [[-x, s, -z], [-x, s, z], [-tx, y, tz], [-tx, y, -tz]],
+        [-slope, slope, 0.0],
+    );
+    mesh
+}
+
 /// The point of a circle of radius one on the ground, `at` of `of` of the way round from her
 /// right, by towards her.
 pub(super) fn round(at: u32, of: u32) -> (f64, f64) {
@@ -738,7 +807,8 @@ impl Ray {
 #[cfg(test)]
 mod tests {
     use super::{
-        Mesh, Ray, arc, area, ball, block, cone, cylinder, filled, pressed, prism, ring, shade,
+        Mesh, Ray, arc, area, ball, block, cone, cylinder, eased, filled, pressed, prism, ring,
+        shade,
     };
 
     #[test]
@@ -856,6 +926,48 @@ mod tests {
     fn a_block_is_one_across_about_its_middle() {
         assert_eq!(block().reach(), ([-0.5; 3], [0.5; 3]));
         assert_eq!(block().triangles(), 12);
+    }
+
+    #[test]
+    fn an_eased_block_keeps_its_room_and_its_top_is_smaller_all_round_by_the_ease() {
+        let mesh = eased([4.0, 1.0, 2.0], 0.25);
+        // It stands in the room a plain block of its size stands in.
+        assert_eq!(mesh.reach(), ([-2.0, -0.5, -1.0], [2.0, 0.5, 1.0]));
+        // A top, a foot, four sides and four eased faces.
+        assert_eq!(mesh.triangles(), 20);
+        faces_out(&mesh);
+        // Every corner that looks straight up is a corner of its top, which is smaller by the
+        // ease at each edge.
+        let top: Vec<[f64; 3]> = mesh
+            .points
+            .iter()
+            .zip(&mesh.normals)
+            .filter(|(_, normal)| normal[1] > 0.99)
+            .map(|(point, _)| *point)
+            .collect();
+        assert_eq!(top.len(), 4);
+        for point in top {
+            assert!((point[0].abs() - 1.75).abs() < 1e-12 && (point[2].abs() - 0.75).abs() < 1e-12);
+            assert!((point[1] - 0.5).abs() < 1e-12);
+        }
+        // Each eased face looks half up and half out.
+        let sloped = mesh.normals.iter().filter(|normal| normal[1] > 0.5 && normal[1] < 0.99);
+        assert_eq!(sloped.count(), 16);
+    }
+
+    #[test]
+    fn an_ease_greater_than_a_block_allows_is_the_greatest_it_allows() {
+        // Half its depth here: its top is then a line, and nothing of it leaves its room.
+        let most = eased([4.0, 3.0, 2.0], 9.0);
+        assert_eq!(most.reach(), ([-2.0, -1.5, -1.0], [2.0, 1.5, 1.0]));
+        assert!(most.points.iter().flatten().all(|part| part.is_finite()));
+        faces_out(&most);
+        // No ease, and one that is no number, give the room of a plain block.
+        for ease in [0.0, -1.0, f64::NAN] {
+            assert_eq!(eased([1.0; 3], ease).reach(), block().reach());
+        }
+        // A block of no size has corners and no room.
+        assert_eq!(eased([0.0; 3], 0.1).reach(), ([0.0; 3], [0.0; 3]));
     }
 
     #[test]

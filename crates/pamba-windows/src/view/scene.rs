@@ -1074,6 +1074,8 @@ impl Mesh {
 pub(crate) enum Form {
     /// So wide, so high and so deep.
     Block(f64, f64, f64),
+    /// So wide, so high and so deep, its top edges cut by this much.
+    Eased(f64, f64, f64, f64),
     /// Upright, of this radius and this height.
     Cylinder(f64, f64),
     /// Of this radius.
@@ -1093,7 +1095,9 @@ impl Form {
     /// How wide, how high and how deep the room is that the form stands in.
     pub(crate) fn room(&self) -> (f64, f64, f64) {
         match self {
-            Self::Block(wide, high, deep) => (length(*wide), length(*high), length(*deep)),
+            Self::Block(wide, high, deep) | Self::Eased(wide, high, deep, _) => {
+                (length(*wide), length(*high), length(*deep))
+            }
             Self::Cylinder(radius, high) | Self::Cone(radius, high) => {
                 (2.0 * length(*radius), length(*high), 2.0 * length(*radius))
             }
@@ -1356,6 +1360,47 @@ impl<M> Solid<M> {
     /// of a thing, which is pressed where the thing itself is thin or absent.
     pub fn seen_through(mut self, solid: f64) -> Self {
         self.spec.solid = solid;
+        self
+    }
+
+    /// A [`block`] with its four top edges eased: each cut by `by`, in the scene's units, so
+    /// that its top is that much smaller all round and a narrow face slopes from it to each
+    /// side. A counter, a roof, a case, the cab of a lorry: nothing made is as sharp as a
+    /// block.
+    ///
+    /// A hard edge shows as a line only where the two faces it parts are lit differently. An
+    /// eased edge is a face of its own that looks half up, and takes a light neither of its
+    /// neighbours takes: under a low light it is most of what makes a block read as a body
+    /// and not as a patch of colour. Ease by a few hundredths of the block's size; more than
+    /// half its width, half its depth or its height is taken for the most it allows.
+    ///
+    /// It says something of a block alone: every other form is left as it is. Under a
+    /// contrast theme the block is drawn by its edges, as any block is.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, ThemeColor, View, block, scene};
+    ///
+    /// // A counter with a top that catches the light along its edges.
+    /// fn counter() -> View<()> {
+    ///     scene((
+    ///         block(4.2, 1.05, 1.2).eased(0.03).place(0.0, 0.525, 0.0),
+    ///         block(4.3, 0.07, 1.34)
+    ///             .eased(0.03)
+    ///             .paint(ThemeColor::Accent)
+    ///             .place(0.0, 1.085, 0.0),
+    ///     ))
+    ///     .into()
+    /// }
+    /// # let _ = counter();
+    /// ```
+    pub fn eased(mut self, by: f64) -> Self {
+        if let Form::Block(wide, high, deep) | Form::Eased(wide, high, deep, _) = self.spec.form {
+            self.spec.form = if by.is_finite() && by > 0.0 {
+                Form::Eased(wide, high, deep, by)
+            } else {
+                Form::Block(wide, high, deep)
+            };
+        }
         self
     }
 
