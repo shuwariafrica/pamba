@@ -990,13 +990,12 @@ impl Solids {
     /// the ground that takes none lies on the ground beneath it, and her press is that
     /// ground's ([`pressed`](crate::logic::solid::pressed)).
     pub(crate) fn under(&mut self, ray: &Ray) -> Option<usize> {
-        let looks: Vec<(Look, bool, bool)> = self
-            .standing
-            .iter()
-            .map(|body| (body.look.clone(), body.by_top, body.press.is_some()))
-            .collect();
-        let mut met: Vec<(f64, bool, bool)> = Vec::with_capacity(looks.len());
-        for (look, by_top, takes) in &looks {
+        // Asked at every move of her pointer: what stands is read where it is kept, and
+        // nothing of it is copied.
+        let standing = std::mem::take(&mut self.standing);
+        let mut met: Vec<(f64, bool, bool)> = Vec::with_capacity(standing.len());
+        for body in &standing {
+            let look = &body.look;
             let mesh = self.form(look);
             let stood = Stood {
                 mesh: &mesh,
@@ -1004,13 +1003,18 @@ impl Solids {
                 turn: look.turn,
                 place: [look.place.0, look.place.1, look.place.2],
             };
-            let far = if *by_top {
+            let far = if body.by_top {
                 stood.met_on_top_by(ray)
             } else {
                 stood.met_by(ray)
             };
-            met.push((far.unwrap_or(f64::INFINITY), look.floor, *takes));
+            met.push((
+                far.unwrap_or(f64::INFINITY),
+                look.floor,
+                body.press.is_some(),
+            ));
         }
+        self.standing = standing;
         crate::logic::solid::pressed(met)
     }
 
