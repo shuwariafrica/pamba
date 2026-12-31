@@ -54,12 +54,14 @@ use windows_core::{HRESULT, IUnknown, Interface as _, Result};
 use windows_reactor::Key;
 
 pub(crate) use self::drawer::Sight;
-use self::drawer::{Forms, Kindling, Moving, Order, Trouble, Way};
+use self::drawer::{Forms, Kindling, Lifted, Moving, Order, Trouble, Way};
 use super::composed::bindings as cb;
 use super::composed::moving::Travel;
 use super::composed::solids::{Around, Body, Lamp, Look, Shape};
 use crate::logic::gathered::{Stood, UNTURNED};
+use crate::logic::lifted::Answering;
 use crate::logic::lit::{self, Light, Patch, Stands, Takes};
+use crate::logic::scene::Seen;
 use crate::logic::solid::{Mesh, Point, Ray};
 use crate::view::scene::Form;
 
@@ -232,8 +234,12 @@ pub(crate) struct Solids {
     around: Around,
     light: Light,
     forms: HashMap<Shape, Rc<Mesh>>,
-    /// The thing her pointer stands on.
-    mark: Option<Key>,
+    /// What answers her pointer: the thing it stands on, and those still going back.
+    answering: Answering<Key>,
+    /// The parts of what stands that are of each thing that takes a press: where each
+    /// begins in the order of corners the thread that draws was last handed, and how long
+    /// it is.
+    parts: HashMap<Key, Vec<(u32, u32)>>,
     /// The rectangle she is pulling out on the ground, and what it is drawn in.
     pulled: Option<Pulled>,
     /// The solids that are on their way, and the lamps.
@@ -421,7 +427,8 @@ impl Solids {
             },
             light: Light::default(),
             forms: HashMap::new(),
-            mark: None,
+            answering: Answering::default(),
+            parts: HashMap::new(),
             pulled: None,
             apart: HashMap::new(),
             kindling: HashMap::new(),
@@ -762,6 +769,9 @@ impl Solids {
             );
         }
         let standing = std::mem::take(&mut self.standing);
+        // Where the corners of each thing that takes a press lie: which of the three orders,
+        // from where in it, and how many.
+        let mut of_things: Vec<(&Key, usize, usize, usize)> = Vec::new();
         for body in &standing {
             let look = &body.look;
             let (middle, half) = (look.middle(), look.reach());
@@ -775,13 +785,14 @@ impl Solids {
             let mesh = self.form(look);
             let takes = takes_of(look, self.light.film);
             let shades = shades(look);
-            let order = if look.colour[3] < 1.0 {
-                &mut pale
+            let (which, order) = if look.colour[3] < 1.0 {
+                (2, &mut pale)
             } else if shades {
-                &mut casts
+                (0, &mut casts)
             } else {
-                &mut solid
+                (1, &mut solid)
             };
+            let from = order.len();
             lit::stand(
                 &mut corners,
                 order,
@@ -794,6 +805,10 @@ impl Solids {
                 },
                 takes,
             );
+            if body.press.is_some() {
+                let thing = body.thing.as_ref().unwrap_or(&body.key);
+                of_things.push((thing, which, from, order.len() - from));
+            }
             if shades {
                 let (above_ground, above) = floor_of(middle.1 - half.1);
                 let dark = lit::shade_under(above);
@@ -842,29 +857,6 @@ impl Solids {
                 Takes::Light,
             );
         }
-        // The thing her pointer stands on wears a light sheet, a hair larger than itself.
-        if let Some(marked) = self.mark.clone() {
-            for body in &standing {
-                let look = &body.look;
-                if body.thing.as_ref().unwrap_or(&body.key) != &marked || look.colour[3] <= 0.0 {
-                    continue;
-                }
-                let mesh = self.form(look);
-                let [wide, high, deep] = look.scale();
-                lit::stand(
-                    &mut corners,
-                    &mut pale,
-                    &mesh,
-                    &Stands {
-                        scale: [wide * 1.012, high * 1.012, deep * 1.012],
-                        turn: look.turn,
-                        place: [look.place.0, look.place.1, look.place.2],
-                        colour: self.around.mark,
-                    },
-                    Takes::Exactly(self.light.film),
-                );
-            }
-        }
         if let Some(((one, other), colour)) = self.pulled {
             lit::stand(
                 &mut corners,
@@ -887,8 +879,24 @@ impl Solids {
                 Takes::Exactly(self.light.film),
             );
         }
-        self.standing = standing;
         let (casting, solids) = (casts.len(), casts.len() + solid.len());
+        // The three orders are handed over as one: what throws shade, what is solid, what is
+        // seen through.
+        let mut parts: HashMap<Key, Vec<(u32, u32)>> = HashMap::new();
+        for (thing, which, from, long) in of_things {
+            let before = match which {
+                0 => 0,
+                1 => casting,
+                _ => solids,
+            };
+            if let (Ok(begins), Ok(long)) = (u32::try_from(before + from), u32::try_from(long))
+                && long > 0
+            {
+                parts.entry(thing.clone()).or_default().push((begins, long));
+            }
+        }
+        self.parts = parts;
+        self.standing = standing;
         casts.extend(solid);
         casts.extend(pale);
         let moving = self
@@ -914,6 +922,7 @@ impl Solids {
                 most,
             },
             moving,
+            lifted: self.lifted(),
         });
         let below = lower.len();
         lower.extend(higher);
@@ -993,15 +1002,96 @@ impl Solids {
             .and_then(|body| body.press.clone())
     }
 
-    /// Marks the thing the solid at `number` is, or is a part of, as the one her pointer
-    /// stands on, and unmarks the one it stood on.
-    pub(crate) fn point_at(&mut self, number: Option<usize>) {
-        let thing = number
+    /// What answers her pointer at this moment, as the thread that draws takes it: each
+    /// thing with the parts of what stands that are of it.
+    fn lifted(&self) -> Vec<Lifted> {
+        self.answering
+            .all()
+            .filter_map(|(thing, rising)| {
+                Some(Lifted {
+                    parts: self.parts.get(thing)?.clone(),
+                    rising: *rising,
+                })
+            })
+            .collect()
+    }
+
+    /// How many effective pixels one of the scene's units is where `thing` stands, as `seen`
+    /// sees the scene, and how high the thing is; no height where every solid of it is part
+    /// of the ground.
+    fn measured(&self, thing: &Key, seen: &Seen) -> (f64, Option<f64>) {
+        let (mut foot, mut head) = (f64::INFINITY, f64::NEG_INFINITY);
+        let (mut at, mut stands) = ((0.0, 0.0, 0.0), false);
+        let mut many = 0.0;
+        for body in &self.standing {
+            let look = &body.look;
+            if body.thing.as_ref().unwrap_or(&body.key) != thing || look.colour[3] <= 0.0 {
+                continue;
+            }
+            let (middle, half) = (look.middle(), look.reach());
+            at = (at.0 + middle.0, at.1 + middle.1, at.2 + middle.2);
+            many += 1.0;
+            if !look.floor {
+                stands = true;
+                foot = foot.min(middle.1 - half.1);
+                head = head.max(middle.1 + half.1);
+            }
+        }
+        if many <= 0.0 {
+            return (0.0, None);
+        }
+        let middle = (at.0 / many, at.1 / many, at.2 / many);
+        let unit = seen.scale(middle).map_or(0.0, |by| by * seen.unit());
+        (unit, stands.then(|| (head - foot).max(0.0)))
+    }
+
+    /// Her pointer stands on the thing the solid at `number` is, or is a part of, or on none:
+    /// that thing answers as it says ([`crate::view::Lift`]), and the one her pointer stood
+    /// on goes back. Nothing of the scene is made anew for it: the thread that draws is told
+    /// which parts of what stands are to stand otherwise, and carries them there.
+    pub(crate) fn point_at(&mut self, number: Option<usize>, seen: &Seen) {
+        let moves = crate::windows::motion::shown();
+        let pointed = number
             .and_then(|number| self.standing.get(number))
-            .map(|body| body.thing.clone().unwrap_or_else(|| body.key.clone()));
-        if thing != self.mark {
-            self.mark = thing;
-            self.gather();
+            .filter(|body| body.press.is_some())
+            .map(|body| {
+                let thing = body.thing.clone().unwrap_or_else(|| body.key.clone());
+                let (unit, high) = self.measured(&thing, seen);
+                (thing, body.lift.over(unit, high, moves), body.lift)
+            });
+        if self.answering.point(pointed, Instant::now()) {
+            self.ask(Order::Lifted {
+                scene: self.scene,
+                lifted: self.lifted(),
+            });
+        }
+    }
+
+    /// She pressed the thing her pointer stands on, or let it go again: it goes down a hair
+    /// beneath where it rests, and comes back.
+    pub(crate) fn pressed(&mut self, down: bool, seen: &Seen) {
+        let moves = crate::windows::motion::shown();
+        let to = match (down, self.answering.pointed().cloned()) {
+            (true, Some(thing)) => {
+                let (unit, high) = self.measured(&thing, seen);
+                let lift = self
+                    .standing
+                    .iter()
+                    .find(|body| body.thing.as_ref().unwrap_or(&body.key) == &thing)
+                    .map(|body| body.lift);
+                match lift {
+                    Some(lift) => Some(lift.pressed(unit, high, moves)),
+                    None => return,
+                }
+            }
+            (true, None) => return,
+            (false, _) => None,
+        };
+        if self.answering.press(to, Instant::now()) {
+            self.ask(Order::Lifted {
+                scene: self.scene,
+                lifted: self.lifted(),
+            });
         }
     }
 

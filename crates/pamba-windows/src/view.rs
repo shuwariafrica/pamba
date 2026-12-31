@@ -78,8 +78,8 @@ pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
 pub use scene::{
-    Camera, Framing, Group, Lamp, Light, Mesh, Scene, SceneView, Solid, Span, Stance, arc, ball,
-    block, cone, cylinder, group, lamp, prism, ring, scene, solid,
+    Camera, Framing, Group, Lamp, Lift, Light, Mesh, Scene, SceneView, Solid, Span, Stance, arc,
+    ball, block, cone, cylinder, group, lamp, prism, ring, scene, solid,
 };
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
@@ -2026,7 +2026,10 @@ pub(crate) type SendsAt<M> = Rc<dyn Fn(usize) -> Option<M>>;
 mod tests {
     use std::collections::HashSet;
 
-    use super::{Element as _, Place, Surface, View, Views, button, collected, column, each, surface, text, text_field};
+    use super::{
+        Element as _, Place, Surface, View, Views, button, collected, column, each, surface, text,
+        text_field,
+    };
 
     /// What answers no pointer stands in nobody's way: words, and a line or a surface that
     /// holds only words. A press among them, a tip on them, or words she can select, answer.
@@ -2036,9 +2039,12 @@ mod tests {
         assert!(!words.answers_a_pointer());
         let label: View<()> = column((text("Grill"), text("13 asked"))).into();
         assert!(!label.answers_a_pointer());
-        let plate: View<()> = surface(Surface::new(), column((text("Grill"), text("13 asked")))).into();
+        let plate: View<()> =
+            surface(Surface::new(), column((text("Grill"), text("13 asked")))).into();
         assert!(!plate.answers_a_pointer());
-        let tipped: View<()> = text("Grill").tooltip("Thirteen things are asked of it").into();
+        let tipped: View<()> = text("Grill")
+            .tooltip("Thirteen things are asked of it")
+            .into();
         assert!(tipped.answers_a_pointer());
         let pressed: View<()> = column((text("Grill"), button("Open").on_press(()))).into();
         assert!(pressed.answers_a_pointer());

@@ -258,6 +258,9 @@ struct State {
     /// What hears that Windows has drawn the window again: what is seen of the flat things
     /// is then read anew for the renderer that draws them with the solids.
     rendered: Option<windows_core::EventRevoker>,
+    /// Where her pointer rests over the scene, right of its centre and down from it: what
+    /// stands there is asked again once the scene has travelled under it.
+    pointer: Option<(f64, f64)>,
 }
 
 /// What draws a scene's solids: Windows' own scene renderer, or Pamba's
@@ -302,10 +305,18 @@ impl Drawer {
         }
     }
 
-    fn point_at(&mut self, number: Option<usize>) {
+    fn point_at(&mut self, number: Option<usize>, seen: &Seen) {
         match self {
             Self::Composed(solids) => solids.point_at(number),
-            Self::Lit(solids) => solids.point_at(number),
+            Self::Lit(solids) => solids.point_at(number, seen),
+        }
+    }
+
+    /// She pressed the thing her pointer stands on, or let it go again.
+    fn pressed(&mut self, down: bool, seen: &Seen) {
+        // Windows' renderer marks what her pointer stands on, and shows no more of a press.
+        if let Self::Lit(solids) = self {
+            solids.pressed(down, seen);
         }
     }
 
@@ -590,6 +601,7 @@ impl Stage {
                 pulls: false,
                 said: None,
                 rendered: None,
+                pointer: None,
             }),
             busy: Cell::new(false),
         }))
@@ -989,6 +1001,15 @@ impl Stage {
                 camera,
                 crate::view::Framing::seen_as(self.sight(camera), camera, room),
             );
+        }
+        // The scene has travelled under a pointer that rests: what stands under it now is
+        // what answers it.
+        let resting = {
+            let state = self.state.borrow();
+            state.pointer.filter(|_| state.hand.is_none())
+        };
+        if resting.is_some() {
+            self.point_at(resting);
         }
         // And that it has arrived, wherever it was sent from: the program may then add what it
         // held back while the eye travelled.
@@ -1609,8 +1630,20 @@ impl Stage {
     /// stood on.
     fn point_at(&self, at: Option<(f64, f64)>) {
         let now = at.and_then(|at| self.under(at));
+        let seen = self.seen();
+        let mut state = self.state.borrow_mut();
+        state.pointer = at;
+        if let Some(solids) = state.solids.as_mut() {
+            solids.point_at(now, &seen);
+        }
+    }
+
+    /// The thing her pointer stands on goes down under her press, or comes back as she lets
+    /// go: it answers before the program has heard of the press.
+    fn press_shown(&self, down: bool) {
+        let seen = self.seen();
         if let Some(solids) = self.state.borrow_mut().solids.as_mut() {
-            solids.point_at(now);
+            solids.pressed(down, &seen);
         }
     }
 
@@ -1772,6 +1805,8 @@ impl Stage {
                 from: at,
                 across: false,
             });
+            self.point_at(Some(self.centred(at)));
+            self.press_shown(true);
             return true;
         }
         self.catch();
@@ -1782,6 +1817,10 @@ impl Stage {
             from: at,
             across,
         });
+        // A finger has not rested over the thing before it presses: the thing is found now,
+        // and goes down under it at once.
+        self.point_at(Some(self.centred(at)));
+        self.press_shown(true);
         true
     }
 
@@ -1880,7 +1919,9 @@ impl Stage {
         let hand = self.state.borrow_mut().hand.take();
         match hand {
             Some(Hand::Down { pointer: held, .. }) if held == pointer => {
-                // It never moved far: a press on what stands there.
+                // It never moved far: a press on what stands there, which comes back up
+                // under her hand as the program is told.
+                self.press_shown(false);
                 let press = self.under(self.centred(at)).and_then(|number| {
                     let state = self.state.borrow();
                     let solids = state.solids.as_ref()?;
@@ -2315,6 +2356,7 @@ impl PartialEq for Bodies {
                     one.key == other.key
                         && one.thing == other.thing
                         && one.look == other.look
+                        && one.lift == other.lift
                         && match (&one.press, &other.press) {
                             (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                             (None, None) => true,
@@ -2573,7 +2615,20 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
                     Some(Hand::Turning { .. }) => stage.rested(),
                     // A rectangle whose pointer was taken away is no rectangle.
                     Some(Hand::Pulling { .. }) => stage.pulled_away(),
-                    _ => {}
+                    // A press whose pointer was taken away is no press.
+                    Some(Hand::Down { .. }) => stage.press_shown(false),
+                    None => {}
+                }
+            });
+        }
+    })?;
+    let left = held();
+    let exited = ground.PointerExited(move |_, _| {
+        if let Some(stage) = left.get().and_then(|(_, stage)| stage.upgrade()) {
+            alone(&stage, |stage| {
+                // While her hand holds the scene the pointer is the scene's wherever it is.
+                if stage.state.borrow().hand.is_none() {
+                    stage.point_at(None);
                 }
             });
         }
@@ -2652,7 +2707,7 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
     })?;
     let sized = cut_at_its_edge(ground, stage)?;
     Ok(vec![
-        pressed, moved, released, let_go, wheel, key, focused, sized,
+        pressed, moved, released, let_go, exited, wheel, key, focused, sized,
     ])
 }
 

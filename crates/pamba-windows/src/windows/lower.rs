@@ -1830,6 +1830,8 @@ fn sized(by: f64) -> f64 {
 struct Owner {
     key: windows_reactor::Key,
     press: Rc<dyn Fn()>,
+    /// How the group answers her pointer, every solid of it as one thing.
+    lift: crate::view::Lift,
 }
 
 /// A turn about the upright axis and then about a line, as one turn.
@@ -2030,12 +2032,20 @@ impl<M: 'static> Sorted<'_, M> {
                             ),
                         });
                     }
-                    let (press, thing) = match (pressed, owner) {
-                        (Some(press), _) => (Some(press), Some(key.clone())),
-                        (None, Some(owner)) => {
-                            (Some(Rc::clone(&owner.press)), Some(owner.key.clone()))
-                        }
-                        (None, None) => (None, None),
+                    // A solid with a press of its own answers her pointer by itself; one that
+                    // has none answers with the group whose press it takes.
+                    let (press, thing, lift) = match (pressed, owner) {
+                        (Some(press), _) => (
+                            Some(press),
+                            Some(key.clone()),
+                            solid.lift.unwrap_or_default(),
+                        ),
+                        (None, Some(owner)) => (
+                            Some(Rc::clone(&owner.press)),
+                            Some(owner.key.clone()),
+                            owner.lift,
+                        ),
+                        (None, None) => (None, None, crate::view::Lift::STILL),
                     };
                     self.bodies.push(Body {
                         key,
@@ -2043,6 +2053,7 @@ impl<M: 'static> Sorted<'_, M> {
                         press,
                         thing,
                         by_top: solid.found == crate::view::scene::Found::Top,
+                        lift,
                     });
                 }
                 Kind::Group(group) => {
@@ -2063,6 +2074,7 @@ impl<M: 'static> Sorted<'_, M> {
                     let mine = pressed.map(|press| Owner {
                         key: key.clone(),
                         press,
+                        lift: group.lift.unwrap_or_default(),
                     });
                     let first = self.bodies.len();
                     self.stand_in(group.children, inner, Some(&key), mine.as_ref().or(owner));

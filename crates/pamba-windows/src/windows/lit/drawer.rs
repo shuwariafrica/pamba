@@ -31,6 +31,7 @@ use windows_core::{HRESULT, Interface as _, PCSTR, Result, s};
 use super::bindings as b;
 use super::inks::{self, Inks};
 use super::programs;
+use crate::logic::lifted::{self, Raised, Rising};
 use crate::logic::lit::{self, CORNER, Light, Stands, Takes};
 use crate::logic::marks;
 use crate::logic::moment::Gait;
@@ -102,6 +103,15 @@ pub(super) struct Moving {
     pub(super) way: Way,
 }
 
+/// A thing that answers her pointer: the parts of what stands that are of it, each where it
+/// begins in the order of corners and how long it is, and how the thing stands, which may be
+/// on its way. It is drawn from what stands, so far above where it rests and so much lighter,
+/// and nothing of the scene is made anew for it.
+pub(super) struct Lifted {
+    pub(super) parts: Vec<(u32, u32)>,
+    pub(super) rising: Rising,
+}
+
 /// A lamp on its way: where it lies, how far it reaches and what it gives, before and after.
 pub(super) struct Kindling {
     pub(super) from: ((f64, f64), (f64, f64), [f64; 4]),
@@ -146,12 +156,16 @@ pub(super) enum Order {
     },
     /// The scene's room is now `pixels` wide and high.
     Sized { scene: u64, pixels: (u32, u32) },
-    /// What stands in the scene, and what of it is on its way.
+    /// What stands in the scene, what of it is on its way, and what of it answers her
+    /// pointer.
     Forms {
         scene: u64,
         forms: Forms,
         moving: Vec<Moving>,
+        lifted: Vec<Lifted>,
     },
+    /// What of the scene answers her pointer now, with everything else as it stood.
+    Lifted { scene: u64, lifted: Vec<Lifted> },
     /// What is laid into the picture of its ground: lamps, and shade where things meet their
     /// floors. Four corners to a patch; the patches of the ground's own floor come first in
     /// `order`, `lower` numbers of it, and those of the floor above after them.
@@ -232,6 +246,8 @@ struct Kit {
     light: b::ID3D11PixelShader,
     corners: b::ID3D11InputLayout,
     told: b::ID3D11Buffer,
+    /// What one part of a picture is told: [`programs::FRAME`], `Part`.
+    part: b::ID3D11Buffer,
     faces: b::ID3D11RasterizerState,
     /// What is nearer covers what is further, and is written down as the nearest so far.
     covers: b::ID3D11DepthStencilState,
@@ -483,6 +499,18 @@ impl Kit {
             MiscFlags: 0,
             StructureByteStride: 0,
         };
+        let mut part = None;
+        let part_as = b::D3D11_BUFFER_DESC {
+            ByteWidth: core::mem::size_of::<[f32; 4]>() as u32,
+            ..told_as
+        };
+        // Everything stands at rest until it is said otherwise.
+        let at_rest = [0.0_f32; 4];
+        let part_from = b::D3D11_SUBRESOURCE_DATA {
+            pSysMem: at_rest.as_ptr().cast(),
+            SysMemPitch: 0,
+            SysMemSlicePitch: 0,
+        };
         let faces_as = b::D3D11_RASTERIZER_DESC {
             FillMode: b::D3D11_FILL_SOLID,
             CullMode: b::D3D11_CULL_BACK,
@@ -601,6 +629,13 @@ impl Kit {
                 .CreateBuffer(&raw const told_as, None, Some(&raw mut told))
                 .ok()?;
             device
+                .CreateBuffer(
+                    &raw const part_as,
+                    Some(&raw const part_from),
+                    Some(&raw mut part),
+                )
+                .ok()?;
+            device
                 .CreateRasterizerState(&raw const faces_as, Some(&raw mut faces))
                 .ok()?;
             device
@@ -642,6 +677,7 @@ impl Kit {
             light: light.ok_or_else(failed)?,
             corners: corners.ok_or_else(failed)?,
             told: told.ok_or_else(failed)?,
+            part: part.ok_or_else(failed)?,
             faces: faces.ok_or_else(failed)?,
             covers: covers.ok_or_else(failed)?,
             veiled: veiled.ok_or_else(failed)?,
@@ -1049,6 +1085,9 @@ struct Scene {
     kindling: Vec<Kindling>,
     kindled: Option<Patches>,
     arrived: bool,
+    /// What answers her pointer, and whether all of it has been drawn where it comes to rest.
+    lifted: Vec<Lifted>,
+    risen: bool,
     /// The light it had, and since when it is becoming the light it has.
     dawning: Option<(Light, Instant)>,
     /// The way to the light that the light's own picture was last made from.
@@ -1062,6 +1101,7 @@ impl Scene {
     fn moving(&self) -> bool {
         self.sight.as_ref().is_some_and(|sight| sight.now().1)
             || !self.arrived
+            || !self.risen
             || self.dawning.is_some()
             || self.marks.iter().any(|marked| marked.from.is_some())
             || self.owed.get()
@@ -1172,7 +1212,7 @@ impl Scene {
         let context = &device.context;
         let held = [Some(corners.clone())];
         let (stride, from) = ([(CORNER * 4) as u32], [0_u32]);
-        let told = [Some(device.told.clone())];
+        let told = [Some(device.told.clone()), Some(device.part.clone())];
         // SAFETY: each array is given with its own count and kept until the call is over.
         unsafe {
             context.IASetInputLayout(&device.corners);
@@ -1185,8 +1225,43 @@ impl Scene {
                 Some(from.as_ptr()),
             );
             context.IASetIndexBuffer(order, b::DXGI_FORMAT_R32_UINT, 0);
-            context.VSSetConstantBuffers(0, 1, Some(told.as_ptr()));
-            context.PSSetConstantBuffers(0, 1, Some(told.as_ptr()));
+            context.VSSetConstantBuffers(0, 2, Some(told.as_ptr()));
+            context.PSSetConstantBuffers(0, 2, Some(told.as_ptr()));
+        }
+    }
+
+    /// How each thing that answers her pointer stands at `now`, part by part; lets go of what
+    /// has come back to rest, and keeps whether anything is still on its way.
+    fn lifted_at(&mut self, now: Instant) -> Vec<((u32, u32), Raised)> {
+        let mut still = false;
+        let mut stands = Vec::new();
+        self.lifted.retain(|lifted| {
+            let (raised, goes) = lifted.rising.at(now);
+            still |= goes;
+            if raised != Raised::REST {
+                stands.extend(lifted.parts.iter().map(|part| (*part, raised)));
+            }
+            goes || lifted.rising.to != Raised::REST
+        });
+        self.risen = !still;
+        stands
+    }
+
+    /// Draws the corners from `from` up to `to` of what stands: each part of a thing that
+    /// answers her pointer as that thing stands, and everything else at rest.
+    ///
+    /// # Safety
+    /// The buffers that hold those corners are set, and are of `device`.
+    unsafe fn parts(device: &Kit, from: u32, to: u32, lifted: &[((u32, u32), Raised)]) {
+        let context = &device.context;
+        for (begins, long, raised) in lifted::parts(from, to, lifted) {
+            let told = [raised.rise as f32, raised.light as f32, 0.0, 0.0];
+            // SAFETY: what is told is read within its own size; the corners drawn lie
+            // within the buffers set.
+            unsafe {
+                context.UpdateSubresource(&device.part, 0, None, told.as_ptr().cast(), 0, 0);
+                context.DrawIndexed(long, begins, 0);
+            }
         }
     }
 
@@ -1292,6 +1367,7 @@ impl Scene {
             self.recast = true;
         }
         self.carry(device)?;
+        let lifted = self.lifted_at(began);
         // A flat thing that has come to where it stands is at rest from this picture on.
         for marked in &mut self.marks {
             if marked
@@ -1436,18 +1512,25 @@ impl Scene {
             // it, everything that is seen through.
             context.OMSetDepthStencilState(&device.covers, 0);
             context.OMSetBlendState(None::<&b::ID3D11BlendState>, None, u32::MAX);
-            for held in self.held.iter().chain(&self.moved) {
-                if held.solid > 0 {
+            // What answers her pointer is of what stands; what is on its way answers
+            // nothing until it has come to rest.
+            let none: &[((u32, u32), Raised)] = &[];
+            for (held, lifted) in [(&self.held, lifted.as_slice()), (&self.moved, none)] {
+                if let Some(held) = held
+                    && held.solid > 0
+                {
                     Self::corners(device, &held.corners, &held.order);
-                    context.DrawIndexed(held.solid, 0, 0);
+                    Self::parts(device, 0, held.solid, lifted);
                 }
             }
             context.OMSetDepthStencilState(&device.veiled, 0);
             context.OMSetBlendState(&device.through, None, u32::MAX);
-            for held in self.held.iter().chain(&self.moved) {
-                if held.all > held.solid {
+            for (held, lifted) in [(&self.held, lifted.as_slice()), (&self.moved, none)] {
+                if let Some(held) = held
+                    && held.all > held.solid
+                {
                     Self::corners(device, &held.corners, &held.order);
-                    context.DrawIndexed(held.all - held.solid, held.solid, 0);
+                    Self::parts(device, held.solid, held.all, lifted);
                 }
             }
             if let Some(smoothed) = &target.smoothed {
@@ -1934,6 +2017,8 @@ fn take(
                             kindling: Vec::new(),
                             kindled: None,
                             arrived: true,
+                            lifted: Vec::new(),
+                            risen: true,
                             dawning: None,
                             cast_from: [0.0; 3],
                             marks: Vec::new(),
@@ -1958,6 +2043,7 @@ fn take(
             scene,
             forms,
             moving,
+            lifted,
         } => {
             if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene)) {
                 match device.held(&forms) {
@@ -1966,6 +2052,8 @@ fn take(
                         scene.reach = (forms.least, forms.most);
                         scene.moving = moving;
                         scene.arrived = false;
+                        scene.lifted = lifted;
+                        scene.risen = false;
                         scene.stale = true;
                         scene.recast = true;
                     }
@@ -1973,6 +2061,13 @@ fn take(
                         let _ = trouble.send(Trouble::of("a scene's solids", &refused));
                     }
                 }
+            }
+        }
+        Order::Lifted { scene, lifted } => {
+            if let Some(scene) = scenes.get_mut(&scene) {
+                scene.lifted = lifted;
+                scene.risen = false;
+                scene.stale = true;
             }
         }
         Order::Laid {

@@ -131,7 +131,10 @@ impl Look {
     /// model's.
     fn own_room(&self) -> ([f64; 3], [f64; 3]) {
         let (middle, half) = self.form_room();
-        (middle.map(|part| part * self.size), half.map(|part| part * self.size))
+        (
+            middle.map(|part| part * self.size),
+            half.map(|part| part * self.size),
+        )
     }
 
     /// The room its form takes at its own size.
@@ -226,6 +229,8 @@ pub(crate) struct Body {
     pub(crate) thing: Option<Key>,
     /// Whether her pointer finds it by its top alone, and passes through its sides.
     pub(crate) by_top: bool,
+    /// How the thing it is, or is a part of, answers her pointer and her press.
+    pub(crate) lift: crate::logic::lifted::Lift,
 }
 
 /// What a drawing says of everything beneath and about the solids.
@@ -1359,6 +1364,7 @@ impl Solids {
                 press: None,
                 thing: None,
                 by_top: false,
+                lift: crate::logic::lifted::Lift::STILL,
             };
             self.stand_apart(&body, None, Some(until), tilt, false)?;
         }
@@ -1556,7 +1562,15 @@ impl Solids {
         for look in looks {
             Shape::of(&look.form).hash(&mut hasher);
             let (wide, high, deep) = look.form.room();
-            for part in [wide, high, deep, look.size, look.place.0, look.place.1, look.place.2] {
+            for part in [
+                wide,
+                high,
+                deep,
+                look.size,
+                look.place.0,
+                look.place.1,
+                look.place.2,
+            ] {
                 part.to_bits().hash(&mut hasher);
             }
             for part in look.turn {
@@ -1663,8 +1677,10 @@ impl Solids {
                 lined::ring(outer, outer * inner, high, ROUND, line)
             }
             Form::Prism(outline, _) => {
-                let sized: Vec<(f64, f64)> =
-                    outline.iter().map(|(right, towards)| (right * look.size, towards * look.size)).collect();
+                let sized: Vec<(f64, f64)> = outline
+                    .iter()
+                    .map(|(right, towards)| (right * look.size, towards * look.size))
+                    .collect();
                 lined::prism(&sized, high, line)
             }
             Form::Ball(_) => lined::rounded(

@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+pub use crate::logic::lifted::Lift;
 pub use crate::logic::lit::Light;
 
 use super::{
@@ -1158,6 +1159,8 @@ pub(crate) struct SolidSpec<M> {
     /// By what of it her pointer finds it.
     pub(crate) found: Found,
     pub(crate) press: Option<Sends<M>>,
+    /// How it answers her pointer and her press, where the program says.
+    pub(crate) lift: Option<Lift>,
 }
 
 /// By what of a solid her pointer finds it.
@@ -1193,6 +1196,7 @@ fn of_form<M>(form: Form) -> Solid<M> {
             glows: None,
             found: Found::Anywhere,
             press: None,
+            lift: None,
         },
     }
 }
@@ -1451,6 +1455,15 @@ impl<M> Solid<M> {
         self.spec.found = Found::Top;
         self
     }
+
+    /// How the solid answers her pointer before she has pressed, and her press before the
+    /// program has heard of it: see [`Lift`]. A solid that takes a press answers as
+    /// [`Lift::USUAL`] says unless this says otherwise; one that takes none stands still
+    /// whatever this says, since a thing that rises under her hand promises a press.
+    pub const fn lifts(mut self, lift: Lift) -> Self {
+        self.spec.lift = Some(lift);
+        self
+    }
 }
 
 /// What a [`Lamp`] holds.
@@ -1541,6 +1554,8 @@ pub(crate) struct GroupSpec<M> {
     /// The light it stands over, where it calls.
     pub(crate) lamp: Option<Paint>,
     pub(crate) press: Option<Sends<M>>,
+    /// How it answers her pointer and her press, where the program says.
+    pub(crate) lift: Option<Lift>,
 }
 
 element! {
@@ -1600,6 +1615,7 @@ pub fn group<M>(children: impl Views<M>) -> Group<M> {
             size: 1.0,
             lamp: None,
             press: None,
+            lift: None,
         },
     }
 }
@@ -1672,6 +1688,14 @@ impl<M> Group<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// How the group answers her pointer and her press, every solid of it as one thing: see
+    /// [`Lift`]. A group that takes a press answers as [`Lift::USUAL`] says unless this says
+    /// otherwise.
+    pub const fn lifts(mut self, lift: Lift) -> Self {
+        self.spec.lift = Some(lift);
         self
     }
 }
