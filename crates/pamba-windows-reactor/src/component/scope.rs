@@ -16,12 +16,14 @@ pub(super) trait ErasedComponent {
     ) -> Option<ComponentRender>;
     fn component_type(&self) -> TypeId;
     fn cancel_tasks(&self);
+    /// Hands the component a message. None where the component says that the message left
+    /// what it draws as it was ([`Component::stands`]): it is then not drawn again.
     fn dispatch(
         &mut self,
         message: Box<dyn Any>,
         reference: ElementRef,
         contexts: &ContextEnvironment,
-    ) -> ComponentRender;
+    ) -> Option<ComponentRender>;
     fn render_view(
         &mut self,
         reference: ElementRef,
@@ -111,11 +113,15 @@ impl<C: Component> ErasedComponent for TypedScope<C> {
         message: Box<dyn Any>,
         reference: ElementRef,
         contexts: &ContextEnvironment,
-    ) -> ComponentRender {
+    ) -> Option<ComponentRender> {
         let context = self.context(&self.input, reference.clone());
         self.component
             .update(*message.downcast::<C::Message>().unwrap(), &context);
-        self.render_view(reference, contexts)
+        // Drawn once at the least: a component that has never been drawn has nothing to stand as.
+        if self.view.is_some() && self.component.stands() {
+            return None;
+        }
+        Some(self.render_view(reference, contexts))
     }
 
     fn render_view(

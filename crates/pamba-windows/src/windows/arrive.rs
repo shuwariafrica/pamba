@@ -180,6 +180,11 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
     make()
 }
 
+/// How many arrivals have been asked of this window so far: see [`super::named::asks`].
+pub(crate) fn made() -> u64 {
+    ARRIVALS.with_borrow(|arrivals| arrivals.as_ref().map_or(0, Arrivals::made))
+}
+
 /// Makes one drawing: the places `draw` gives are kept, and those the drawing before gave and this
 /// one did not are dropped. Gives what `draw` made and the count of asks made so far.
 pub(crate) fn drawing<T>(draw: impl FnOnce() -> T) -> (T, u64) {

@@ -491,6 +491,12 @@ struct Host<P: Program, W: Performer<P>, V> {
     fell: Option<Fell<Control>>,
     /// How many turns have taken news from the loop's mailbox: each turn that stepped anything.
     news: u64,
+    /// Whether the message last taken left everything the drawing reads as it was: the window
+    /// is then not drawn again.
+    stood: bool,
+    /// How many asks of names, of arrivals and of documents had been made when the window was
+    /// last drawn: an ask made since is carried out by a drawing, so one follows it.
+    asks_drawn: Cell<(u64, u64, u64)>,
 }
 
 impl<P, W, V> Host<P, W, V>
@@ -651,6 +657,11 @@ where
         });
     }
 
+    /// How many asks of names, of arrivals and of documents have been made so far.
+    fn asks_so_far() -> (u64, u64, u64) {
+        (named::asks(), arrive::made(), document::asks())
+    }
+
     /// Where work is asked of the window's thread and no hand-over waits already, queues one with
     /// the reactor, which runs a turn's worth of that work with the window's handle, in the order
     /// asked.
@@ -760,10 +771,22 @@ where
             pressed: None,
             fell: None,
             news: 0,
+            stood: false,
+            asks_drawn: Cell::new((0, 0, 0)),
         }
     }
 
     fn update(&mut self, message: Self::Message, context: &ComponentContext<'_, Self>) {
+        // The window is drawn again only after what may have changed what it shows: a step of
+        // the program, and Windows drawing otherwise. Everything else this takes is the window's
+        // own keeping (work handed over, a wait that ended, a count of time), and until this
+        // was said each of those drew the whole program again: every message drew it twice.
+        // An ask made since the last drawing (the keyboard sent somewhere, an arrival, a print)
+        // is carried out by the drawing that follows it, so one still draws for that.
+        self.stood = !matches!(
+            message,
+            Event::Did(_) | Event::Pressed(..) | Event::Woken | Event::Drawn
+        ) && self.asks_drawn.get() == Self::asks_so_far();
         match message {
             Event::Did(message) => {
                 xaml::seen::making(Put::Step);
@@ -774,7 +797,10 @@ where
             Event::Woken => {
                 Self::hand(context);
                 xaml::seen::making(Put::News);
+                // A wake that brought nothing to step leaves the drawing as it stood.
+                self.stood = self.asks_drawn.get() == Self::asks_so_far();
                 if self.running.turn(TURN).stepped > 0 {
+                    self.stood = false;
                     self.news = self.news.saturating_add(1);
                     xaml::news();
                     if self.threads.drawn() {
@@ -857,6 +883,10 @@ where
         }
     }
 
+    fn stands(&self) -> bool {
+        self.stood
+    }
+
     fn view(&self, _input: &Self::Input, context: &mut ViewContext<Self>) -> View {
         // The reactor applies the drawing after this returns, and the effect below runs once it
         // stands: in between, XAML moves the keyboard on from what the drawing disabled or
@@ -878,6 +908,7 @@ where
             slips,
         } = drawn(|| (self.view)(self.running.program(), &messages));
         self.drawings.set(self.drawings.get().wrapping_add(1));
+        self.asks_drawn.set(Self::asks_so_far());
         // A field the drawing took out leaves once the drawing stands, which ends the wait of a
         // press held for it, and the keyboard lands off what the drawing took out.
         context.use_effect(

@@ -34,6 +34,13 @@ pub trait Component: Sized + 'static {
     fn create(input: &Self::Input, context: &ComponentContext<Self>) -> Self;
     fn input_changed(&mut self, _input: &Self::Input, _context: &ComponentContext<Self>) {}
     fn update(&mut self, _message: Self::Message, _context: &ComponentContext<Self>) {}
+    /// Pamba's addition: whether the message `update` has just taken left everything `view`
+    /// reads as it was. The component is then not drawn again: its `view` is not called, and
+    /// nothing is compared or written. A component that cannot tell answers false, as every
+    /// component did until this was asked, and is drawn after each message.
+    fn stands(&self) -> bool {
+        false
+    }
     fn view(&self, input: &Self::Input, context: &mut ViewContext<Self>) -> View;
 }
 
@@ -469,10 +476,10 @@ impl ComponentHost {
                 let reference = scope.reference.clone();
                 let render = match value {
                     LocalMessageValue::Message(value) => {
-                        Some(scope.component.dispatch(value, reference, &contexts))
+                        scope.component.dispatch(value, reference, &contexts)
                     }
                     LocalMessageValue::Factory(factory) => {
-                        Some(scope.component.dispatch(factory(), reference, &contexts))
+                        scope.component.dispatch(factory(), reference, &contexts)
                     }
                     LocalMessageValue::Input(node) => {
                         scope

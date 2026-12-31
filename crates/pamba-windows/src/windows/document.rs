@@ -173,6 +173,15 @@ pub(crate) fn apart<T>(make: impl FnOnce() -> T) -> T {
     make()
 }
 
+/// How many asks have been made of this window's documents so far: see [`super::named::asks`].
+pub(crate) fn asks() -> u64 {
+    DOCUMENTS.with_borrow(|documents| {
+        documents
+            .as_ref()
+            .map_or(0, |documents| documents.asks.made())
+    })
+}
+
 /// Makes one drawing: the documents `draw` names are kept, and those the drawing before named and
 /// this one did not are dropped. Gives what `draw` made, the count of prints asked so far, and the
 /// drawing's slips over the names it gave its documents.
