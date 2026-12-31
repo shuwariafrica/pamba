@@ -19,6 +19,24 @@ pub(crate) fn asked(told: Option<Costs>) -> bool {
     if asked {
         windows_reactor::on_planned(|_, took| add(|cost| cost.comparing += took));
         windows_reactor::on_applied(written);
+        // Where the environment names a file as `PAMBA_COST_WRITTEN`, each drawing's changes are
+        // written to it by kind before they go to Windows: what a window writes while nothing
+        // in it changes is found there.
+        if std::env::var_os("PAMBA_COST_WRITTEN").is_some() {
+            windows_reactor::on_written_as(|said| {
+                let Some(file) = std::env::var_os("PAMBA_COST_WRITTEN") else {
+                    return;
+                };
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(file)
+                {
+                    use std::io::Write as _;
+                    let _ = writeln!(file, "{said}");
+                }
+            });
+        }
     }
     TOLD.set(told);
     asked

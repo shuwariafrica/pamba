@@ -149,8 +149,12 @@ pub mod old {
         view: impl Into<crate::view::View<M>>,
         messages: &Messages<M>,
     ) -> ui::View {
+        let began = std::time::Instant::now();
         let lowering = crate::windows::lower::Lowering::new(messages);
-        crate::windows::lower::view(view.into(), &lowering)
+        let lowered = crate::windows::lower::view(view.into(), &lowering);
+        // Told as the lowering's part of what the drawing cost, where the program asked ([`costs`]).
+        crate::windows::times::lowered(began.elapsed());
+        lowered
     }
 }
 

@@ -225,6 +225,10 @@ pub(crate) fn drive_host<S>(
             }
             (batch, host.runtime.adapter().clone())
         };
+        // Pamba: what a drawing writes, by kind, is told to whoever asks.
+        if let Some(told) = WRITTEN_AS.get() {
+            told(&written_as(batch.mutations()));
+        }
         // Pamba: what a drawing cost Windows is told to whoever asks.
         match APPLIED.get() {
             Some(told) => {
@@ -263,6 +267,79 @@ pub fn on_planned(told: fn(usize, Duration)) {
 /// to Windows and how long writing them took.
 pub fn on_applied(told: fn(usize, Duration)) {
     APPLIED.set(Some(told));
+}
+
+thread_local! {
+    /// Pamba's addition: what is told, in words, what each drawing is about to write to Windows.
+    static WRITTEN_AS: Cell<Option<fn(&str)>> = const { Cell::new(None) };
+}
+
+/// Pamba's addition: has `told` called on this thread, before each drawing is written to Windows,
+/// with what it writes: how many changes of each kind, and of the properties and events set, how
+/// many of each. It is how a window that writes while nothing changes says what it writes.
+pub fn on_written_as(told: fn(&str)) {
+    WRITTEN_AS.set(Some(told));
+}
+
+/// What `mutations` are, counted by kind, the most first; of properties and events set, by which.
+fn written_as(mutations: &[Mutation]) -> String {
+    fn count(counted: &mut Vec<(String, usize)>, name: String) {
+        match counted.iter_mut().find(|(named, _)| *named == name) {
+            Some(found) => found.1 += 1,
+            None => counted.push((name, 1)),
+        }
+    }
+    let (mut kinds, mut set): (Vec<(String, usize)>, Vec<(String, usize)>) =
+        (Vec::new(), Vec::new());
+    for mutation in mutations {
+        let said = format!("{mutation:?}");
+        let kind = said
+            .split([' ', '{', '('])
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        match mutation {
+            Mutation::SetProperties {
+                set: properties,
+                clear,
+                ..
+            } => {
+                for property in properties.iter() {
+                    count(&mut set, format!("{:?}", property.id));
+                }
+                for cleared in clear.iter() {
+                    count(&mut set, format!("no {cleared:?}"));
+                }
+            }
+            Mutation::SetEvents {
+                set: events, clear, ..
+            } => {
+                for event in events.iter() {
+                    count(&mut set, format!("on {:?}", event.id));
+                }
+                for cleared in clear.iter() {
+                    count(&mut set, format!("no more on {cleared:?}"));
+                }
+            }
+            _ => {}
+        }
+        count(&mut kinds, kind);
+    }
+    kinds.sort_by_key(|(_, times)| std::cmp::Reverse(*times));
+    set.sort_by_key(|(_, times)| std::cmp::Reverse(*times));
+    let said = |counted: &[(String, usize)]| {
+        counted
+            .iter()
+            .take(8)
+            .map(|(name, times)| format!("{name} {times}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    if set.is_empty() {
+        said(&kinds)
+    } else {
+        format!("{}; set: {}", said(&kinds), said(&set))
+    }
 }
 
 /// Progress of a drain across the batches it plans.
