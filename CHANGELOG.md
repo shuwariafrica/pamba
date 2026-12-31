@@ -318,6 +318,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - `App::cost` is told what each drawing cost: how long the program's own drawing, the making of
   what is compared, the comparing and the writing to Windows took, and how many changes were
   written.
+- Where a program asks what its drawings cost and the environment names a file as
+  `PAMBA_COST_WRITTEN`, each drawing's changes are written to that file by kind before they go
+  to Windows: how many of each kind, and which properties and events were set most. A window
+  that writes while nothing in it changes says there what it writes.
 - `Window::language` says what language the window's words are in, for a screen reader, and
   lays the window out from the right where that language is written so, its flyouts and dialogs
   too. `languages()` gives
