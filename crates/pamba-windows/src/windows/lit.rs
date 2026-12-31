@@ -1075,11 +1075,22 @@ impl Solids {
                 );
                 [place.0 + x, place.1 + y, place.2 + z]
             };
+            // An edge is of its solid's own paint and lit as the solid's top is: a corner
+            // that takes the scene's light looks up, and one that stands in exactly its
+            // paint looks nowhere.
+            let takes = takes_of(look, self.light.film);
+            let looks = if matches!(takes, Takes::Light) {
+                [0.0_f32, 1.0, 0.0]
+            } else {
+                [0.0; 3]
+            };
+            let paint = lit::given(look.colour, takes).map(|part| part as f32);
             for (from, to) in brow.iter() {
                 for at in [stood(*from), stood(*to)] {
-                    // Where it stands; it looks nowhere, and is drawn in light alone.
                     corners.extend(at.map(|part| part as f32));
-                    corners.extend([0.0_f32, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+                    corners.extend(looks);
+                    corners.extend(paint);
+                    corners.push(1.0);
                 }
             }
         }

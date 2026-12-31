@@ -16,9 +16,9 @@ use super::solid::{Mesh, Point};
 /// the program has heard of it.
 ///
 /// A [solid](crate::view::Solid) or a [group](crate::view::Group) that takes a press answers
-/// by itself: under her pointer it rises a little, its top stands lighter and the edges
-/// round its top catch the light, which is what an eye finds first (of a group, the edges of
-/// its great forms: a table's top, and not the seat under each guest); under her press it goes
+/// by itself: under her pointer it rises a little and more light falls on it, on its top and
+/// most of all along the edges round its top, which is what an eye finds first (of a group,
+/// the edges of its great forms: a table's top, and not the seat under each guest); under her press it goes
 /// down a hair beneath where it rests; and it settles back as her pointer leaves. A program says nothing to have this ([`USUAL`](Self::USUAL)), and
 /// says otherwise where it has a better idea. One thing is up at a time: going from one to
 /// the next, the first is on its way down as the second sets out.
@@ -27,8 +27,10 @@ use super::solid::{Mesh, Point};
 /// measure of its own, since it is meant for her eye: a floor seen whole and one table of it
 /// from near answer alike. It never rises by more than a quarter of its own height, and a
 /// part of the ground ([`floor`](crate::view::Solid::floor)) does not rise at all: it only
-/// stands lighter. For somebody who has turned Windows' animations off nothing rises, and
-/// the lighter face stands at once.
+/// takes the light. The light is reckoned as light, before a screen's curve: a dark thing
+/// stays dark and a pale one bends toward white, so a thing is seen to be lit and never to
+/// be fogged. For somebody who has turned Windows' animations off nothing rises, and the
+/// light stands at once.
 ///
 /// ```
 /// use std::time::Duration;
@@ -90,13 +92,13 @@ const fn finite(value: f64, otherwise: f64) -> f64 {
 
 impl Lift {
     /// How anything that takes a press answers unless the program says otherwise: it rises as
-    /// far as three effective pixels are where it stands, its top a tenth of the way to
-    /// white and the edges round its top somewhat more than a quarter, in 80 thousandths of a
-    /// second, and goes back in 140.
+    /// far as three effective pixels are where it stands, its top takes a quarter more of the
+    /// light that falls on it and the edges round its top three fifths more, in 80
+    /// thousandths of a second, and goes back in 140.
     pub const USUAL: Self = Self {
         rise: Rise::Glass(3.0),
-        light: 0.10,
-        edge: 0.28,
+        light: 0.25,
+        edge: 0.60,
         up: Duration::from_millis(80),
         down: Duration::from_millis(140),
     };
@@ -131,20 +133,22 @@ impl Lift {
         }
     }
 
-    /// This answer, with the face that looks up shown `share` of the way to white under her
-    /// pointer, from 0 to 1; a face that looks sideways stays as it is.
+    /// This answer, with a face that looks up taking `more` of the light that falls on it
+    /// under her pointer: at 0.25 a quarter more, from none to four times over. A face that
+    /// looks sideways stays as it is.
     #[must_use]
-    pub const fn lighter(mut self, share: f64) -> Self {
-        self.light = finite(share, 0.0).clamp(0.0, 1.0);
+    pub const fn lighter(mut self, more: f64) -> Self {
+        self.light = finite(more, 0.0).clamp(0.0, 4.0);
         self
     }
 
-    /// This answer, with the edges round its top shown `share` of the way to white under her
-    /// pointer, from 0 to 1: where a face that looks up meets one that does not. A rounded
-    /// form has no such edge, and a part of the ground shows none.
+    /// This answer, with the edges round its top taking `more` of the light that falls on
+    /// its top under her pointer, from none to four times over: where a face that looks up
+    /// meets one that does not. A rounded form has no such edge, and a part of the ground
+    /// shows none.
     #[must_use]
-    pub const fn edged(mut self, share: f64) -> Self {
-        self.edge = finite(share, 0.0).clamp(0.0, 1.0);
+    pub const fn edged(mut self, more: f64) -> Self {
+        self.edge = finite(more, 0.0).clamp(0.0, 4.0);
         self
     }
 
@@ -214,8 +218,8 @@ impl Default for Lift {
 }
 
 /// How far a thing stands above where it rests, beneath it where less than nought, in the
-/// scene's units; and how much of the way to white its top is shown, and the edges round
-/// its top.
+/// scene's units; and how much more of the light that falls on it its top takes, and the
+/// edges round its top.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Raised {
     pub rise: f64,
@@ -529,10 +533,10 @@ mod tests {
         assert!(close(slab.rise, 0.025));
         // A part of the ground stands lighter and does not rise.
         let ground = Lift::USUAL.over(24.0, None, true);
-        assert!(close(ground.rise, 0.0) && close(ground.light, 0.10));
+        assert!(close(ground.rise, 0.0) && close(ground.light, 0.25));
         // Where nothing moves for her it stands lighter at once and does not rise.
         let still = Lift::USUAL.over(200.0, Some(0.75), false);
-        assert!(close(still.rise, 0.0) && close(still.light, 0.10));
+        assert!(close(still.rise, 0.0) && close(still.light, 0.25));
         // A measure of the program's own is taken as it is said.
         assert!(close(
             Lift::by(0.02).over(24.0, Some(0.75), true).rise,
@@ -661,7 +665,7 @@ mod tests {
         assert_eq!(brow(&solid::ball(24)), []);
         // A part of the ground takes the light on its face and shows no edge.
         assert!(close(Lift::USUAL.over(24.0, None, true).edge, 0.0));
-        assert!(close(Lift::USUAL.over(24.0, Some(0.75), true).edge, 0.28));
+        assert!(close(Lift::USUAL.over(24.0, Some(0.75), true).edge, 0.60));
     }
 
     #[test]

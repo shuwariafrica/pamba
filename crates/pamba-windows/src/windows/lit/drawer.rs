@@ -1303,8 +1303,9 @@ impl Scene {
         stands
     }
 
-    /// Draws the light on the edges of each thing that answers her pointer, as that thing
-    /// stands at `now`: a line along each edge, a hair proud of the faces that meet there.
+    /// Draws the edges round the top of each thing that answers her pointer, as that thing
+    /// stands at `now`: a line along each edge in its solid's own paint, taking so much more
+    /// light than its top, a hair proud of the faces that meet there.
     ///
     /// # Safety
     /// The programs, the states and what a picture is told are set as for what is seen

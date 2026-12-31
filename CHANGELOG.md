@@ -161,8 +161,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   the new sight with what already stands, so that the eye sets out at her press, and adds what
   is costly to make once the eye is there and nothing moves.
 - A solid or a group of a scene that takes a press answers her pointer by itself: under it the
-  thing rises as far as three effective pixels are where it stands, its top stands a tenth
-  lighter and the edges round its top catch the light; under her press it goes down a hair
+  thing rises as far as three effective pixels are where it stands and more light falls on it,
+  a quarter more on its top and three fifths more along the edges round its top, reckoned as
+  light so that a dark thing stays dark; under her press it goes down a hair
   beneath where it rests; and it settles back as her pointer leaves, the one before already on
   its way down as the next sets out. `Solid::lifts(Lift)` and `Group::lifts(Lift)` say
   otherwise: `Lift::by(units)` for a travel that is a fact about the thing, `Lift::on_glass`,
@@ -172,7 +173,7 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   answers at the speed of the screen however busy the program is. Until now the thing under
   her pointer wore a pale sheet, for which every solid of the scene was made corners again at
   each thing her pointer crossed. Nothing rises for somebody who has turned Windows' animations
-  off: the lighter top stands at once. Where Windows' own renderer draws a scene, the pale
+  off: the light stands at once. Where Windows' own renderer draws a scene, the pale
   sheet stands as before. A scene's ground no longer keeps a thing marked that her pointer has
   left for something else of the window.
 - `Lamp::strength` takes up to 4: above 1 a lamp gives that many times its paint's own light,

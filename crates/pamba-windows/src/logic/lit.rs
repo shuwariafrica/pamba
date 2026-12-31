@@ -294,6 +294,34 @@ impl Stands {
     }
 }
 
+/// What a corner painted in `colour` carries to the chip, as `takes` says the paint is taken:
+/// the light the paint gives back where light falls on it, or the light that shows exactly
+/// the colour, so many times over where it glows.
+#[must_use]
+pub fn given(colour: [f64; 4], takes: Takes) -> Point {
+    let [red, green, blue, _] = colour;
+    match takes {
+        Takes::Light => [light(red), light(green), light(blue)],
+        Takes::Exactly(film) => [
+            unshown_by(red, 1.0, film),
+            unshown_by(green, 1.0, film),
+            unshown_by(blue, 1.0, film),
+        ],
+        Takes::Glows(times, film) => {
+            let times = if times.is_finite() {
+                times.max(0.0)
+            } else {
+                1.0
+            };
+            [
+                unshown_by(red, 1.0, film) * times,
+                unshown_by(green, 1.0, film) * times,
+                unshown_by(blue, 1.0, film) * times,
+            ]
+        }
+    }
+}
+
 /// Adds one solid to `corners` and `order`: `mesh` as large, turned, placed and painted as
 /// `stands` says, each corner tinted as the mesh says.
 #[allow(
@@ -314,27 +342,8 @@ pub fn stand(
         colour,
     } = *stands;
     let first = u32::try_from(corners.len() / CORNER).unwrap_or(u32::MAX);
-    let [red, green, blue, solid] = colour;
-    let paint = match takes {
-        Takes::Light => [light(red), light(green), light(blue)],
-        Takes::Exactly(film) => [
-            unshown_by(red, 1.0, film),
-            unshown_by(green, 1.0, film),
-            unshown_by(blue, 1.0, film),
-        ],
-        Takes::Glows(times, film) => {
-            let times = if times.is_finite() {
-                times.max(0.0)
-            } else {
-                1.0
-            };
-            [
-                unshown_by(red, 1.0, film) * times,
-                unshown_by(green, 1.0, film) * times,
-                unshown_by(blue, 1.0, film) * times,
-            ]
-        }
-    };
+    let [.., solid] = colour;
+    let paint = given(colour, takes);
     // A face keeps its direction under a scale only if the direction is scaled by the
     // inverse: a flat disc's rim does not look outwards as a ball's does.
     let inverse = scale.map(|by| if by.abs() > 1e-9 { 1.0 / by } else { 0.0 });

@@ -36,9 +36,9 @@ cbuffer Frame : register(b0) {
 };
 
 // What one part of a picture is told beside that: how far the thing it is of stands above
-// where it rests; how much of the way to white its top is shown; and, where the part is the
-// light on a thing's edges, how solid that light is. Nought for everything that stands at
-// rest.
+// where it rests; how much more of the light that falls on it a face of it that looks up
+// takes; and, where the part is the edges round a thing's top, how much more those take.
+// Nought for everything that stands at rest.
 cbuffer Part : register(b1) {
     float4 lifted;
 };
@@ -116,10 +116,6 @@ float reached(float3 at, float3 looks) {
 }
 
 float4 light(Drawn drawn) : SV_Target {
-    // The light on the edges of what her pointer stands on is light and nothing else.
-    if (lifted.z > 0.0) {
-        return float4(1.0, 1.0, 1.0, lifted.z);
-    }
     float3 looks = drawn.looks;
     float3 given = drawn.paint.rgb;
     // How much of the light her pointer brings a face takes: one that looks up all of it,
@@ -153,9 +149,11 @@ float4 light(Drawn drawn) : SV_Target {
         float3 lamp = laid.rgb * within * towards.w * lerp(1.0, met, 0.35);
         given = (given * falls + given * lamp * lerp(0.42, 1.0, up) + lamp * 0.035 * up) * key.a;
     }
+    // More light falls on what her pointer stands on, and most along the edges round its
+    // top: light before a screen's curve, so that a dark thing stays dark and a pale one
+    // bends toward white.
+    given *= 1.0 + lifted.y * taken + lifted.z;
     float3 colour = shown(given);
-    // What her pointer stands on is shown lighter, whatever light it stands in.
-    colour = lerp(colour, float3(1.0, 1.0, 1.0), saturate(lifted.y * taken));
     // Half a step of a screen's own, a point: without it a dark ground shows bands.
     float grain = frac(52.9829189 * frac(dot(drawn.on_glass.xy, float2(0.06711056, 0.00583715))));
     colour += (grain - 0.5) / 255.0;
