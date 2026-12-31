@@ -17,7 +17,8 @@ use super::solid::{Mesh, Point};
 ///
 /// A [solid](crate::view::Solid) or a [group](crate::view::Group) that takes a press answers
 /// by itself: under her pointer it rises a little, its top stands lighter and the edges
-/// round its top catch the light, which is what an eye finds first; under her press it goes
+/// round its top catch the light, which is what an eye finds first (of a group, the edges of
+/// its great forms: a table's top, and not the seat under each guest); under her press it goes
 /// down a hair beneath where it rests; and it settles back as her pointer leaves. A program says nothing to have this ([`USUAL`](Self::USUAL)), and
 /// says otherwise where it has a better idea. One thing is up at a time: going from one to
 /// the next, the first is on its way down as the second sets out.

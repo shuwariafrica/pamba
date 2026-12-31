@@ -1032,8 +1032,9 @@ impl Solids {
             .collect()
     }
 
-    /// The edges round the top of every solid of `thing` that stands, as corners the thread
-    /// that draws takes: two to an edge, each where it stands in the scene.
+    /// The edges round the top of each great solid of `thing` that stands (one that takes
+    /// a third of the ground the greatest of them takes, or more), as corners the thread that
+    /// draws takes: two to an edge, each where it stands in the scene.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "a graphics chip holds its numbers as floats"
@@ -1049,8 +1050,15 @@ impl Solids {
             })
             .map(|body| body.look.clone())
             .collect();
+        // A thing of many solids shows the edges of its great forms and not of every peg: a
+        // table's top, and not the seat under each guest.
+        let ground = |look: &Look| {
+            let reach = look.reach();
+            reach.0 * reach.2
+        };
+        let greatest = looks.iter().map(ground).fold(0.0_f64, f64::max);
         let mut corners = Vec::new();
-        for look in &looks {
+        for look in looks.iter().filter(|look| ground(look) * 3.0 >= greatest) {
             let shape = Shape::of(&look.form);
             let known = self.brows.get(&shape).map(Rc::clone);
             let brow = known.unwrap_or_else(|| {
