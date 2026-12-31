@@ -160,6 +160,21 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   after going somewhere: where a drawing sent it, and where her hand left it. A program draws
   the new sight with what already stands, so that the eye sets out at her press, and adds what
   is costly to make once the eye is there and nothing moves.
+- A solid or a group of a scene that takes a press answers her pointer by itself: under it the
+  thing rises as far as three effective pixels are where it stands, its top stands a tenth
+  lighter and the edges round its top catch the light; under her press it goes down a hair
+  beneath where it rests; and it settles back as her pointer leaves, the one before already on
+  its way down as the next sets out. `Solid::lifts(Lift)` and `Group::lifts(Lift)` say
+  otherwise: `Lift::by(units)` for a travel that is a fact about the thing, `Lift::on_glass`,
+  `lighter`, `edged`, `within`, and `Lift::STILL` for a thing whose answer the program draws
+  itself. Nothing passes through the program and nothing of the scene is made anew for it: the
+  thread that draws carries the parts of the thing where they stand in the picture, so a thing
+  answers at the speed of the screen however busy the program is. Until now the thing under
+  her pointer wore a pale sheet, for which every solid of the scene was made corners again at
+  each thing her pointer crossed. Nothing rises for somebody who has turned Windows' animations
+  off: the lighter top stands at once. Where Windows' own renderer draws a scene, the pale
+  sheet stands as before. A scene's ground no longer keeps a thing marked that her pointer has
+  left for something else of the window.
 - `Framing` says how a scene that `frames` a part of itself is seen in a room, before the scene
   is drawn: `Framing::new(camera, lens, least, most, margins, room)` takes what the scene is
   given and the room it will have, and answers `unit_at(place)`, how many effective pixels a

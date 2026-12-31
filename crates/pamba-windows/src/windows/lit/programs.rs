@@ -36,8 +36,9 @@ cbuffer Frame : register(b0) {
 };
 
 // What one part of a picture is told beside that: how far the thing it is of stands above
-// where it rests, and how much of the way to white its top is shown. Nought for everything
-// that stands at rest.
+// where it rests; how much of the way to white its top is shown; and, where the part is the
+// light on a thing's edges, how solid that light is. Nought for everything that stands at
+// rest.
 cbuffer Part : register(b1) {
     float4 lifted;
 };
@@ -69,6 +70,8 @@ Drawn stand(Corner corner) {
     // A thing that answers her pointer is drawn so far above where it stands, and is lit
     // as it stands: it reads the lamps and the shade of its own place.
     drawn.on_glass = mul(float4(corner.at + float3(0.0, lifted.x, 0.0), 1.0), to_glass);
+    // The light on an edge lies a hair nearer to her than the faces that meet there.
+    drawn.on_glass.z -= lifted.z > 0.0 ? 0.0004 * drawn.on_glass.w : 0.0;
     drawn.looks = corner.looks;
     drawn.paint = corner.paint;
     drawn.at = corner.at;
@@ -113,6 +116,10 @@ float reached(float3 at, float3 looks) {
 }
 
 float4 light(Drawn drawn) : SV_Target {
+    // The light on the edges of what her pointer stands on is light and nothing else.
+    if (lifted.z > 0.0) {
+        return float4(1.0, 1.0, 1.0, lifted.z);
+    }
     float3 looks = drawn.looks;
     float3 given = drawn.paint.rgb;
     // How much of the light her pointer brings a face takes: one that looks up all of it,

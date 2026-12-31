@@ -10,14 +10,15 @@
 use std::time::{Duration, Instant};
 
 use super::moment::Gait;
+use super::solid::{Mesh, Point};
 
 /// How a thing of a scene answers her pointer before she has pressed, and her press before
 /// the program has heard of it.
 ///
 /// A [solid](crate::view::Solid) or a [group](crate::view::Group) that takes a press answers
-/// by itself: under her pointer it rises a little and stands lighter, the face that looks up
-/// the most; under her press it goes down a hair beneath where it rests; and it settles back
-/// as her pointer leaves. A program says nothing to have this ([`USUAL`](Self::USUAL)), and
+/// by itself: under her pointer it rises a little, its top stands lighter and the edges
+/// round its top catch the light, which is what an eye finds first; under her press it goes
+/// down a hair beneath where it rests; and it settles back as her pointer leaves. A program says nothing to have this ([`USUAL`](Self::USUAL)), and
 /// says otherwise where it has a better idea. One thing is up at a time: going from one to
 /// the next, the first is on its way down as the second sets out.
 ///
@@ -57,6 +58,7 @@ use super::moment::Gait;
 pub struct Lift {
     rise: Rise,
     light: f64,
+    edge: f64,
     up: Duration,
     down: Duration,
 }
@@ -88,10 +90,12 @@ const fn finite(value: f64, otherwise: f64) -> f64 {
 impl Lift {
     /// How anything that takes a press answers unless the program says otherwise: it rises as
     /// far as three effective pixels are where it stands, its top a tenth of the way to
-    /// white, in 80 thousandths of a second, and goes back in 140.
+    /// white and the edges round its top somewhat more than a quarter, in 80 thousandths of a
+    /// second, and goes back in 140.
     pub const USUAL: Self = Self {
         rise: Rise::Glass(3.0),
         light: 0.10,
+        edge: 0.28,
         up: Duration::from_millis(80),
         down: Duration::from_millis(140),
     };
@@ -101,6 +105,7 @@ impl Lift {
     pub const STILL: Self = Self {
         rise: Rise::Units(0.0),
         light: 0.0,
+        edge: 0.0,
         up: Duration::ZERO,
         down: Duration::ZERO,
     };
@@ -130,6 +135,15 @@ impl Lift {
     #[must_use]
     pub const fn lighter(mut self, share: f64) -> Self {
         self.light = finite(share, 0.0).clamp(0.0, 1.0);
+        self
+    }
+
+    /// This answer, with the edges round its top shown `share` of the way to white under her
+    /// pointer, from 0 to 1: where a face that looks up meets one that does not. A rounded
+    /// form has no such edge, and a part of the ground shows none.
+    #[must_use]
+    pub const fn edged(mut self, share: f64) -> Self {
+        self.edge = finite(share, 0.0).clamp(0.0, 1.0);
         self
     }
 
@@ -164,6 +178,7 @@ impl Lift {
         Raised {
             rise: if moves { self.rises(unit, high) } else { 0.0 },
             light: self.light,
+            edge: if high.is_some() { self.edge } else { 0.0 },
         }
     }
 
@@ -180,6 +195,7 @@ impl Lift {
         Raised {
             rise: beneath,
             light: self.light,
+            edge: if high.is_some() { self.edge } else { 0.0 },
         }
     }
 
@@ -197,11 +213,13 @@ impl Default for Lift {
 }
 
 /// How far a thing stands above where it rests, beneath it where less than nought, in the
-/// scene's units; and how much of the way to white its top is shown.
+/// scene's units; and how much of the way to white its top is shown, and the edges round
+/// its top.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Raised {
     pub rise: f64,
     pub light: f64,
+    pub edge: f64,
 }
 
 impl Raised {
@@ -209,12 +227,15 @@ impl Raised {
     pub const REST: Self = Self {
         rise: 0.0,
         light: 0.0,
+        edge: 0.0,
     };
 
     fn toward(self, other: Self, share: f64) -> Self {
+        let mix = |from: f64, to: f64| from + (to - from) * share;
         Self {
-            rise: self.rise + (other.rise - self.rise) * share,
-            light: self.light + (other.light - self.light) * share,
+            rise: mix(self.rise, other.rise),
+            light: mix(self.light, other.light),
+            edge: mix(self.edge, other.edge),
         }
     }
 }
@@ -412,6 +433,80 @@ pub fn parts(from: u32, to: u32, lifted: &[((u32, u32), Raised)]) -> Vec<(u32, u
     drawn
 }
 
+/// The edges round the top of `mesh`, each between two of its points, about its own middle:
+/// where a face that looks up meets a face that looks another way by a sixth of a turn or
+/// more. They are what catches the light on a thing that answers her pointer. A flat top's own diagonal is no edge, and neither is anything on a rounded form,
+/// whose faces turn away from each other by degrees.
+#[must_use]
+pub fn brow(mesh: &Mesh) -> Vec<(Point, Point)> {
+    use std::collections::HashMap;
+    /// An edge by the two places it runs between, the lesser first.
+    type Edge = ([i64; 3], [i64; 3]);
+    /// A point as whole numbers, so that corners written twice at one place are one.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a mesh's corners lie within some thousands of units of its middle"
+    )]
+    fn held(point: Point) -> [i64; 3] {
+        point.map(|part| (part * 1e5).round() as i64)
+    }
+    // Each edge with the ways the faces that share it look. A face looks the way its
+    // corners say between them, so the faces of a rounded form look nearly alike and a form
+    // of flat faces keeps each face's own way.
+    let mut edges: HashMap<Edge, (Point, Point, Vec<Point>)> = HashMap::new();
+    let (triangles, _) = mesh.order.as_chunks::<3>();
+    for triangle in triangles {
+        let corner = |number: u32| {
+            let number = usize::try_from(number).ok()?;
+            Some((*mesh.points.get(number)?, *mesh.normals.get(number)?))
+        };
+        let [Some(one), Some(two), Some(three)] = triangle.map(corner) else {
+            continue;
+        };
+        let looks = super::solid::unit([
+            one.1[0] + two.1[0] + three.1[0],
+            one.1[1] + two.1[1] + three.1[1],
+            one.1[2] + two.1[2] + three.1[2],
+        ]);
+        if looks.iter().any(|part| !part.is_finite()) {
+            continue;
+        }
+        for (from, to) in [(one.0, two.0), (two.0, three.0), (three.0, one.0)] {
+            let (first, second) = (held(from), held(to));
+            if first == second {
+                continue;
+            }
+            let key = if first <= second {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            edges
+                .entry(key)
+                .or_insert_with(|| (from, to, Vec::new()))
+                .2
+                .push(looks);
+        }
+    }
+    let up = |looks: &Point| looks[1] > 0.7;
+    let apart = |one: &Point, other: &Point| {
+        one[0] * other[0] + one[1] * other[1] + one[2] * other[2] < 0.5
+    };
+    let mut brow: Vec<(Point, Point)> = edges
+        .into_values()
+        .filter(|(_, _, faces)| {
+            faces
+                .iter()
+                .filter(|face| up(face))
+                .any(|above| faces.iter().any(|other| apart(above, other)))
+        })
+        .map(|(from, to, _)| (from, to))
+        .collect();
+    // In one order whatever order the edges were met in.
+    brow.sort_by_key(|edge| (held(edge.0), held(edge.1)));
+    brow
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,10 +642,33 @@ mod tests {
     }
 
     #[test]
+    fn the_light_catches_the_edges_round_a_top_and_nothing_of_a_rounded_form() {
+        use crate::logic::solid;
+        // A block's top has four edges: its own diagonal is none, and neither are the
+        // edges of its sides and its underside.
+        let block = brow(&solid::block());
+        assert_eq!(block.len(), 4);
+        assert!(
+            block
+                .iter()
+                .all(|(from, to)| close(from[1], to[1]) && from[1] > 0.0)
+        );
+        // A cylinder's top has its rim, one edge for each side of its wall.
+        let cylinder = solid::cylinder(24);
+        assert_eq!(brow(&cylinder).len(), 24);
+        // A ball has no edge anywhere.
+        assert_eq!(brow(&solid::ball(24)), []);
+        // A part of the ground takes the light on its face and shows no edge.
+        assert!(close(Lift::USUAL.over(24.0, None, true).edge, 0.0));
+        assert!(close(Lift::USUAL.over(24.0, Some(0.75), true).edge, 0.28));
+    }
+
+    #[test]
     fn what_is_lifted_is_drawn_apart_and_everything_else_as_it_rests() {
         let up = Raised {
             rise: 0.02,
             light: 0.1,
+            edge: 0.28,
         };
         // Nothing lifted: one stretch.
         assert_eq!(parts(0, 90, &[]), [(0, 90, Raised::REST)]);

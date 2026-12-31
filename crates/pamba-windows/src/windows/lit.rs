@@ -240,6 +240,9 @@ pub(crate) struct Solids {
     /// begins in the order of corners the thread that draws was last handed, and how long
     /// it is.
     parts: HashMap<Key, Vec<(u32, u32)>>,
+    /// The edges round the top of each form a thing that answered her pointer was made of,
+    /// about the form's own middle at a size of one.
+    brows: HashMap<Shape, Rc<[(Point, Point)]>>,
     /// The rectangle she is pulling out on the ground, and what it is drawn in.
     pulled: Option<Pulled>,
     /// The solids that are on their way, and the lamps.
@@ -429,6 +432,7 @@ impl Solids {
             forms: HashMap::new(),
             answering: Answering::default(),
             parts: HashMap::new(),
+            brows: HashMap::new(),
             pulled: None,
             apart: HashMap::new(),
             kindling: HashMap::new(),
@@ -897,6 +901,7 @@ impl Solids {
         }
         self.parts = parts;
         self.standing = standing;
+        let lifted = self.lifted();
         casts.extend(solid);
         casts.extend(pale);
         let moving = self
@@ -922,7 +927,7 @@ impl Solids {
                 most,
             },
             moving,
-            lifted: self.lifted(),
+            lifted,
         });
         let below = lower.len();
         lower.extend(higher);
@@ -1004,16 +1009,73 @@ impl Solids {
 
     /// What answers her pointer at this moment, as the thread that draws takes it: each
     /// thing with the parts of what stands that are of it.
-    fn lifted(&self) -> Vec<Lifted> {
-        self.answering
+    fn lifted(&mut self) -> Vec<Lifted> {
+        let all: Vec<(Key, crate::logic::lifted::Rising)> = self
+            .answering
             .all()
+            .map(|(thing, rising)| (thing.clone(), *rising))
+            .collect();
+        all.into_iter()
             .filter_map(|(thing, rising)| {
+                let parts = self.parts.get(&thing)?.clone();
+                let edged = rising.from.edge > 0.0 || rising.to.edge > 0.0;
                 Some(Lifted {
-                    parts: self.parts.get(thing)?.clone(),
-                    rising: *rising,
+                    parts,
+                    rising,
+                    edges: if edged {
+                        self.brow_of(&thing)
+                    } else {
+                        Vec::new()
+                    },
                 })
             })
             .collect()
+    }
+
+    /// The edges round the top of every solid of `thing` that stands, as corners the thread
+    /// that draws takes: two to an edge, each where it stands in the scene.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a graphics chip holds its numbers as floats"
+    )]
+    fn brow_of(&mut self, thing: &Key) -> Vec<f32> {
+        let looks: Vec<Look> = self
+            .standing
+            .iter()
+            .filter(|body| {
+                body.thing.as_ref().unwrap_or(&body.key) == thing
+                    && body.look.colour[3] >= 1.0
+                    && !body.look.floor
+            })
+            .map(|body| body.look.clone())
+            .collect();
+        let mut corners = Vec::new();
+        for look in &looks {
+            let shape = Shape::of(&look.form);
+            let known = self.brows.get(&shape).map(Rc::clone);
+            let brow = known.unwrap_or_else(|| {
+                let brow: Rc<[(Point, Point)]> =
+                    crate::logic::lifted::brow(&self.form(look)).into();
+                self.brows.insert(shape, Rc::clone(&brow));
+                brow
+            });
+            let (scale, place) = (look.scale(), look.place);
+            let stood = |at: Point| {
+                let [x, y, z] = crate::logic::gathered::turned(
+                    look.turn,
+                    [at[0] * scale[0], at[1] * scale[1], at[2] * scale[2]],
+                );
+                [place.0 + x, place.1 + y, place.2 + z]
+            };
+            for (from, to) in brow.iter() {
+                for at in [stood(*from), stood(*to)] {
+                    // Where it stands; it looks nowhere, and is drawn in light alone.
+                    corners.extend(at.map(|part| part as f32));
+                    corners.extend([0.0_f32, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]);
+                }
+            }
+        }
+        corners
     }
 
     /// How many effective pixels one of the scene's units is where `thing` stands, as `seen`
@@ -1060,9 +1122,10 @@ impl Solids {
                 (thing, body.lift.over(unit, high, moves), body.lift)
             });
         if self.answering.point(pointed, Instant::now()) {
+            let lifted = self.lifted();
             self.ask(Order::Lifted {
                 scene: self.scene,
-                lifted: self.lifted(),
+                lifted,
             });
         }
     }
@@ -1088,9 +1151,10 @@ impl Solids {
             (false, _) => None,
         };
         if self.answering.press(to, Instant::now()) {
+            let lifted = self.lifted();
             self.ask(Order::Lifted {
                 scene: self.scene,
-                lifted: self.lifted(),
+                lifted,
             });
         }
     }

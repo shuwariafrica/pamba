@@ -110,6 +110,16 @@ pub(super) struct Moving {
 pub(super) struct Lifted {
     pub(super) parts: Vec<(u32, u32)>,
     pub(super) rising: Rising,
+    /// The edges round its top, where it shows any: two corners to an edge, each where it
+    /// stands at rest.
+    pub(super) edges: Vec<f32>,
+}
+
+/// A thing that answers her pointer as the chip holds it: its edges, and how many corners
+/// they are.
+struct Risen {
+    lifted: Lifted,
+    brow: Option<(b::ID3D11Buffer, u32)>,
 }
 
 /// A lamp on its way: where it lies, how far it reaches and what it gives, before and after.
@@ -974,6 +984,52 @@ impl Kit {
     }
 
     /// `forms` as the chip holds them.
+    /// What answers her pointer, each thing with its edges as the chip holds them. A thing
+    /// whose edges the chip refuses answers without them.
+    fn risen(&self, lifted: Vec<Lifted>) -> Vec<Risen> {
+        lifted
+            .into_iter()
+            .map(|lifted| {
+                let brow = self.lines(&lifted.edges).ok().flatten();
+                Risen { lifted, brow }
+            })
+            .collect()
+    }
+
+    /// `corners` as the chip holds them, with how many they are: what is drawn as lines.
+    fn lines(&self, corners: &[f32]) -> Result<Option<(b::ID3D11Buffer, u32)>> {
+        let many = (corners.len() / CORNER) as u32;
+        if many < 2 {
+            return Ok(None);
+        }
+        let as_corners = b::D3D11_BUFFER_DESC {
+            ByteWidth: size_of_val_u32(corners),
+            Usage: b::D3D11_USAGE_DEFAULT,
+            BindFlags: b::D3D11_BIND_VERTEX_BUFFER as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+            StructureByteStride: 0,
+        };
+        let from = b::D3D11_SUBRESOURCE_DATA {
+            pSysMem: corners.as_ptr().cast(),
+            SysMemPitch: 0,
+            SysMemSlicePitch: 0,
+        };
+        let mut held = None;
+        // SAFETY: the buffer is filled from a slice that is kept until the call is over,
+        // within the length the description gives.
+        unsafe {
+            self.device
+                .CreateBuffer(
+                    &raw const as_corners,
+                    Some(&raw const from),
+                    Some(&raw mut held),
+                )
+                .ok()?;
+        }
+        Ok(held.map(|held| (held, many)))
+    }
+
     fn held(&self, forms: &Forms) -> Result<Option<Held>> {
         Ok(self
             .buffers(&forms.corners, &forms.order)?
@@ -1086,7 +1142,7 @@ struct Scene {
     kindled: Option<Patches>,
     arrived: bool,
     /// What answers her pointer, and whether all of it has been drawn where it comes to rest.
-    lifted: Vec<Lifted>,
+    lifted: Vec<Risen>,
     risen: bool,
     /// The light it had, and since when it is becoming the light it has.
     dawning: Option<(Light, Instant)>,
@@ -1235,16 +1291,53 @@ impl Scene {
     fn lifted_at(&mut self, now: Instant) -> Vec<((u32, u32), Raised)> {
         let mut still = false;
         let mut stands = Vec::new();
-        self.lifted.retain(|lifted| {
-            let (raised, goes) = lifted.rising.at(now);
+        self.lifted.retain(|risen| {
+            let (raised, goes) = risen.lifted.rising.at(now);
             still |= goes;
             if raised != Raised::REST {
-                stands.extend(lifted.parts.iter().map(|part| (*part, raised)));
+                stands.extend(risen.lifted.parts.iter().map(|part| (*part, raised)));
             }
-            goes || lifted.rising.to != Raised::REST
+            goes || risen.lifted.rising.to != Raised::REST
         });
         self.risen = !still;
         stands
+    }
+
+    /// Draws the light on the edges of each thing that answers her pointer, as that thing
+    /// stands at `now`: a line along each edge, a hair proud of the faces that meet there.
+    ///
+    /// # Safety
+    /// The programs, the states and what a picture is told are set as for what is seen
+    /// through.
+    unsafe fn brows(&self, device: &Kit, now: Instant) {
+        let context = &device.context;
+        for risen in &self.lifted {
+            let Some((corners, many)) = &risen.brow else {
+                continue;
+            };
+            let (raised, _) = risen.lifted.rising.at(now);
+            if raised.edge <= 0.0 {
+                continue;
+            }
+            let held = [Some(corners.clone())];
+            let (stride, from) = ([(CORNER * 4) as u32], [0_u32]);
+            let told = [raised.rise as f32, 0.0, raised.edge as f32, 0.0];
+            // SAFETY: each array is given with its own count and kept until the call is
+            // over; the corners drawn are as many as the buffer holds.
+            unsafe {
+                context.IASetInputLayout(&device.corners);
+                context.IASetPrimitiveTopology(b::D3D_PRIMITIVE_TOPOLOGY_LINELIST);
+                context.IASetVertexBuffers(
+                    0,
+                    1,
+                    Some(held.as_ptr()),
+                    Some(stride.as_ptr()),
+                    Some(from.as_ptr()),
+                );
+                context.UpdateSubresource(&device.part, 0, None, told.as_ptr().cast(), 0, 0);
+                context.Draw(*many, 0);
+            }
+        }
     }
 
     /// Draws the corners from `from` up to `to` of what stands: each part of a thing that
@@ -1533,6 +1626,7 @@ impl Scene {
                     Self::parts(device, held.solid, held.all, lifted);
                 }
             }
+            self.brows(device, began);
             if let Some(smoothed) = &target.smoothed {
                 context.ResolveSubresource(
                     &target.back,
@@ -2052,7 +2146,7 @@ fn take(
                         scene.reach = (forms.least, forms.most);
                         scene.moving = moving;
                         scene.arrived = false;
-                        scene.lifted = lifted;
+                        scene.lifted = device.risen(lifted);
                         scene.risen = false;
                         scene.stale = true;
                         scene.recast = true;
@@ -2064,8 +2158,8 @@ fn take(
             }
         }
         Order::Lifted { scene, lifted } => {
-            if let Some(scene) = scenes.get_mut(&scene) {
-                scene.lifted = lifted;
+            if let (Some(device), Some(scene)) = (device.as_ref(), scenes.get_mut(&scene)) {
+                scene.lifted = device.risen(lifted);
                 scene.risen = false;
                 scene.stale = true;
             }
