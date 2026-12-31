@@ -464,6 +464,30 @@ impl Solids {
         lamps: &Rc<[Lamp]>,
         around: Around,
     ) -> Option<Duration> {
+        // A drawing that gives what already stands asks nothing of the thread that draws: no
+        // solid is made corners again, nothing is handed to the chip, and no picture is drawn.
+        // A program draws its whole window after every step, and most steps change nothing of
+        // a scene; what a press on each solid does is made anew by every drawing and is all
+        // that is taken from this one. (Until this was held, every step of a program had every
+        // solid of every scene made corners again and the scene drawn, whatever the step was.)
+        let stands = self.stood
+            && self.around == around
+            && *self.lamps == **lamps
+            && self.standing.len() == given.len()
+            && self.standing.iter().zip(given).all(|(stood, given)| {
+                stood.key == given.key
+                    && stood.thing == given.thing
+                    && stood.by_top == given.by_top
+                    && stood.lift == given.lift
+                    && stood.look == given.look
+            });
+        if stands {
+            for (stood, given) in self.standing.iter_mut().zip(given) {
+                stood.press.clone_from(&given.press);
+            }
+            self.lamps = Rc::clone(lamps);
+            return self.next_rest();
+        }
         // Nothing moves for somebody who has turned Windows' animations off, and the first
         // drawing stands at once.
         let moves = crate::windows::motion::shown() && self.stood;

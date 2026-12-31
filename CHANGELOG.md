@@ -182,6 +182,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   window twice: its `view` ran twice, and the second drawing was compared with the first and
   found the same. An ask made between two steps (the keyboard sent somewhere, a print) still has
   the drawing that carries it out.
+- A drawing that gives a scene what already stands in it asks nothing of the renderer: no
+  solid is made corners again and no picture is drawn. A program draws its whole window after
+  every step, and until now each step had every solid of every lit scene made again and the
+  scene drawn, whatever the step was.
 - `Lamp::strength` takes up to 4: above 1 a lamp gives that many times its paint's own light,
   as one hung low over what matters most, so that one thing of a scene can be lit far above the
   rest. It was held to 1. Where Windows' own renderer draws the scene a lamp is whole from 1 on.
