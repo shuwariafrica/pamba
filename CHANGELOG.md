@@ -175,6 +175,9 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   off: the lighter top stands at once. Where Windows' own renderer draws a scene, the pale
   sheet stands as before. A scene's ground no longer keeps a thing marked that her pointer has
   left for something else of the window.
+- `Lamp::strength` takes up to 4: above 1 a lamp gives that many times its paint's own light,
+  as one hung low over what matters most, so that one thing of a scene can be lit far above the
+  rest. It was held to 1. Where Windows' own renderer draws the scene a lamp is whole from 1 on.
 - `Framing` says how a scene that `frames` a part of itself is seen in a room, before the scene
   is drawn: `Framing::new(camera, lens, least, most, margins, room)` takes what the scene is
   given and the room it will have, and answers `unit_at(place)`, how many effective pixels a

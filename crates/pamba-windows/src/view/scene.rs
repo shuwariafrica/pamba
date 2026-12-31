@@ -1529,11 +1529,15 @@ impl<M> Lamp<M> {
         self
     }
 
-    /// How strong the light is, from 0, which is none, to 1: how solid its paint is at its
-    /// middle.
+    /// How strong the light is, from 0, which is none: at 1 it gives its paint's own light
+    /// at its middle, and up to 4 that many times as much, as a lamp hung low over what
+    /// matters most. Light is reckoned as light, so a strong lamp on a pale floor bends over
+    /// towards white and never goes flat. Where the scene is not drawn by Pamba's own
+    /// renderer (see [`Scene::light`]) a lamp is as solid as its strength says, and at 1
+    /// and above it is whole.
     pub fn strength(mut self, strength: f64) -> Self {
         self.spec.strength = if strength.is_finite() {
-            strength.clamp(0.0, 1.0)
+            strength.clamp(0.0, 4.0)
         } else {
             1.0
         };

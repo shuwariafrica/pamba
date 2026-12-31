@@ -2138,7 +2138,7 @@ impl<M: 'static> Sorted<'_, M> {
                     // A light of its own: as strong at its middle as its paint is solid and
                     // it is said to be.
                     let mut colour = colour::of(&lamp.paint, self.appearance);
-                    colour[3] *= lamp.strength.clamp(0.0, 1.0) * seen;
+                    colour[3] *= lamp.strength.clamp(0.0, 4.0) * seen;
                     // Under a contrast theme it is a ring, whole wherever it is lit at all.
                     if let Some(ring) = colour::calls(&lamp.paint, self.appearance, self.against) {
                         colour = [ring[0], ring[1], ring[2], f64::from(colour[3] > 0.0)];
