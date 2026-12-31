@@ -521,6 +521,12 @@ fn own<M>(
             crate::view::Mode::Dark => windows_reactor::WindowTheme::Dark,
         });
     }
+    if let Some(key) = said.access_key {
+        element = element.access_key(match key {
+            crate::view::AltKey::Named(key) => Some(key),
+            crate::view::AltKey::Withheld => None,
+        });
+    }
     if let Some(name) = &said.name {
         element = element.automation_name(name);
     }

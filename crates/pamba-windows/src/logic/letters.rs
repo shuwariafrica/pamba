@@ -238,6 +238,29 @@ mod tests {
         assert_eq!(letters(&lettered), [("find", Some('N'))]);
     }
 
+    /// A program may put the things done most on figures, so that the key stays where the words
+    /// change: a figure it names is kept as named, and no press takes a figure from its words.
+    #[test]
+    fn a_figure_a_program_names_is_kept_and_none_is_taken_from_words() {
+        let mut scope = Scope::default();
+        let lettered = scope.letter(
+            &[
+                Control::new("weigh", "Weigh", Choice::Named('1')),
+                Control::new("label", "Print its label", Choice::Named('2')),
+                derived("bay", "Bay 3"),
+            ],
+            &[],
+        );
+        assert_eq!(
+            letters(&lettered),
+            [
+                ("weigh", Some('1')),
+                ("label", Some('2')),
+                ("bay", Some('B'))
+            ]
+        );
+    }
+
     #[test]
     fn repeated_words_take_no_letter_from_them() {
         let mut scope = Scope::default();

@@ -821,6 +821,16 @@ impl<M> Attrs<M> {
     }
 }
 
+
+/// What a program says of the key that presses a view with Alt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AltKey {
+    /// This key.
+    Named(char),
+    /// None, and no letter from its words either.
+    Withheld,
+}
+
 /// See [`Element`], whose methods set these.
 pub(crate) struct AttrSet<M> {
     pub(crate) key: Option<Key>,
@@ -851,6 +861,8 @@ pub(crate) struct AttrSet<M> {
     pub(crate) live: Option<Live>,
     pub(crate) mode: Option<Mode>,
     pub(crate) tooltip: Option<Box<str>>,
+    /// The key that presses the view with Alt, where a program says something of it.
+    pub(crate) access_key: Option<AltKey>,
     pub(crate) menu: Option<Menu<M>>,
     pub(crate) flyout: Option<Box<Flyout<M>>>,
     pub(crate) drag: Option<SendsOf<Drag, M>>,
@@ -933,6 +945,7 @@ impl<M> Default for AttrSet<M> {
             live: None,
             mode: None,
             tooltip: None,
+            access_key: None,
             menu: None,
             flyout: None,
             drag: None,
@@ -1333,6 +1346,49 @@ pub trait Element<M>: Sized {
     #[must_use]
     fn tooltip(mut self, words: impl AsRef<str>) -> Self {
         self.attrs().set().tooltip = Some(words.as_ref().into());
+        self
+    }
+
+    /// The key that presses the view while Alt is held: Windows shows it over the view as soon
+    /// as Alt goes down, takes the press by it, and tells a screen reader of it. It is how her
+    /// hands press, in any Windows program, what they can see.
+    ///
+    /// A press, a menu's item and a tab take a letter from their own words by themselves, so
+    /// most programs say nothing. Say a key where its place means more than its word: the
+    /// three things done most with whatever is in hand, on 1, 2 and 3 wherever she is, so that
+    /// the key is the same when the words are not.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, row};
+    ///
+    /// # #[derive(Clone)]
+    /// enum Did { Weighed, Labelled, Moved }
+    ///
+    /// fn acts() -> View<Did> {
+    ///     row((
+    ///         button("Weigh").on_press(Did::Weighed).access_key('1'),
+    ///         button("Print its label").on_press(Did::Labelled).access_key('2'),
+    ///         button("Move to the cold room").on_press(Did::Moved).access_key('3'),
+    ///     ))
+    ///     .spacing(8.0)
+    ///     .into()
+    /// }
+    /// # let _ = acts();
+    /// ```
+    ///
+    /// Where two views of one window, or of one open menu, flyout or dialog, name the same
+    /// key, the first keeps it and the other is given another.
+    #[must_use]
+    fn access_key(mut self, key: char) -> Self {
+        self.attrs().set().access_key = Some(AltKey::Named(key));
+        self
+    }
+
+    /// No key presses the view with Alt, and it takes no letter from its words: for a press
+    /// that must be meant, which a hand resting on Alt should not reach by one more key.
+    #[must_use]
+    fn no_access_key(mut self) -> Self {
+        self.attrs().set().access_key = Some(AltKey::Withheld);
         self
     }
 
