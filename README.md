@@ -168,7 +168,9 @@ A view is plain data. A press, a typed letter and a chosen row each carry the me
 send. Every view takes the same things: its size and place, the name a screen reader says, a
 tooltip, a menu, an id the program asks the keyboard to, a transform and movement. Any of them
 can stand in Windows' light mode or its dark one whatever the window is in (`mode`): a sheet of
-paper on a dark ground has Windows' own field and its own colours as light draws them.
+paper on a dark ground has Windows' own field and its own colours as light draws them. And the
+whole window stands in the mode she chose for this program, where the program lets her choose
+(`Window::mode`), whatever she has set Windows to.
 
 | | |
 | --- | --- |

@@ -35,6 +35,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     `Tester::set_time` says what time it is in a case.
   - A part of a window in a mode of its own: `mode(Mode::Light)` or `mode(Mode::Dark)` on any
     view draws it and all it holds as Windows draws that mode, whatever mode the window is in.
+  - The whole window in the mode she chose: `Window::mode(Some(Mode::Dark))` draws the window,
+    its title bar and everything in it in that mode whatever Windows is set to, for a program
+    in which each person chooses her own look; `None` follows Windows. A contrast theme stands
+    over it.
     Windows' own controls inside it, each `ThemeColor` and each colour of the program's `Theme`
     follow. Under a contrast theme Windows draws that theme everywhere.
   - What stands above its page: `Surface::depth` casts a shadow by how high a surface stands,

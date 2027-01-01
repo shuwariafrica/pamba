@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use crate::view::{Sends, SendsOf, Shortcut, View};
+use crate::view::{Mode, Sends, SendsOf, Shortcut, View};
 
 /// What Windows draws behind a window's content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -70,6 +70,7 @@ pub struct Window<M> {
     pub(crate) size: Option<(f64, f64)>,
     pub(crate) least: Option<(f64, f64)>,
     pub(crate) backdrop: Backdrop,
+    pub(crate) mode: Option<Mode>,
     pub(crate) placement: Option<Placement>,
     pub(crate) placed: Option<SendsOf<Placement, M>>,
     pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
@@ -292,6 +293,7 @@ impl<M> Window<M> {
             size: None,
             least: None,
             backdrop: Backdrop::default(),
+            mode: None,
             placement: None,
             placed: None,
             sized: None,
@@ -326,6 +328,36 @@ impl<M> Window<M> {
     /// What Windows draws behind the window's content.
     pub fn backdrop(mut self, backdrop: Backdrop) -> Self {
         self.backdrop = backdrop;
+        self
+    }
+
+    /// The mode the whole window is drawn in, whatever she has set Windows to: for a program in
+    /// which she chooses light or dark for herself, and finds it so at every computer she sits at.
+    ///
+    /// The window's content, Windows' own controls in it, the menus and panels it opens, its
+    /// title bar, and every colour of the theme and of the program that is said for both modes
+    /// are then drawn in that mode, and a scene's paints with them. A part of the window can still
+    /// stand in the other mode ([`mode`](crate::view::Element::mode) on a view). Her contrast
+    /// theme stands over it, as over everything: under one there is no light or dark to choose.
+    /// With `None`, which is how a window stands that says nothing, it follows Windows, and
+    /// changes as she changes Windows.
+    ///
+    /// ```
+    /// use pamba_windows::Window;
+    /// use pamba_windows::view::{Mode, text};
+    ///
+    /// struct Orders {
+    ///     /// What she chose under her own name: none while she has chosen nothing.
+    ///     look: Option<Mode>,
+    /// }
+    ///
+    /// fn view(orders: &Orders) -> Window<()> {
+    ///     Window::new("Orders", text("Nothing waits")).mode(orders.look)
+    /// }
+    /// # let _ = view(&Orders { look: Some(Mode::Dark) });
+    /// ```
+    pub fn mode(mut self, mode: impl Into<Option<Mode>>) -> Self {
+        self.mode = mode.into();
         self
     }
 
