@@ -951,7 +951,10 @@ mod tests {
             assert!((point[1] - 0.5).abs() < 1e-12);
         }
         // Each eased face looks half up and half out.
-        let sloped = mesh.normals.iter().filter(|normal| normal[1] > 0.5 && normal[1] < 0.99);
+        let sloped = mesh
+            .normals
+            .iter()
+            .filter(|normal| normal[1] > 0.5 && normal[1] < 0.99);
         assert_eq!(sloped.count(), 16);
     }
 

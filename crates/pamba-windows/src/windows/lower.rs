@@ -2403,14 +2403,17 @@ fn scene_of<M: 'static>(
     let arrived = arrived_of(scene.rested, &lowering.did);
     // A rectangle she pulls out on the ground is drawn in her accent, let through.
     let did = Rc::clone(&lowering.did);
-    let span = scene.span.filter(|_| !scene.backdrop).map(|(says, message)| {
-        let accent = crate::windows::composed::colour::theme(ThemeColor::Accent, appearance);
-        crate::windows::composed::stage::Spans {
-            says,
-            took: Rc::new(move |span| did(message(span))),
-            colour: [accent[0], accent[1], accent[2], 0.3],
-        }
-    });
+    let span = scene
+        .span
+        .filter(|_| !scene.backdrop)
+        .map(|(says, message)| {
+            let accent = crate::windows::composed::colour::theme(ThemeColor::Accent, appearance);
+            crate::windows::composed::stage::Spans {
+                says,
+                took: Rc::new(move |span| did(message(span))),
+                colour: [accent[0], accent[1], accent[2], 0.3],
+            }
+        });
     // A scene is a plan unless it says its camera; one that says both is a plan seen from as
     // far off, and turned, as its camera says.
     let (camera, rise) = match (scene.camera, scene.rise) {

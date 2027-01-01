@@ -821,7 +821,6 @@ impl<M> Attrs<M> {
     }
 }
 
-
 /// What a program says of the key that presses a view with Alt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AltKey {

@@ -2013,18 +2013,29 @@ mod tests {
         // Worked in, its table is met and pressed.
         let worked: View<u8> = room().into();
         let outline = Outline::of_view(&worked);
-        assert!(outline.things().iter().any(|thing| thing.name == "Table 4" && thing.press() == Some(4)));
+        assert!(
+            outline
+                .things()
+                .iter()
+                .any(|thing| thing.name == "Table 4" && thing.press() == Some(4))
+        );
         // Behind her tickets, only the tickets are.
         let ticket = button(text("Ready")).on_press(9_u8).name("Table 4: ready");
         let pass: View<u8> = layers((room().backdrop(), ticket)).into();
         let outline = Outline::of_view(&pass);
-        let met: Vec<(&str, Option<u8>)> = outline.things().iter().map(|thing| (thing.name.as_str(), thing.press())).collect();
+        let met: Vec<(&str, Option<u8>)> = outline
+            .things()
+            .iter()
+            .map(|thing| (thing.name.as_str(), thing.press()))
+            .collect();
         assert_eq!(met, [("Table 4: ready", Some(9))]);
     }
 
     #[test]
     fn a_view_told_of_a_pointer_over_it_says_when_it_comes_and_when_it_has_left() {
-        let town = button(text("Lamu")).on_pointer_over(|over| over).on_press(false);
+        let town = button(text("Lamu"))
+            .on_pointer_over(|over| over)
+            .on_press(false);
         let outline = Outline::of_view(&View::<bool>::from(town));
         let [thing] = outline.things() else {
             panic!("one thing: {outline}");
@@ -2033,7 +2044,10 @@ mod tests {
         assert_eq!(thing.pointed(false), Some(false));
         // A view that asked for nothing of the kind is told nothing.
         let plain = Outline::of_view(&View::<bool>::from(button(text("Malindi")).on_press(false)));
-        assert_eq!(plain.things().first().and_then(|thing| thing.pointed(true)), None);
+        assert_eq!(
+            plain.things().first().and_then(|thing| thing.pointed(true)),
+            None
+        );
     }
 
     #[test]

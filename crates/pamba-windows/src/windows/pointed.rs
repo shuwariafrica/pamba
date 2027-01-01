@@ -64,7 +64,8 @@ impl Setting for Pointed {
                 told(comes);
             }
         };
-        let heard = |heard: windows_core::Result<windows_core::EventRevoker>, what: &'static str| {
+        let heard = |heard: windows_core::Result<windows_core::EventRevoker>,
+                     what: &'static str| {
             match heard {
                 Ok(heard) => Some(heard),
                 Err(refused) => {
