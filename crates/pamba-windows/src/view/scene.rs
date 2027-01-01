@@ -318,6 +318,13 @@ impl SceneView {
 /// // With no lens nothing narrows, and one measure holds everywhere.
 /// let flat = Framing::new(camera, Angle::ZERO, (-10.0, 0.0, -7.0), (10.0, 0.0, 7.0), 24.0, (1200.0, 800.0));
 /// assert!((flat.unit_at((0.0, 0.0, -7.0)) - flat.unit_at((0.0, 0.0, 7.0))).abs() < 0.01);
+/// // A frame far larger than the camera's own distance is framed like any other: a yard some
+/// // four hundred metres across, from a camera twelve units off, on a small screen.
+/// let yard = Framing::new(camera, Angle::degrees(30.0), (-210.0, 0.0, -155.0), (210.0, 0.0, 0.0), 16.0, (1366.0, 720.0));
+/// let (left, _) = yard.on_glass((-210.0, 0.0, 0.0)).unwrap();
+/// let (right, _) = yard.on_glass((210.0, 0.0, 0.0)).unwrap();
+/// assert!(left >= 15.0 && right <= 1351.0 && right - left > 600.0);
+/// assert!(yard.unit_at((0.0, 0.0, 0.0)) < 4.0);
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Framing {
@@ -339,7 +346,7 @@ impl Framing {
         margins: impl Into<Edges>,
         room: (f64, f64),
     ) -> Self {
-        use crate::logic::scene::{Eye, Framed, Seen, framed};
+        use crate::logic::scene::{Eye, Framed, Seen, fit, framed};
         let margins = margins.into();
         let corner = |a: f64, b: f64| (a.min(b), a.max(b));
         let (right, up, towards) = (
@@ -360,7 +367,24 @@ impl Framing {
         // Any measure will do: the frame says how large the scene is drawn.
         let unit = 48.0;
         let eye = Eye::Lens(lens.as_degrees()).pixels(room.1, unit);
-        let sight = |by: Camera| Seen::new(by, unit).seen_from(Some(eye));
+        // But a camera has to see what it frames before its frame can be reckoned, and what
+        // lies hundreds of units across stands behind an eye a dozen units off. So the scene
+        // is first drawn as large as has everything between the corners in sight, as the
+        // stage fits a scene to its room, and is framed from there.
+        let middle = Camera {
+            looks_at: (
+                f64::midpoint(right.0, right.1),
+                f64::midpoint(up.0, up.1),
+                f64::midpoint(towards.0, towards.1),
+            ),
+            ..camera
+        };
+        let free = (
+            room.0 - frame.margins.0 - frame.margins.2,
+            room.1 - frame.margins.1 - frame.margins.3,
+        );
+        let fitted = fit(middle, unit, (Some(eye), None), frame.least, frame.most, free);
+        let sight = |by: Camera| Seen::new(by, unit).seen_from(Some(eye)).fitted(fitted);
         let camera = framed(camera, &frame, room, |by, spot| sight(by).drawn(spot));
         Self {
             seen: sight(camera),
