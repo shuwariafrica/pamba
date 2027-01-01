@@ -560,7 +560,7 @@ mod tests {
             };
             let (x, y, w) = (through(0), through(1), through(3));
             let solid = (
-                (x / w + 1.0) / 2.0 * f64::from(pixels.0),
+                f64::midpoint(x / w, 1.0) * f64::from(pixels.0),
                 (1.0 - y / w) / 2.0 * f64::from(pixels.1),
             );
             let Some(mark) = stands_at(&seen, place, room, pixels, false) else {

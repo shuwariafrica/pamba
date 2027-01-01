@@ -1739,7 +1739,7 @@ pub trait Element<M>: Sized {
     ///
     /// It is for a program that places other things by how large one of them came out, where
     /// no layout of the library does that by itself: what stands beneath a thing of a
-    /// [`plan`](crate::view::plan) that is as tall as its words, a line drawn to a card's
+    /// [`plan`] that is as tall as its words, a line drawn to a card's
     /// foot. The program keeps what it is told and draws with it. Until it is told, it draws
     /// by its own reckoning: the message comes after the drawing that first shows the view,
     /// and a size the view already had is not told again.
@@ -1775,10 +1775,10 @@ pub trait Element<M>: Sized {
     ///
     /// It is for many like things that stand together and are each a press: the marks of a
     /// chart, the days of a month, the keys of a pad, the visits of a day laid on a
-    /// [`plan`](crate::view::plan). Reached one by one, forty of them are forty presses of Tab
+    /// [`plan`]. Reached one by one, forty of them are forty presses of Tab
     /// between her and whatever comes after; as one stop they are one, and she walks them as
-    /// they lie. A [`scene`](crate::view::scene) is walked so by itself, and so are a
-    /// [`list`](crate::view::list) and a [`table`](crate::view::table): this is for everything
+    /// they lie. A [`scene`] is walked so by itself, and so are a
+    /// [`list`] and a [`table`]: this is for everything
     /// else a program lays out by hand. A box she types in keeps its arrows to itself, as
     /// Windows gives them to it.
     ///
