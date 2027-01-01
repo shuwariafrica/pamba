@@ -1787,6 +1787,9 @@ struct Sorted<'a, M> {
     lamps: Vec<crate::windows::composed::solids::Lamp>,
     /// How many things a list of views gave with no key: each is known by its number alone.
     unkeyed: usize,
+    /// Whether the scene stands behind something else as a picture of the place: nothing of it
+    /// then takes a press or is named, and only its solids and lamps are made.
+    backdrop: bool,
 }
 
 /// Where a group stands and how it is turned: what the places of the things in it are told
@@ -1998,11 +2001,14 @@ impl<M: 'static> Sorted<'_, M> {
                         colour = [fill[0], fill[1], fill[2], f64::from(colour[3] > 0.0)];
                         (line, how)
                     });
-                    let pressed = solid.press.clone().map(|press| -> Rc<dyn Fn()> {
+                    // Behind something else it is seen and nothing more: no press, no name.
+                    let taken = solid.press.clone().filter(|_| !self.backdrop);
+                    let pressed = taken.map(|press| -> Rc<dyn Fn()> {
                         let pressed = Rc::clone(&self.lowering.pressed);
                         Rc::new(move || pressed(press()))
                     });
-                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let named =
+                        !self.backdrop && attrs.get().is_some_and(|said| said.name.is_some());
                     let look = Look {
                         form: solid.form,
                         size: frame.size,
@@ -2067,7 +2073,8 @@ impl<M: 'static> Sorted<'_, M> {
                         continue;
                     }
                     let group = *group;
-                    let pressed = group.press.clone().map(|press| -> Rc<dyn Fn()> {
+                    let taken = group.press.clone().filter(|_| !self.backdrop);
+                    let pressed = taken.map(|press| -> Rc<dyn Fn()> {
                         let pressed = Rc::clone(&self.lowering.pressed);
                         Rc::new(move || pressed(press()))
                     });
@@ -2132,7 +2139,8 @@ impl<M: 'static> Sorted<'_, M> {
                             ),
                         });
                     }
-                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let named =
+                        !self.backdrop && attrs.get().is_some_and(|said| said.name.is_some());
                     if mine.is_some() || named {
                         self.met(&key, attrs, written, group.press, middle, room);
                     }
@@ -2159,12 +2167,16 @@ impl<M: 'static> Sorted<'_, M> {
                         colour,
                         travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
                     });
-                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let named =
+                        !self.backdrop && attrs.get().is_some_and(|said| said.name.is_some());
                     if named {
                         let room = (2.0 * reach.0, 0.0, 2.0 * reach.1);
                         self.met(&key, attrs, written, None, place, room);
                     }
                 }
+                // Behind something else a word is not made: it is a thing to read, and what
+                // lies behind her work is not read.
+                _ if self.backdrop => {}
                 kind => {
                     // A flat thing that lies at the ground or beneath it lies under the solids.
                     let under = matches!(stance, Stance::Flat) && place.1 <= 0.0;
@@ -2361,6 +2373,7 @@ fn scene_of<M: 'static>(
         bodies: Vec::new(),
         lamps: Vec::new(),
         unkeyed: 0,
+        backdrop: scene.backdrop,
     };
     sorted.stand_in(scene.children, Frame::SCENE, None, None);
     let Sorted {
@@ -2390,7 +2403,7 @@ fn scene_of<M: 'static>(
     let arrived = arrived_of(scene.rested, &lowering.did);
     // A rectangle she pulls out on the ground is drawn in her accent, let through.
     let did = Rc::clone(&lowering.did);
-    let span = scene.span.map(|(says, message)| {
+    let span = scene.span.filter(|_| !scene.backdrop).map(|(says, message)| {
         let accent = crate::windows::composed::colour::theme(ThemeColor::Accent, appearance);
         crate::windows::composed::stage::Spans {
             says,
@@ -2414,7 +2427,8 @@ fn scene_of<M: 'static>(
         camera,
         unit,
         told,
-        still: scene.still,
+        // What stands behind something else is not turned by her hand either.
+        still: scene.still || scene.backdrop,
         clear: (
             scene.clear.left,
             scene.clear.top,
@@ -2431,7 +2445,8 @@ fn scene_of<M: 'static>(
         reach,
         viewed,
         arrived,
-        name,
+        // And a screen reader is told nothing of it.
+        name: name.filter(|_| !scene.backdrop),
         frames: scene.frames.map(framed_of),
         rise,
         unkeyed,

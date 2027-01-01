@@ -73,6 +73,12 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     own scene renderer, in paints as the scene's light would show them. A program names
     neither. `PAMBA_SCENES=windows` in the environment leaves every scene to Windows'.
     `examples/evening` is a dining room from noon to night.
+  - A scene behind her work: `Scene::backdrop` stands a scene behind something else as a picture
+    of the place, a cook's tickets over her kitchen, a form over the room it is about. Its solids
+    are drawn on its ground under its light and lamps; nothing of it takes a press, the pointer
+    or a key, it is no stop of Tab and is told to no screen reader, and the words and other
+    views among its solids are not made. The same scene is worked in one moment and stands
+    behind her work the next, written once.
   - Things placed in depth: `scene`, a place under a `Camera` she turns by a drag and by the
     arrow keys, draws near in by the wheel, and that goes on turning a little after she lets
     go. Solids take its light and cast their shadows on its `ground`: `block`, `cylinder`,

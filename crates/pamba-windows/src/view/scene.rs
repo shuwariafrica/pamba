@@ -128,6 +128,8 @@ pub(crate) struct SceneSpec<M> {
     /// What the program is sent of how the scene is seen where her hand left the camera.
     pub(crate) seen: Option<SendsOf<Framing, M>>,
     pub(crate) still: bool,
+    /// Whether it stands behind something else as a picture of the place, and takes nothing.
+    pub(crate) backdrop: bool,
     pub(crate) clear: Edges,
     /// What the ground beneath the solids is painted in, where the scene has one.
     pub(crate) ground: Option<Paint>,
@@ -527,6 +529,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             turned: None,
             seen: None,
             still: false,
+            backdrop: false,
             clear: Edges::NONE,
             ground: None,
             eye: None,
@@ -680,6 +683,37 @@ impl<M> Scene<M> {
     /// [`camera`](Self::camera) says.
     pub fn still(mut self) -> Self {
         self.spec.still = true;
+        self
+    }
+
+    /// The scene stands behind what she works on, as a picture of the place: its solids, on its
+    /// ground, under its light and its lamps, and nothing else.
+    ///
+    /// A cook's tickets lie over her kitchen, and a form over the room it is about. What lies
+    /// behind her work is there to say where she is. It is not there to be worked in, so nothing
+    /// of a backdrop takes a press, the pointer or a key, she cannot turn it, it is no stop of
+    /// Tab, and a screen reader is told nothing of it. Words and every other view that stand
+    /// among its solids are not made at all, since a word is a thing to read: the same scene
+    /// that she works in one moment can stand behind her work the next, written once.
+    ///
+    /// ```
+    /// # use pamba_windows::view::{block, layers, scene, text, Element, Scene, View};
+    /// # #[derive(Clone)] enum Message { Table(u32) }
+    /// fn room() -> Scene<Message> {
+    ///     scene((
+    ///         block(1.2, 0.75, 0.8).on_press(Message::Table(4)).name("Table 4").place(0.0, 0.0, 0.0),
+    ///         text("4").place(0.0, 0.8, 0.0),
+    ///     ))
+    /// }
+    /// // Her tickets over the room they are for: the room says where she is, and only the
+    /// // tickets are pressed and read.
+    /// fn pass(tickets: View<Message>) -> View<Message> {
+    ///     layers((room().backdrop(), tickets)).into()
+    /// }
+    /// # let _ = pass(text("Table 4: two plates").into());
+    /// ```
+    pub fn backdrop(mut self) -> Self {
+        self.spec.backdrop = true;
         self
     }
 

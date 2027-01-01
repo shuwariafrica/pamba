@@ -1093,6 +1093,8 @@ fn words_within<M>(view: &View<M>, into: &mut String) {
         Kind::Layers(children) => each(children),
         Kind::Grid(grid) => each(&grid.children),
         Kind::Plan(plan) => each(&plan.children),
+        // What stands behind something else is not read.
+        Kind::Scene(scene) if scene.backdrop => {}
         Kind::Scene(scene) => each(&scene.children),
         Kind::Group(group) => each(&group.children),
         Kind::Scroll(scroll) => words(&scroll.content, into),
@@ -1484,6 +1486,9 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
                 walk(child, &at, each);
             }
         }
+        // A scene that stands behind something else is met by nobody: nothing of it is
+        // pressed, reached by keys or read aloud.
+        Kind::Scene(scene) if scene.backdrop => {}
         Kind::Scene(scene) => {
             // A scene the program names is a group that is told its room; one it does not
             // name is only what stands in it.
@@ -1993,6 +1998,28 @@ mod tests {
                 ("A pillar", None)
             ]
         );
+    }
+
+    #[test]
+    fn a_scene_that_stands_behind_her_work_is_met_by_nobody() {
+        use crate::view::{block, layers, scene};
+        let room = || {
+            scene((
+                block(1.2, 0.75, 0.8).on_press(4_u8).name("Table 4"),
+                text("4").place(0.0, 0.8, 0.0),
+            ))
+            .name("The room")
+        };
+        // Worked in, its table is met and pressed.
+        let worked: View<u8> = room().into();
+        let outline = Outline::of_view(&worked);
+        assert!(outline.things().iter().any(|thing| thing.name == "Table 4" && thing.press() == Some(4)));
+        // Behind her tickets, only the tickets are.
+        let ticket = button(text("Ready")).on_press(9_u8).name("Table 4: ready");
+        let pass: View<u8> = layers((room().backdrop(), ticket)).into();
+        let outline = Outline::of_view(&pass);
+        let met: Vec<(&str, Option<u8>)> = outline.things().iter().map(|thing| (thing.name.as_str(), thing.press())).collect();
+        assert_eq!(met, [("Table 4: ready", Some(9))]);
     }
 
     #[test]
