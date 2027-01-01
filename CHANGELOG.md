@@ -73,6 +73,10 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
     own scene renderer, in paints as the scene's light would show them. A program names
     neither. `PAMBA_SCENES=windows` in the environment leaves every scene to Windows'.
     `examples/evening` is a dining room from noon to night.
+  - `Surface::depth` and `Surface::shadow` now say what they always did: a surface that stands
+    above its page is drawn over its neighbours that stand lower, whatever the order they were
+    written in, so a ground that other views are laid on as neighbours is given no depth of its
+    own. Nothing in the library changed.
   - A scene behind her work: `Scene::backdrop` stands a scene behind something else as a picture
     of the place, a cook's tickets over her kitchen, a form over the room it is about. Its solids
     are drawn on its ground under its light and lamps; nothing of it takes a press, the pointer
