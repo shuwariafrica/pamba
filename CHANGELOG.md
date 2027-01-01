@@ -241,6 +241,14 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
 - `Solid::pressed_by_top()` has a solid pressed by its top alone: a pointer on one of its sides
   presses whatever stands behind that side. On a plan a tall thing's front is drawn over what
   stands behind it; so pressed, it takes no press meant for that thing.
+- `Passage::Out` has a view come out of the thing it belongs to and go back into it: it grows
+  out of a point given from its own top left corner, which is where the thing stands on the
+  glass and need not lie inside the view, and shrinks into that point as it goes. A sheet
+  taken up from a table comes up out of the table. `Motion::passing(coming, going)` says how
+  long a coming and a going take, where it was 180 milliseconds for every one; and every
+  coming now follows the motion's `ease`, and every going follows it backwards, so that what
+  comes to rest gently sets out gently. Until now a view came and went at an even pace
+  whatever its `ease` said.
 - `Motion::over(height)` is a way that rises: what travels goes up as it sets out and comes
   down where it lands, so high above the straight way at its highest, two fifths of the way
   along: lifted quickly and set down slowly. A plate that travels from
