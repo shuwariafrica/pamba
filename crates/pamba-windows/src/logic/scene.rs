@@ -1206,6 +1206,11 @@ mod sight {
         // With everything in sight already the plan stays where the program put it.
         let whole = kept_on(far, home, least, most, (12.0, 9.0));
         assert_eq!(whole.looks_at, home.looks_at);
+        // Through a camera that is moved across, what she looks at stays over what stands.
+        assert_eq!(
+            kept_on(far, home, least, most, (0.0, 0.0)).looks_at,
+            (10.0, 0.0, -6.0)
+        );
         // Turned a quarter, the room lies the other way on the ground.
         let turned = Camera {
             turn: Angle::degrees(90.0),

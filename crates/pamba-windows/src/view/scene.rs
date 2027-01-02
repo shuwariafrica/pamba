@@ -128,6 +128,8 @@ pub(crate) struct SceneSpec<M> {
     /// What the program is sent of how the scene is seen where her hand left the camera.
     pub(crate) seen: Option<SendsOf<Framing, M>>,
     pub(crate) still: bool,
+    /// Whether her hand moves across it as it does across a plan, though it is seen through a camera.
+    pub(crate) crosses: bool,
     /// Whether it stands behind something else as a picture of the place, and takes nothing.
     pub(crate) backdrop: bool,
     pub(crate) clear: Edges,
@@ -515,7 +517,8 @@ element! {
 /// pen or a finger, and it goes on turning a little after she lets go. She draws near by the
 /// wheel or by Ctrl with plus and minus, towards what her pointer stands on, and moves across
 /// it with the right button or with Shift. **On a plan** a drag moves the ground instead, no
-/// further than what stands on it reaches, and the right button or Shift turns it.
+/// further than what stands on it reaches, and the right button or Shift turns it; so it is
+/// through a camera too where the scene says [`drags_across`](Scene::drags_across).
 ///
 /// **By keys alone** a scene is two stops of the Tab key, however many things stand in it. The
 /// first is its ground: the arrows turn it, or move across it where it is a plan, and its
@@ -560,6 +563,7 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             turned: None,
             seen: None,
             still: false,
+            crosses: false,
             backdrop: false,
             clear: Edges::NONE,
             ground: None,
@@ -714,6 +718,26 @@ impl<M> Scene<M> {
     /// [`camera`](Self::camera) says.
     pub fn still(mut self) -> Self {
         self.spec.still = true;
+        self
+    }
+
+    /// Her hand moves across the scene by a plain drag, as it does across a plan, though the
+    /// scene is seen through a camera: for a place she works in, which keeps the way round that
+    /// she knows it by. The right button or Shift turns it, and so does Ctrl with an arrow; an
+    /// arrow alone moves across it. What she looks at stays over what stands there, so that no
+    /// drag takes the place out of sight, and Home brings back the sight the program gave.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Camera, Element as _, View, block, scene};
+    ///
+    /// // A dining room, moved under her hand and never turned round by a brush of it.
+    /// fn room(tables: Vec<View<()>>) -> View<()> {
+    ///     scene(tables).camera(Camera::FIRST).drags_across().name("The room").into()
+    /// }
+    /// # let _ = room(vec![block(0.9, 0.7, 0.9).into()]);
+    /// ```
+    pub fn drags_across(mut self) -> Self {
+        self.spec.crosses = true;
         self
     }
 
