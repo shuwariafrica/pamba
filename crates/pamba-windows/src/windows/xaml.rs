@@ -86,6 +86,7 @@ pub(crate) mod things;
 pub(crate) mod tips;
 pub(crate) mod turning;
 pub(crate) mod typing;
+pub(crate) mod unheld;
 pub(crate) mod voice;
 pub(crate) mod wheel;
 
@@ -227,6 +228,7 @@ pub(crate) fn gone() {
     seen::gone();
     arrival::gone();
     carry::gone();
+    unheld::gone();
     PAIRING.with_borrow_mut(Pairing::forget);
     AWAITED.with_borrow_mut(Vec::clear);
     MADE.with_borrow_mut(Vec::clear);
@@ -1048,6 +1050,7 @@ fn ask_under_way() -> bool {
 /// hears this move alone.
 pub(crate) fn drawing_stood() {
     retry_due();
+    unheld::watch();
     if ASK_COMING.get() || deck::carry_waits() {
         return;
     }
