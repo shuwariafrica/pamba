@@ -1094,11 +1094,13 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
             return;
         }
         // That ask has ended already, so nothing would take the landings up again: where it
-        // brought the keyboard somewhere it stays there, and where it came to nothing they go on.
+        // brought the keyboard somewhere it stays there, and where it came to nothing they are
+        // tried afresh, since the drawing it waited for says anew where the window begins.
         left.asked.set(PROGRAM_ASKS.get());
-        if !root().is_some_and(|window| holds_nothing(&window, &left.content, left.from.as_ref())) {
-            return;
+        if root().is_some_and(|window| holds_nothing(&window, &left.content, left.from.as_ref())) {
+            land(left, self::landings(seen::keyboard_put()));
         }
+        return;
     }
     let Some((landing, rest)) = landings.split_first() else {
         return;
