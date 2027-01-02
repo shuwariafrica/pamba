@@ -253,8 +253,13 @@ fn common<M: 'static>(
     // A view with a most it may be wide fills its room up to that, from the side it stands at.
     // Windows has no such place: it stands what stretches in the middle, and what stands at a
     // side only as wide as it needs. So such a view is stood in a column of its own that fills
-    // up to its most.
-    let capped = match (said.max_width.filter(|_| said.width.is_none()), wants) {
+    // up to its most. But in a row, what does not grow has a track as wide as it needs: nothing is
+    // there to fill, and Windows measures it with no end to its room, so that words in such a
+    // column would take all they ask and be written over what stands beside them. There the view
+    // keeps to its most itself.
+    let most = said.max_width.filter(|_| said.width.is_none());
+    let as_needed = stood.beside && said.grow.is_none();
+    let capped = match (most.filter(|_| !as_needed), wants) {
         (Some(most), None | Some(Align::Start)) => Some((most, false)),
         (Some(most), Some(Align::End)) => Some((most, true)),
         _ => None,
@@ -263,7 +268,7 @@ fn common<M: 'static>(
     // states a size and no place means the start, where every other thing there stands.
     let align_x = match capped {
         Some(_) => None,
-        None => wants.or(said.width.map(|_| Align::Start)),
+        None => wants.or(said.width.or(most).map(|_| Align::Start)),
     };
     let shortened = said.height.is_some() || said.max_height.is_some();
     let align_y = said
