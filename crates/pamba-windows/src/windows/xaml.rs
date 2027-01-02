@@ -802,6 +802,9 @@ fn ask_later() {
 pub(crate) fn ask_ended(arrived: bool) {
     ASK_COMING.set(false);
     OPENING.set(false);
+    if crate::windows::named::asked().is_none() {
+        ENDED_ASKS.set(PROGRAM_ASKS.get());
+    }
     // Not borrowed while it runs: it reaches the keyboard and the root.
     for after in AFTER_ASK.take() {
         after(arrived);
@@ -1019,6 +1022,8 @@ struct Left {
 thread_local! {
     /// How many times the program has asked for the keyboard at a place of its own.
     static PROGRAM_ASKS: Cell<u64> = const { Cell::new(0) };
+    /// How many asks the program had made as one of them last ended with no newer one waiting.
+    static ENDED_ASKS: Cell<u64> = const { Cell::new(0) };
     /// The landings an ask of the program's stopped, with what they are for, until that ask
     /// ends: where it comes to nothing they are tried on, so that the keyboard never rests on
     /// nothing; where it arrives they are let go.
@@ -1030,6 +1035,11 @@ thread_local! {
 /// where the program asks.
 pub(crate) fn program_asked() {
     PROGRAM_ASKS.set(PROGRAM_ASKS.get().wrapping_add(1));
+}
+
+/// Whether the newest ask the program has made has still to end.
+fn ask_under_way() -> bool {
+    PROGRAM_ASKS.get() != ENDED_ASKS.get()
 }
 
 /// A drawing stands. Where it took out what held the keyboard, and no step's ask or deck's carry
@@ -1076,8 +1086,16 @@ fn land(left: &Rc<Left>, landings: &'static [Landing]) {
     // the window begins: after a press that took its own button out, what she typed next went
     // nowhere.)
     if PROGRAM_ASKS.get() != left.asked.get() {
-        STOPPED.set(Some((Rc::clone(left), landings)));
-        return;
+        if ask_under_way() {
+            STOPPED.set(Some((Rc::clone(left), landings)));
+            return;
+        }
+        // That ask has ended already, so nothing would take the landings up again: where it
+        // brought the keyboard somewhere it stays there, and where it came to nothing they go on.
+        left.asked.set(PROGRAM_ASKS.get());
+        if !root().is_some_and(|window| holds_nothing(&window, &left.content, left.from.as_ref())) {
+            return;
+        }
     }
     let Some((landing, rest)) = landings.split_first() else {
         return;
@@ -1687,6 +1705,10 @@ pub(crate) fn keyboard_in_entry() -> bool {
 /// Whether the keyboard stands on the element that holds the automation identifier `tag`, or on
 /// anything inside it. Walks up from what holds the keyboard, so it costs the tree's depth there;
 /// where the keyboard stands in a flyout, it walks the place as well.
+///
+/// It stands on nothing a drawing has taken out, though XAML still names that as what holds it: a
+/// place made anew gives its tag to another element, and what is asked of the place is asked of
+/// that one.
 pub(crate) fn keyboard_within(tag: &str) -> bool {
     let Some(root) = root() else {
         return false;
@@ -1698,6 +1720,12 @@ pub(crate) fn keyboard_within(tag: &str) -> bool {
         return false;
     };
     let popups = open_popups(&root);
+    let content = root
+        .Content()
+        .and_then(|content| content.cast::<DependencyObject>());
+    if !content.is_ok_and(|content| stands_in_sight(&focused, &content, &popups)) {
+        return false;
+    }
     match reach(focused, tag, &popups) {
         Climbed::Found(()) => true,
         Climbed::Outside => false,
@@ -1741,6 +1769,22 @@ fn from_element<T>(
         }
     }
     None
+}
+
+/// Whether `element` stands in the window `content` is drawn in: in the content itself, or in what
+/// one of the open `popups` shows.
+fn stands_in_sight(
+    element: &DependencyObject,
+    content: &DependencyObject,
+    popups: &[(DependencyObject, Popup)],
+) -> bool {
+    match place(Some(element), content) {
+        Place::Drawn | Place::Content => true,
+        Place::Nothing | Place::Holder => false,
+        Place::Apart => popups
+            .iter()
+            .any(|(shown, _)| element == shown || beneath(element, shown)),
+    }
 }
 
 /// The element the open flyout attached in the window's content is shown at.
