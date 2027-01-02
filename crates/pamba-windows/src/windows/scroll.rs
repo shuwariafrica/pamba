@@ -188,12 +188,27 @@ fn end_of(metrics: &ScrollViewMetrics) -> Option<f64> {
 }
 
 /// What an end-anchored area knows of itself between one look at it and the next.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Anchor {
-    /// Whether it has been scrolled to its end once its content was first laid out.
-    opened: bool,
+    /// Whether it is held at its end: from when it opens until she scrolls back, and again once
+    /// she stands there. Windows' own anchor keeps the end in view only where nothing but the
+    /// content below what is in view changes; it lets go as the area itself grows or shrinks, and
+    /// before its first content has its whole height.
+    held: bool,
+    /// The heights last seen, of the content and of the area, and how far down it stood.
+    was: Option<(f64, f64, f64)>,
     /// Whether it stood at its end when last told.
     told: Option<bool>,
+}
+
+impl Default for Anchor {
+    fn default() -> Self {
+        Self {
+            held: true,
+            was: None,
+            told: None,
+        }
+    }
 }
 
 /// What one look at the area's metrics asks: a scroll to an offset, without animation, and what
@@ -214,16 +229,33 @@ impl Anchor {
                 tell: None,
             };
         }
-        if !self.opened {
-            self.opened = true;
-            if let Some(end) = end_of(metrics).filter(|_| !at_end(metrics)) {
-                return Seen {
-                    scroll_to: Some(end),
-                    tell: None,
-                };
-            }
-        }
+        // She scrolls back where neither height has changed and it stands higher than it did. Where
+        // a height has changed, it was the layout that moved the end from under her; and where it
+        // stands lower and still short of the end, a scroll asked for before that arrived where the
+        // end had been.
+        let (extent, viewport, offset) = (
+            metrics.extent_height,
+            metrics.viewport_height,
+            metrics.vertical_offset,
+        );
+        // What Windows said of the list is held against what it said before: the same number
+        // is the same list.
+        #[allow(
+            clippy::float_cmp,
+            reason = "two readings of one measure are the same where Windows gives the same number"
+        )]
+        let back = self
+            .was
+            .replace((extent, viewport, offset))
+            .is_some_and(|was| was.0 == extent && was.1 == viewport && offset < was.2);
         let now = at_end(metrics);
+        if !now && self.held && !back {
+            return Seen {
+                scroll_to: end_of(metrics),
+                tell: None,
+            };
+        }
+        self.held = now;
         let tell = (self.told != Some(now)).then_some(now);
         self.told = Some(now);
         Seen {
@@ -266,12 +298,16 @@ impl Component for Anchored {
         self.at_end.clone_from(&input.at_end);
         if input.to_end != self.to_end {
             self.to_end = input.to_end;
-            if let Some(metrics) = self.last
+            // Whatever is added with her press moves the end on: she goes to that one.
+            self.anchor.held = true;
+            // Standing at the end she is taken along by what is added. A scroll asked for here
+            // would arrive after that, where the end had been, with what she sent below the edge.
+            if let Some(metrics) = self.last.filter(|metrics| !at_end(metrics))
                 && let Some(end) = end_of(&metrics)
             {
                 let _ =
                     self.reference
-                        .request_scroll_to(metrics.horizontal_offset, end, true, |_| {});
+                        .request_scroll_to(metrics.horizontal_offset, end, false, |_| {});
             }
         }
     }
@@ -335,7 +371,10 @@ mod tests {
     fn an_area_not_yet_laid_out_is_neither_scrolled_nor_told() {
         let mut anchor = Anchor::default();
         assert_eq!(anchor.seen(&area(0.0, 0.0)), seen(None, None));
-        assert!(!anchor.opened, "an area with no content counted as opened");
+        assert!(
+            anchor.held,
+            "an area with no content is held at the end it will have"
+        );
     }
 
     #[test]
@@ -344,6 +383,32 @@ mod tests {
         assert_eq!(anchor.seen(&area(1000.0, 0.0)), seen(Some(700.0), None));
         assert_eq!(anchor.seen(&area(1000.0, 700.0)), seen(None, Some(true)));
         assert_eq!(anchor.seen(&area(1000.0, 700.0)), seen(None, None));
+    }
+
+    /// A conversation whose messages are laid out in two passes opens at the last of them.
+    #[test]
+    fn an_area_whose_content_grows_as_it_opens_goes_on_to_its_end() {
+        let mut anchor = Anchor::default();
+        assert_eq!(anchor.seen(&area(400.0, 0.0)), seen(Some(100.0), None));
+        assert_eq!(anchor.seen(&area(1000.0, 0.0)), seen(Some(700.0), None));
+        assert_eq!(anchor.seen(&area(1000.0, 700.0)), seen(None, Some(true)));
+    }
+
+    /// What takes room beneath the area while she stands at its end, and gives it back, leaves her
+    /// at the end each time.
+    #[test]
+    fn an_area_she_stands_at_the_end_of_stays_there_as_it_grows_and_shrinks() {
+        let mut anchor = Anchor::default();
+        let _ = anchor.seen(&area(1000.0, 0.0));
+        let _ = anchor.seen(&area(1000.0, 700.0));
+        let low = |offset| ScrollViewMetrics {
+            viewport_height: 120.0,
+            ..area(1000.0, offset)
+        };
+        assert_eq!(anchor.seen(&low(700.0)), seen(Some(880.0), None));
+        assert_eq!(anchor.seen(&low(880.0)), seen(None, None));
+        assert_eq!(anchor.seen(&area(1200.0, 880.0)), seen(Some(900.0), None));
+        assert_eq!(anchor.seen(&area(1200.0, 900.0)), seen(None, None));
     }
 
     #[test]
@@ -360,6 +425,28 @@ mod tests {
         assert_eq!(anchor.seen(&area(1000.0, 400.0)), seen(None, Some(false)));
         assert_eq!(anchor.seen(&area(1600.0, 400.0)), seen(None, None));
         assert_eq!(anchor.seen(&area(1600.0, 1300.0)), seen(None, Some(true)));
+    }
+
+    /// What she sends is laid out as the area beneath it changes too: the scroll asked for by the first of the two arrives
+    /// where the end stood then, and she is taken on to where it stands now.
+    #[test]
+    fn a_scroll_that_arrives_where_the_end_had_been_goes_on_to_the_end() {
+        let mut anchor = Anchor::default();
+        let _ = anchor.seen(&area(1000.0, 0.0));
+        let _ = anchor.seen(&area(1000.0, 700.0));
+        assert_eq!(anchor.seen(&area(1080.0, 700.0)), seen(Some(780.0), None));
+        let low = |offset| ScrollViewMetrics {
+            viewport_height: 260.0,
+            ..area(1080.0, offset)
+        };
+        assert_eq!(anchor.seen(&low(700.0)), seen(Some(820.0), None));
+        assert_eq!(anchor.seen(&low(780.0)), seen(Some(820.0), None));
+        assert_eq!(anchor.seen(&low(820.0)), seen(None, None));
+        assert_eq!(
+            anchor.seen(&low(500.0)),
+            seen(None, Some(false)),
+            "she scrolls back and is left there"
+        );
     }
 
     #[test]

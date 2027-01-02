@@ -66,6 +66,19 @@ pub fn turned(turn: Turn, point: Point) -> Point {
     ]
 }
 
+/// Where a thing stands that says `spot` inside a group which stands at `place`, is turned by
+/// `turn` and is drawn `size` times its own size: that many times as far from the group's
+/// place as it says, turned as the group is.
+#[must_use]
+pub fn within(place: Point, turn: Turn, size: f64, spot: Point) -> Point {
+    let turned = turned(turn, [spot[0] * size, spot[1] * size, spot[2] * size]);
+    [
+        place[0] + turned[0],
+        place[1] + turned[1],
+        place[2] + turned[2],
+    ]
+}
+
 /// `point` turned back by `turn`.
 #[must_use]
 pub fn turned_back(turn: Turn, point: Point) -> Point {
@@ -197,6 +210,21 @@ pub fn gathered(stood: &[Stood<'_>]) -> Mesh {
         whole
             .order
             .extend(one.mesh.order.iter().map(|corner| corner + first));
+    }
+    // Where any of them says a colour for each corner, the whole does: a solid that says
+    // none takes all of its paint at every corner.
+    if stood.iter().any(|one| !one.mesh.tints.is_empty()) {
+        for one in stood {
+            let corners = one.mesh.points.len();
+            whole.tints.extend(
+                one.mesh
+                    .tints
+                    .iter()
+                    .copied()
+                    .chain(std::iter::repeat([1.0; 4]))
+                    .take(corners),
+            );
+        }
     }
     whole
 }
@@ -387,11 +415,17 @@ pub fn lathed(profile: &[(f64, f64)], sides: u32) -> Mesh {
 /// The parts of a model written in the Wavefront form (`.obj`), each by its name: the lines
 /// `v` for a corner, `f` for a face of three corners or more, and `g` or `o` for the name of
 /// the part that follows. The whole model is shaded as one rounded body, so parts that meet
-/// show no edge between them. Everything else in the file is passed over, and a face that
+/// show no edge between them. A corner may carry a colour after its place, as modelling
+/// programs write one (`v x y z r g b`, each from nought to one): a model in which any corner
+/// does is tinted by them, as [`Mesh::tinted`](crate::view::Mesh::tinted) tints, and a corner
+/// that carries none is white. Everything else in the file is passed over, and a face that
 /// names a corner the file does not hold is left out.
 #[must_use]
 pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
     let mut corners: Vec<Point> = Vec::new();
+    // A colour for each corner, white where the file gives none; `coloured` once any gives one.
+    let mut tints: Vec<[f64; 4]> = Vec::new();
+    let mut coloured = false;
     let mut parts: Vec<(String, Vec<u32>)> = Vec::new();
     for line in text.lines() {
         let mut words = line.split_whitespace();
@@ -404,9 +438,25 @@ pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
                     && z.is_finite()
                 {
                     corners.push([x, y, z]);
+                    if let (Some(red), Some(green), Some(blue)) = (number(), number(), number())
+                        && red.is_finite()
+                        && green.is_finite()
+                        && blue.is_finite()
+                    {
+                        coloured = true;
+                        tints.push([
+                            red.clamp(0.0, 1.0),
+                            green.clamp(0.0, 1.0),
+                            blue.clamp(0.0, 1.0),
+                            1.0,
+                        ]);
+                    } else {
+                        tints.push([1.0; 4]);
+                    }
                 } else {
                     // Kept, so that the corners after it keep their numbers.
                     corners.push([0.0, 0.0, 0.0]);
+                    tints.push([1.0; 4]);
                 }
             }
             Some("g" | "o") => {
@@ -453,7 +503,10 @@ pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
         .iter()
         .flat_map(|(_, order)| order.iter().copied())
         .collect();
-    let whole = smooth(&corners, &every);
+    let mut whole = smooth(&corners, &every);
+    if coloured {
+        whole.tints = tints;
+    }
     parts
         .into_iter()
         .filter(|(_, order)| !order.is_empty())
@@ -465,7 +518,7 @@ pub fn wavefront(text: &str) -> Vec<(String, Mesh)> {
 /// corner looks in the whole.
 fn part(whole: &Mesh, order: &[u32]) -> Mesh {
     let mut own: HashMap<u32, u32> = HashMap::new();
-    let (mut points, mut normals) = (Vec::new(), Vec::new());
+    let (mut points, mut normals, mut tints) = (Vec::new(), Vec::new(), Vec::new());
     let renumbered: Vec<u32> = order
         .iter()
         .map(|corner| {
@@ -473,6 +526,9 @@ fn part(whole: &Mesh, order: &[u32]) -> Mesh {
                 let at = *corner as usize;
                 points.push(whole.points.get(at).copied().unwrap_or([0.0; 3]));
                 normals.push(whole.normals.get(at).copied().unwrap_or([0.0, 1.0, 0.0]));
+                if !whole.tints.is_empty() {
+                    tints.push(whole.tints.get(at).copied().unwrap_or([1.0; 4]));
+                }
                 u32::try_from(points.len() - 1).unwrap_or(u32::MAX)
             })
         })
@@ -480,7 +536,7 @@ fn part(whole: &Mesh, order: &[u32]) -> Mesh {
     Mesh {
         points,
         normals,
-        tints: Vec::new(),
+        tints,
         order: renumbered,
     }
 }
@@ -489,7 +545,9 @@ fn part(whole: &Mesh, order: &[u32]) -> Mesh {
 mod tests {
     use std::f64::consts::FRAC_PI_2;
 
-    use super::{Stood, UNTURNED, about, and_then, gathered, lathed, smooth, turned, wavefront};
+    use super::{
+        Stood, UNTURNED, about, and_then, gathered, lathed, smooth, turned, wavefront, within,
+    };
     use crate::logic::solid::{Ray, block};
 
     fn near(one: [f64; 3], other: [f64; 3]) -> bool {
@@ -504,6 +562,34 @@ mod tests {
         assert!(near(turned(turn, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]));
         assert!(near(turned(turn, [0.0, 3.0, 0.0]), [0.0, 3.0, 0.0]));
         assert!(near(turned(UNTURNED, [1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn a_thing_in_a_group_drawn_at_half_its_size_stands_half_as_far_from_the_groups_place() {
+        let place = [10.0, 0.0, -4.0];
+        // Untouched at a size of one.
+        assert!(near(
+            within(place, UNTURNED, 1.0, [2.0, 1.0, 6.0]),
+            [12.0, 1.0, 2.0]
+        ));
+        // Half the size: half as far each way, about the group's own place.
+        assert!(near(
+            within(place, UNTURNED, 0.5, [2.0, 1.0, 6.0]),
+            [11.0, 0.5, -1.0]
+        ));
+        // And turned as the group is: what stood towards her now stands to her right.
+        let quarter = about([0.0, 1.0, 0.0], FRAC_PI_2);
+        assert!(near(
+            within(place, quarter, 0.5, [0.0, 0.0, 6.0]),
+            [13.0, 0.0, -4.0]
+        ));
+        // A group in a group is drawn at both sizes: the inner one's place is found by the
+        // outer's size, and what stands in it by the two together.
+        let inner = within(place, UNTURNED, 0.5, [4.0, 0.0, 0.0]);
+        assert!(near(
+            within(inner, UNTURNED, 0.5 * 0.5, [4.0, 0.0, 0.0]),
+            [13.0, 0.0, -4.0]
+        ));
     }
 
     #[test]
@@ -560,6 +646,26 @@ mod tests {
         // Turned a quarter, its length runs towards her and not to her right.
         assert!((stood.met_by(&down(0.0, 1.8)).unwrap_or(0.0) - 9.5).abs() < 1e-9);
         assert_eq!(stood.met_by(&down(1.8, 0.0)), None);
+    }
+
+    #[test]
+    fn solids_gathered_keep_the_colour_each_corner_was_given() {
+        let plain = block();
+        let mut tinted = block();
+        tinted.tints = vec![[0.5, 0.25, 1.0, 1.0]; tinted.points.len()];
+        let stood = |mesh| Stood {
+            mesh,
+            scale: [1.0, 1.0, 1.0],
+            turn: about([0.0, 1.0, 0.0], 0.0),
+            place: [0.0, 0.0, 0.0],
+        };
+        // One that says colours among one that says none: each corner of the whole has one.
+        let whole = gathered(&[stood(&plain), stood(&tinted)]);
+        assert_eq!(whole.tints.len(), whole.points.len());
+        assert_eq!(whole.tints[0], [1.0; 4]);
+        assert_eq!(whole.tints[plain.points.len()], [0.5, 0.25, 1.0, 1.0]);
+        // Where none says any, the whole says none.
+        assert_eq!(gathered(&[stood(&plain), stood(&plain)]).tints.len(), 0);
     }
 
     #[test]
@@ -634,5 +740,29 @@ mod tests {
         assert_eq!(parts[0].1.triangles(), 2);
         assert_eq!(parts[0].1.points.len(), 4);
         assert_eq!(parts[1].1.triangles(), 1);
+    }
+    #[test]
+    fn a_wavefront_corner_may_carry_its_colour() {
+        // One part whose corners carry colours, and one whose corners carry none: in a file
+        // where any corner is coloured, every part is tinted and an uncoloured corner is white.
+        let text = "o lit\nv 0 0 0 1 0 0\nv 1 0 0 0 1 0\nv 0 1 0 0 0 1\nf 1 2 3\n\
+                    o plain\nv 0 0 1\nv 1 0 1\nv 0 1 1\nf 4 5 6\n";
+        let parts = wavefront(text);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(
+            parts[0].1.tints,
+            [
+                [1.0, 0.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0]
+            ]
+        );
+        assert_eq!(parts[1].1.tints, [[1.0; 4]; 3]);
+        // A file with no colour at any corner is tinted nowhere.
+        let untinted: &[[f64; 4]] = &[];
+        assert_eq!(
+            wavefront("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")[0].1.tints,
+            untinted
+        );
     }
 }

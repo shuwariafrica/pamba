@@ -87,6 +87,9 @@ pub(crate) enum Lines {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Look {
     pub(crate) form: Form,
+    /// How many times its form's own size it is drawn: what the groups it stands in say
+    /// ([`crate::view::Group::scaled`]), one where none does.
+    pub(crate) size: f64,
     /// Where its centre stands: to her right, up, and towards her.
     pub(crate) place: (f64, f64, f64),
     /// How it is turned about its own middle.
@@ -97,6 +100,9 @@ pub(crate) struct Look {
     pub(crate) polish: f64,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
+    /// How many times its colour it gives as light of its own, where Pamba's own renderer
+    /// draws it and it glows.
+    pub(crate) glows: Option<f64>,
     /// What its edges are drawn in, and how, where it is drawn as a line drawing: under a
     /// contrast theme.
     pub(crate) edge: Option<([f64; 4], Lines)>,
@@ -113,10 +119,26 @@ impl Look {
         self.colour[3] > 0.0
     }
 
-    /// The room its form takes about its own place, before it is turned: where the room's
-    /// middle lies, and half its width, height and depth. A form of the program's own need not
-    /// stand about its own middle: each part of a model keeps the model's.
+    /// How its form's mesh, made at a size of one, is scaled to the size it is drawn at, in
+    /// units.
+    pub(crate) fn scale(&self) -> [f64; 3] {
+        scale(&self.form).map(|part| part * self.size)
+    }
+
+    /// The room it takes about its own place, before it is turned: where the room's middle
+    /// lies, and half its width, height and depth, at the size it is drawn. A form of the
+    /// program's own need not stand about its own middle: each part of a model keeps the
+    /// model's.
     fn own_room(&self) -> ([f64; 3], [f64; 3]) {
+        let (middle, half) = self.form_room();
+        (
+            middle.map(|part| part * self.size),
+            half.map(|part| part * self.size),
+        )
+    }
+
+    /// The room its form takes at its own size.
+    fn form_room(&self) -> ([f64; 3], [f64; 3]) {
         if let Form::Mesh(mesh) = &self.form {
             let (least, most) = mesh.0.reach();
             let part = |axis: usize| {
@@ -177,6 +199,8 @@ pub(crate) struct Lamp {
     pub(crate) key: Key,
     /// Where on the ground its middle lies: to her right, and towards her.
     pub(crate) at: (f64, f64),
+    /// How high the floor it lies on stands.
+    pub(crate) high: f64,
     /// How far it reaches from its middle to her right and towards her, in units.
     pub(crate) reach: (f64, f64),
     /// Its colour, as solid as it is strong at its middle.
@@ -200,11 +224,16 @@ pub(crate) struct Body {
     pub(crate) look: Look,
     /// What her press on it does.
     pub(crate) press: Option<Rc<dyn Fn()>>,
+    /// What is told that her pointer has come to rest on the thing it is, or is a part of, and
+    /// that it no longer does.
+    pub(crate) pointed: Option<Rc<dyn Fn(bool)>>,
     /// The thing her press on it is a press of: itself, or the group it is a part of. Her
     /// pointer on it marks every solid of that thing.
     pub(crate) thing: Option<Key>,
     /// Whether her pointer finds it by its top alone, and passes through its sides.
     pub(crate) by_top: bool,
+    /// How the thing it is, or is a part of, answers her pointer and her press.
+    pub(crate) lift: crate::logic::lifted::Lift,
 }
 
 /// What a drawing says of everything beneath and about the solids.
@@ -224,12 +253,21 @@ pub(crate) struct Around {
     pub(crate) mark: [f64; 4],
     /// How far a shadow falls from a thing for each unit the thing is high.
     pub(crate) reach: f64,
+    /// The light that falls on the scene, where Pamba's own renderer draws it.
+    pub(crate) light: crate::logic::lit::Light,
+    /// Whether the scene said that light itself. Windows' renderer cannot light a scene; where
+    /// a scene says its light, each paint is drawn as it would show under that light, so that
+    /// a place said in the day's paints is still dim by night.
+    pub(crate) lit: bool,
 }
 
 /// The forms a scene has met, each made once at a size of one.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-enum Shape {
+pub(crate) enum Shape {
     Block,
+    /// A block with eased top edges, by the bits of its size and of its ease: it is made at
+    /// its own size, since an edge cut by so much does not grow with the block.
+    Eased([u64; 4]),
     Cylinder,
     Ball,
     Cone,
@@ -242,9 +280,12 @@ enum Shape {
 }
 
 impl Shape {
-    fn of(form: &Form) -> Self {
+    pub(crate) fn of(form: &Form) -> Self {
         match form {
             Form::Block(..) => Self::Block,
+            Form::Eased(wide, high, deep, ease) => {
+                Self::Eased([wide, high, deep, ease].map(|part| part.to_bits()))
+            }
             Form::Cylinder(..) => Self::Cylinder,
             Form::Ball(_) => Self::Ball,
             Form::Cone(..) => Self::Cone,
@@ -267,10 +308,13 @@ impl Shape {
         }
     }
 
-    fn mesh(&self, form: &Form) -> Rc<Mesh> {
+    pub(crate) fn mesh(&self, form: &Form) -> Rc<Mesh> {
         match (self, form) {
             (_, Form::Mesh(mesh)) => Rc::clone(&mesh.0),
             (_, Form::Prism(outline, _)) => Rc::new(solid::prism(outline)),
+            (_, Form::Eased(wide, high, deep, ease)) => {
+                Rc::new(solid::eased([*wide, *high, *deep], *ease))
+            }
             (Self::Cylinder, _) => Rc::new(solid::cylinder(ROUND)),
             (Self::Ball, _) => Rc::new(solid::ball(ROUND)),
             (Self::Cone, _) => Rc::new(solid::cone(ROUND)),
@@ -281,14 +325,14 @@ impl Shape {
 }
 
 /// How a form's mesh, made at a size of one, is scaled to the form's own, in units.
-fn scale(form: &Form) -> [f64; 3] {
+pub(crate) fn scale(form: &Form) -> [f64; 3] {
     let (wide, high, deep) = form.room();
     match form {
         Form::Block(..) => [wide, high, deep],
         Form::Cylinder(..) | Form::Cone(..) | Form::Ring(..) => [wide / 2.0, high, deep / 2.0],
         Form::Ball(_) => [wide / 2.0, high / 2.0, deep / 2.0],
         Form::Prism(..) => [1.0, high, 1.0],
-        Form::Mesh(_) => [1.0, 1.0, 1.0],
+        Form::Eased(..) | Form::Mesh(_) => [1.0, 1.0, 1.0],
     }
 }
 
@@ -359,7 +403,17 @@ fn scene_mesh(compositor: &b::Compositor, mesh: &Mesh, by: f64) -> Result<b::Sce
         let packed: Vec<u8> = mesh
             .tints
             .iter()
-            .flat_map(|tint| tint.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8))
+            .flat_map(|tint| {
+                // The renderer takes a corner's colour as light, not as a screen holds it;
+                // how solid it is, it takes as it is.
+                let byte = |part: f64| (part.clamp(0.0, 1.0) * 255.0).round() as u8;
+                [
+                    byte(light(tint[0])),
+                    byte(light(tint[1])),
+                    byte(light(tint[2])),
+                    byte(tint[3]),
+                ]
+            })
             .collect();
         made.FillMeshAttribute(
             b::SceneAttributeSemantic::Color,
@@ -520,6 +574,34 @@ impl Stuff {
     }
 }
 
+/// What a drawing gives, as Windows' renderer is handed it where the scene says its light:
+/// each paint that light would fall on as it would show under it, and the ground likewise. A
+/// line drawing is in the theme's own colours whatever the hour, and a scene that says no
+/// light stands as it is given.
+fn under_its_light(given: &[Body], around: Around) -> (Option<Vec<Body>>, Around) {
+    if !around.lit || around.contrast {
+        return (None, around);
+    }
+    let shown = |colour: [f64; 4]| crate::logic::lit::stood_in(colour, &around.light);
+    let held = given
+        .iter()
+        .map(|body| {
+            let mut body = body.clone();
+            if !body.look.exact {
+                body.look.colour = shown(body.look.colour);
+            }
+            body
+        })
+        .collect();
+    (
+        Some(held),
+        Around {
+            ground: around.ground.map(shown),
+            ..around
+        },
+    )
+}
+
 /// One thing the renderer draws.
 struct Drawn {
     node: b::SceneNode,
@@ -574,6 +656,8 @@ pub(crate) struct Solids {
     around: Around,
     /// How many heights the floors lie at.
     levels: usize,
+    /// The rectangle she is pulling out on the ground, while she pulls.
+    pulled: Option<b::SceneNode>,
     /// Whether a drawing has stood here before: the first stands at once.
     stood: bool,
     /// How far the camera was tipped at the last drawing, in radians.
@@ -652,8 +736,11 @@ impl Solids {
                 line: 0.0,
                 mark: [1.0, 1.0, 1.0, 0.2],
                 reach: REACH,
+                light: crate::logic::lit::Light::default(),
+                lit: false,
             },
             levels: 0,
+            pulled: None,
             stood: false,
             tilt: 0.5,
         })
@@ -919,9 +1006,9 @@ impl Solids {
     /// pixels: a form of the program's own is made in pixels already.
     fn node_scale(&self, look: &Look) -> [f64; 3] {
         if matches!(look.form, Form::Mesh(_)) {
-            [1.0, 1.0, 1.0]
+            [look.size; 3]
         } else {
-            scale(&look.form).map(|part| part * self.unit)
+            look.scale().map(|part| part * self.unit)
         }
     }
 
@@ -960,6 +1047,8 @@ impl Solids {
         around: Around,
         tilt: f64,
     ) -> Option<Duration> {
+        let (held, around) = under_its_light(given, around);
+        let given = held.as_deref().unwrap_or(given);
         // A line drawing stands at once: its lines are made for where each solid stands.
         let moves = crate::windows::motion::shown() && self.stood && !around.contrast;
         self.lamps = Rc::clone(lamps);
@@ -1083,6 +1172,41 @@ impl Solids {
         }
     }
 
+    /// Lays the rectangle she pulls out on the ground between two corners, each so far to her
+    /// right and towards her in the scene's units, in `colour`; or takes it away, with none.
+    pub(crate) fn pulled(
+        &mut self,
+        corners: Option<((f64, f64), (f64, f64))>,
+        colour: [f64; 4],
+    ) -> Result<()> {
+        let Some((one, other)) = corners else {
+            if let Some(node) = self.pulled.take() {
+                Self::take_out(&self.lamps_node, &node);
+            }
+            return Ok(());
+        };
+        if self.pulled.is_none() {
+            let mesh = scene_mesh(&self.compositor, &sheet((-0.5, -0.5), (0.5, 0.5)), 1.0)?;
+            let material = self.unlit_stuff(colour)?;
+            self.pulled = Some(self.drawn(&self.lamps_node, &mesh, &material, 0)?.node);
+        }
+        let Some(node) = &self.pulled else {
+            return Ok(());
+        };
+        let transform = node.Transform()?;
+        // No side of it is ever nothing: a sheet of no width is no sheet to the renderer.
+        transform.SetScale(vector([
+            (other.0 - one.0).abs().max(0.001) * self.unit,
+            1.0,
+            (other.1 - one.1).abs().max(0.001) * self.unit,
+        ]))?;
+        transform.SetTranslation(vector([
+            f64::midpoint(one.0, other.0) * self.unit,
+            0.0,
+            f64::midpoint(one.1, other.1) * self.unit,
+        ]))
+    }
+
     /// The lines of a line drawing are to be `line` of the scene's units thick: where they are
     /// more than a seventh off it, each is made again. Called as the camera comes to rest
     /// nearer or further, so that a line is a line from every distance.
@@ -1200,7 +1324,7 @@ impl Solids {
         };
         // It begins as it stood, or flat at its foot where it is new, and travels from there.
         let (begins_at, begins_size) = if rises {
-            let high = scale(&look.form)[1] * self.unit;
+            let high = look.scale()[1] * self.unit;
             let mut at = self.node_place(look);
             at[1] -= high / 2.0;
             let mut size = self.node_scale(look);
@@ -1250,12 +1374,14 @@ impl Solids {
                 key: key.clone(),
                 look: look.clone(),
                 press: None,
+                pointed: None,
                 thing: None,
                 by_top: false,
+                lift: crate::logic::lifted::Lift::STILL,
             };
             self.stand_apart(&body, None, Some(until), tilt, false)?;
         }
-        let high = scale(&look.form)[1] * self.unit;
+        let high = look.scale()[1] * self.unit;
         let mut at = self.node_place(look);
         at[1] -= high / 2.0;
         let mut size = self.node_scale(look);
@@ -1358,7 +1484,7 @@ impl Solids {
     fn stood_in<'a>(&self, look: &Look, mesh: &'a Mesh) -> Stood<'a> {
         Stood {
             mesh,
-            scale: scale(&look.form).map(|part| part * self.unit),
+            scale: look.scale().map(|part| part * self.unit),
             turn: turn_of(look),
             place: self.node_place(look),
         }
@@ -1449,7 +1575,15 @@ impl Solids {
         for look in looks {
             Shape::of(&look.form).hash(&mut hasher);
             let (wide, high, deep) = look.form.room();
-            for part in [wide, high, deep, look.place.0, look.place.1, look.place.2] {
+            for part in [
+                wide,
+                high,
+                deep,
+                look.size,
+                look.place.0,
+                look.place.1,
+                look.place.2,
+            ] {
                 part.to_bits().hash(&mut hasher);
             }
             for part in look.turn {
@@ -1539,11 +1673,12 @@ impl Solids {
         if look.edge.is_some_and(|(_, lines)| lines == Lines::Hollow) {
             // The form at its own size, about its own place.
             let (_, mesh) = self.form(look);
-            return lined::hollow(&lined::sized(&mesh, scale(&look.form)), line);
+            return lined::hollow(&lined::sized(&mesh, look.scale()), line);
         }
         let (wide, high, deep) = look.form.room();
+        let (wide, high, deep) = (wide * look.size, high * look.size, deep * look.size);
         let mut lined = match &look.form {
-            Form::Block(..) => lined::block([wide, high, deep], line),
+            Form::Block(..) | Form::Eased(..) => lined::block([wide, high, deep], line),
             Form::Cylinder(..) => lined::cylinder(wide / 2.0, high, ROUND, line),
             Form::Ring(outer, inner, _) => {
                 let (outer, inner) = (wide / 2.0, if *outer > 0.0 { inner / outer } else { 0.0 });
@@ -1554,7 +1689,13 @@ impl Solids {
                 };
                 lined::ring(outer, outer * inner, high, ROUND, line)
             }
-            Form::Prism(outline, _) => lined::prism(outline, high, line),
+            Form::Prism(outline, _) => {
+                let sized: Vec<(f64, f64)> = outline
+                    .iter()
+                    .map(|(right, towards)| (right * look.size, towards * look.size))
+                    .collect();
+                lined::prism(&sized, high, line)
+            }
             Form::Ball(_) => lined::rounded(
                 lined::sized(&solid::ball(ROUND), [wide / 2.0, high / 2.0, deep / 2.0]),
                 line,
@@ -1563,7 +1704,7 @@ impl Solids {
                 lined::sized(&solid::cone(ROUND), [wide / 2.0, high, deep / 2.0]),
                 line,
             ),
-            Form::Mesh(mesh) => lined::rounded((*mesh.0).clone(), line),
+            Form::Mesh(mesh) => lined::rounded(lined::sized(&mesh.0, [look.size; 3]), line),
         };
         // Laid flat, the outline about a round body lies on the body: such a floor is its
         // fill alone.
@@ -1856,40 +1997,33 @@ impl Solids {
 
     // ----- Her pointer.
 
-    /// The solid that stands first on `ray`, in the scene's units: its place among those that
-    /// stand, where it takes a press. A solid that takes none still hides what stands behind
-    /// it.
+    /// The solid her press on `ray` falls on, in the scene's units: its place among those
+    /// that stand. A solid that takes no press still hides what stands behind it; a part of
+    /// the ground that takes none lies on the ground beneath it, and her press is that
+    /// ground's ([`pressed`](crate::logic::solid::pressed)).
     pub(crate) fn under(&mut self, ray: &Ray) -> Option<usize> {
-        let mut nearest: Option<(usize, f64)> = None;
-        let looks: Vec<(Look, bool)> = self
+        let looks: Vec<(Look, bool, bool)> = self
             .standing
             .iter()
-            .map(|body| (body.look.clone(), body.by_top))
+            .map(|body| (body.look.clone(), body.by_top, body.press.is_some()))
             .collect();
-        for (number, (look, by_top)) in looks.iter().enumerate() {
+        let mut met: Vec<(f64, bool, bool)> = Vec::with_capacity(looks.len());
+        for (look, by_top, takes) in &looks {
             let (_, mesh) = self.form(look);
             let stood = Stood {
                 mesh: &mesh,
-                scale: scale(&look.form),
+                scale: look.scale(),
                 turn: turn_of(look),
                 place: [look.place.0, look.place.1, look.place.2],
             };
-            let met = if *by_top {
+            let far = if *by_top {
                 stood.met_on_top_by(ray)
             } else {
                 stood.met_by(ray)
             };
-            if let Some(far) = met
-                && nearest.is_none_or(|(_, held)| far < held)
-            {
-                nearest = Some((number, far));
-            }
+            met.push((far.unwrap_or(f64::INFINITY), look.floor, *takes));
         }
-        let (number, _) = nearest?;
-        self.standing
-            .get(number)
-            .is_some_and(|body| body.press.is_some())
-            .then_some(number)
+        crate::logic::solid::pressed(met)
     }
 
     /// What tells the thing the solid at `number` is, or is a part of, from every other thing
@@ -1907,6 +2041,14 @@ impl Solids {
         self.standing
             .get(number)
             .and_then(|body| body.press.clone())
+    }
+
+    /// What is told that her pointer rests on the thing the solid at `number` is, or is a part
+    /// of.
+    pub(crate) fn pointed_of(&self, number: usize) -> Option<Rc<dyn Fn(bool)>> {
+        self.standing
+            .get(number)
+            .and_then(|body| body.pointed.clone())
     }
 
     /// Marks the thing the solid at `number` is, or is a part of, as the one her pointer
@@ -1962,6 +2104,9 @@ impl Solids {
             self.let_go(&apart);
         }
         for (_, Lit { node, .. }) in std::mem::take(&mut self.lit) {
+            Self::take_out(&self.lamps_node, &node);
+        }
+        if let Some(node) = self.pulled.take() {
             Self::take_out(&self.lamps_node, &node);
         }
         if let Some((_, nodes)) = self.mark.take() {

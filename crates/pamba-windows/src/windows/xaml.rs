@@ -77,6 +77,7 @@ pub(crate) mod fields;
 pub(crate) mod flow;
 pub(crate) mod letters;
 pub(crate) mod lines;
+pub(crate) mod onward;
 pub(crate) mod pasting;
 pub(crate) mod pictures;
 pub(crate) mod seen;
@@ -805,6 +806,19 @@ pub(crate) fn ask_ended(arrived: bool) {
     for after in AFTER_ASK.take() {
         after(arrived);
     }
+    // Landings this ask stopped: let go where it arrived; kept for an ask made since; and tried
+    // on where it came to nothing, as though it had never been made.
+    if let Some((left, rest)) = STOPPED.take()
+        && !arrived
+    {
+        if crate::windows::named::asked().is_some() {
+            STOPPED.set(Some((left, rest)));
+        } else {
+            left.asked.set(PROGRAM_ASKS.get());
+            land(&left, rest);
+            return;
+        }
+    }
     let Some(held) = HELD_BACK.take() else {
         return;
     };
@@ -997,6 +1011,25 @@ struct Left {
     from: Option<UIElement>,
     to: Option<Weak<UIElement>>,
     began: Began,
+    /// How many asks the program had made as the drawing stood, or as its landings were last
+    /// taken up again ([`program_asked`]).
+    asked: Cell<u64>,
+}
+
+thread_local! {
+    /// How many times the program has asked for the keyboard at a place of its own.
+    static PROGRAM_ASKS: Cell<u64> = const { Cell::new(0) };
+    /// The landings an ask of the program's stopped, with what they are for, until that ask
+    /// ends: where it comes to nothing they are tried on, so that the keyboard never rests on
+    /// nothing; where it arrives they are let go.
+    static STOPPED: RefCell<Option<(Rc<Left>, &'static [Landing])>> = const { RefCell::new(None) };
+}
+
+/// The program asks for the keyboard at a place of its own. A landing that is still being tried
+/// for what an earlier drawing took out lands nowhere while that ask stands: the keyboard goes
+/// where the program asks.
+pub(crate) fn program_asked() {
+    PROGRAM_ASKS.set(PROGRAM_ASKS.get().wrapping_add(1));
 }
 
 /// A drawing stands. Where it took out what held the keyboard, and no step's ask or deck's carry
@@ -1027,12 +1060,25 @@ pub(crate) fn drawing_stood() {
         from: held.from,
         to: held.to,
         began: BEGAN.take(),
+        asked: Cell::new(PROGRAM_ASKS.get()),
     });
+    // A newer drawing's landings stand in place of any that an ask had stopped.
+    drop(STOPPED.take());
     land(&left, landings(seen::keyboard_put()));
 }
 
 /// Tries the first of `landings`, and the rest in order where it does not land.
 fn land(left: &Rc<Left>, landings: &'static [Landing]) {
+    // The program has asked for the keyboard since the drawing stood: its ask has it. A landing
+    // may wait for the window to change what it shows, and the step that follows the drawing asks
+    // meanwhile. (Until this was so, the first landing waited for a name the drawing no longer
+    // gave, the next step's ask arrived, and the landing after it then took the keyboard to where
+    // the window begins: after a press that took its own button out, what she typed next went
+    // nowhere.)
+    if PROGRAM_ASKS.get() != left.asked.get() {
+        STOPPED.set(Some((Rc::clone(left), landings)));
+        return;
+    }
     let Some((landing, rest)) = landings.split_first() else {
         return;
     };
@@ -1937,6 +1983,54 @@ pub(crate) fn bring_into_view(tag: &str) {
             .SetTargetRect(Some(shown))
             .and_then(|()| arrival::bringing(|| place.StartBringIntoViewWithOptions(&options)));
     }
+}
+
+/// Brings what stands from the head of the element tagged `from` down to the foot of the one
+/// tagged `to` into view, where the area holds it whole; and else the first of them alone, by as
+/// little as shows it, so that nothing she looks at moves for what could not be shown beside it.
+pub(crate) fn bring_stretch_into_view(from: &str, to: &str) {
+    let found = |tag: &str| tagged(tag).or_else(|| lay_out().then(|| tagged(tag)).flatten());
+    let (Some(head), Some(foot)) = (found(from), found(to)) else {
+        return;
+    };
+    let _ = foot.UpdateLayout();
+    let stretch = || -> windows_core::Result<Option<Rect>> {
+        let size = foot.cast::<FrameworkElement>()?;
+        let (width, height) = (size.ActualWidth()?, size.ActualHeight()?);
+        let its_head = Rect {
+            X: 0.0,
+            Y: 0.0,
+            Width: 1.0,
+            Height: 1.0,
+        };
+        let top = head
+            .TransformToVisual(&foot)?
+            .TransformBounds(its_head)?
+            .Y
+            .min(0.0);
+        let (across, down) = viewport(&foot);
+        let tall = height - f64::from(top);
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "a size on the screen is far inside an `f32`'s range"
+        )]
+        let whole = Rect {
+            X: 0.0,
+            Y: top,
+            Width: width.min(across) as f32,
+            Height: tall as f32,
+        };
+        Ok((tall <= down).then_some(whole))
+    };
+    let (Ok(stretch), Ok(options)) = (stretch(), BringIntoViewOptions::new()) else {
+        return;
+    };
+    let Some(stretch) = stretch else {
+        return bring_into_view(from);
+    };
+    let _ = options
+        .SetTargetRect(Some(stretch))
+        .and_then(|()| arrival::bringing(|| foot.StartBringIntoViewWithOptions(&options)));
 }
 
 /// The automation peer of `element`, where its kind has one.

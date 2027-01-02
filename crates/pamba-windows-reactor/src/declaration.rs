@@ -1380,6 +1380,10 @@ pub struct KeyEventInfo {
     pub original_key: VirtualKey,
     pub status: PhysicalKeyStatus,
     pub modifiers: InputModifiers,
+    /// Whether it was struck in a box of text, whose it is: a container that hears its letters and figures first can leave them
+    /// to that box.
+    // Pamba's addition.
+    pub in_text: bool,
 }
 
 /// A row of a list view she presses, or chooses with Enter.

@@ -212,6 +212,26 @@ impl Surface {
     /// solid, since a shadow would show through a ground that lets the page through. Under a
     /// contrast theme there is no shadow, and the surface's edge is the heavier the higher it
     /// stands.
+    ///
+    /// **What stands higher is drawn over its neighbours.** Among views that lie over one
+    /// another, the views of one [`layers`](super::layers) and the flat things of one
+    /// [`scene`](super::scene()), a surface with a depth, a [`shadow`](Self::shadow) or a
+    /// [`lamp`](Self::lamp) is painted over every neighbour that stands lower, wherever each
+    /// was written: the order of the drawing decides only between two that stand equally high. So a ground that other things
+    /// are laid on is given no depth of its own where those things are its neighbours: put them
+    /// inside it as its content, or leave it flush and give the depth to what holds all of them.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Surface, View, surface, text};
+    ///
+    /// // A sheet of paper with its line on it: the line is the sheet's own content, so the
+    /// // sheet's shadow falls beneath both. Written as two neighbours of one `layers`, the
+    /// // raised sheet would be drawn over the line.
+    /// fn sheet(line: &str) -> View<()> {
+    ///     surface(Surface::new().depth(16.0), text(line)).into()
+    /// }
+    /// # let _ = sheet("Table 4");
+    /// ```
     #[must_use]
     pub const fn depth(mut self, above: f64) -> Self {
         self.depth = above;
@@ -219,7 +239,8 @@ impl Surface {
     }
 
     /// The shadow the surface casts, said whole, in place of the one its
-    /// [`depth`](Self::depth) gives: see [`Shadow`].
+    /// [`depth`](Self::depth) gives: see [`Shadow`]. A surface that casts one is drawn over its
+    /// neighbours that cast none, as one with a depth is.
     #[must_use]
     pub const fn shadow(mut self, shadow: Shadow) -> Self {
         self.shadow = Some(shadow);

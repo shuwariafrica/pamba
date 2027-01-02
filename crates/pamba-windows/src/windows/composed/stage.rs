@@ -133,8 +133,20 @@ pub(crate) fn on_glass(
     None
 }
 
-/// What takes the camera she has made of a scene.
-pub(crate) type Told = Rc<dyn Fn(Camera)>;
+/// What takes the camera she has made of a scene, and how the scene is seen from it.
+pub(crate) type Told = Rc<dyn Fn(Camera, crate::view::Framing)>;
+
+/// What is told that a scene's camera has come to rest.
+pub(crate) type Arrived = Rc<dyn Fn()>;
+
+/// What a rectangle she pulls out on a scene's ground says while she pulls, what takes it when
+/// she lets go, and what it is drawn in.
+#[derive(Clone)]
+pub(crate) struct Spans {
+    pub(crate) says: Rc<dyn Fn(crate::view::Span) -> String>,
+    pub(crate) took: Rc<dyn Fn(crate::view::Span)>,
+    pub(crate) colour: [f64; 4],
+}
 
 /// What takes the room a scene stands in and its measure there.
 pub(crate) type Viewed = Rc<dyn Fn(crate::view::SceneView)>;
@@ -152,6 +164,15 @@ struct Flat {
     /// How far above its page it stands.
     forward: i32,
     rank: i32,
+    /// Whether the renderer that draws the solids draws what is seen of it too, into the
+    /// same picture: its element is then kept unseen, and is still what is pressed, reached
+    /// by keys and read aloud.
+    mirrored: bool,
+    /// How it gives way where it would lie over another flat thing, where it says; and how
+    /// it lies since the camera last came to rest: how far up the glass it moved, and
+    /// whether it is seen.
+    gives: Option<crate::logic::marks::GivesWay>,
+    lies: crate::logic::marks::Lies,
 }
 
 /// What her hand is doing with the scene.
@@ -163,6 +184,8 @@ enum Hand {
         from: (f64, f64),
         across: bool,
     },
+    /// A pointer pulls a rectangle out on the ground, from this place of the ground.
+    Pulling { pointer: u32, from: (f64, f64) },
     /// A pointer turns the scene, or moves across it.
     Turning {
         pointer: u32,
@@ -187,7 +210,9 @@ struct State {
     still: bool,
     /// The room at the scene's sides that other things stand over: left, top, right, bottom.
     clear: (f64, f64, f64, f64),
-    solids: Option<Solids>,
+    solids: Option<Drawer>,
+    /// The element the solids are drawn on.
+    host: Option<b::UIElement>,
     flats: HashMap<u64, Flat>,
     next: u64,
     hand: Option<Hand>,
@@ -212,6 +237,8 @@ struct State {
     /// What is told the room and its measure, and what it was last told.
     viewed: Option<Viewed>,
     told_view: Option<crate::view::SceneView>,
+    /// What is told that the camera has come to rest, where the program asks.
+    arrived: Option<Arrived>,
     /// How the scene is brought to another camera, where the program says.
     brought: Option<super::moving::Travel>,
     /// What the scene is called, which is said as the keyboard comes to its ground.
@@ -222,6 +249,131 @@ struct State {
     raw: Camera,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     rise: Option<f64>,
+    /// What a rectangle she pulls out on the ground says and sends, where the scene takes one.
+    span: Option<Spans>,
+    /// Whether the pointer that is down would pull a rectangle out, were it to move.
+    pulls: bool,
+    /// The words beside her hand while she pulls.
+    said: Option<super::held::Said>,
+    /// What hears that Windows has drawn the window again: what is seen of the flat things
+    /// is then read anew for the renderer that draws them with the solids.
+    rendered: Option<windows_core::EventRevoker>,
+    /// Where her pointer rests over the scene, right of its centre and down from it: what
+    /// stands there is asked again once the scene has travelled under it.
+    pointer: Option<(f64, f64)>,
+    /// The thing the program was last told her pointer rests on, and what tells it.
+    over: Option<Rested>,
+    /// The thing her pointer came to and has not rested on yet, and what waits for that.
+    awaits: Option<u64>,
+    resting: Option<(b::DispatcherQueueTimer, windows_core::EventRevoker)>,
+}
+
+/// A thing of the scene that is told of a pointer at rest on it: what tells it from every other,
+/// and what is told.
+type Rested = (u64, Rc<dyn Fn(bool)>);
+
+/// How long a pointer stands on a thing of a scene before it rests there: one on its way
+/// across a room of tables tells the program of none of them.
+const RESTS: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// What draws a scene's solids: Windows' own scene renderer, or Pamba's
+/// ([`crate::windows::lit`]). Which of the two is never a program's to say.
+enum Drawer {
+    Composed(Solids),
+    Lit(crate::windows::lit::Solids),
+}
+
+impl Drawer {
+    fn set(
+        &mut self,
+        given: &[Body],
+        lamps: &Rc<[Lamp]>,
+        around: Around,
+        tilt: f64,
+    ) -> Option<std::time::Duration> {
+        match self {
+            Self::Composed(solids) => solids.set(given, lamps, around, tilt),
+            Self::Lit(solids) => solids.set(given, lamps, around),
+        }
+    }
+
+    fn lined(&mut self, line: f64) {
+        // A line drawing is Windows' renderer's alone.
+        if let Self::Composed(solids) = self {
+            solids.lined(line);
+        }
+    }
+
+    fn settle(&mut self) -> Option<std::time::Duration> {
+        match self {
+            Self::Composed(solids) => solids.settle(),
+            Self::Lit(solids) => solids.settle(),
+        }
+    }
+
+    fn under(&mut self, ray: &crate::logic::solid::Ray) -> Option<usize> {
+        match self {
+            Self::Composed(solids) => solids.under(ray),
+            Self::Lit(solids) => solids.under(ray),
+        }
+    }
+
+    fn point_at(&mut self, number: Option<usize>, seen: &Seen) {
+        match self {
+            Self::Composed(solids) => solids.point_at(number),
+            Self::Lit(solids) => solids.point_at(number, seen),
+        }
+    }
+
+    /// She pressed the thing her pointer stands on, or let it go again.
+    fn pressed(&mut self, down: bool, seen: &Seen) {
+        // Windows' renderer marks what her pointer stands on, and shows no more of a press.
+        if let Self::Lit(solids) = self {
+            solids.pressed(down, seen);
+        }
+    }
+
+    fn pulled(
+        &mut self,
+        corners: Option<((f64, f64), (f64, f64))>,
+        colour: [f64; 4],
+    ) -> Result<()> {
+        match self {
+            Self::Composed(solids) => solids.pulled(corners, colour),
+            Self::Lit(solids) => {
+                solids.pulled(corners, colour);
+                Ok(())
+            }
+        }
+    }
+
+    fn press_of(&self, number: usize) -> Option<Rc<dyn Fn()>> {
+        match self {
+            Self::Composed(solids) => solids.press_of(number),
+            Self::Lit(solids) => solids.press_of(number),
+        }
+    }
+
+    fn pointed_of(&self, number: usize) -> Option<Rc<dyn Fn(bool)>> {
+        match self {
+            Self::Composed(solids) => solids.pointed_of(number),
+            Self::Lit(solids) => solids.pointed_of(number),
+        }
+    }
+
+    fn thing_of(&self, number: usize) -> u64 {
+        match self {
+            Self::Composed(solids) => solids.thing_of(number),
+            Self::Lit(solids) => solids.thing_of(number),
+        }
+    }
+
+    fn take_down(&mut self) {
+        match self {
+            Self::Composed(solids) => solids.take_down(),
+            Self::Lit(solids) => solids.take_down(),
+        }
+    }
 }
 
 /// A scene's stage: its camera as the compositor holds it, and what stands on it.
@@ -234,6 +386,118 @@ pub(crate) struct Stage {
 }
 
 /// The expression for a number that is written as it is.
+/// The room all of a flat thing's marks take about its middle: its left, its top, how wide and
+/// how high. None where it has no mark.
+fn room_of(marks: &[crate::logic::marks::Mark]) -> Option<(f64, f64, f64, f64)> {
+    let mut bounds: Option<(f64, f64, f64, f64)> = None;
+    for mark in marks {
+        let (left, top, wide, high) = mark.room;
+        let (right, foot) = (left + wide, top + high);
+        bounds = Some(match bounds {
+            Some(held) => (
+                held.0.min(left),
+                held.1.min(top),
+                held.2.max(right),
+                held.3.max(foot),
+            ),
+            None => (left, top, right, foot),
+        });
+    }
+    bounds.map(|(left, top, right, foot)| (left, top, right - left, foot - top))
+}
+
+/// `marks` of a flat thing that moved `up` the glass to give way: each that far up, and
+/// beneath them a hair from where the thing stood to where it stands, in the colour of its own
+/// surface, so that it is seen whose it is.
+fn moved_up(marks: &mut Vec<crate::logic::marks::Mark>, up: f64) {
+    use crate::logic::marks::{Mark, Plate, Shown};
+    if up <= 0.0 {
+        return;
+    }
+    let foot = room_of(marks).map_or(0.0, |(_, top, _, high)| top + high);
+    let ink = marks
+        .iter()
+        .find_map(|mark| match &mark.shown {
+            Shown::Plate(plate) if plate.line[3] > 0.05 => Some(plate.line),
+            Shown::Plate(plate) if plate.fill[3] > 0.05 => Some(plate.fill),
+            _ => None,
+        })
+        .or_else(|| {
+            marks.iter().find_map(|mark| match &mark.shown {
+                Shown::Words(words) => Some(words.colour),
+                Shown::Plate(_) => None,
+            })
+        });
+    for mark in marks.iter_mut() {
+        mark.room.1 -= up;
+    }
+    if let Some([red, green, blue, solid]) = ink {
+        marks.insert(
+            0,
+            Mark {
+                room: (-0.75, foot - up, 1.5, up),
+                shown: Shown::Plate(Plate {
+                    fill: [red, green, blue, solid * 0.7],
+                    line: [0.0; 4],
+                    thick: 0.0,
+                    round: 0.0,
+                }),
+            },
+        );
+    }
+}
+
+/// A flat thing whose marks were read: its number, its rank, where it stands, its marks, how
+/// it gives way, how it lay, and what holds its place for the compositor.
+type Read = (
+    u64,
+    i32,
+    (f64, f64, f64),
+    Vec<crate::logic::marks::Mark>,
+    Option<crate::logic::marks::GivesWay>,
+    crate::logic::marks::Lies,
+    b::CompositionPropertySet,
+);
+
+/// Lays the flat things `read` against each other as `seen` sees them, where any of them
+/// gives way: each is told how it now lies, and so is the compositor, so that a thing is
+/// pressed where it is seen. Those that lie otherwise than they did, each by its number.
+fn lay_anew(read: &mut [Read], seen: &Seen) -> Vec<(u64, crate::logic::marks::Lies)> {
+    use crate::logic::marks::{Lying, laid};
+    let mut moved = Vec::new();
+    if !read.iter().any(|(.., gives, _, _)| gives.is_some()) {
+        return moved;
+    }
+    let lying: Vec<Lying> = read
+        .iter()
+        .map(
+            |(_, _, place, marks, gives, ..)| match (seen.drawn(*place), room_of(marks)) {
+                (Some(at), Some(room)) => Lying {
+                    at,
+                    room,
+                    gives: *gives,
+                },
+                // What is not in sight, or shows nothing, is in nobody's way.
+                _ => Lying {
+                    at: (0.0, 0.0),
+                    room: (0.0, 0.0, 0.0, 0.0),
+                    gives: *gives,
+                },
+            },
+        )
+        .collect();
+    for ((number, _, _, _, _, lies, spot), now) in read.iter_mut().zip(laid(&lying)) {
+        if *lies != now {
+            *lies = now;
+            moved.push((*number, now));
+            if let Err(refused) = spot.InsertVector3(&text("o"), vector((0.0, -now.up, 0.0))) {
+                crate::windows::told::refused("a thing of a scene moved aside", &refused);
+            }
+        }
+    }
+    moved
+}
+
 fn written(value: f64) -> String {
     format!("{value:.9}")
 }
@@ -331,6 +595,7 @@ impl Stage {
                 still: false,
                 clear: (0.0, 0.0, 0.0, 0.0),
                 solids: None,
+                host: None,
                 flats: HashMap::new(),
                 next: 0,
                 hand: None,
@@ -345,12 +610,21 @@ impl Stage {
                 room: (0.0, 0.0),
                 fit: 1.0,
                 viewed: None,
+                arrived: None,
                 told_view: None,
                 brought: None,
                 name: None,
                 frames: None,
                 raw: camera,
                 rise,
+                span: None,
+                pulls: false,
+                said: None,
+                rendered: None,
+                pointer: None,
+                over: None,
+                awaits: None,
+                resting: None,
             }),
             busy: Cell::new(false),
         }))
@@ -434,6 +708,7 @@ impl Stage {
         if let Err(refused) = self.camera.InsertScalar(&text("narrows"), float(narrows)) {
             crate::windows::told::refused("a scene's eye", &refused);
         }
+        self.tell_sight();
     }
 
     /// The ground has another size, or other things stand on it: a scene that fits its room
@@ -492,7 +767,13 @@ impl Stage {
 
     /// The ground is `wide` and `high`, in effective pixels.
     fn sized(&self, wide: f64, high: f64) {
-        self.state.borrow_mut().room = (wide, high);
+        {
+            let mut state = self.state.borrow_mut();
+            state.room = (wide, high);
+            if let Some(Drawer::Lit(solids)) = state.solids.as_mut() {
+                solids.sized((wide, high));
+            }
+        }
         self.narrow();
         self.refit();
         // What a scene frames, it frames in the room it now has: at once, with no travel,
@@ -581,6 +862,35 @@ impl Stage {
         if let Err(refused) = written {
             crate::windows::told::refused("a scene's camera", &refused);
         }
+        self.tell_sight();
+    }
+
+    /// Tells Pamba's own renderer, where it draws this scene, from where the scene is seen
+    /// now and the way its camera is on: each step of a glide as the compositor was given
+    /// it, so that the solids and the flat things go the same way at the same moment.
+    fn tell_sight(&self) {
+        let (rest, glide, room) = {
+            let state = self.state.borrow();
+            if !matches!(state.solids, Some(Drawer::Lit(_))) {
+                return;
+            }
+            (state.rest, state.glide, state.room)
+        };
+        let glide = glide.map(|(glide, began)| {
+            let mut steps = [self.sight(rest); STEPS as usize + 1];
+            for (step, held) in (0..=STEPS).zip(&mut steps) {
+                *held = self.sight(glide.between(glide.share(step)));
+            }
+            (steps, began, glide.lasts)
+        });
+        let sight = crate::windows::lit::Sight {
+            rest: self.sight(rest),
+            glide,
+            room,
+        };
+        if let Some(Drawer::Lit(solids)) = self.state.borrow().solids.as_ref() {
+            solids.seen(&sight);
+        }
     }
 
     /// Sends the camera on `glide`, run by the compositor; where she has turned movement off,
@@ -632,6 +942,7 @@ impl Stage {
                     state.rest = glide.to;
                     state.glide = Some((glide, Instant::now()));
                 }
+                self.tell_sight();
                 self.attend();
             }
             Err(refused) => {
@@ -700,14 +1011,34 @@ impl Stage {
     fn rested(&self) {
         self.rank();
         self.reline();
+        // What gives way is laid anew for where the eye now rests.
+        self.mirror();
         let tell = {
             let mut state = self.state.borrow_mut();
             let told = state.told.clone().filter(|_| state.hers);
             state.hers = false;
-            told.map(|told| (told, state.rest))
+            told.map(|told| (told, state.rest, state.room))
         };
-        if let Some((told, camera)) = tell {
-            told(camera);
+        if let Some((told, camera, room)) = tell {
+            told(
+                camera,
+                crate::view::Framing::seen_as(self.sight(camera), camera, room),
+            );
+        }
+        // The scene has travelled under a pointer that rests: what stands under it now is
+        // what answers it.
+        let resting = {
+            let state = self.state.borrow();
+            state.pointer.filter(|_| state.hand.is_none())
+        };
+        if resting.is_some() {
+            self.point_at(resting);
+        }
+        // And that it has arrived, wherever it was sent from: the program may then add what it
+        // held back while the eye travelled.
+        let arrived = self.state.borrow().arrived.clone();
+        if let Some(arrived) = arrived {
+            arrived();
         }
     }
 
@@ -762,12 +1093,14 @@ impl Stage {
         let bring = {
             let mut state = self.state.borrow_mut();
             state.told.clone_from(&asked.told);
+            state.span.clone_from(&asked.span);
             state.still = asked.still;
             state.clear = asked.clear;
             state.eye = asked.eye;
             state.rests = asked.rests.filter(|parts| *parts > 0);
             state.reach = asked.reach;
             state.viewed.clone_from(&asked.viewed);
+            state.arrived.clone_from(&asked.arrived);
             state.brought = asked.brought;
             let changed = state.given != camera;
             state.given = camera;
@@ -911,9 +1244,11 @@ impl Stage {
             .StartAnimation(&text("s"), &turned)?;
         // What stands nearer is drawn further from the middle; what stands at her eye or
         // behind it is held far from it.
+        // And as far up the glass as it moved to give way (`o`), so that it is pressed
+        // where it is seen.
         let drawn = "Matrix4x4.CreateTranslation(Vector3(\
-             Round(k.s.X / Max(1 + k.s.Z * c.narrows, 0.05)), \
-             Round(k.s.Y / Max(1 + k.s.Z * c.narrows, 0.05)), 0))";
+             Round(k.s.X / Max(1 + k.s.Z * c.narrows, 0.05)) + k.o.X, \
+             Round(k.s.Y / Max(1 + k.s.Z * c.narrows, 0.05)) + k.o.Y, 0))";
         let follows = self
             .compositor
             .CreateExpressionAnimationWithExpression(&text(drawn))?;
@@ -926,6 +1261,10 @@ impl Stage {
 
     /// Stands a flat thing in the scene: `element` is drawn at `place` in `stance` from now
     /// on, and is told by the number given back.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "one flat thing: where and how it stands, how large, and how it gives way"
+    )]
     fn stand(
         &self,
         element: &b::UIElement,
@@ -934,6 +1273,7 @@ impl Stage {
         size: (f64, f64),
         scaled: bool,
         forward: i32,
+        gives: Option<crate::logic::marks::GivesWay>,
     ) -> Result<u64> {
         let spot = self.compositor.CreatePropertySet()?;
         let unit = self.state.borrow().unit;
@@ -942,6 +1282,7 @@ impl Stage {
             vector(Seen::new(Camera::FIRST, unit).pixels(place)),
         )?;
         spot.InsertVector3(&text("s"), vector((0.0, 0.0, 0.0)))?;
+        spot.InsertVector3(&text("o"), vector((0.0, 0.0, 0.0)))?;
         self.follow(element, &spot, stance, scaled)?;
         let mut state = self.state.borrow_mut();
         state.next += 1;
@@ -957,6 +1298,12 @@ impl Stage {
                 scaled,
                 forward,
                 rank: i32::MIN,
+                mirrored: false,
+                gives,
+                lies: crate::logic::marks::Lies {
+                    up: 0.0,
+                    seen: true,
+                },
             },
         );
         Ok(number)
@@ -970,6 +1317,7 @@ impl Stage {
         stance: Stance,
         size: (f64, f64),
         forward: i32,
+        gives: Option<crate::logic::marks::GivesWay>,
     ) {
         let (unit, moved, turned) = {
             let mut state = self.state.borrow_mut();
@@ -982,6 +1330,7 @@ impl Stage {
             flat.stance = stance;
             flat.size = size;
             flat.forward = forward;
+            flat.gives = gives;
             (unit, moved, turned)
         };
         let state = self.state.borrow();
@@ -1074,8 +1423,128 @@ impl Stage {
     }
 
     /// The solids a drawing gives, with what lies about them.
+    /// Has what is seen of the scene's flat things read anew each time Windows has drawn
+    /// the window: a word, a colour or a size that a drawing changed is then in the picture
+    /// the solids are drawn into, at the next one.
+    fn watch(self: &Rc<Self>) {
+        if self.state.borrow().rendered.is_some() {
+            return;
+        }
+        let stage = Ui::new(Rc::downgrade(self));
+        let heard = b::CompositionTarget::Rendered(move |_, _| {
+            if let Some(stage) = stage.get().and_then(Weak::upgrade) {
+                stage.mirror();
+            }
+        });
+        match heard {
+            Ok(heard) => self.state.borrow_mut().rendered = Some(heard),
+            Err(refused) => {
+                crate::windows::told::refused("a scene's watch of what Windows drew", &refused);
+            }
+        }
+    }
+
+    /// Reads what Windows has laid out of every flat thing that faces her at its own size,
+    /// and hands it to the renderer that draws the scene's solids, where that is Pamba's
+    /// own and writes words: each such thing is then drawn in the solids' own picture, and
+    /// its element kept unseen. A thing that holds more than words and plain surfaces, and
+    /// every thing where Windows' renderer draws the scene, is Windows' to show.
+    fn mirror(&self) {
+        let writes = matches!(self.state.borrow().solids, Some(Drawer::Lit(_)))
+            && crate::windows::lit::writes();
+        let letters = crate::windows::text_scale();
+        // Whether the eye rests: only then are the things that give way laid against each
+        // other. While it travels, or her hand turns the scene, each keeps to its thing as
+        // it was last laid.
+        let (flats, resting): (Vec<_>, bool) = {
+            let state = self.state.borrow();
+            let flats = state
+                .flats
+                .iter()
+                .map(|(number, flat)| {
+                    (
+                        *number,
+                        flat.rank,
+                        flat.element.clone(),
+                        flat.place,
+                        matches!(flat.stance, Stance::Facing) && !flat.scaled,
+                        flat.mirrored,
+                        flat.gives,
+                        flat.lies,
+                        flat.spot.clone(),
+                    )
+                })
+                .collect();
+            let resting =
+                state.glide.is_none() && !matches!(state.hand, Some(Hand::Turning { .. }));
+            (flats, resting)
+        };
+        let seen = self.seen();
+        let mut read: Vec<Read> = Vec::new();
+        let mut changed: Vec<(u64, bool)> = Vec::new();
+        let began = Instant::now();
+        for (number, rank, element, place, facing, mirrored, gives, lies, spot) in flats {
+            let marks = (writes && facing)
+                .then(|| super::mirror::read(&element, AROUND / 2.0, letters))
+                .flatten();
+            let drawn = marks.is_some();
+            if let Some(marks) = marks {
+                read.push((number, rank, place, marks, gives, lies, spot));
+            }
+            if drawn != mirrored {
+                if let Err(refused) = element.SetOpacity(if drawn { 0.0 } else { 1.0 }) {
+                    crate::windows::told::refused("a thing of a scene kept unseen", &refused);
+                }
+                changed.push((number, drawn));
+            }
+        }
+        if writes {
+            crate::windows::lit::read_back(began.elapsed());
+        }
+        // Where anything gives way and the eye rests, all of them are laid against each
+        // other; what came of it is kept with each thing.
+        let moved = if resting {
+            lay_anew(&mut read, &seen)
+        } else {
+            Vec::new()
+        };
+        let mut things: Vec<(i32, crate::logic::marks::Thing)> = Vec::new();
+        for (number, rank, place, mut marks, _, lies, _) in read {
+            if !lies.seen {
+                continue;
+            }
+            moved_up(&mut marks, lies.up);
+            things.push((
+                rank,
+                crate::logic::marks::Thing {
+                    key: number,
+                    place,
+                    marks,
+                },
+            ));
+        }
+        // What is painted over what, as Windows' own elements are ranked.
+        things.sort_by_key(|(rank, thing)| (*rank, thing.key));
+        let mut state = self.state.borrow_mut();
+        for (number, drawn) in changed {
+            if let Some(flat) = state.flats.get_mut(&number) {
+                flat.mirrored = drawn;
+            }
+        }
+        for (number, lies) in moved {
+            if let Some(flat) = state.flats.get_mut(&number) {
+                flat.lies = lies;
+            }
+        }
+        if let Some(Drawer::Lit(solids)) = state.solids.as_mut() {
+            solids.marked(things.into_iter().map(|(_, thing)| thing).collect());
+        }
+    }
+
     fn set_bodies(self: &Rc<Self>, given: &[Body], lamps: &Rc<[Lamp]>, mut around: Around) {
         around.line = self.line();
+        self.drawn_as(&around);
+        self.watch();
         // As the renderer's light has it tipped, which for a plan is not as the camera says.
         let tilt = self.seen().lit();
         let wait = {
@@ -1086,6 +1555,46 @@ impl Stage {
                 .and_then(|solids| solids.set(given, lamps, around, tilt))
         };
         self.settle_in(wait);
+    }
+
+    /// Has the scene's solids drawn by the renderer that what lies about them asks for: Pamba's
+    /// own where the scene has a ground of its own and the computer gives a device, Windows'
+    /// otherwise. A scene that gains or loses its ground, and a contrast theme that comes or
+    /// goes, has the one let go and the other raised in its place.
+    fn drawn_as(&self, around: &Around) {
+        let wanted = crate::windows::lit::draws(around);
+        let (host, unit, room) = {
+            let state = self.state.borrow();
+            let lit = matches!(state.solids, Some(Drawer::Lit(_)));
+            if state.solids.is_some() && lit == wanted {
+                return;
+            }
+            (state.host.clone(), state.unit, state.room)
+        };
+        let Some(host) = host else {
+            return;
+        };
+        let before = self.state.borrow_mut().solids.take();
+        if let Some(mut before) = before {
+            before.take_down();
+        }
+        let composed =
+            || Solids::raise(&self.compositor, &self.camera, &host, unit).map(Drawer::Composed);
+        let raised = if wanted {
+            crate::windows::lit::Solids::raise(&self.compositor, &host, room)
+                .map(Drawer::Lit)
+                .or_else(|refused| {
+                    crate::windows::told::refused("a scene's own renderer", &refused);
+                    composed()
+                })
+        } else {
+            composed()
+        };
+        match raised {
+            Ok(raised) => self.state.borrow_mut().solids = Some(raised),
+            Err(refused) => crate::windows::told::refused("a scene's solids", &refused),
+        }
+        self.tell_sight();
     }
 
     /// Has what travels gathered in with the rest once it has come to rest, `wait` from now.
@@ -1107,7 +1616,7 @@ impl Stage {
                     let wait = {
                         let mut standing = stage.state.borrow_mut();
                         standing.settling = None;
-                        standing.solids.as_mut().and_then(Solids::settle)
+                        standing.solids.as_mut().and_then(Drawer::settle)
                     };
                     stage.settle_in(wait);
                 }
@@ -1144,8 +1653,103 @@ impl Stage {
     /// stood on.
     fn point_at(&self, at: Option<(f64, f64)>) {
         let now = at.and_then(|at| self.under(at));
+        let seen = self.seen();
+        let mut state = self.state.borrow_mut();
+        state.pointer = at;
+        if let Some(solids) = state.solids.as_mut() {
+            solids.point_at(now, &seen);
+        }
+    }
+
+    /// The thing that says it is told of her pointer, where one stands under `at`: what tells
+    /// it from every other, and what is told.
+    fn told_at(&self, at: Option<(f64, f64)>) -> Option<Rested> {
+        let number = self.under(at?)?;
+        let state = self.state.borrow();
+        let solids = state.solids.as_ref()?;
+        Some((solids.thing_of(number), solids.pointed_of(number)?))
+    }
+
+    /// Her pointer, with no hand of hers on the scene, stands at `at`, or over the scene no
+    /// more. What it rested on is told that it left; and what it came to is told once it has
+    /// stood there for [`RESTS`].
+    fn rest_on(self: &Rc<Self>, at: Option<(f64, f64)>) {
+        let thing = self.told_at(at).map(|(thing, _)| thing);
+        let (left, before) = {
+            let mut state = self.state.borrow_mut();
+            let left = if state.over.as_ref().map(|(over, _)| *over) == thing {
+                None
+            } else {
+                state.over.take()
+            };
+            let waits = thing.filter(|_| state.over.is_none());
+            if state.awaits == waits {
+                (left, None)
+            } else {
+                state.awaits = waits;
+                (left, state.resting.take())
+            }
+        };
+        if let Some((timer, _)) = before {
+            let _ = timer.Stop();
+        }
+        if let Some((_, tell)) = left {
+            tell(false);
+        }
+        let waits = {
+            let state = self.state.borrow();
+            state.awaits.is_some() && state.resting.is_none()
+        };
+        if !waits {
+            return;
+        }
+        let started = (|| -> Result<(b::DispatcherQueueTimer, windows_core::EventRevoker)> {
+            let timer = b::DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
+            timer.SetInterval(b::TimeSpan {
+                Duration: i64::try_from(RESTS.as_nanos() / 100).unwrap_or(i64::MAX),
+            })?;
+            timer.SetIsRepeating(false)?;
+            let held = Ui::new(Rc::downgrade(self));
+            let ticked = timer.Tick(move |_, _| {
+                if let Some(stage) = held.get().and_then(Weak::upgrade) {
+                    stage.rested_on();
+                }
+            })?;
+            timer.Start()?;
+            Ok((timer, ticked))
+        })();
+        match started {
+            Ok(timer) => self.state.borrow_mut().resting = Some(timer),
+            Err(refused) => {
+                crate::windows::told::refused("a scene's wait for a pointer at rest", &refused);
+            }
+        }
+    }
+
+    /// Her pointer has stood on one thing for as long as it takes to rest there: the program
+    /// is told, by what the latest drawing says of the thing.
+    fn rested_on(&self) {
+        let (awaited, pointer, _waited) = {
+            let mut state = self.state.borrow_mut();
+            let pointer = state.pointer.filter(|_| state.hand.is_none());
+            (state.awaits.take(), pointer, state.resting.take())
+        };
+        let Some((thing, tell)) = self
+            .told_at(pointer)
+            .filter(|(thing, _)| Some(*thing) == awaited)
+        else {
+            return;
+        };
+        self.state.borrow_mut().over = Some((thing, Rc::clone(&tell)));
+        tell(true);
+    }
+
+    /// The thing her pointer stands on goes down under her press, or comes back as she lets
+    /// go: it answers before the program has heard of the press.
+    fn press_shown(&self, down: bool) {
+        let seen = self.seen();
         if let Some(solids) = self.state.borrow_mut().solids.as_mut() {
-            solids.point_at(now);
+            solids.pressed(down, &seen);
         }
     }
 
@@ -1228,7 +1832,78 @@ impl Stage {
         )
     }
 
+    /// The rectangle she pulls out reaches from `from` of the ground to where her pointer now
+    /// stands, at `at` of the scene's own room: it is laid there, and its size said beside
+    /// her hand.
+    fn pull_to(&self, from: (f64, f64), at: (f64, f64)) -> Option<crate::view::Span> {
+        let to = self.seen().ray(self.centred(at)).meets_ground(0.0)?;
+        let span = crate::view::Span { from, to };
+        let (spans, ground) = {
+            let state = self.state.borrow();
+            (state.span.clone()?, state.ground.clone()?)
+        };
+        let words = (spans.says)(span);
+        // Where her pointer stands in the window, which the words stand beside.
+        let beside = ground
+            .TransformToVisual(None::<&b::UIElement>)
+            .and_then(|to_window| {
+                to_window.TransformPoint(b::Point {
+                    X: float(at.0),
+                    Y: float(at.1),
+                })
+            })
+            .map_or(at, |point| (f64::from(point.X), f64::from(point.Y)));
+        let mut state = self.state.borrow_mut();
+        let laid = state.solids.as_mut().map_or(Ok(()), |solids| {
+            solids.pulled(Some((from, to)), spans.colour)
+        });
+        let said = match &state.said {
+            Some(said) => said.say(beside, &words),
+            None => super::held::Said::beside(&ground, beside, &words).map(|said| {
+                state.said = Some(said);
+            }),
+        };
+        if let Err(refused) = laid.and(said) {
+            crate::windows::told::refused("a rectangle pulled out on a scene's ground", &refused);
+        }
+        Some(span)
+    }
+
+    /// She has let go of the rectangle she pulled out from `from` of the ground, at `at` of
+    /// the scene's room: it is taken from the ground, and the program is sent it where it is
+    /// one.
+    fn pulled_out(&self, from: (f64, f64), at: (f64, f64)) {
+        let span = self.pull_to(from, at);
+        self.pulled_away();
+        let took = self
+            .state
+            .borrow()
+            .span
+            .as_ref()
+            .map(|spans| Rc::clone(&spans.took));
+        if let (Some(span), Some(took)) = (span, took)
+            && span.wide() > 1e-6
+            && span.deep() > 1e-6
+        {
+            took(span);
+        }
+    }
+
+    /// The rectangle she was pulling out is taken from the ground, with its words.
+    fn pulled_away(&self) {
+        let mut state = self.state.borrow_mut();
+        state.said = None;
+        if let Some(solids) = state.solids.as_mut() {
+            let _ = solids.pulled(None, [0.0; 4]);
+        }
+    }
+
     fn pressed(self: &Rc<Self>, pointer: u32, at: (f64, f64), across: bool) -> bool {
+        // A scene that takes a rectangle has a plain drag on its ground pull one out.
+        {
+            let mut state = self.state.borrow_mut();
+            state.pulls = state.span.is_some() && !across;
+        }
         if self.state.borrow().still {
             // A scene she cannot turn still takes a press on a solid.
             self.state.borrow_mut().hand = Some(Hand::Down {
@@ -1236,6 +1911,8 @@ impl Stage {
                 from: at,
                 across: false,
             });
+            self.point_at(Some(self.centred(at)));
+            self.press_shown(true);
             return true;
         }
         self.catch();
@@ -1246,6 +1923,10 @@ impl Stage {
             from: at,
             across,
         });
+        // A finger has not rested over the thing before it presses: the thing is found now,
+        // and goes down under it at once.
+        self.point_at(Some(self.centred(at)));
+        self.press_shown(true);
         true
     }
 
@@ -1253,15 +1934,30 @@ impl Stage {
         let hand = self.state.borrow().hand;
         let now = Instant::now();
         match hand {
-            None => self.point_at(Some(self.centred(at))),
+            None => {
+                let at = Some(self.centred(at));
+                self.point_at(at);
+                self.rest_on(at);
+            }
             Some(Hand::Down {
                 pointer: held,
                 from,
                 across,
             }) if held == pointer => {
                 let far = (at.0 - from.0).hypot(at.1 - from.1);
-                let still = self.state.borrow().still;
-                if far > SLACK && !still {
+                let (still, pulls) = {
+                    let state = self.state.borrow();
+                    (state.still, state.pulls)
+                };
+                if far > SLACK && pulls {
+                    self.point_at(None);
+                    // From where on the ground her hand went down; off the ground, nothing.
+                    let on_ground = self.seen().ray(self.centred(from)).meets_ground(0.0);
+                    if let Some(from) = on_ground {
+                        self.state.borrow_mut().hand = Some(Hand::Pulling { pointer, from });
+                        self.pull_to(from, at);
+                    }
+                } else if far > SLACK && !still {
                     self.point_at(None);
                     let began = self.now();
                     self.state.borrow_mut().hand = Some(Hand::Turning {
@@ -1274,6 +1970,12 @@ impl Stage {
                     });
                     self.turn_to(began, from, at, across);
                 }
+            }
+            Some(Hand::Pulling {
+                pointer: held,
+                from,
+            }) if held == pointer => {
+                self.pull_to(from, at);
             }
             Some(Hand::Turning {
                 pointer: held,
@@ -1327,7 +2029,9 @@ impl Stage {
         let hand = self.state.borrow_mut().hand.take();
         match hand {
             Some(Hand::Down { pointer: held, .. }) if held == pointer => {
-                // It never moved far: a press on what stands there.
+                // It never moved far: a press on what stands there, which comes back up
+                // under her hand as the program is told.
+                self.press_shown(false);
                 let press = self.under(self.centred(at)).and_then(|number| {
                     let state = self.state.borrow();
                     let solids = state.solids.as_ref()?;
@@ -1345,6 +2049,10 @@ impl Stage {
                     }
                 }
             }
+            Some(Hand::Pulling {
+                pointer: held,
+                from,
+            }) if held == pointer => self.pulled_out(from, at),
             Some(Hand::Turning {
                 pointer: held,
                 across,
@@ -1609,6 +2317,8 @@ pub(crate) struct Stood {
     pub(crate) scaled: bool,
     /// How far above its page it stands.
     pub(crate) forward: i32,
+    /// How it gives way where it would lie over another flat thing, where it says.
+    pub(crate) gives: Option<crate::logic::marks::GivesWay>,
     /// What draws it where there is no stage.
     pub(crate) seen: Seen,
 }
@@ -1625,6 +2335,7 @@ impl PartialEq for Stood {
             && self.size == other.size
             && self.scaled == other.scaled
             && self.forward == other.forward
+            && self.gives == other.gives
     }
 }
 
@@ -1682,6 +2393,7 @@ impl Setting for Stood {
             self.size,
             self.scaled,
             self.forward,
+            self.gives,
         );
         match stood {
             Ok(number) => {
@@ -1712,7 +2424,14 @@ impl Setting for Stood {
                         .get(number)
                         .is_some_and(|flat| flat.scaled == self.scaled) =>
             {
-                stage.restand(*number, self.place, self.stance, self.size, self.forward);
+                stage.restand(
+                    *number,
+                    self.place,
+                    self.stance,
+                    self.size,
+                    self.forward,
+                    self.gives,
+                );
                 stage.rank();
                 held
             }
@@ -1747,6 +2466,7 @@ impl PartialEq for Bodies {
                     one.key == other.key
                         && one.thing == other.thing
                         && one.look == other.look
+                        && one.lift == other.lift
                         && match (&one.press, &other.press) {
                             (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                             (None, None) => true,
@@ -1764,6 +2484,7 @@ impl Drop for Raised {
         // Every node is taken out of what holds it before any is let go: see `take_out`.
         let (solids, settling) = {
             let mut state = self.0.state.borrow_mut();
+            state.host = None;
             (state.solids.take(), state.settling.take())
         };
         if let Some((timer, _)) = settling {
@@ -1780,18 +2501,10 @@ impl Setting for Bodies {
 
     fn apply(&self, native_element: &IInspectable) -> Self::Held {
         let host = native_element.cast::<b::UIElement>().ok()?;
-        let unit = self.stage.state.borrow().unit;
-        match Solids::raise(&self.stage.compositor, &self.stage.camera, &host, unit) {
-            Ok(solids) => {
-                self.stage.state.borrow_mut().solids = Some(solids);
-                self.stage.set_bodies(&self.given, &self.lamps, self.around);
-                Some(Raised(Rc::clone(&self.stage)))
-            }
-            Err(refused) => {
-                crate::windows::told::refused("a scene's solids", &refused);
-                None
-            }
-        }
+        self.stage.state.borrow_mut().host = Some(host);
+        self.stage.set_bodies(&self.given, &self.lamps, self.around);
+        let raised = self.stage.state.borrow().solids.is_some();
+        raised.then(|| Raised(Rc::clone(&self.stage)))
     }
 
     fn change(&self, native_element: &IInspectable, held: Self::Held) -> Self::Held {
@@ -1846,6 +2559,8 @@ pub(crate) struct Ground {
     pub(crate) reach: Option<([f64; 3], [f64; 3])>,
     /// What is told the room the scene stands in and its measure there.
     pub(crate) viewed: Option<Viewed>,
+    /// What is told that the camera has come to rest.
+    pub(crate) arrived: Option<Arrived>,
     /// How long the scene takes to be brought to another camera, and how it goes, where the
     /// program says.
     pub(crate) brought: Option<super::moving::Travel>,
@@ -1855,6 +2570,8 @@ pub(crate) struct Ground {
     pub(crate) frames: Option<crate::logic::scene::Framed>,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     pub(crate) rise: Option<f64>,
+    /// What a rectangle she pulls out on the ground says and sends, where the scene takes one.
+    pub(crate) span: Option<Spans>,
 }
 
 impl PartialEq for Ground {
@@ -1869,6 +2586,13 @@ impl PartialEq for Ground {
             && self.brought == other.brought
             && self.frames == other.frames
             && self.rise == other.rise
+            && match (&self.span, &other.span) {
+                (Some(one), Some(other)) => {
+                    Rc::ptr_eq(&one.says, &other.says) && Rc::ptr_eq(&one.took, &other.took)
+                }
+                (None, None) => true,
+                _ => false,
+            }
             && self.name == other.name
             && match (&self.viewed, &other.viewed) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
@@ -1876,6 +2600,11 @@ impl PartialEq for Ground {
                 _ => false,
             }
             && match (&self.told, &other.told) {
+                (Some(one), Some(other)) => Rc::ptr_eq(one, other),
+                (None, None) => true,
+                _ => false,
+            }
+            && match (&self.arrived, &other.arrived) {
                 (Some(one), Some(other)) => Rc::ptr_eq(one, other),
                 (None, None) => true,
                 _ => false,
@@ -1991,12 +2720,26 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
     let let_go = ground.PointerCaptureLost(move |_, _| {
         if let Some(stage) = lost.get().and_then(|(_, stage)| stage.upgrade()) {
             alone(&stage, |stage| {
-                let turned = matches!(
-                    stage.state.borrow_mut().hand.take(),
-                    Some(Hand::Turning { .. })
-                );
-                if turned {
-                    stage.rested();
+                let hand = stage.state.borrow_mut().hand.take();
+                match hand {
+                    Some(Hand::Turning { .. }) => stage.rested(),
+                    // A rectangle whose pointer was taken away is no rectangle.
+                    Some(Hand::Pulling { .. }) => stage.pulled_away(),
+                    // A press whose pointer was taken away is no press.
+                    Some(Hand::Down { .. }) => stage.press_shown(false),
+                    None => {}
+                }
+            });
+        }
+    })?;
+    let left = held();
+    let exited = ground.PointerExited(move |_, _| {
+        if let Some(stage) = left.get().and_then(|(_, stage)| stage.upgrade()) {
+            alone(&stage, |stage| {
+                // While her hand holds the scene the pointer is the scene's wherever it is.
+                if stage.state.borrow().hand.is_none() {
+                    stage.point_at(None);
+                    stage.rest_on(None);
                 }
             });
         }
@@ -2075,7 +2818,7 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
     })?;
     let sized = cut_at_its_edge(ground, stage)?;
     Ok(vec![
-        pressed, moved, released, let_go, wheel, key, focused, sized,
+        pressed, moved, released, let_go, exited, wheel, key, focused, sized,
     ])
 }
 

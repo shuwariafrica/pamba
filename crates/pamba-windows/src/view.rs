@@ -57,6 +57,7 @@ pub(crate) mod surface;
 pub(crate) mod table;
 pub(crate) mod text;
 
+pub use crate::logic::marks::GivesWay;
 pub use control::{
     Button, ButtonStyle, SecretField, TextField, button, link, secret_field, text_field,
 };
@@ -77,8 +78,8 @@ pub use paint::{Color, Gradient, Paint, ThemeColor};
 pub use path::{Angle, Path, Sweep};
 pub use plan::{Plan, PlanView, plan};
 pub use scene::{
-    Camera, Group, Lamp, Mesh, Scene, SceneView, Solid, Stance, ball, block, cone, cylinder, group,
-    lamp, prism, ring, scene, solid,
+    Camera, Framing, Group, Lamp, Lift, Light, Mesh, Scene, SceneView, Solid, Span, Stance, arc,
+    ball, block, cone, cylinder, group, lamp, prism, ring, scene, solid,
 };
 pub use shape::{Cap, Fit, Join, Shape, shape};
 pub use show::{
@@ -165,6 +166,45 @@ impl<M> View<M> {
     #[must_use]
     pub fn empty() -> Self {
         Self::of(Kind::Empty)
+    }
+
+    /// Whether anything of this view answers a pointer: a press, a field, a list, a tip, a
+    /// menu, something taken hold of or let go on it. Words, a picture, a shape and a plain
+    /// surface answer nothing, and neither does a line or a surface that holds only such.
+    ///
+    /// What answers nothing stands in nobody's way. Words that lie on a solid of a
+    /// [`scene`] let a press through to the solid: the name written on a thing is where a
+    /// hand lands first. A view whose inside cannot be seen from here (a part with messages
+    /// of its own, a drawing in the older vocabulary) is taken to answer.
+    pub(crate) fn answers_a_pointer(&self) -> bool {
+        let said = self.attrs.get().is_some_and(|said| {
+            said.tooltip.is_some()
+                || said.menu.is_some()
+                || said.flyout.is_some()
+                || said.drag.is_some()
+                || said.carried.is_some()
+                || said.accepts.is_some()
+                || said.files.is_some()
+                || said.words_in.is_some()
+                || said.pointed.is_some()
+        });
+        said || match &self.kind {
+            Kind::Empty
+            | Kind::Icon(_)
+            | Kind::Divider
+            | Kind::Badge(_)
+            | Kind::Picture(_)
+            | Kind::Progress(_)
+            | Kind::Spacer(_)
+            | Kind::Lamp(_)
+            | Kind::Shape(_) => false,
+            Kind::Text(text) => text.selectable == Some(true),
+            Kind::Line(line) => line.children.iter().any(Self::answers_a_pointer),
+            Kind::Grid(grid) => grid.children.iter().any(Self::answers_a_pointer),
+            Kind::Layers(layers) => layers.iter().any(Self::answers_a_pointer),
+            Kind::Surface(surface) => surface.content.answers_a_pointer(),
+            _ => true,
+        }
     }
 
     /// This view, with each message it sends made a message of a larger program by `wrap`.
@@ -749,6 +789,16 @@ pub enum Live {
     Assertive,
 }
 
+/// One of the two modes Windows draws in where no contrast theme is on: what
+/// [`Element::mode`] asks for a view and all it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// Dark words on light grounds.
+    Light,
+    /// Light words on dark grounds.
+    Dark,
+}
+
 /// What every view takes, kept apart from what its kind holds. Nothing is allocated for a view
 /// of which none of it is said.
 #[doc(hidden)]
@@ -769,6 +819,15 @@ impl<M> Attrs<M> {
     pub(crate) fn get(&self) -> Option<&AttrSet<M>> {
         self.0.as_deref()
     }
+}
+
+/// What a program says of the key that presses a view with Alt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AltKey {
+    /// This key.
+    Named(char),
+    /// None, and no letter from its words either.
+    Withheld,
 }
 
 /// See [`Element`], whose methods set these.
@@ -792,13 +851,17 @@ pub(crate) struct AttrSet<M> {
     pub(crate) pinned: (bool, bool),
     pub(crate) spot: Option<(f64, f64, f64)>,
     pub(crate) stance: Stance,
+    pub(crate) gives: Option<GivesWay>,
     pub(crate) opacity: Option<f64>,
     pub(crate) hidden: bool,
     pub(crate) name: Option<Box<str>>,
     pub(crate) description: Option<Box<str>>,
     pub(crate) heading: Option<u8>,
     pub(crate) live: Option<Live>,
+    pub(crate) mode: Option<Mode>,
     pub(crate) tooltip: Option<Box<str>>,
+    /// The key that presses the view with Alt, where a program says something of it.
+    pub(crate) access_key: Option<AltKey>,
     pub(crate) menu: Option<Menu<M>>,
     pub(crate) flyout: Option<Box<Flyout<M>>>,
     pub(crate) drag: Option<SendsOf<Drag, M>>,
@@ -809,6 +872,8 @@ pub(crate) struct AttrSet<M> {
     pub(crate) keys: Vec<(Shortcut, Sends<M>)>,
     pub(crate) focus_in: Option<Sends<M>>,
     pub(crate) sized: Option<SendsOf<(f64, f64), M>>,
+    pub(crate) pointed: Option<SendsOf<bool, M>>,
+    pub(crate) walked: bool,
     pub(crate) transform: Option<Transform>,
     pub(crate) motion: Option<Motion>,
     pub(crate) perspective: Option<f64>,
@@ -870,13 +935,16 @@ impl<M> Default for AttrSet<M> {
             pinned: (false, false),
             spot: None,
             stance: Stance::Facing,
+            gives: None,
             opacity: None,
             hidden: false,
             name: None,
             description: None,
             heading: None,
             live: None,
+            mode: None,
             tooltip: None,
+            access_key: None,
             menu: None,
             flyout: None,
             drag: None,
@@ -887,6 +955,8 @@ impl<M> Default for AttrSet<M> {
             keys: Vec::new(),
             focus_in: None,
             sized: None,
+            pointed: None,
+            walked: false,
             transform: None,
             motion: None,
             perspective: None,
@@ -1141,6 +1211,51 @@ pub trait Element<M>: Sized {
         self
     }
 
+    /// In a [`scene`], how the view gives way where it would lie over another flat thing once
+    /// her eye rests: it moves up its own post, or steps out, as [`GivesWay`] says. A view
+    /// that says nothing stands where it is drawn, and whatever gives way gives way to it.
+    ///
+    /// The things of a place stand where they stand, and what is written about them is laid
+    /// on a glass where two neighbours' words would meet. Say which words are most pressing
+    /// and the scene lays them: a table's number never moves, the flag that calls keeps its
+    /// place, the next flag stands clear above it with a hair down to its table, and a small
+    /// figure that finds no room is not seen until there is some. While the eye travels,
+    /// every thing keeps to its place as it was laid.
+    ///
+    /// It holds where Pamba's own renderer draws the scene's words (see [`Scene::light`]).
+    /// Where Windows draws them, each stands where it is drawn.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, GivesWay, View, block, each, scene, text};
+    ///
+    /// // Tables close together: each number stands on its table; a flag over a table that
+    /// // waits moves clear of its neighbour's, and how long each has sat is said where there
+    /// // is room for it.
+    /// fn floor(tables: &[(u32, f64, Option<&str>, &str)]) -> View<()> {
+    ///     scene((
+    ///         each(tables.iter().map(|(number, right, _, _)| {
+    ///             block(1.2, 0.75, 1.2).place(*right, 0.375, 0.0).key(*number)
+    ///         })),
+    ///         each(tables.iter().map(|(number, right, _, _)| {
+    ///             text(number.to_string()).strong().place(*right, 0.76, 0.0)
+    ///         })),
+    ///         each(tables.iter().filter_map(|(_, right, waits, _)| {
+    ///             waits.map(|waits| text(waits).place(*right, 1.6, 0.0).gives_way(GivesWay::Up(1)))
+    ///         })),
+    ///         each(tables.iter().map(|(_, right, _, sat)| {
+    ///             text(*sat).caption().place(*right, 0.0, 0.9).gives_way(GivesWay::Out(2))
+    ///         })),
+    ///     ))
+    ///     .into()
+    /// }
+    /// # let _ = floor(&[(1, 0.0, Some("2 ready"), "40 min"), (2, 1.6, Some("bill asked"), "1 h 10")]);
+    /// ```
+    #[must_use]
+    fn gives_way(mut self, how: GivesWay) -> Self {
+        self.attrs().set().gives = Some(how);
+        self
+    }
+
     /// How much of the view is seen, from 0 to 1.
     #[must_use]
     #[track_caller]
@@ -1195,10 +1310,84 @@ pub trait Element<M>: Sized {
         self
     }
 
+    /// The view and all it holds are drawn in Windows' light mode, or in its dark one, whatever
+    /// mode the window is in: a sheet of paper on a dark ground, a dark console in a light
+    /// window. Every control of Windows' own inside it, every [`ThemeColor`] and every colour of
+    /// the program's [`Theme`](crate::Theme) follows, as if she had chosen that mode in Windows'
+    /// settings for this part alone. A view inside it may ask for the other mode again.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Mode, Surface, ThemeColor, View, column, surface, text, text_field};
+    ///
+    /// // A note on paper: its field and its words are light's, in a dark window too.
+    /// fn note<M: 'static>(words: &str) -> View<M> {
+    ///     surface(
+    ///         Surface::new().ground(ThemeColor::Card).padding(12.0),
+    ///         column((text("In her own words").caption(), text_field(words))),
+    ///     )
+    ///     .mode(Mode::Light)
+    ///     .into()
+    /// }
+    /// # let _ = note::<()>("no onion");
+    /// ```
+    ///
+    /// Under a contrast theme Windows draws that theme everywhere, and nothing asked here
+    /// changes it. A flyout or a menu opened from inside the view stands in the window's own
+    /// mode, since Windows opens those apart from what they were opened from. A `scene` takes
+    /// the paints it was given: it has no mode of its own.
+    #[must_use]
+    fn mode(mut self, mode: Mode) -> Self {
+        self.attrs().set().mode = Some(mode);
+        self
+    }
+
     /// Words shown beside the view while a pointer rests on it or the keyboard stands on it.
     #[must_use]
     fn tooltip(mut self, words: impl AsRef<str>) -> Self {
         self.attrs().set().tooltip = Some(words.as_ref().into());
+        self
+    }
+
+    /// The key that presses the view while Alt is held: Windows shows it over the view as soon
+    /// as Alt goes down, takes the press by it, and tells a screen reader of it. It is how her
+    /// hands press, in any Windows program, what they can see.
+    ///
+    /// A press, a menu's item and a tab take a letter from their own words by themselves, so
+    /// most programs say nothing. Say a key where its place means more than its word: the
+    /// three things done most with whatever is in hand, on 1, 2 and 3 wherever she is, so that
+    /// the key is the same when the words are not.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, row};
+    ///
+    /// # #[derive(Clone)]
+    /// enum Did { Weighed, Labelled, Moved }
+    ///
+    /// fn acts() -> View<Did> {
+    ///     row((
+    ///         button("Weigh").on_press(Did::Weighed).access_key('1'),
+    ///         button("Print its label").on_press(Did::Labelled).access_key('2'),
+    ///         button("Move to the cold room").on_press(Did::Moved).access_key('3'),
+    ///     ))
+    ///     .spacing(8.0)
+    ///     .into()
+    /// }
+    /// # let _ = acts();
+    /// ```
+    ///
+    /// Where two views of one window, or of one open menu, flyout or dialog, name the same
+    /// key, the first keeps it and the other is given another.
+    #[must_use]
+    fn access_key(mut self, key: char) -> Self {
+        self.attrs().set().access_key = Some(AltKey::Named(key));
+        self
+    }
+
+    /// No key presses the view with Alt, and it takes no letter from its words: for a press
+    /// that must be meant, which a hand resting on Alt should not reach by one more key.
+    #[must_use]
+    fn no_access_key(mut self) -> Self {
+        self.attrs().set().access_key = Some(AltKey::Withheld);
         self
     }
 
@@ -1578,6 +1767,96 @@ pub trait Element<M>: Sized {
         self
     }
 
+    /// The view and all it holds as one stop of the keyboard: Tab comes into it once, to the
+    /// thing in it that last had the keyboard (the first, the first time), and the next Tab
+    /// goes on past all of it; an arrow goes to the nearest thing in it that way, by where each
+    /// stands on the screen.
+    ///
+    /// It is for many like things that stand together and are each a press: the marks of a
+    /// chart, the days of a month, the keys of a pad, the visits of a day laid on a
+    /// [`plan`]. Reached one by one, forty of them are forty presses of Tab
+    /// between her and whatever comes after; as one stop they are one, and she walks them as
+    /// they lie. A [`scene`] is walked so by itself, and so are a
+    /// [`list`] and a [`table`]: this is for everything
+    /// else a program lays out by hand. A box she types in keeps its arrows to itself, as
+    /// Windows gives them to it.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, each, plan, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Day(u32),
+    /// }
+    ///
+    /// // A month as seven columns of days: one stop of Tab, walked by the arrows.
+    /// fn month(days: u32) -> View<Message> {
+    ///     plan(each((0..days).map(|day| {
+    ///         button(text((day + 1).to_string()))
+    ///             .on_press(Message::Day(day + 1))
+    ///             .frame(f64::from(day % 7), f64::from(day / 7), 1.0, 1.0)
+    ///             .key(day)
+    ///     })))
+    ///     .scale(44.0, 36.0)
+    ///     .walked_by_arrows()
+    ///     .name("January")
+    ///     .into()
+    /// }
+    /// # let _ = month(31);
+    /// ```
+    #[must_use]
+    fn walked_by_arrows(mut self) -> Self {
+        self.attrs().set().walked = true;
+        self
+    }
+
+    /// What the program is sent when a mouse or a pen comes over the view, and when it has
+    /// left: `true` as it comes over the view or anything the view holds, `false` once it is
+    /// over none of it any more. Each is said once, however the pointer moves inside.
+    ///
+    /// It is for what a program shows of a thing while she points at it and has not pressed:
+    /// the place on a map that a row of a list is about, the line a figure of a chart belongs
+    /// to. The program keeps what it is told and draws with it. A [tip](Self::tooltip) needs
+    /// none of this: Windows raises it by itself.
+    ///
+    /// A solid or a group of a [`scene`] that takes a press is told it too, by any
+    /// part of it the pointer is over, once the pointer has rested there a moment: one on its
+    /// way across a room of tables tells of none of them.
+    ///
+    /// A finger tells nothing here: it has no rest over a thing, only a press. So nothing a
+    /// program shows this way may be the only way to it; what is shown to a pointer at rest
+    /// should also come with the keyboard ([`on_focus_in`](Self::on_focus_in)) or on a press.
+    /// A view that goes while the pointer is over it says nothing more: what the program
+    /// draws next no longer holds it, which is how the program knows.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, button, column, each, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Open(usize),
+    ///     Points(Option<usize>),
+    /// }
+    ///
+    /// // Each town of a list; the map beside it rings the one she points at.
+    /// fn towns(names: &[&str], pointed: Option<usize>) -> View<Message> {
+    ///     column(each(names.iter().enumerate().map(|(at, name)| {
+    ///         let words = if pointed == Some(at) { text(*name).strong() } else { text(*name) };
+    ///         button(words)
+    ///             .on_press(Message::Open(at))
+    ///             .on_pointer_over(move |over| Message::Points(over.then_some(at)))
+    ///             .key(*name)
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = towns(&["Lamu", "Malindi"], Some(1));
+    /// ```
+    #[must_use]
+    fn on_pointer_over(mut self, message: impl Fn(bool) -> M + 'static) -> Self {
+        self.attrs().set().pointed = Some(Rc::new(message));
+        self
+    }
+
     /// The view drawn moved, scaled and turned from where layout put it: see [`Transform`].
     #[must_use]
     fn transform(mut self, transform: Transform) -> Self {
@@ -1806,7 +2085,31 @@ pub(crate) type SendsAt<M> = Rc<dyn Fn(usize) -> Option<M>>;
 mod tests {
     use std::collections::HashSet;
 
-    use super::{Place, Views, collected, each, text, text_field};
+    use super::{
+        Element as _, Place, Surface, View, Views, button, collected, column, each, surface, text,
+        text_field,
+    };
+
+    /// What answers no pointer stands in nobody's way: words, and a line or a surface that
+    /// holds only words. A press among them, a tip on them, or words she can select, answer.
+    #[test]
+    fn words_answer_no_pointer_and_a_press_among_them_does() {
+        let words: View<()> = text("Grill").into();
+        assert!(!words.answers_a_pointer());
+        let label: View<()> = column((text("Grill"), text("13 asked"))).into();
+        assert!(!label.answers_a_pointer());
+        let plate: View<()> =
+            surface(Surface::new(), column((text("Grill"), text("13 asked")))).into();
+        assert!(!plate.answers_a_pointer());
+        let tipped: View<()> = text("Grill")
+            .tooltip("Thirteen things are asked of it")
+            .into();
+        assert!(tipped.answers_a_pointer());
+        let pressed: View<()> = column((text("Grill"), button("Open").on_press(()))).into();
+        assert!(pressed.answers_a_pointer());
+        let chosen: View<()> = text("0722 000 000").selectable(true).into();
+        assert!(chosen.answers_a_pointer());
+    }
 
     fn places(children: impl Views<()>) -> Vec<Place> {
         let children = collected(children).into_iter();

@@ -135,14 +135,26 @@ pub mod old {
         crate::view::View::of(crate::view::Kind::Old(Box::new(old.into())))
     }
 
+    /// From now each drawing's cost is told to `told`, as [`App::cost`](crate::App::cost) tells
+    /// it to a program run the new way: how long finding what differs took, how long writing
+    /// it to Windows took, and in how many changes. What the program's own drawing and its
+    /// lowering took is the program's to time here.
+    pub fn costs(told: impl Fn(&crate::Cost) + 'static) {
+        let _ = crate::windows::times::asked(Some(std::rc::Rc::new(told)));
+    }
+
     /// A view of the crate's own, as a drawing in the old vocabulary: its messages go where
     /// `messages` sends them.
     pub fn from_view<M: 'static>(
         view: impl Into<crate::view::View<M>>,
         messages: &Messages<M>,
     ) -> ui::View {
+        let began = std::time::Instant::now();
         let lowering = crate::windows::lower::Lowering::new(messages);
-        crate::windows::lower::view(view.into(), &lowering)
+        let lowered = crate::windows::lower::view(view.into(), &lowering);
+        // Told as the lowering's part of what the drawing cost, where the program asked ([`costs`]).
+        crate::windows::times::lowered(began.elapsed());
+        lowered
     }
 }
 

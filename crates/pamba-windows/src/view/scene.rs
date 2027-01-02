@@ -2,6 +2,9 @@
 
 use std::rc::Rc;
 
+pub use crate::logic::lifted::Lift;
+pub use crate::logic::lit::Light;
+
 use super::{
     Angle, Attrs, Edges, Paint, Sends, SendsOf, ThemeColor, View, Views, collected, element,
 };
@@ -122,7 +125,11 @@ pub(crate) struct SceneSpec<M> {
     /// as have everything in sight in the room the scene is given.
     pub(crate) unit: Option<f64>,
     pub(crate) turned: Option<SendsOf<Camera, M>>,
+    /// What the program is sent of how the scene is seen where her hand left the camera.
+    pub(crate) seen: Option<SendsOf<Framing, M>>,
     pub(crate) still: bool,
+    /// Whether it stands behind something else as a picture of the place, and takes nothing.
+    pub(crate) backdrop: bool,
     pub(crate) clear: Edges,
     /// What the ground beneath the solids is painted in, where the scene has one.
     pub(crate) ground: Option<Paint>,
@@ -134,12 +141,55 @@ pub(crate) struct SceneSpec<M> {
     pub(crate) rests: Option<u32>,
     /// What the program is told of the room the scene stands in.
     pub(crate) viewed: Option<SendsOf<SceneView, M>>,
+    /// What the program is sent each time the camera has come to rest.
+    pub(crate) rested: Option<Sends<M>>,
     /// What the camera holds in sight, where the scene says.
     pub(crate) frames: Option<Frames>,
     /// How far up the glass each unit of height is drawn, where the scene is seen as a plan.
     pub(crate) rise: Option<f64>,
     /// How far a shadow falls for each unit its thing is high, where the scene says.
     pub(crate) shade: Option<f64>,
+    /// The light that falls on the scene, where it says.
+    pub(crate) light: Option<Light>,
+    /// What a rectangle she pulls out on the ground says while she pulls, and what it sends.
+    pub(crate) span: Option<Spanned<M>>,
+}
+
+/// What a rectangle pulled out on the ground says of itself, and what it sends.
+pub(crate) type Spanned<M> = (Rc<dyn Fn(Span) -> String>, SendsOf<Span, M>);
+
+/// A rectangle on the ground of a scene, by two of its corners: where her hand went down, and
+/// where it is now or was let go. Each corner is so far to her right and so far towards her,
+/// in the scene's units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Span {
+    /// Where her hand went down.
+    pub from: (f64, f64),
+    /// Where her hand is, or let go.
+    pub to: (f64, f64),
+}
+
+impl Span {
+    /// How wide it is, to her right at no turn.
+    #[must_use]
+    pub fn wide(&self) -> f64 {
+        (self.to.0 - self.from.0).abs()
+    }
+
+    /// How deep it is, towards her at no turn.
+    #[must_use]
+    pub fn deep(&self) -> f64 {
+        (self.to.1 - self.from.1).abs()
+    }
+
+    /// Its corner with the least of each measure, and the one with the most.
+    #[must_use]
+    pub fn corners(&self) -> ((f64, f64), (f64, f64)) {
+        (
+            (self.from.0.min(self.to.0), self.from.1.min(self.to.1)),
+            (self.from.0.max(self.to.0), self.from.1.max(self.to.1)),
+        )
+    }
 }
 
 /// What a scene's camera holds in sight: two corners of the scene, and the room left clear
@@ -234,6 +284,165 @@ impl SceneView {
     }
 }
 
+/// How a scene that [frames](Scene::frames) a part of itself is seen in its room, reckoned
+/// before the scene is drawn: where a place of it comes to stand on the glass, and how large
+/// a thing stands there.
+///
+/// Under a [lens](Scene::lens) what is further from her is drawn the smaller, so one measure
+/// does not hold all over a scene: a table at the far wall has less room on the glass than
+/// the same table at the near one. A program that writes on its things as much as each has
+/// room for asks the measure at the place where the thing stands. It gives what it gives the
+/// scene (its camera, its lens, the corners it frames and their margins) and the room the
+/// scene will have, and is answered as the scene will be drawn in that room.
+///
+/// ```
+/// use pamba_windows::view::{Angle, Camera, Framing};
+///
+/// // A floor twenty metres by fourteen, tipped towards her, seen through a lens of 30 degrees
+/// // in a room 1200 by 800 with 24 clear at each side.
+/// let camera = Camera::FIRST.turned(Angle::ZERO).tilted(Angle::degrees(52.0));
+/// let framing = Framing::new(
+///     camera,
+///     Angle::degrees(30.0),
+///     (-10.0, 0.0, -7.0),
+///     (10.0, 0.0, 7.0),
+///     24.0,
+///     (1200.0, 800.0),
+/// );
+/// // A table at the far wall has less room than the same table at the near one.
+/// let (far, near) = (framing.unit_at((0.0, 0.0, -7.0)), framing.unit_at((0.0, 0.0, 7.0)));
+/// assert!(far < near);
+/// // What the frame names stands within the margins.
+/// let (left, _) = framing.on_glass((-10.0, 0.0, 7.0)).unwrap();
+/// assert!(left >= 23.0);
+/// // With no lens nothing narrows, and one measure holds everywhere.
+/// let flat = Framing::new(camera, Angle::ZERO, (-10.0, 0.0, -7.0), (10.0, 0.0, 7.0), 24.0, (1200.0, 800.0));
+/// assert!((flat.unit_at((0.0, 0.0, -7.0)) - flat.unit_at((0.0, 0.0, 7.0))).abs() < 0.01);
+/// // A frame far larger than the camera's own distance is framed like any other: a yard some
+/// // four hundred metres across, from a camera twelve units off, on a small screen.
+/// let yard = Framing::new(camera, Angle::degrees(30.0), (-210.0, 0.0, -155.0), (210.0, 0.0, 0.0), 16.0, (1366.0, 720.0));
+/// let (left, _) = yard.on_glass((-210.0, 0.0, 0.0)).unwrap();
+/// let (right, _) = yard.on_glass((210.0, 0.0, 0.0)).unwrap();
+/// assert!(left >= 15.0 && right <= 1351.0 && right - left > 600.0);
+/// assert!(yard.unit_at((0.0, 0.0, 0.0)) < 4.0);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Framing {
+    seen: crate::logic::scene::Seen,
+    camera: Camera,
+    room: (f64, f64),
+}
+
+impl Framing {
+    /// How a scene is seen that is given `camera` and `lens`, and
+    /// [frames](Scene::frames) what stands between `least` and `most` with `margins` clear
+    /// about it, in a room `room` effective pixels wide and high.
+    #[must_use]
+    pub fn new(
+        camera: Camera,
+        lens: Angle,
+        least: (f64, f64, f64),
+        most: (f64, f64, f64),
+        margins: impl Into<Edges>,
+        room: (f64, f64),
+    ) -> Self {
+        use crate::logic::scene::{Eye, Framed, Seen, fit, framed};
+        let margins = margins.into();
+        let corner = |a: f64, b: f64| (a.min(b), a.max(b));
+        let (right, up, towards) = (
+            corner(least.0, most.0),
+            corner(least.1, most.1),
+            corner(least.2, most.2),
+        );
+        let frame = Framed {
+            least: [right.0, up.0, towards.0],
+            most: [right.1, up.1, towards.1],
+            margins: (
+                margins.left.max(0.0),
+                margins.top.max(0.0),
+                margins.right.max(0.0),
+                margins.bottom.max(0.0),
+            ),
+        };
+        // Any measure will do: the frame says how large the scene is drawn.
+        let unit = 48.0;
+        let eye = Eye::Lens(lens.as_degrees()).pixels(room.1, unit);
+        // But a camera has to see what it frames before its frame can be reckoned, and what
+        // lies hundreds of units across stands behind an eye a dozen units off. So the scene
+        // is first drawn as large as has everything between the corners in sight, as the
+        // stage fits a scene to its room, and is framed from there.
+        let middle = Camera {
+            looks_at: (
+                f64::midpoint(right.0, right.1),
+                f64::midpoint(up.0, up.1),
+                f64::midpoint(towards.0, towards.1),
+            ),
+            ..camera
+        };
+        let free = (
+            room.0 - frame.margins.0 - frame.margins.2,
+            room.1 - frame.margins.1 - frame.margins.3,
+        );
+        let fitted = fit(
+            middle,
+            unit,
+            (Some(eye), None),
+            frame.least,
+            frame.most,
+            free,
+        );
+        let sight = |by: Camera| Seen::new(by, unit).seen_from(Some(eye)).fitted(fitted);
+        let camera = framed(camera, &frame, room, |by, spot| sight(by).drawn(spot));
+        Self {
+            seen: sight(camera),
+            camera,
+            room,
+        }
+    }
+
+    /// How the scene is seen from `camera` in a room `room` wide and high, as the stage that
+    /// draws it reckons: what a program is sent where her hand has left the camera
+    /// ([`Scene::on_seen`]).
+    pub(crate) const fn seen_as(
+        seen: crate::logic::scene::Seen,
+        camera: Camera,
+        room: (f64, f64),
+    ) -> Self {
+        Self { seen, camera, room }
+    }
+
+    /// How many effective pixels one unit of the scene is across the glass at `place`, so far
+    /// to her right, up and towards her: what a thing that faces her there is sized by.
+    /// Nought where the place stands at her eye or behind it.
+    #[must_use]
+    pub fn unit_at(&self, place: (f64, f64, f64)) -> f64 {
+        self.seen
+            .scale(place)
+            .map_or(0.0, |by| by * self.seen.unit())
+    }
+
+    /// Where `place` comes to stand: so many effective pixels from the room's left and from
+    /// its top. None where it stands at her eye or behind it.
+    #[must_use]
+    pub fn on_glass(&self, place: (f64, f64, f64)) -> Option<(f64, f64)> {
+        self.seen
+            .drawn(place)
+            .map(|(right, down)| (right + self.room.0 / 2.0, down + self.room.1 / 2.0))
+    }
+
+    /// The upright room on the glass, in effective pixels, of a rectangle that lies level
+    /// with its middle at `place`: `wide` units to her right and `deep` units towards her at
+    /// no turn. It is what a face laid over a table top, a roof or a bay is sized by, there.
+    #[must_use]
+    pub fn lying(&self, place: (f64, f64, f64), wide: f64, deep: f64) -> (f64, f64) {
+        let (turn, tilt) = (self.camera.turn.as_radians(), self.camera.tilt.as_radians());
+        let by = self.unit_at(place);
+        let across = (wide * turn.cos()).abs() + (deep * turn.sin()).abs();
+        let away = (wide * turn.sin()).abs() + (deep * turn.cos()).abs();
+        (across * by, away * tilt.sin().abs() * by)
+    }
+}
+
 element! {
     /// Things placed in depth, as [`scene`] gives them.
     Scene<M>(SceneSpec<M>) => Scene
@@ -257,6 +466,11 @@ element! {
 /// Each is a view like any other. It is pressed where it is drawn, reached by the keyboard,
 /// and read by a screen reader by its name; a solid too, where it is given a
 /// [press](Solid::on_press) or a [name](super::Element::name).
+///
+/// **Words on a thing are no wall before it.** A flat thing that answers no pointer (words, a
+/// picture, a plain surface, with no press, tip or menu anywhere in it) lets a press through
+/// to whatever stands behind it. So a name written on a solid can be pressed as the solid:
+/// the name is where a hand lands first.
 ///
 /// ```
 /// use pamba_windows::view::{Camera, Element as _, ThemeColor, View, block, each, scene, text};
@@ -344,16 +558,21 @@ pub fn scene<M>(children: impl Views<M>) -> Scene<M> {
             camera: None,
             unit: None,
             turned: None,
+            seen: None,
             still: false,
+            backdrop: false,
             clear: Edges::NONE,
             ground: None,
             eye: None,
             lens: None,
             rests: None,
             viewed: None,
+            rested: None,
             frames: None,
             rise: None,
             shade: None,
+            light: None,
+            span: None,
         },
     }
 }
@@ -393,6 +612,48 @@ impl<M> Scene<M> {
         self
     }
 
+    /// The program is sent what `message` makes of how the scene is seen, each time her hand
+    /// has left the camera and it has come to rest: a [`Framing`], which answers how large a
+    /// thing stands at any place of the scene from there, and where on the glass.
+    ///
+    /// It is how the things of a scene say more as she draws near to them by herself, with
+    /// the wheel, a drag or the keys, and less as she draws away: a map that names its
+    /// streets once they are wide enough to hold a name. The program keeps what it is sent
+    /// and writes on each thing as much as [`unit_at`](Framing::unit_at) gives it room for,
+    /// exactly as it does with the [`Framing`] it reckons itself for a sight it
+    /// [frames](Self::frames). Nothing is sent while the camera travels, so what is costly
+    /// to make is made once, where the eye rests.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Framing, View, block, each, scene, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Seen(Framing),
+    /// }
+    ///
+    /// // A yard of forty bays. Each says its number where a bay is forty effective pixels
+    /// // wide or more, from wherever she has brought her eye.
+    /// fn yard(seen: Option<Framing>) -> View<Message> {
+    ///     let at = |bay: u32| (f64::from(bay % 10) * 4.0 - 18.0, f64::from(bay / 10) * 6.0 - 9.0);
+    ///     let named = |bay: &u32| {
+    ///         let (right, towards) = at(*bay);
+    ///         seen.is_some_and(|seen| seen.unit_at((right, 0.2, towards)) * 3.0 >= 40.0)
+    ///     };
+    ///     scene((
+    ///         each((0..40).map(|bay| block(3.0, 0.2, 5.0).place(at(bay).0, 0.1, at(bay).1).key(bay))),
+    ///         each((0..40).filter(named).map(|bay| text(bay.to_string()).place(at(bay).0, 0.3, at(bay).1))),
+    ///     ))
+    ///     .on_seen(Message::Seen)
+    ///     .into()
+    /// }
+    /// # let _ = yard(None);
+    /// ```
+    pub fn on_seen(mut self, message: impl Fn(Framing) -> M + 'static) -> Self {
+        self.spec.seen = Some(Rc::new(message));
+        self
+    }
+
     /// The program is sent what `message` makes of the room the scene stands in and its
     /// measure there, as it first stands and whenever its window changes size: see
     /// [`SceneView`]. It is how a thing of a scene says more where it stands larger, on a wide
@@ -402,10 +663,88 @@ impl<M> Scene<M> {
         self
     }
 
+    /// The program is sent `message` each time the camera has come to rest after going
+    /// somewhere: where a drawing sent it (another [`camera`](Self::camera), other corners to
+    /// [frame](Self::frames)), and where her hand left it. Where she has turned movement off
+    /// it comes at once.
+    ///
+    /// It is how a scene answers a press before it has made everything the press leads to:
+    /// the program draws the new sight with what already stands, so that the eye sets out
+    /// in the same moment, and adds what is costly to make (the words of every thing of a
+    /// place she has gone into) once the eye is there and nothing moves. A drawing that
+    /// gives the scene the sight it already has sends nothing, since nothing went anywhere.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, View, block, each, scene, text};
+    ///
+    /// #[derive(Clone)]
+    /// enum Message {
+    ///     Arrived,
+    /// }
+    ///
+    /// // A yard seen whole, or one bay of it from near. The bays' names are written only
+    /// // once her eye has arrived, so that it sets out at her press.
+    /// fn yard(near: Option<f64>, arrived: bool) -> View<Message> {
+    ///     let bays = [-6.0, -2.0, 2.0, 6.0];
+    ///     let place = scene((
+    ///         each(bays.iter().map(|right| block(3.0, 0.2, 5.0).place(*right, 0.1, 0.0).key(right.to_bits()))),
+    ///         each(bays.iter().filter(|_| near.is_some() && arrived).map(|right| {
+    ///             text(format!("Bay at {right}")).place(*right, 0.3, 0.0)
+    ///         })),
+    ///     ))
+    ///     .on_rest(Message::Arrived);
+    ///     match near {
+    ///         Some(right) => place.frames((right - 2.0, 0.0, -3.0), (right + 2.0, 0.2, 3.0), 24.0),
+    ///         None => place.frames((-8.0, 0.0, -3.0), (8.0, 0.2, 3.0), 24.0),
+    ///     }
+    ///     .into()
+    /// }
+    /// # let _ = yard(None, true);
+    /// ```
+    pub fn on_rest(mut self, message: impl Into<M>) -> Self
+    where
+        M: Clone + 'static,
+    {
+        let message = message.into();
+        self.spec.rested = Some(Rc::new(move || message.clone()));
+        self
+    }
+
     /// She cannot turn the scene, draw near or move across it: it is seen as the program's
     /// [`camera`](Self::camera) says.
     pub fn still(mut self) -> Self {
         self.spec.still = true;
+        self
+    }
+
+    /// The scene stands behind what she works on, as a picture of the place: its solids, on its
+    /// ground, under its light and its lamps, and nothing else.
+    ///
+    /// A cook's tickets lie over her kitchen, and a form over the room it is about. What lies
+    /// behind her work is there to say where she is. It is not there to be worked in, so nothing
+    /// of a backdrop takes a press, the pointer or a key, she cannot turn it, it is no stop of
+    /// Tab, and a screen reader is told nothing of it. Words and every other view that stand
+    /// among its solids are not made at all, since a word is a thing to read: the same scene
+    /// that she works in one moment can stand behind her work the next, written once.
+    ///
+    /// ```
+    /// # use pamba_windows::view::{block, layers, scene, text, Element, Scene, View};
+    /// # #[derive(Clone)] enum Message { Table(u32) }
+    /// fn room() -> Scene<Message> {
+    ///     scene((
+    ///         block(1.2, 0.75, 0.8).on_press(Message::Table(4)).name("Table 4").place(0.0, 0.0, 0.0),
+    ///         text("4").place(0.0, 0.8, 0.0),
+    ///     ))
+    /// }
+    /// // Her tickets over the room they are for: the room says where she is, and only the
+    /// // tickets are pressed and read.
+    /// fn pass(tickets: View<Message>) -> View<Message> {
+    ///     layers((room().backdrop(), tickets)).into()
+    /// }
+    /// # let _ = pass(text("Table 4: two plates").into());
+    /// ```
+    pub fn backdrop(mut self) -> Self {
+        self.spec.backdrop = true;
         self
     }
 
@@ -515,6 +854,42 @@ impl<M> Scene<M> {
         self
     }
 
+    /// She pulls out a rectangle on the ground: a room to be let, a bed to be dug, the part of
+    /// a yard a delivery will take. A drag that begins on the ground lays the rectangle there
+    /// from where her hand went down to where it is, in the scene's units, and what `says`
+    /// makes of it is written beside her hand as she pulls: its size, in the program's own
+    /// words and measure. When she lets go, the program is sent what `message` makes of it. A
+    /// rectangle with no width or no depth sends nothing.
+    ///
+    /// A scene that takes such a rectangle no longer turns, or moves as a plan, by a plain
+    /// drag on its ground: the right button and Shift still move across it, and the keys
+    /// turn it. Nothing is pulled out by keys.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Scene, Span, block, scene};
+    ///
+    /// enum Message {
+    ///     Marked(Span),
+    /// }
+    ///
+    /// // A yard in metres: she marks out where a delivery will stand.
+    /// fn yard() -> Scene<Message> {
+    ///     scene(block(30.0, 0.1, 20.0).floor().place(0.0, 0.0, 0.0)).on_span(
+    ///         |span| format!("{:.1} m by {:.1} m", span.wide(), span.deep()),
+    ///         Message::Marked,
+    ///     )
+    /// }
+    /// # let _ = yard();
+    /// ```
+    pub fn on_span(
+        mut self,
+        says: impl Fn(Span) -> String + 'static,
+        message: impl Fn(Span) -> M + 'static,
+    ) -> Self {
+        self.spec.span = Some((Rc::new(says), Rc::new(message)));
+        self
+    }
+
     /// How long the scene's shadows are: a thing's shadow lies `reach` units along the ground
     /// for each unit the thing is high, to her right. A scene seen through a camera casts at
     /// 0.55 where it says nothing, as a lamp at her shoulder does. A plan casts at 0.2: its
@@ -527,6 +902,40 @@ impl<M> Scene<M> {
         } else {
             0.0
         });
+        self
+    }
+
+    /// The light that falls on the scene: one light that has a place in the sky and throws
+    /// each solid's shade on the ground and on the others, the sky, and how much of what its
+    /// [lamps](lamp) give the scene takes. A scene that says nothing stands in open daylight
+    /// ([`Light::OPEN`]), in which a face that looks up is near the colour the program gave
+    /// it.
+    ///
+    /// The paints of a place need not change with its hour: the same floor is pale under
+    /// [`Light::DAY`] and dim under [`Light::NIGHT`], where its lamps are the light there is,
+    /// and [`Light::toward`] gives every hour between.
+    ///
+    /// A scene is lit so where it has a [ground](Self::ground) of its own and the computer
+    /// draws it by Pamba's own renderer; under a contrast theme, and where Windows' own
+    /// scene renderer draws it, a solid is lit as that renderer lights every solid.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Light, ThemeColor, View, block, lamp, scene};
+    ///
+    /// // A room as the evening comes: `dusk` runs from 0 by day to 1 by night.
+    /// fn room(dusk: f64) -> View<()> {
+    ///     scene((
+    ///         block(1.2, 0.75, 0.8).place(0.0, 0.375, 0.0),
+    ///         lamp(4.0, 4.0).paint(ThemeColor::Caution).place(0.0, 0.0, 0.0),
+    ///     ))
+    ///     .ground(ThemeColor::GroundSecondary)
+    ///     .light(Light::DAY.toward(&Light::NIGHT, dusk))
+    ///     .into()
+    /// }
+    /// # let _ = room(0.5);
+    /// ```
+    pub fn light(mut self, light: Light) -> Self {
+        self.spec.light = Some(light);
         self
     }
 
@@ -669,6 +1078,46 @@ impl Mesh {
         Self(Rc::new(scaled))
     }
 
+    /// The mesh with a colour of its own at each corner: `colour` is asked for each corner,
+    /// by where it stands about the mesh's own middle, so far to her right, up and towards
+    /// her. Between corners the colours run into one another. A part of a figure that is
+    /// worked on, a band by how high a thing reaches, a heat that falls off from a place.
+    ///
+    /// The colour multiplies the solid's [paint](Solid::paint), so a solid painted white is
+    /// drawn in exactly these colours, lit as any other; how solid a colour is, is not asked.
+    /// Make it once and keep it, as any mesh.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Color, Element as _, Mesh, View, scene, solid};
+    ///
+    /// // A post that is red where it stands in the ground and white above it.
+    /// fn post(form: &Mesh) -> View<()> {
+    ///     scene(solid(form).paint(Color::hex(0xFF_FF_FF)).place(0.0, 0.0, 0.0)).into()
+    /// }
+    /// let form = Mesh::turned([(0.1, 0.0), (0.1, 1.2), (0.0, 1.25)]).tinted(|(_, up, _)| {
+    ///     if up < 0.3 { Color::hex(0xC0_39_2B) } else { Color::hex(0xFF_FF_FF) }
+    /// });
+    /// # let _ = post(&form);
+    /// ```
+    #[must_use]
+    pub fn tinted(&self, colour: impl Fn((f64, f64, f64)) -> super::Color) -> Self {
+        let mut tinted = (*self.0).clone();
+        tinted.tints = tinted
+            .points
+            .iter()
+            .map(|point| {
+                let colour = colour((point[0], point[1], point[2]));
+                [
+                    f64::from(colour.red) / 255.0,
+                    f64::from(colour.green) / 255.0,
+                    f64::from(colour.blue) / 255.0,
+                    1.0,
+                ]
+            })
+            .collect();
+        Self(Rc::new(tinted))
+    }
+
     /// How many triangles the mesh holds.
     #[must_use]
     pub fn triangles(&self) -> usize {
@@ -690,6 +1139,8 @@ impl Mesh {
 pub(crate) enum Form {
     /// So wide, so high and so deep.
     Block(f64, f64, f64),
+    /// So wide, so high and so deep, its top edges cut by this much.
+    Eased(f64, f64, f64, f64),
     /// Upright, of this radius and this height.
     Cylinder(f64, f64),
     /// Of this radius.
@@ -709,7 +1160,9 @@ impl Form {
     /// How wide, how high and how deep the room is that the form stands in.
     pub(crate) fn room(&self) -> (f64, f64, f64) {
         match self {
-            Self::Block(wide, high, deep) => (length(*wide), length(*high), length(*deep)),
+            Self::Block(wide, high, deep) | Self::Eased(wide, high, deep, _) => {
+                (length(*wide), length(*high), length(*deep))
+            }
             Self::Cylinder(radius, high) | Self::Cone(radius, high) => {
                 (2.0 * length(*radius), length(*high), 2.0 * length(*radius))
             }
@@ -770,9 +1223,13 @@ pub(crate) struct SolidSpec<M> {
     pub(crate) lamp: Option<Paint>,
     /// Whether it is drawn in its exact colour, with no light on it.
     pub(crate) exact: bool,
+    /// How many times its colour it gives as light of its own, where it glows.
+    pub(crate) glows: Option<f64>,
     /// By what of it her pointer finds it.
     pub(crate) found: Found,
     pub(crate) press: Option<Sends<M>>,
+    /// How it answers her pointer and her press, where the program says.
+    pub(crate) lift: Option<Lift>,
 }
 
 /// By what of a solid her pointer finds it.
@@ -805,8 +1262,10 @@ fn of_form<M>(form: Form) -> Solid<M> {
             floor: false,
             lamp: None,
             exact: false,
+            glows: None,
             found: Found::Anywhere,
             press: None,
+            lift: None,
         },
     }
 }
@@ -882,6 +1341,44 @@ pub fn ring<M>(outer: f64, inner: f64, height: f64) -> Solid<M> {
     of_form(Form::Ring(outer, inner, height))
 }
 
+/// A part of an upright ring in a [`scene`]: of the radius `outer`, hollow within `inner` and
+/// `height` high, from `from` round to `sweep` further, its ring's middle at the
+/// [place](super::Element::place) it is given. A turn is measured from the far side of the
+/// middle and runs with the clock as seen from above, so a quarter turn lies to her right. It
+/// is how much of something has run: the hour a visit has used, laid round its couch; how full
+/// a tank is, round its foot; the part of a wait that is over. A sweep of a whole turn is a
+/// ring with one fine cut in it; with nothing hollow it is a sector.
+///
+/// Laid flat and thin, in [exactly its paint](Solid::exact) and [casting nothing](Solid::no_shade),
+/// it is a mark on the ground about a thing. A later drawing that gives another sweep draws
+/// the part anew where it stands.
+///
+/// ```
+/// use pamba_windows::view::{Angle, Element as _, ThemeColor, View, arc, cylinder, ring, scene};
+///
+/// // A table with the time its guests have sat laid round it: a fine ring for the two
+/// // hours a sitting usually takes, and over it the part that has run.
+/// fn table(sat_minutes: f64) -> View<()> {
+///     scene((
+///         cylinder(0.6, 0.75).place(0.0, 0.375, 0.0).name("Table 4"),
+///         ring(1.1, 1.06, 0.02).paint(ThemeColor::Neutral).exact().no_shade().place(0.0, 0.01, 0.0),
+///         arc(1.12, 1.02, 0.03, Angle::ZERO, Angle::turns(sat_minutes / 120.0))
+///             .paint(ThemeColor::Caution)
+///             .exact()
+///             .no_shade()
+///             .place(0.0, 0.015, 0.0),
+///     ))
+///     .into()
+/// }
+/// # let _ = table(45.0);
+/// ```
+pub fn arc<M>(outer: f64, inner: f64, height: f64, from: Angle, sweep: Angle) -> Solid<M> {
+    of_form(Form::Prism(
+        crate::logic::solid::arc(outer, inner, from.as_turns(), sweep.as_turns(), 64).into(),
+        height,
+    ))
+}
+
 /// An outline on the ground raised `height` high: any shape she can draw from above, as a
 /// body. `outline` gives each corner in turn, so far to her right and so far towards her of
 /// the [place](super::Element::place) the solid is given; it does not cross itself.
@@ -931,6 +1428,47 @@ impl<M> Solid<M> {
         self
     }
 
+    /// A [`block`] with its four top edges eased: each cut by `by`, in the scene's units, so
+    /// that its top is that much smaller all round and a narrow face slopes from it to each
+    /// side. A counter, a roof, a case, the cab of a lorry: nothing made is as sharp as a
+    /// block.
+    ///
+    /// A hard edge shows as a line only where the two faces it parts are lit differently. An
+    /// eased edge is a face of its own that looks half up, and takes a light neither of its
+    /// neighbours takes: under a low light it is most of what makes a block read as a body
+    /// and not as a patch of colour. Ease by a few hundredths of the block's size; more than
+    /// half its width, half its depth or its height is taken for the most it allows.
+    ///
+    /// It says something of a block alone: every other form is left as it is. Under a
+    /// contrast theme the block is drawn by its edges, as any block is.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, ThemeColor, View, block, scene};
+    ///
+    /// // A counter with a top that catches the light along its edges.
+    /// fn counter() -> View<()> {
+    ///     scene((
+    ///         block(4.2, 1.05, 1.2).eased(0.03).place(0.0, 0.525, 0.0),
+    ///         block(4.3, 0.07, 1.34)
+    ///             .eased(0.03)
+    ///             .paint(ThemeColor::Accent)
+    ///             .place(0.0, 1.085, 0.0),
+    ///     ))
+    ///     .into()
+    /// }
+    /// # let _ = counter();
+    /// ```
+    pub fn eased(mut self, by: f64) -> Self {
+        if let Form::Block(wide, high, deep) | Form::Eased(wide, high, deep, _) = self.spec.form {
+            self.spec.form = if by.is_finite() && by > 0.0 {
+                Form::Eased(wide, high, deep, by)
+            } else {
+                Form::Block(wide, high, deep)
+            };
+        }
+        self
+    }
+
     /// The solid turned by `turn` about its own upright axis.
     pub fn turned(mut self, turn: Angle) -> Self {
         self.spec.turn = turn;
@@ -956,6 +1494,24 @@ impl<M> Solid<M> {
         self
     }
 
+    /// The solid gives light of its own: its paint, `times` over, on every face, with no
+    /// light falling on it. At more than once it is brighter than white, which a screen shows
+    /// as the colour at its fullest with a glow about it: a lit window by night, a plate
+    /// that waits, the part of a ring that says how long something has waited. It lights
+    /// nothing else; what should light the floor about it is a [`lamp`].
+    ///
+    /// Where the scene is not drawn by Pamba's own renderer (see [`Scene::light`]) it stands
+    /// in [exactly its paint](Self::exact).
+    pub fn glows(mut self, times: f64) -> Self {
+        self.spec.exact = true;
+        self.spec.glows = Some(if times.is_finite() {
+            times.clamp(0.0, 16.0)
+        } else {
+            1.0
+        });
+        self
+    }
+
     /// The solid casts no shade on the ground: a thing that hangs, a mark, a light.
     pub fn no_shade(mut self) -> Self {
         self.spec.casts = false;
@@ -966,7 +1522,10 @@ impl<M> Solid<M> {
     /// stands on. It is laid flat in its paint beneath everything that stands, it casts
     /// nothing, and what stands over it casts its shadow on it. How high it is is not seen;
     /// of two floors one over the other, the one placed higher lies on top. It is still
-    /// pressed where it lies.
+    /// pressed where it lies; and where it takes no press of its own, her press on it is a
+    /// press on the floor beneath it, so that a rug or a slab laid on a floor she presses
+    /// takes nothing away from that floor. (A solid that stands and takes no press hides what
+    /// stands behind it.)
     ///
     /// Shadows fall on the ground and on floors alone: a thing that should carry another's
     /// shadow is made a floor.
@@ -1004,6 +1563,15 @@ impl<M> Solid<M> {
     /// its top is seen. Her pointer marks it on its top alone too.
     pub fn pressed_by_top(mut self) -> Self {
         self.spec.found = Found::Top;
+        self
+    }
+
+    /// How the solid answers her pointer before she has pressed, and her press before the
+    /// program has heard of it: see [`Lift`]. A solid that takes a press answers as
+    /// [`Lift::USUAL`] says unless this says otherwise; one that takes none stands still
+    /// whatever this says, since a thing that rises under her hand promises a press.
+    pub const fn lifts(mut self, lift: Lift) -> Self {
+        self.spec.lift = Some(lift);
         self
     }
 }
@@ -1071,11 +1639,15 @@ impl<M> Lamp<M> {
         self
     }
 
-    /// How strong the light is, from 0, which is none, to 1: how solid its paint is at its
-    /// middle.
+    /// How strong the light is, from 0, which is none: at 1 it gives its paint's own light
+    /// at its middle, and up to 4 that many times as much, as a lamp hung low over what
+    /// matters most. Light is reckoned as light, so a strong lamp on a pale floor bends over
+    /// towards white and never goes flat. Where the scene is not drawn by Pamba's own
+    /// renderer (see [`Scene::light`]) a lamp is as solid as its strength says, and at 1
+    /// and above it is whole.
     pub fn strength(mut self, strength: f64) -> Self {
         self.spec.strength = if strength.is_finite() {
-            strength.clamp(0.0, 1.0)
+            strength.clamp(0.0, 4.0)
         } else {
             1.0
         };
@@ -1091,9 +1663,13 @@ pub(crate) struct GroupSpec<M> {
     /// A line through its own place and how far it is turned about it, after its turn about
     /// the upright axis.
     pub(crate) lean: Option<((f64, f64, f64), Angle)>,
+    /// How many times its own size it is drawn.
+    pub(crate) size: f64,
     /// The light it stands over, where it calls.
     pub(crate) lamp: Option<Paint>,
     pub(crate) press: Option<Sends<M>>,
+    /// How it answers her pointer and her press, where the program says.
+    pub(crate) lift: Option<Lift>,
 }
 
 element! {
@@ -1150,13 +1726,53 @@ pub fn group<M>(children: impl Views<M>) -> Group<M> {
             children: collected(children),
             turn: Angle::ZERO,
             lean: None,
+            size: 1.0,
             lamp: None,
             press: None,
+            lift: None,
         },
     }
 }
 
 impl<M> Group<M> {
+    /// The group drawn `by` times its own size, everything in it with it: each solid that
+    /// many times as large, each thing that many times as far from the group's own place,
+    /// each light reaching that many times as far. What the group holds is written at one
+    /// size and shown at any: a house as a model on a map of a town and the same house at
+    /// its own size where she walks into it, a part beside the machine it belongs to.
+    ///
+    /// A flat thing in the group (words, a card, a button) stands where the size puts it
+    /// and keeps its own size, since letters are read at the size they were written in;
+    /// what a program sizes by how large a thing stands on the glass
+    /// ([`SceneView::on_glass`]) it reckons with this size too. A group in a group is drawn
+    /// at both sizes, one times the other. A size of nought or less, or one that is no
+    /// number, is taken for one.
+    ///
+    /// ```
+    /// use pamba_windows::view::{Element as _, Group, View, block, each, group, scene};
+    ///
+    /// // A house, written in metres about the middle of its foot.
+    /// fn house<M>() -> Group<M> {
+    ///     group((
+    ///         block(8.0, 3.0, 6.0).place(0.0, 1.5, 0.0),
+    ///         block(8.4, 0.3, 6.4).place(0.0, 3.15, 0.0),
+    ///     ))
+    /// }
+    ///
+    /// // A street of them as models on a table, each a twentieth of its size.
+    /// fn street(houses: usize) -> View<()> {
+    ///     scene(each((0..houses).map(|number| {
+    ///         house().scaled(0.05).place(0.6 * number as f64, 0.0, 0.0).key(number)
+    ///     })))
+    ///     .into()
+    /// }
+    /// # let _ = street(3);
+    /// ```
+    pub const fn scaled(mut self, by: f64) -> Self {
+        self.spec.size = by;
+        self
+    }
+
     /// The group turned by `turn` about the upright axis through its own place, everything in
     /// it with it.
     pub fn turned(mut self, turn: Angle) -> Self {
@@ -1186,6 +1802,14 @@ impl<M> Group<M> {
     {
         let message = message.into();
         self.spec.press = Some(Rc::new(move || message.clone()));
+        self
+    }
+
+    /// How the group answers her pointer and her press, every solid of it as one thing: see
+    /// [`Lift`]. A group that takes a press answers as [`Lift::USUAL`] says unless this says
+    /// otherwise.
+    pub const fn lifts(mut self, lift: Lift) -> Self {
+        self.spec.lift = Some(lift);
         self
     }
 }

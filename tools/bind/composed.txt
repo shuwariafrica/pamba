@@ -5,13 +5,15 @@
 
 // The compositor an element is drawn by, and visuals of the layer's own hung on an element.
 Microsoft.UI.Xaml.Hosting.ElementCompositionPreview::{GetElementVisual, SetElementChildVisual, GetElementChildVisual, GetPointerPositionPropertySet, SetIsTranslationEnabled}
-Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, add_GotFocus, remove_GotFocus, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual, get_XamlRoot, put_XamlRoot, put_TabFocusNavigation, put_XYFocusKeyboardNavigation}
-Microsoft.UI.Xaml.XamlRoot::{get_Content}
+Microsoft.UI.Xaml.UIElement::{StartAnimation, StopAnimation, get_ActualSize, put_TransformMatrix, put_IsHitTestVisible, put_Visibility, put_Shadow, InvalidateArrange, put_Translation, put_Scale, put_Rotation, put_CenterPoint, put_Opacity, CapturePointer, ReleasePointerCapture, add_PointerPressed, remove_PointerPressed, add_PointerMoved, remove_PointerMoved, add_PointerReleased, remove_PointerReleased, add_PointerCaptureLost, remove_PointerCaptureLost, add_PointerExited, remove_PointerExited, add_PointerWheelChanged, remove_PointerWheelChanged, add_KeyDown, remove_KeyDown, add_GotFocus, remove_GotFocus, put_ManipulationMode, Focus, put_IsTabStop, put_UseSystemFocusVisuals, put_Clip, TransformToVisual, get_XamlRoot, put_XamlRoot, put_TabFocusNavigation, put_XYFocusKeyboardNavigation}
+Microsoft.UI.Xaml.XamlRoot::{get_Content, get_RasterizationScale, add_Changed, remove_Changed}
+Microsoft.UI.Xaml.XamlRootChangedEventArgs::{}
 Microsoft.UI.Xaml.FrameworkElement::{add_SizeChanged, remove_SizeChanged, get_ActualWidth, get_ActualHeight, add_Loaded, remove_Loaded, add_Unloaded, remove_Unloaded}
 Microsoft.UI.Xaml.SizeChangedEventHandler
 Microsoft.UI.Xaml.Visibility
 Microsoft.UI.Xaml.Media.Shadow::{}
-Microsoft.UI.Xaml.Media.CompositionTarget::{GetCompositorForCurrentThread, add_Rendering, remove_Rendering}
+Microsoft.UI.Xaml.Media.CompositionTarget::{GetCompositorForCurrentThread, add_Rendering, remove_Rendering, add_Rendered, remove_Rendered}
+Microsoft.UI.Xaml.Media.RenderedEventArgs::{}
 Windows.Foundation.EventHandler
 Microsoft.UI.Xaml.Controls.Canvas::{SetZIndex, SetLeft, SetTop}
 Microsoft.UI.Xaml.Controls.Panel::{get_Children}
@@ -176,17 +178,38 @@ Microsoft.UI.Input.InputKeyboardSource::GetKeyStateForCurrentThread
 Windows.UI.Core.CoreVirtualKeyStates
 
 // Words that tell time, or run to a new figure, by themselves.
-Microsoft.UI.Xaml.Controls.TextBlock::{CreateInstance, put_Text, put_Foreground, put_FontSize}
+Microsoft.UI.Xaml.Controls.TextBlock::{CreateInstance, put_Text, put_Foreground, put_FontSize, get_Text, get_FontSize, get_FontWeight, get_FontStyle, get_FontFamily, get_Foreground, get_TextWrapping, get_TextTrimming, get_MaxLines, get_TextAlignment, get_HorizontalTextAlignment, get_Padding, get_IsTextScaleFactorEnabled, get_CharacterSpacing}
 
 // What a place answers while she carries a thing over it: words beside her hand, on a small ground, over
 // everything else in the window.
 Microsoft.UI.Xaml.Controls.Primitives.Popup::{CreateInstance, put_Child, put_IsOpen}
-Microsoft.UI.Xaml.Controls.Border::{CreateInstance, put_Child, put_Background, put_BorderBrush, put_BorderThickness, put_CornerRadius, put_Padding}
+Microsoft.UI.Xaml.Controls.Border::{CreateInstance, put_Child, put_Background, put_BorderBrush, put_BorderThickness, put_CornerRadius, put_Padding, get_Background, get_BorderBrush, get_BorderThickness, get_CornerRadius}
 Microsoft.UI.Xaml.Thickness
 Microsoft.UI.Xaml.CornerRadius
 
 // A scene as one stop of the Tab key, with the arrows going from one thing in it to the next.
 Microsoft.UI.Xaml.Input.KeyboardNavigationMode
 Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode
-Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetParent}
+Microsoft.UI.Xaml.Media.VisualTreeHelper::{GetParent, GetChildrenCount, GetChild}
 Microsoft.UI.Xaml.Input.FocusManager::{FindFirstFocusableElement}
+
+// What Windows has laid out of a flat thing of a scene, read back: its words and its plain surfaces, each where it
+// lies, so that the renderer that draws the scene's solids draws these into the same picture.
+Microsoft.UI.Xaml.Controls.Panel::{get_Background}
+Microsoft.UI.Xaml.Controls.ContentPresenter::{get_Background, get_BorderBrush, get_BorderThickness, get_CornerRadius}
+Microsoft.UI.Xaml.Shapes.Shape::{get_Fill, get_Stroke, get_StrokeThickness}
+Microsoft.UI.Xaml.Shapes.Rectangle::{get_RadiusX}
+Microsoft.UI.Xaml.Shapes.Ellipse::{}
+Microsoft.UI.Xaml.Media.SolidColorBrush::{get_Color}
+Microsoft.UI.Xaml.Media.Brush::{get_Opacity}
+Microsoft.UI.Xaml.Media.FontFamily::{get_Source}
+Microsoft.UI.Xaml.UIElement::{get_Opacity, get_Visibility, UpdateLayout}
+Microsoft.UI.Xaml.TextWrapping
+Microsoft.UI.Xaml.TextTrimming
+Microsoft.UI.Xaml.TextAlignment
+Windows.UI.Text.FontWeight
+Windows.UI.Text.FontStyle
+Microsoft.UI.Xaml.Controls.Control::{get_FocusState}
+Microsoft.UI.Xaml.FocusState
+Microsoft.UI.Xaml.FrameworkElement::{get_ActualTheme}
+Microsoft.UI.Xaml.ElementTheme

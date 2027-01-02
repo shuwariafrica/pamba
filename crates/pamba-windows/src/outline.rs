@@ -149,6 +149,7 @@ pub struct Thing<M> {
     words_in: Option<Sent<String, M>>,
     focus_in: Option<Sent<(), M>>,
     sized: Option<Sent<(f64, f64), M>>,
+    pointed: Option<Sent<bool, M>>,
     /// What her putting it down sends, where it is a flyout or a dialog.
     dismiss: Option<Sent<(), M>>,
     /// How many rows it has, where it is a list.
@@ -321,6 +322,13 @@ impl<M> Thing<M> {
     #[must_use]
     pub fn sized(&self, wide: f64, high: f64) -> Option<M> {
         self.sized.as_ref().map(|sized| sized((wide, high)))
+    }
+
+    /// The message it sends where a mouse or a pen comes over it (`over`) or has left it, where
+    /// it is told of that.
+    #[must_use]
+    pub fn pointed(&self, over: bool) -> Option<M> {
+        self.pointed.as_ref().map(|pointed| pointed(over))
     }
 
     /// Whether she can take hold of it and carry it onto another thing.
@@ -1085,6 +1093,8 @@ fn words_within<M>(view: &View<M>, into: &mut String) {
         Kind::Layers(children) => each(children),
         Kind::Grid(grid) => each(&grid.children),
         Kind::Plan(plan) => each(&plan.children),
+        // What stands behind something else is not read.
+        Kind::Scene(scene) if scene.backdrop => {}
         Kind::Scene(scene) => each(&scene.children),
         Kind::Group(group) => each(&group.children),
         Kind::Scroll(scroll) => words(&scroll.content, into),
@@ -1205,6 +1215,7 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
             .and_then(|said| said.focus_in.clone())
             .map(|comes| -> Sent<(), M> { Rc::new(move |()| comes()) }),
         sized: said.and_then(|said| said.sized.clone()),
+        pointed: said.and_then(|said| said.pointed.clone()),
         dismiss: None,
         rows: None,
         chosen: None,
@@ -1475,6 +1486,9 @@ fn walk_itself<M: 'static>(view: &View<M>, at: &At, each: &mut dyn FnMut(Thing<M
                 walk(child, &at, each);
             }
         }
+        // A scene that stands behind something else is met by nobody: nothing of it is
+        // pressed, reached by keys or read aloud.
+        Kind::Scene(scene) if scene.backdrop => {}
         Kind::Scene(scene) => {
             // A scene the program names is a group that is told its room; one it does not
             // name is only what stands in it.
@@ -1633,6 +1647,7 @@ fn behind_a_flyout<M>(things: &mut [Thing<M>]) {
             thing.words_in = None;
             thing.focus_in = None;
             thing.sized = None;
+            thing.pointed = None;
             thing.dismiss = None;
             thing.press_row = None;
             thing.select = None;
@@ -1710,6 +1725,7 @@ fn blank<M>(role: Role, name: &str, depth: usize) -> Thing<M> {
         words_in: None,
         focus_in: None,
         sized: None,
+        pointed: None,
         dismiss: None,
         rows: None,
         chosen: None,
@@ -1907,6 +1923,7 @@ pub(crate) fn wrapped<N: 'static, M: 'static>(
         words_in: through(thing.words_in, wrap),
         focus_in: through(thing.focus_in, wrap),
         sized: through(thing.sized, wrap),
+        pointed: through(thing.pointed, wrap),
         dismiss: through(thing.dismiss, wrap),
         rows: thing.rows,
         chosen: thing.chosen,
@@ -1980,6 +1997,56 @@ mod tests {
                 ("The lock", Some(2)),
                 ("A pillar", None)
             ]
+        );
+    }
+
+    #[test]
+    fn a_scene_that_stands_behind_her_work_is_met_by_nobody() {
+        use crate::view::{block, layers, scene};
+        let room = || {
+            scene((
+                block(1.2, 0.75, 0.8).on_press(4_u8).name("Table 4"),
+                text("4").place(0.0, 0.8, 0.0),
+            ))
+            .name("The room")
+        };
+        // Worked in, its table is met and pressed.
+        let worked: View<u8> = room().into();
+        let outline = Outline::of_view(&worked);
+        assert!(
+            outline
+                .things()
+                .iter()
+                .any(|thing| thing.name == "Table 4" && thing.press() == Some(4))
+        );
+        // Behind her tickets, only the tickets are.
+        let ticket = button(text("Ready")).on_press(9_u8).name("Table 4: ready");
+        let pass: View<u8> = layers((room().backdrop(), ticket)).into();
+        let outline = Outline::of_view(&pass);
+        let met: Vec<(&str, Option<u8>)> = outline
+            .things()
+            .iter()
+            .map(|thing| (thing.name.as_str(), thing.press()))
+            .collect();
+        assert_eq!(met, [("Table 4: ready", Some(9))]);
+    }
+
+    #[test]
+    fn a_view_told_of_a_pointer_over_it_says_when_it_comes_and_when_it_has_left() {
+        let town = button(text("Lamu"))
+            .on_pointer_over(|over| over)
+            .on_press(false);
+        let outline = Outline::of_view(&View::<bool>::from(town));
+        let [thing] = outline.things() else {
+            panic!("one thing: {outline}");
+        };
+        assert_eq!(thing.pointed(true), Some(true));
+        assert_eq!(thing.pointed(false), Some(false));
+        // A view that asked for nothing of the kind is told nothing.
+        let plain = Outline::of_view(&View::<bool>::from(button(text("Malindi")).on_press(false)));
+        assert_eq!(
+            plain.things().first().and_then(|thing| thing.pointed(true)),
+            None
         );
     }
 

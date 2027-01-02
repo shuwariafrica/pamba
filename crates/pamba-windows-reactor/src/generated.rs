@@ -188,6 +188,7 @@ pub enum PropertyId {
     IsPaneVisible,
     IsPrimaryButtonEnabled,
     IsReadOnly,
+    IsSpellCheckEnabled,
     IsSecondaryButtonEnabled,
     IsSelected,
     IsSettingsVisible,
@@ -240,6 +241,7 @@ pub enum PropertyId {
     RelativeAlignRight,
     RelativeAlignTop,
     RelativeAlignVerticalCenter,
+    RequestedTheme,
     Resources,
     RowSpacing,
     Scale,
@@ -1055,6 +1057,15 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
                     value: ValueType::String,
                 });
             }
+            PropertyId::RequestedTheme => {
+                return Some(PropertyContract {
+                    id,
+                    value: ValueType::Enum {
+                        kind: "ElementTheme",
+                        variants: &["Default", "Light", "Dark"],
+                    },
+                });
+            }
             PropertyId::AutomationHeadingLevel => {
                 return Some(PropertyContract {
                     id,
@@ -1286,6 +1297,10 @@ pub fn property_contract(kind: ObjectType, id: PropertyId) -> Option<PropertyCon
             value: ValueType::String,
         }),
         (ObjectType::TextBox, PropertyId::AcceptsReturn) => Some(PropertyContract {
+            id,
+            value: ValueType::Bool,
+        }),
+        (ObjectType::TextBox, PropertyId::IsSpellCheckEnabled) => Some(PropertyContract {
             id,
             value: ValueType::Bool,
         }),
@@ -2651,6 +2666,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
             PropertyId::Transitions => return 29,
             PropertyId::AccessKey => return 47,
             PropertyId::CanvasZIndex => return 48,
+            PropertyId::RequestedTheme => return 49,
             _ => {}
         }
     }
@@ -2680,6 +2696,7 @@ pub(crate) fn property_order(kind: ObjectType, id: PropertyId) -> usize {
         (ObjectType::TextBox, PropertyId::Padding) => 39,
         (ObjectType::TextBox, PropertyId::CornerRadius) => 40,
         (ObjectType::TextBox, PropertyId::IsEnabled) => 41,
+        (ObjectType::TextBox, PropertyId::IsSpellCheckEnabled) => 42,
         (ObjectType::Button, PropertyId::Padding) => 30,
         (ObjectType::Button, PropertyId::Background) => 31,
         (ObjectType::Button, PropertyId::HorizontalContentAlignment) => 32,

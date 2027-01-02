@@ -417,8 +417,10 @@ impl WinUiAdapter {
     ) -> Result<(), WinUiError> {
         access_keys::gone(object);
         identified::gone(object);
-        // What its settings kept goes with the element.
-        self.settings.remove(&object);
+        // What its settings kept goes with the element, which may still be seen to go: their
+        // `Drop`s are told so, and leave it as it stands.
+        let within = self.goes_within.remove(&object);
+        open::gone(self.settings.remove(&object), within);
         self.release_image(object);
         self.live_regions.remove(&object);
         self.resource_override_keys.remove(&object);
@@ -645,6 +647,26 @@ pub(super) fn set_properties(
                     _ => None,
                 };
                 access_keys::declared(com_identity(element)?, letter);
+            }
+            continue;
+        }
+        // Pamba: the look an element and all it holds are drawn in is the element's own member,
+        // and no dependency property of every kind: it is written there, and cleared to the look
+        // of whatever holds the element.
+        if property == PropertyId::RequestedTheme {
+            if let Some(element) = element.as_ref() {
+                let theme = match value {
+                    Some(PropertyValue::Enum {
+                        variant: "Light", ..
+                    }) => native::ElementTheme::Light,
+                    Some(PropertyValue::Enum {
+                        variant: "Dark", ..
+                    }) => native::ElementTheme::Dark,
+                    _ => native::ElementTheme::Default,
+                };
+                element
+                    .cast::<native::FrameworkElement>()?
+                    .SetRequestedTheme(theme)?;
             }
             continue;
         }

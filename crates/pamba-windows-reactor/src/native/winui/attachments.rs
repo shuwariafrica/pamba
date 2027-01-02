@@ -363,9 +363,13 @@ impl WinUiAdapter {
             }
             match kind {
                 ObjectType::Button | ObjectType::DropDownButton if !previous.menu.beside_press => {
-                    self.ui_element(target)?
+                    let element = self.ui_element(target)?;
+                    element
                         .cast::<native::IButton>()?
                         .SetFlyout(None::<&native::FlyoutBase>)?;
+                    element
+                        .cast::<native::IDependencyObject>()?
+                        .ClearValue(&native::UIElement::ContextFlyoutProperty()?)?;
                 }
                 ObjectType::DataItem => self.show_data_item_menu(target, None)?,
                 ObjectType::MenuBarItem => {
@@ -432,9 +436,10 @@ impl WinUiAdapter {
                     && !menu.beside_press
                 {
                     element.cast::<native::IButton>()?.SetFlyout(&flyout)?;
-                } else {
-                    element.SetContextFlyout(&flyout)?;
                 }
+                // Pamba's addition: a button that opens its menu by a press opens it by the other
+                // button too. Without it that press fell to whatever stood behind the button.
+                element.SetContextFlyout(&flyout)?;
             }
             Some(flyout)
         };

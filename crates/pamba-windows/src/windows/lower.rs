@@ -253,8 +253,13 @@ fn common<M: 'static>(
     // A view with a most it may be wide fills its room up to that, from the side it stands at.
     // Windows has no such place: it stands what stretches in the middle, and what stands at a
     // side only as wide as it needs. So such a view is stood in a column of its own that fills
-    // up to its most.
-    let capped = match (said.max_width.filter(|_| said.width.is_none()), wants) {
+    // up to its most. But in a row, what does not grow has a track as wide as it needs: nothing is
+    // there to fill, and Windows measures it with no end to its room, so that words in such a
+    // column would take all they ask and be written over what stands beside them. There the view
+    // keeps to its most itself.
+    let most = said.max_width.filter(|_| said.width.is_none());
+    let as_needed = stood.beside && said.grow.is_none();
+    let capped = match (most.filter(|_| !as_needed), wants) {
         (Some(most), None | Some(Align::Start)) => Some((most, false)),
         (Some(most), Some(Align::End)) => Some((most, true)),
         _ => None,
@@ -263,7 +268,7 @@ fn common<M: 'static>(
     // states a size and no place means the start, where every other thing there stands.
     let align_x = match capped {
         Some(_) => None,
-        None => wants.or(said.width.map(|_| Align::Start)),
+        None => wants.or(said.width.or(most).map(|_| Align::Start)),
     };
     let shortened = said.height.is_some() || said.max_height.is_some();
     let align_y = said
@@ -405,6 +410,20 @@ fn by_hand<M: 'static>(
         }
         None => engine,
     };
+    let engine = if said.walked {
+        engine.setting(crate::windows::walked::Walked)
+    } else {
+        engine
+    };
+    let engine = match &said.pointed {
+        Some(pointed) => {
+            let (pointed, did) = (Rc::clone(pointed), Rc::clone(&lowering.did));
+            engine.setting(crate::windows::pointed::Pointed(Rc::new(move |over| {
+                did(pointed(over));
+            })))
+        }
+        None => engine,
+    };
     let engine = match &said.accepts {
         Some(accepts) => engine.setting(accepting(accepts, lowering, false)),
         None => engine,
@@ -500,6 +519,18 @@ fn own<M>(
     }
     if let Some(opacity) = said.opacity {
         element = element.opacity(opacity);
+    }
+    if let Some(mode) = said.mode {
+        element = element.requested_theme(match mode {
+            crate::view::Mode::Light => windows_reactor::WindowTheme::Light,
+            crate::view::Mode::Dark => windows_reactor::WindowTheme::Dark,
+        });
+    }
+    if let Some(key) = said.access_key {
+        element = element.access_key(match key {
+            crate::view::AltKey::Named(key) => Some(key),
+            crate::view::AltKey::Withheld => None,
+        });
     }
     if let Some(name) = &said.name {
         element = element.automation_name(name);
@@ -1761,6 +1792,9 @@ struct Sorted<'a, M> {
     lamps: Vec<crate::windows::composed::solids::Lamp>,
     /// How many things a list of views gave with no key: each is known by its number alone.
     unkeyed: usize,
+    /// Whether the scene stands behind something else as a picture of the place: nothing of it
+    /// then takes a press or is named, and only its solids and lamps are made.
+    backdrop: bool,
 }
 
 /// Where a group stands and how it is turned: what the places of the things in it are told
@@ -1769,20 +1803,39 @@ struct Sorted<'a, M> {
 struct Frame {
     place: [f64; 3],
     turn: crate::logic::gathered::Turn,
+    /// How many times its own size everything in it is drawn, and how many times as far from
+    /// the frame's place each thing in it stands.
+    size: f64,
     /// How what stands in it travels, where the group says and the thing itself does not.
     motion: Option<crate::view::Motion>,
 }
 
 impl Frame {
+    /// The scene's own frame: at its centre, unturned, each thing at its own size.
+    const SCENE: Self = Self {
+        place: [0.0; 3],
+        turn: crate::logic::gathered::UNTURNED,
+        size: 1.0,
+        motion: None,
+    };
+
     /// Where a thing stands that says `spot` inside this frame.
     fn at(&self, spot: (f64, f64, f64)) -> (f64, f64, f64) {
-        let turned = crate::logic::gathered::turned(self.turn, [spot.0, spot.1, spot.2]);
-        (
-            self.place[0] + turned[0],
-            self.place[1] + turned[1],
-            self.place[2] + turned[2],
-        )
+        let [right, up, towards] = crate::logic::gathered::within(
+            self.place,
+            self.turn,
+            self.size,
+            [spot.0, spot.1, spot.2],
+        );
+        (right, up, towards)
     }
+}
+
+/// A size a group says, as it is taken: one for a size that is no size (nought, less, or no
+/// number), so that a slip of a program's arithmetic draws the group as written and not at
+/// all or inside out.
+fn sized(by: f64) -> f64 {
+    if by.is_finite() && by > 0.0 { by } else { 1.0 }
 }
 
 /// The group a solid is part of, where the group takes a press: her press on the solid is the
@@ -1791,6 +1844,10 @@ impl Frame {
 struct Owner {
     key: windows_reactor::Key,
     press: Rc<dyn Fn()>,
+    /// What is told that her pointer rests on any solid of the group.
+    pointed: Option<Rc<dyn Fn(bool)>>,
+    /// How the group answers her pointer, every solid of it as one thing.
+    lift: crate::view::Lift,
 }
 
 /// A turn about the upright axis and then about a line, as one turn.
@@ -1865,6 +1922,7 @@ impl<M: 'static> Sorted<'_, M> {
             passes: true,
             scaled: true,
             forward: 0,
+            gives: None,
         });
     }
 
@@ -1906,6 +1964,16 @@ impl<M: 'static> Sorted<'_, M> {
                     )
                 },
             );
+            let yields = child.attrs.get().and_then(|said| said.gives);
+            let pointed = child
+                .attrs
+                .get()
+                .and_then(|said| said.pointed.clone())
+                .filter(|_| !self.backdrop)
+                .map(|pointed| -> Rc<dyn Fn(bool)> {
+                    let did = Rc::clone(&self.lowering.did);
+                    Rc::new(move |over| did(pointed(over)))
+                });
             // How it travels: as it says itself, else as the group it stands in says.
             let motion = child
                 .attrs
@@ -1949,18 +2017,23 @@ impl<M: 'static> Sorted<'_, M> {
                         colour = [fill[0], fill[1], fill[2], f64::from(colour[3] > 0.0)];
                         (line, how)
                     });
-                    let pressed = solid.press.clone().map(|press| -> Rc<dyn Fn()> {
+                    // Behind something else it is seen and nothing more: no press, no name.
+                    let taken = solid.press.clone().filter(|_| !self.backdrop);
+                    let pressed = taken.map(|press| -> Rc<dyn Fn()> {
                         let pressed = Rc::clone(&self.lowering.pressed);
                         Rc::new(move || pressed(press()))
                     });
-                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let named =
+                        !self.backdrop && attrs.get().is_some_and(|said| said.name.is_some());
                     let look = Look {
                         form: solid.form,
+                        size: frame.size,
                         place,
                         turn: and_then(turn_of(solid.turn, solid.lean), frame.turn),
                         colour,
                         polish: solid.polish,
                         exact: solid.exact,
+                        glows: solid.glows,
                         edge,
                         casts: solid.casts,
                         floor: solid.floor,
@@ -1973,10 +2046,11 @@ impl<M: 'static> Sorted<'_, M> {
                         self.met(&key, attrs, written, solid.press, middle, room);
                     }
                     if let Some(lamp) = &solid.lamp {
-                        let about = reach.0.hypot(reach.2) + 0.9;
+                        let about = reach.0.hypot(reach.2) + 0.9 * frame.size;
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
+                            high: middle.1 - reach.1,
                             reach: (about, about),
                             colour: colour::calls(lamp, self.appearance, self.against)
                                 .unwrap_or_else(|| colour::of(lamp, self.appearance)),
@@ -1986,19 +2060,31 @@ impl<M: 'static> Sorted<'_, M> {
                             ),
                         });
                     }
-                    let (press, thing) = match (pressed, owner) {
-                        (Some(press), _) => (Some(press), Some(key.clone())),
-                        (None, Some(owner)) => {
-                            (Some(Rc::clone(&owner.press)), Some(owner.key.clone()))
-                        }
-                        (None, None) => (None, None),
+                    // A solid with a press of its own answers her pointer by itself; one that
+                    // has none answers with the group whose press it takes.
+                    let (press, pointed, thing, lift) = match (pressed, owner) {
+                        (Some(press), _) => (
+                            Some(press),
+                            pointed,
+                            Some(key.clone()),
+                            solid.lift.unwrap_or_default(),
+                        ),
+                        (None, Some(owner)) => (
+                            Some(Rc::clone(&owner.press)),
+                            owner.pointed.clone(),
+                            Some(owner.key.clone()),
+                            owner.lift,
+                        ),
+                        (None, None) => (None, None, None, crate::view::Lift::STILL),
                     };
                     self.bodies.push(Body {
                         key,
                         look,
                         press,
+                        pointed,
                         thing,
                         by_top: solid.found == crate::view::scene::Found::Top,
+                        lift,
                     });
                 }
                 Kind::Group(group) => {
@@ -2006,18 +2092,22 @@ impl<M: 'static> Sorted<'_, M> {
                         continue;
                     }
                     let group = *group;
-                    let pressed = group.press.clone().map(|press| -> Rc<dyn Fn()> {
+                    let taken = group.press.clone().filter(|_| !self.backdrop);
+                    let pressed = taken.map(|press| -> Rc<dyn Fn()> {
                         let pressed = Rc::clone(&self.lowering.pressed);
                         Rc::new(move || pressed(press()))
                     });
                     let inner = Frame {
                         place: [place.0, place.1, place.2],
                         turn: and_then(turn_of(group.turn, group.lean), frame.turn),
+                        size: frame.size * sized(group.size),
                         motion,
                     };
                     let mine = pressed.map(|press| Owner {
                         key: key.clone(),
                         press,
+                        pointed,
+                        lift: group.lift.unwrap_or_default(),
                     });
                     let first = self.bodies.len();
                     self.stand_in(group.children, inner, Some(&key), mine.as_ref().or(owner));
@@ -2055,10 +2145,11 @@ impl<M: 'static> Sorted<'_, M> {
                         (place, (0.0, 0.0, 0.0))
                     };
                     if let Some(lamp) = &group.lamp {
-                        let about = room.0.hypot(room.2) / 2.0 + 0.9;
+                        let about = room.0.hypot(room.2) / 2.0 + 0.9 * inner.size;
                         self.lamps.push(Lamp {
                             key: key.clone(),
                             at: (middle.0, middle.2),
+                            high: middle.1 - room.1 / 2.0,
                             reach: (about, about),
                             colour: colour::calls(lamp, self.appearance, self.against)
                                 .unwrap_or_else(|| colour::of(lamp, self.appearance)),
@@ -2068,7 +2159,8 @@ impl<M: 'static> Sorted<'_, M> {
                             ),
                         });
                     }
-                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let named =
+                        !self.backdrop && attrs.get().is_some_and(|said| said.name.is_some());
                     if mine.is_some() || named {
                         self.met(&key, attrs, written, group.press, middle, room);
                     }
@@ -2080,24 +2172,31 @@ impl<M: 'static> Sorted<'_, M> {
                     // A light of its own: as strong at its middle as its paint is solid and
                     // it is said to be.
                     let mut colour = colour::of(&lamp.paint, self.appearance);
-                    colour[3] *= lamp.strength.clamp(0.0, 1.0) * seen;
+                    colour[3] *= lamp.strength.clamp(0.0, 4.0) * seen;
                     // Under a contrast theme it is a ring, whole wherever it is lit at all.
                     if let Some(ring) = colour::calls(&lamp.paint, self.appearance, self.against) {
                         colour = [ring[0], ring[1], ring[2], f64::from(colour[3] > 0.0)];
                     }
+                    // A lamp in a group drawn at another size reaches that many times as far.
+                    let reach = (lamp.reach.0 * frame.size, lamp.reach.1 * frame.size);
                     self.lamps.push(Lamp {
                         key: key.clone(),
                         at: (place.0, place.2),
-                        reach: lamp.reach,
+                        high: place.1,
+                        reach,
                         colour,
                         travel: travels(motion, crate::windows::composed::moving::Travel::USUAL),
                     });
-                    let named = attrs.get().is_some_and(|said| said.name.is_some());
+                    let named =
+                        !self.backdrop && attrs.get().is_some_and(|said| said.name.is_some());
                     if named {
-                        let room = (2.0 * lamp.reach.0, 0.0, 2.0 * lamp.reach.1);
+                        let room = (2.0 * reach.0, 0.0, 2.0 * reach.1);
                         self.met(&key, attrs, written, None, place, room);
                     }
                 }
+                // Behind something else a word is not made: it is a thing to read, and what
+                // lies behind her work is not read.
+                _ if self.backdrop => {}
                 kind => {
                     // A flat thing that lies at the ground or beneath it lies under the solids.
                     let under = matches!(stance, Stance::Flat) && place.1 <= 0.0;
@@ -2112,6 +2211,10 @@ impl<M: 'static> Sorted<'_, M> {
                         place: written,
                         listed: false,
                     };
+                    // What answers no pointer lets one through to what stands behind it: the
+                    // name written on a solid is where a hand lands first, and a press there
+                    // is a press on the solid.
+                    let passes = !child.answers_a_pointer();
                     self.flats.push(crate::windows::staged::Flat {
                         key,
                         // What stands higher above its page is painted over what stands
@@ -2122,8 +2225,9 @@ impl<M: 'static> Sorted<'_, M> {
                         stance,
                         size,
                         under,
-                        passes: false,
+                        passes,
                         scaled: false,
+                        gives: yields,
                     });
                 }
             }
@@ -2169,6 +2273,39 @@ fn reach_of(
         .then_some((least, most))
 }
 
+/// What tells the program where her hand has left a scene's camera: the camera itself, and how
+/// the scene is seen from it, each to whichever the scene asked for.
+fn told_of<M: 'static>(
+    turned: Option<crate::view::SendsOf<crate::view::Camera, M>>,
+    seen: Option<crate::view::SendsOf<crate::view::Framing, M>>,
+    did: &Rc<dyn Fn(M)>,
+) -> Option<crate::windows::composed::stage::Told> {
+    if turned.is_none() && seen.is_none() {
+        return None;
+    }
+    let did = Rc::clone(did);
+    let told: crate::windows::composed::stage::Told = Rc::new(move |camera, framing| {
+        if let Some(turned) = &turned {
+            did(turned(camera));
+        }
+        if let Some(seen) = &seen {
+            did(seen(framing));
+        }
+    });
+    Some(told)
+}
+
+/// What tells the program that a scene's camera has come to rest, where the scene asks.
+fn arrived_of<M: 'static>(
+    rested: Option<crate::view::Sends<M>>,
+    did: &Rc<dyn Fn(M)>,
+) -> Option<crate::windows::composed::stage::Arrived> {
+    let did = Rc::clone(did);
+    rested.map(|rested| -> crate::windows::composed::stage::Arrived {
+        Rc::new(move || did(rested()))
+    })
+}
+
 /// What a scene's camera holds in sight, as the stage reckons with it: the two corners in
 /// order, and no margin less than nothing.
 fn framed_of(frames: crate::view::scene::Frames) -> crate::logic::scene::Framed {
@@ -2195,6 +2332,7 @@ fn framed_of(frames: crate::view::scene::Frames) -> crate::logic::scene::Framed 
 fn around_of(
     ground: Option<&Paint>,
     shade: Option<f64>,
+    light: Option<crate::view::Light>,
     plan: bool,
     appearance: Appearance,
 ) -> crate::windows::composed::solids::Around {
@@ -2228,6 +2366,8 @@ fn around_of(
         line: 0.0,
         mark: colour::mark(appearance),
         reach: shade.unwrap_or(if plan { REACH_ON_PLAN } else { REACH }),
+        light: light.unwrap_or_default(),
+        lit: light.is_some(),
     }
 }
 
@@ -2253,13 +2393,9 @@ fn scene_of<M: 'static>(
         bodies: Vec::new(),
         lamps: Vec::new(),
         unkeyed: 0,
+        backdrop: scene.backdrop,
     };
-    let whole = Frame {
-        place: [0.0; 3],
-        turn: crate::logic::gathered::UNTURNED,
-        motion: None,
-    };
-    sorted.stand_in(scene.children, whole, None, None);
+    sorted.stand_in(scene.children, Frame::SCENE, None, None);
     let Sorted {
         flats,
         bodies,
@@ -2270,18 +2406,33 @@ fn scene_of<M: 'static>(
     let reach = said.is_none().then(|| reach_of(&bodies, &flats)).flatten();
     // A plan casts short where the scene says nothing: see `Scene::shade`.
     let plan = scene.camera.is_none() || scene.rise.is_some();
-    let around = around_of(scene.ground.as_ref(), scene.shade, plan, appearance);
-    let did = Rc::clone(&lowering.did);
-    let told = scene
-        .turned
-        .map(|turned| -> crate::windows::composed::stage::Told {
-            Rc::new(move |camera| did(turned(camera)))
-        });
+    let around = around_of(
+        scene.ground.as_ref(),
+        scene.shade,
+        scene.light,
+        plan,
+        appearance,
+    );
+    let told = told_of(scene.turned, scene.seen, &lowering.did);
     let did = Rc::clone(&lowering.did);
     let viewed = scene
         .viewed
         .map(|viewed| -> crate::windows::composed::stage::Viewed {
             Rc::new(move |view| did(viewed(view)))
+        });
+    let arrived = arrived_of(scene.rested, &lowering.did);
+    // A rectangle she pulls out on the ground is drawn in her accent, let through.
+    let did = Rc::clone(&lowering.did);
+    let span = scene
+        .span
+        .filter(|_| !scene.backdrop)
+        .map(|(says, message)| {
+            let accent = crate::windows::composed::colour::theme(ThemeColor::Accent, appearance);
+            crate::windows::composed::stage::Spans {
+                says,
+                took: Rc::new(move |span| did(message(span))),
+                colour: [accent[0], accent[1], accent[2], 0.3],
+            }
         });
     // A scene is a plan unless it says its camera; one that says both is a plan seen from as
     // far off, and turned, as its camera says.
@@ -2299,7 +2450,8 @@ fn scene_of<M: 'static>(
         camera,
         unit,
         told,
-        still: scene.still,
+        // What stands behind something else is not turned by her hand either.
+        still: scene.still || scene.backdrop,
         clear: (
             scene.clear.left,
             scene.clear.top,
@@ -2315,10 +2467,13 @@ fn scene_of<M: 'static>(
         rests: scene.rests,
         reach,
         viewed,
-        name,
+        arrived,
+        // And a screen reader is told nothing of it.
+        name: name.filter(|_| !scene.backdrop),
         frames: scene.frames.map(framed_of),
         rise,
         unkeyed,
+        span,
         // How the scene is brought to another camera, where it says: a motion that travels
         // nothing brings it there at once.
         brought: motion.map(|motion| {
@@ -2901,7 +3056,10 @@ fn text_box<M: 'static>(
 ) -> Engine {
     let mut control = TextBox::new()
         .text(&*field.value)
-        .is_read_only(field.read_only);
+        .is_read_only(field.read_only)
+        // A field of one line holds a name, a code or a time, which no dictionary knows; one of
+        // several holds prose.
+        .is_spell_check_enabled(field.lines);
     if plain() {
         control = control.corner_radius(CornerRadius::uniform(0.0));
     }

@@ -10,19 +10,22 @@ use crate::window::{Backdrop, Window};
 use crate::windows::host::{self, Messages};
 use crate::windows::lower::{self, Lowering};
 
-/// A window as the engine draws it.
-fn lowered<M: 'static>(
-    window: Window<M>,
-    messages: &Messages<M>,
-    told: Option<&windows_reactor::Callback<crate::windows::Told>>,
-) -> crate::windows::window::Window {
-    lower::begins();
-    let lowering = Lowering::new(messages);
+/// How the window stands as Windows draws it: what lies behind its content, the mode it is drawn
+/// in, how large it is and may be made, and where it first stands.
+fn visuals_of<M>(window: &Window<M>) -> WindowVisuals {
     let mut visuals = WindowVisuals::new().backdrop(match window.backdrop {
         Backdrop::None => SystemBackdrop::None,
         Backdrop::Mica => SystemBackdrop::Mica,
         Backdrop::MicaAlt => SystemBackdrop::MicaAlt,
         Backdrop::Acrylic => SystemBackdrop::Acrylic,
+    });
+    // The mode she chose for this program, where the program says one: Windows then draws the
+    // window's root, its title bar and all it holds in it, and tells the window of it as of a
+    // change of its own, so every colour the drawing resolves for a mode follows.
+    visuals = visuals.theme(match window.mode {
+        Some(crate::view::Mode::Light) => windows_reactor::WindowTheme::Light,
+        Some(crate::view::Mode::Dark) => windows_reactor::WindowTheme::Dark,
+        None => windows_reactor::WindowTheme::System,
     });
     if let Some((width, height)) = window.size {
         visuals = visuals.client_size(width, height);
@@ -46,6 +49,18 @@ fn lowered<M: 'static>(
             maximized: placement.maximized,
         });
     }
+    visuals
+}
+
+/// A window as the engine draws it.
+fn lowered<M: 'static>(
+    window: Window<M>,
+    messages: &Messages<M>,
+    told: Option<&windows_reactor::Callback<crate::windows::Told>>,
+) -> crate::windows::window::Window {
+    lower::begins();
+    let lowering = Lowering::new(messages);
+    let visuals = visuals_of(&window);
     let mut content = lower::view(window.content, &lowering);
     // What stands in the title bar stands above the content, in Windows' own bar.
     if let Some((middle, end)) = window.bar {

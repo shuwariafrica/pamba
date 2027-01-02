@@ -1184,6 +1184,16 @@ where
         self.act(name, Thing::focus_in)
     }
 
+    /// Brings a mouse over the thing called `name` (`over`), or takes it away from it.
+    ///
+    /// # Errors
+    ///
+    /// [`Missed`] where nothing is called so, where it is not told of a pointer over it, or
+    /// where the program does not settle.
+    pub fn point(&mut self, name: &str, over: bool) -> Result<(), Missed> {
+        self.act(name, |thing| thing.pointed(over))
+    }
+
     /// Lays the thing called `name` out `wide` across and `high` down, as Windows would on
     /// drawing it: a test has no layout, so it says what size the thing came out at.
     ///

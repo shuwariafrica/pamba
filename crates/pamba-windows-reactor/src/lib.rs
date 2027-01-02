@@ -63,7 +63,7 @@ pub use native::{
     App, ScreenPoint, WindowTitleBarHeight, before_answers, merge_resources, report_text, take_now,
 };
 pub(crate) use open::DeclaredSetting;
-pub use open::{ElementKind, Setting, SettingExt};
+pub use open::{ElementKind, Setting, SettingExt, goes_within, going};
 use reconcile::*;
 pub use reference::*;
 pub use refused::*;

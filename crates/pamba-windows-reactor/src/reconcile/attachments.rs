@@ -197,10 +197,8 @@ impl Planner<'_> {
             return;
         };
         let declaration = desired.declaration();
-        let object = match &previous {
-            Some(previous) => self.reconcile_object(previous.object, &declaration),
-            None => self.mount(&declaration),
-        };
+        let (object, replaced_content) =
+            self.reconcile_attached(previous.as_ref().map(|held| held.object), &declaration);
         let tooltip = RetainedTooltip {
             object,
             placement: desired.placement,
@@ -213,6 +211,30 @@ impl Planner<'_> {
             });
         }
         self.retained_attachments(target).tooltip = Some(tooltip);
+        if let Some(gone) = replaced_content {
+            self.retire(gone);
+        }
+    }
+
+    /// Pamba's addition: what a view has attached to it, drawn again as `declaration`. Where the program now draws another
+    /// kind of thing there than stood before (words while something was on its way, then what came), what stood is
+    /// answered too, for the caller to retire once the new one is in its place.
+    fn reconcile_attached(
+        &mut self,
+        held: Option<ObjectId>,
+        declaration: &Declaration,
+    ) -> (ObjectId, Option<ObjectId>) {
+        match held {
+            Some(held)
+                if self
+                    .retained
+                    .get(held)
+                    .is_some_and(|retained| retained.kind == declaration.kind) =>
+            {
+                (self.reconcile_object(held, declaration), None)
+            }
+            held => (self.mount(declaration), held),
+        }
     }
 
     fn detach_flyout(&mut self, target: ObjectId, flyout: &RetainedFlyout) {
@@ -243,10 +265,8 @@ impl Planner<'_> {
             return;
         };
         let declaration = desired.declaration();
-        let object = match &previous {
-            Some(previous) => self.reconcile_object(previous.object, &declaration),
-            None => self.mount(&declaration),
-        };
+        let (object, replaced_content) =
+            self.reconcile_attached(previous.as_ref().map(|held| held.object), &declaration);
         let flyout = RetainedFlyout {
             object,
             placement: desired.placement,
@@ -274,6 +294,9 @@ impl Planner<'_> {
             });
         }
         self.retained_attachments(target).flyout = Some(flyout);
+        if let Some(gone) = replaced_content {
+            self.retire(gone);
+        }
     }
 
     fn detach_menu(&mut self, target: ObjectId, menu: &RetainedMenu) {

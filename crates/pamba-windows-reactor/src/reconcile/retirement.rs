@@ -22,10 +22,12 @@ impl Planner<'_> {
         let relations = std::mem::take(&mut self.retained.get_mut(object).relations);
         for relation in relations {
             match relation.value {
+                // What it holds goes with it, whole: every caller has already taken `object`
+                // itself out of what it stood in, and Windows goes on drawing it while it is
+                // seen to go. Taking its content out of it here left an empty shell to fade.
                 RetainedRelationValue::One(Some(child)) => {
-                    self.mutations.push(Mutation::Detach {
+                    self.mutations.push(Mutation::Leave {
                         parent: object,
-                        relation: relation.id,
                         child,
                     });
                     self.retire(child);
@@ -51,12 +53,10 @@ impl Planner<'_> {
                             self.retire(child);
                         }
                     } else {
-                        for (index, child) in children.into_iter().enumerate().rev() {
-                            self.mutations.push(Mutation::Remove {
+                        for child in children.into_iter().rev() {
+                            self.mutations.push(Mutation::Leave {
                                 parent: object,
-                                relation: relation.id,
                                 child,
-                                index,
                             });
                             self.retire(child);
                         }

@@ -354,6 +354,16 @@ impl WinUiAdapter {
                     moves,
                     children,
                 } => self.reorder(*parent, *relation, moves, children)?,
+                // It goes with its parent: the two stay as Windows has them, and only who owns
+                // the child is forgotten, so that it can be destroyed.
+                Mutation::Leave { parent, child } => {
+                    if self.owners.get(child).map(|(owner, _)| *owner) != Some(*parent) {
+                        return Err(WinUiError::ChildNotFound(*child));
+                    }
+                    self.owners.remove(child);
+                    self.goes_within.insert(*child);
+                    self.event_queue.items.borrow_mut().remove(child);
+                }
                 Mutation::Destroy { object } => {
                     if self
                         .window_title_bar

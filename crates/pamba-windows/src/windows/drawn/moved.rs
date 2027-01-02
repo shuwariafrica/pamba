@@ -315,7 +315,7 @@ fn float(value: f64, otherwise: f32) -> f32 {
 /// the element stands as layout put it.
 pub(crate) struct Stood {
     element: bindings::UIElement,
-    origin: Rc<Cell<(f64, f64)>>,
+    origin: Rc<Cell<Centre>>,
     _sized: Option<windows_core::EventRevoker>,
     asked: Moved,
     /// How it stood when it set out, and the way it is on from there.
@@ -331,24 +331,51 @@ impl Drop for Stood {
                 travels.remove(&known);
             }
         });
-        let _ = write(&Transform::new(), &self.element);
+        // An element that goes is left as it stands. Windows draws it until it has been seen
+        // to go, and taking its going off it here ended that at once: until this was so, no
+        // element of any program was ever seen to leave.
+        // One that goes within another has no going of its own: what holds it goes as one thing.
+        if windows_reactor::going() {
+            if windows_reactor::goes_within() && self.asked.motion.is_some() {
+                let _ = travel(&Motion::still(), &self.element, false);
+            }
+            return;
+        }
+        let _ = write(&Transform::new(), Centre::Share(0.5, 0.5), &self.element);
         if self.asked.motion.is_some() {
             let _ = travel(&Motion::still(), &self.element, false);
         }
     }
 }
 
-fn centre(element: &bindings::UIElement, origin: (f64, f64)) -> Result<()> {
-    let size = element.ActualSize()?;
+/// The point an element is scaled and turned about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Centre {
+    /// So much of its own width and height from its top left corner.
+    Share(f64, f64),
+    /// So many effective pixels right and down of its top left corner: the place of the thing
+    /// it comes out of and goes back into ([`Passage::Out`]).
+    Point(f64, f64),
+}
+
+fn centre(element: &bindings::UIElement, about: Centre) -> Result<()> {
+    let at = match about {
+        Centre::Share(across, down) => {
+            let size = element.ActualSize()?;
+            (size.X * float(across, 0.5), size.Y * float(down, 0.5))
+        }
+        Centre::Point(right, down) => (float(right, 0.0), float(down, 0.0)),
+    };
     element.SetCenterPoint(bindings::Vector3 {
-        X: size.X * float(origin.0, 0.5),
-        Y: size.Y * float(origin.1, 0.5),
+        X: at.0,
+        Y: at.1,
         Z: 0.0,
     })
 }
 
-/// Writes `transform` to `element` as it stands, in place of any way it was on.
-fn write(transform: &Transform, element: &bindings::UIElement) -> Result<()> {
+/// Writes `transform` to `element` as it stands, in place of any way it was on, turned and
+/// scaled about `about`.
+fn write(transform: &Transform, about: Centre, element: &bindings::UIElement) -> Result<()> {
     element.SetTranslation(bindings::Vector3 {
         X: float(transform.shift.0, 0.0),
         Y: float(transform.shift.1, 0.0),
@@ -366,7 +393,7 @@ fn write(transform: &Transform, element: &bindings::UIElement) -> Result<()> {
     };
     element.SetRotationAxis(bindings::Vector3 { X: x, Y: y, Z: z })?;
     element.SetRotation(float(transform.turn.as_degrees(), 0.0))?;
-    centre(element, transform.origin)
+    centre(element, about)
 }
 
 /// The transform `share` of the way from `from` to `to`, turned about the axis of `to`.
@@ -437,6 +464,24 @@ pub(crate) struct Moved {
 }
 
 impl Moved {
+    /// The point the view is scaled about: the thing it comes out of, where its coming or its
+    /// going says one; else the origin of its transform.
+    fn centre(&self) -> Centre {
+        let out = self.motion.and_then(|motion| {
+            [motion.enter, motion.leave]
+                .into_iter()
+                .flatten()
+                .find_map(|by| match by {
+                    Passage::Out { of, .. } => Some(Centre::Point(of.0, of.1)),
+                    Passage::Fade | Passage::Slide(..) | Passage::Scale(_) => None,
+                })
+        });
+        out.unwrap_or(Centre::Share(
+            self.transform.origin.0,
+            self.transform.origin.1,
+        ))
+    }
+
     /// How the view travels, where the person lets Windows show movement.
     fn how(&self) -> Option<Travel> {
         let motion = self.motion?;
@@ -455,7 +500,12 @@ impl Setting for Moved {
 
     fn apply(&self, native: &IInspectable) -> Self::Held {
         let element = element(native)?;
-        let origin = Rc::new(Cell::new(self.transform.origin));
+        let origin = Rc::new(Cell::new(self.centre()));
+        // The thing a view comes out of is a point that no layout moves: it is written now,
+        // so that it stands before the view is first seen to come.
+        if let Centre::Point(..) = origin.get() {
+            let _ = centre(&element, origin.get());
+        }
         // The origin is a share of the element's size, which layout gives later and may change.
         let heard = Ui::new((element.clone(), Rc::clone(&origin)));
         let sized = native
@@ -468,7 +518,7 @@ impl Setting for Moved {
                 })
             })
             .ok();
-        if let Err(refused) = write(&self.transform, &element) {
+        if let Err(refused) = write(&self.transform, self.centre(), &element) {
             crate::windows::told::refused("a transform", &refused);
         }
         if let Some(motion) = &self.motion
@@ -491,7 +541,9 @@ impl Setting for Moved {
         let Some(mut stood) = held else {
             return self.apply(native);
         };
-        stood.origin.set(self.transform.origin);
+        if stood.origin.replace(self.centre()) != self.centre() {
+            let _ = centre(&stood.element, self.centre());
+        }
         let was = std::mem::replace(&mut stood.asked, *self);
         let shown = crate::windows::motion::shown();
         if was.motion != self.motion
@@ -512,14 +564,15 @@ impl Setting for Moved {
             None => was.transform,
         };
         stood.way = None;
-        let moved = write(&self.transform, &stood.element).and_then(|()| match self.how() {
-            Some(how) => {
-                stood.way = Some((seen, Way::begins(how.lasts, how.gait)));
-                set_out(&stood.element, how.lasts, self.transform.shift);
-                send(&seen, &self.transform, how, &stood.element)
-            }
-            None => Ok(()),
-        });
+        let moved =
+            write(&self.transform, self.centre(), &stood.element).and_then(|()| match self.how() {
+                Some(how) => {
+                    stood.way = Some((seen, Way::begins(how.lasts, how.gait)));
+                    set_out(&stood.element, how.lasts, self.transform.shift);
+                    send(&seen, &self.transform, how, &stood.element)
+                }
+                None => Ok(()),
+            });
         if let Err(refused) = moved {
             crate::windows::told::refused("a transform", &refused);
         }
@@ -569,25 +622,53 @@ const PASSAGE: Duration = Duration::from_millis(180);
 
 /// Writes `motion` to `element`. `shown` says whether the person lets Windows show movement:
 /// where she does not, nothing is travelled to and nothing is seen to come or go.
+///
+/// Windows moves an element in one of two ways and never both. One that has a transition of its
+/// opacity in use is refused everything asked through `ElementCompositionPreview` (of
+/// `GetElementVisual` and of `SetIsTranslationEnabled` alike Windows says that the call "is not
+/// allowed on this object at this time, as this object currently has the `OpacityTransition`
+/// property in use"), and it holds that property to be in use from the first time
+/// anything is written to it, none included. So an element that comes or goes is given its
+/// coming and going and no transition; one that does neither is given the transition, by which a
+/// change of its opacity travels. (Until this was so the transition was written first on every
+/// element with a travel time: the visual was then refused, and nothing after it was ever
+/// written, so no element came or went by any movement. Going on past the refusal is worse:
+/// Windows then starts an animation of a translation the element was never given, and the
+/// program ends.)
 fn travel(motion: &Motion, element: &bindings::UIElement, shown: bool) -> Result<()> {
+    let passes = motion.enter.is_some() || motion.leave.is_some();
+    if !passes {
+        // What an earlier motion wrote of a coming and a going is taken off, where Windows lets
+        // it: an element that has a transition is refused that too, and never had any.
+        let _ = bindings::ElementCompositionPreview::SetImplicitShowAnimation(
+            element,
+            None::<&bindings::ICompositionAnimationBase>,
+        );
+        let _ = bindings::ElementCompositionPreview::SetImplicitHideAnimation(
+            element,
+            None::<&bindings::ICompositionAnimationBase>,
+        );
+        let Some(time) = motion.travel.filter(|_| shown) else {
+            return Ok(());
+        };
+        let transition = bindings::ScalarTransition::new()?;
+        transition.SetDuration(span(time))?;
+        return element.SetOpacityTransition(&transition);
+    }
     {
-        let travel = motion.travel.filter(|_| shown);
-        let scalar = travel
-            .map(|time| {
-                let transition = bindings::ScalarTransition::new()?;
-                transition.SetDuration(span(time))?;
-                Ok::<_, windows_core::Error>(transition)
-            })
-            .transpose()?;
-        element.SetOpacityTransition(scalar.as_ref())?;
         // Where layout moves the element, it travels there from where it stood: see `laid`.
         // Windows runs no movement of its own for it, since an element that is given a
         // transform no longer has its place written where a movement could be hung on it.
         let visual = bindings::ElementCompositionPreview::GetElementVisual(element)?;
         let compositor = visual.cast::<bindings::CompositionObject>()?.Compositor()?;
         let passing = |by: Option<Passage>, coming: bool| {
+            let time = match (motion.passing, coming) {
+                (Some((coming, _)), true) => coming,
+                (Some((_, going)), false) => going,
+                (None, _) => PASSAGE,
+            };
             by.filter(|_| shown)
-                .map(|by| passage(&compositor, by, coming))
+                .map(|by| passage(&compositor, by, coming, time, motion.ease.0))
                 .transpose()
         };
         // A slide is of the element's translation, which composition animates once it is told
@@ -608,20 +689,38 @@ fn travel(motion: &Motion, element: &bindings::UIElement, shown: bool) -> Result
     }
 }
 
-/// The animation of an element's coming, or of its going, by `by`.
+/// How many steps a coming or a going is written to Windows in: between two of them Windows
+/// goes evenly, so a curve or a spring is followed as closely as an eye can tell.
+const STEPS: u8 = 12;
+
+/// The animation of an element's coming, or of its going, by `by`, over `time`. A coming
+/// follows `gait`; a going follows it backwards, so that what comes to rest gently sets out
+/// gently.
 fn passage(
     compositor: &bindings::Compositor,
     by: Passage,
     coming: bool,
+    time: Duration,
+    gait: crate::logic::moment::Gait,
 ) -> Result<bindings::ICompositionAnimationBase> {
-    let time = span(PASSAGE);
+    let time = span(time);
     let group = compositor.CreateAnimationGroup()?;
-    let (away, here) = (0.0_f32, 1.0_f32);
+    // How far it has come toward standing whole, at each share of the time.
+    let here = |through: f64| -> f32 {
+        let share = if coming {
+            gait.share(through)
+        } else {
+            gait.share(1.0 - through)
+        };
+        float(share, 1.0)
+    };
+    let steps = || (0..=STEPS).map(|step| f64::from(step) / f64::from(STEPS));
     let seen = compositor.CreateScalarKeyFrameAnimation()?;
     seen.cast::<bindings::CompositionAnimation>()?
         .SetTarget(&HSTRING::from("Opacity"))?;
-    seen.InsertKeyFrame(0.0, if coming { away } else { here })?;
-    seen.InsertKeyFrame(1.0, if coming { here } else { away })?;
+    for through in steps() {
+        seen.InsertKeyFrame(float(through, 0.0), here(through).clamp(0.0, 1.0))?;
+    }
     seen.cast::<bindings::KeyFrameAnimation>()?
         .SetDuration(time)?;
     group.Add(&seen.cast::<bindings::CompositionAnimation>()?)?;
@@ -630,12 +729,26 @@ fn passage(
         moved
             .cast::<bindings::CompositionAnimation>()?
             .SetTarget(&HSTRING::from(target))?;
-        moved.InsertKeyFrame(0.0, if coming { far } else { rest })?;
-        moved.InsertKeyFrame(1.0, if coming { rest } else { far })?;
+        for through in steps() {
+            let here = here(through);
+            moved.InsertKeyFrame(
+                float(through, 0.0),
+                bindings::Vector3 {
+                    X: far.X + (rest.X - far.X) * here,
+                    Y: far.Y + (rest.Y - far.Y) * here,
+                    Z: far.Z + (rest.Z - far.Z) * here,
+                },
+            )?;
+        }
         moved
             .cast::<bindings::KeyFrameAnimation>()?
             .SetDuration(time)?;
         group.Add(&moved.cast::<bindings::CompositionAnimation>()?)
+    };
+    let whole = bindings::Vector3 {
+        X: 1.0,
+        Y: 1.0,
+        Z: 1.0,
     };
     match by {
         Passage::Fade => {}
@@ -652,7 +765,9 @@ fn passage(
                 Z: 0.0,
             },
         )?,
-        Passage::Scale(by) => {
+        // About the element's own centre point, which for a view that comes out of a thing
+        // is the place of that thing ([`Centre::Point`]).
+        Passage::Scale(by) | Passage::Out { from: by, .. } => {
             let by = float(by, 1.0);
             between(
                 "Scale",
@@ -661,11 +776,7 @@ fn passage(
                     Y: by,
                     Z: 1.0,
                 },
-                bindings::Vector3 {
-                    X: 1.0,
-                    Y: 1.0,
-                    Z: 1.0,
-                },
+                whole,
             )?;
         }
     }

@@ -77,7 +77,9 @@ pub(super) fn length(of: Point) -> f64 {
     (of[0] * of[0] + of[1] * of[1] + of[2] * of[2]).sqrt()
 }
 
-pub(super) fn unit(of: Point) -> Point {
+/// `of` at a length of one; straight up where it has no length.
+#[must_use]
+pub fn unit(of: Point) -> Point {
     let long = length(of);
     if long > 0.0 {
         [of[0] / long, of[1] / long, of[2] / long]
@@ -115,6 +117,75 @@ pub fn block() -> Mesh {
     mesh.quad(
         [[-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h]],
         [-1.0, 0.0, 0.0],
+    );
+    mesh
+}
+
+/// A block so wide, so high and so deep about its middle, at its own size, whose four top
+/// edges are eased: each cut by `ease`, so that its top is that much smaller all round and a
+/// narrow face slopes from it to each side. An ease greater than the block allows is the
+/// greatest it allows: half its width, half its depth, or its height.
+///
+/// A hard edge shows as a line only where the two faces it parts are lit differently. An
+/// eased one is a face of its own that looks half up, and takes a light neither neighbour
+/// takes: under a low light it is most of what makes a block read as a body.
+#[must_use]
+pub fn eased(size: Point, ease: f64) -> Mesh {
+    let [wide, high, deep] = size.map(|side| if side.is_finite() { side.max(0.0) } else { 0.0 });
+    let ease = if ease.is_finite() {
+        ease.clamp(0.0, (wide / 2.0).min(deep / 2.0).min(high))
+    } else {
+        0.0
+    };
+    let (x, y, z) = (wide / 2.0, high / 2.0, deep / 2.0);
+    // The shoulder its sides rise to, and its top, smaller all round by the ease.
+    let (s, tx, tz) = (y - ease, x - ease, z - ease);
+    let slope = std::f64::consts::FRAC_1_SQRT_2;
+    let mut mesh = Mesh::default();
+    // Each face against the clock as seen from outside.
+    mesh.quad(
+        [[-tx, y, tz], [tx, y, tz], [tx, y, -tz], [-tx, y, -tz]],
+        [0.0, 1.0, 0.0],
+    );
+    mesh.quad(
+        [[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z]],
+        [0.0, -1.0, 0.0],
+    );
+    // Towards her: the side, and the eased face over it.
+    mesh.quad(
+        [[-x, -y, z], [x, -y, z], [x, s, z], [-x, s, z]],
+        [0.0, 0.0, 1.0],
+    );
+    mesh.quad(
+        [[-x, s, z], [x, s, z], [tx, y, tz], [-tx, y, tz]],
+        [0.0, slope, slope],
+    );
+    // Away from her.
+    mesh.quad(
+        [[x, -y, -z], [-x, -y, -z], [-x, s, -z], [x, s, -z]],
+        [0.0, 0.0, -1.0],
+    );
+    mesh.quad(
+        [[x, s, -z], [-x, s, -z], [-tx, y, -tz], [tx, y, -tz]],
+        [0.0, slope, -slope],
+    );
+    // To her right.
+    mesh.quad(
+        [[x, -y, z], [x, -y, -z], [x, s, -z], [x, s, z]],
+        [1.0, 0.0, 0.0],
+    );
+    mesh.quad(
+        [[x, s, z], [x, s, -z], [tx, y, -tz], [tx, y, tz]],
+        [slope, slope, 0.0],
+    );
+    // To her left.
+    mesh.quad(
+        [[-x, -y, -z], [-x, -y, z], [-x, s, z], [-x, s, -z]],
+        [-1.0, 0.0, 0.0],
+    );
+    mesh.quad(
+        [[-x, s, -z], [-x, s, z], [-tx, y, tz], [-tx, y, -tz]],
+        [-slope, slope, 0.0],
     );
     mesh
 }
@@ -287,6 +358,53 @@ pub fn ring(inner: f64, sides: u32) -> Mesh {
         }
     }
     mesh
+}
+
+/// The outline of a part of a ring on the ground, about the ring's middle: between the radii
+/// `outer` and `inner`, from `from` turns round to `sweep` turns further. A turn is measured
+/// from the far side of the middle and runs with the clock as seen from above, so a quarter
+/// turn lies to her right. A sweep of a whole turn or more is cut just short of one, so that
+/// the outline never meets itself; one of nothing, or radii that leave no band, give no
+/// outline.
+#[must_use]
+pub fn arc(outer: f64, inner: f64, from: f64, sweep: f64, sides: u32) -> Vec<(f64, f64)> {
+    let whole = |length: f64| {
+        if length.is_finite() {
+            length.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let (outer, inner) = (whole(outer), whole(inner).min(whole(outer)));
+    let sweep = if sweep.is_finite() {
+        sweep.clamp(0.0, 0.999)
+    } else {
+        0.0
+    };
+    let from = if from.is_finite() { from } else { 0.0 };
+    if sweep <= 0.0 || outer - inner <= 0.0 {
+        return Vec::new();
+    }
+    // As many sides as its share of a whole ring of `sides`, and never fewer than two.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a share of some tens of sides"
+    )]
+    let steps = ((f64::from(sides.max(3)) * sweep).ceil() as u32).max(2);
+    let at = |step: u32, radius: f64| {
+        let turn = (from + sweep * f64::from(step) / f64::from(steps)) * std::f64::consts::TAU;
+        (radius * turn.sin(), -radius * turn.cos())
+    };
+    let mut outline: Vec<(f64, f64)> = (0..=steps).map(|step| at(step, outer)).collect();
+    // A band that reaches the middle is a sector: one point there, and not as many as it has
+    // sides.
+    if inner > 0.0 {
+        outline.extend((0..=steps).rev().map(|step| at(step, inner)));
+    } else {
+        outline.push((0.0, 0.0));
+    }
+    outline
 }
 
 /// Twice the area an outline on the ground bounds: above nought where it runs with the clock
@@ -516,6 +634,30 @@ pub fn shade(outline: &[(f64, f64)], soft: f64) -> Mesh {
     mesh
 }
 
+/// Of the solids her pointer's line of sight meets, the one her press falls on: each given by
+/// how far along the line it is met, whether it is part of the ground, and whether it takes a
+/// press. The number of the first that stands in the way, where that one takes a press.
+///
+/// A solid that stands hides what stands behind it, whether or not it takes a press: nobody
+/// presses what she cannot see. A part of the ground that takes none lies *on* the ground
+/// beneath it: a rug on a room's floor, a slab on a plot. Her press on it is a press on that
+/// ground, since a floor is laid flat beneath everything and hides nothing that stands.
+#[must_use]
+pub fn pressed(met: impl IntoIterator<Item = (f64, bool, bool)>) -> Option<usize> {
+    let mut first: Option<(usize, f64, bool)> = None;
+    for (number, (far, floor, takes)) in met.into_iter().enumerate() {
+        if floor && !takes {
+            continue;
+        }
+        if far.is_finite() && first.is_none_or(|(_, held, _)| far < held) {
+            first = Some((number, far, takes));
+        }
+    }
+    first
+        .filter(|(.., takes)| *takes)
+        .map(|(number, ..)| number)
+}
+
 /// A line of sight: where it begins, and the way it runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ray {
@@ -664,7 +806,72 @@ impl Ray {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mesh, Ray, ball, block, cone, cylinder, filled, prism, ring, shade};
+    use super::{
+        Mesh, Ray, arc, area, ball, block, cone, cylinder, eased, filled, pressed, prism, ring,
+        shade,
+    };
+
+    #[test]
+    fn a_press_falls_through_a_floor_that_takes_none_and_never_through_what_stands() {
+        // Each: how far along her line of sight, whether it is part of the ground, whether it
+        // takes a press. A solid she never meets is given as infinitely far.
+        let never = f64::INFINITY;
+        // A slab that takes no press lies on a plot that takes one: the press is the plot's.
+        assert_eq!(pressed([(9.0, true, false), (9.1, true, true)]), Some(1));
+        // A table on that slab takes its own press, being nearer.
+        assert_eq!(
+            pressed([(9.0, true, false), (9.1, true, true), (8.0, false, true)]),
+            Some(2)
+        );
+        // A wall that takes none hides the table behind it: nothing is pressed.
+        assert_eq!(pressed([(5.0, false, false), (8.0, false, true)]), None);
+        // What is not met is not pressed, and nothing at all gives nothing.
+        assert_eq!(pressed([(never, false, true), (7.0, true, true)]), Some(1));
+        assert_eq!(pressed([(never, true, true)]), None);
+        assert_eq!(pressed(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn a_part_of_a_ring_begins_at_the_far_side_and_runs_with_the_clock() {
+        // A quarter of a ring from no turn: it begins straight beyond the middle and ends at
+        // her right.
+        let outline = arc(2.0, 1.0, 0.0, 0.25, 48);
+        let (first, last_outer) = (outline[0], outline[outline.len() / 2 - 1]);
+        assert!(
+            first.0.abs() < 1e-9 && (first.1 + 2.0).abs() < 1e-9,
+            "{first:?}"
+        );
+        assert!(
+            (last_outer.0 - 2.0).abs() < 1e-9 && last_outer.1.abs() < 1e-9,
+            "{last_outer:?}"
+        );
+        // It bounds a quarter of the band between its radii, less what straight sides cut off.
+        let bounds = area(&outline).abs() / 2.0;
+        let band = std::f64::consts::PI * (4.0 - 1.0) / 4.0;
+        assert!((bounds - band).abs() < band * 0.01, "{bounds} of {band}");
+        // And it is a body like any outline: every triangle of it faces out.
+        faces_out(&prism(&outline));
+    }
+
+    #[test]
+    fn a_part_of_a_ring_that_is_nothing_has_no_outline_and_a_whole_one_does_not_meet_itself() {
+        assert_eq!(arc(2.0, 1.0, 0.0, 0.0, 48), []);
+        assert_eq!(arc(1.0, 1.0, 0.0, 0.5, 48), []);
+        assert_eq!(arc(f64::NAN, 1.0, 0.0, 0.5, 48), []);
+        // A whole turn is cut just short of one: its two ends stand apart.
+        let outline = arc(2.0, 1.5, 0.3, 4.0, 48);
+        let (first, last_outer) = (outline[0], outline[outline.len() / 2 - 1]);
+        assert!((first.0 - last_outer.0).hypot(first.1 - last_outer.1) > 1e-3);
+        assert_eq!(
+            filled(&outline).len(),
+            outline.len() - 2,
+            "it is filled whole"
+        );
+        // A band that reaches the middle is a sector with one point there.
+        let sector = arc(1.0, 0.0, 0.0, 0.25, 48);
+        assert_eq!(sector.last(), Some(&(0.0, 0.0)));
+        faces_out(&prism(&sector));
+    }
 
     /// Every triangle of `mesh` runs against the clock as seen from where its corners look.
     fn faces_out(mesh: &Mesh) {
@@ -719,6 +926,51 @@ mod tests {
     fn a_block_is_one_across_about_its_middle() {
         assert_eq!(block().reach(), ([-0.5; 3], [0.5; 3]));
         assert_eq!(block().triangles(), 12);
+    }
+
+    #[test]
+    fn an_eased_block_keeps_its_room_and_its_top_is_smaller_all_round_by_the_ease() {
+        let mesh = eased([4.0, 1.0, 2.0], 0.25);
+        // It stands in the room a plain block of its size stands in.
+        assert_eq!(mesh.reach(), ([-2.0, -0.5, -1.0], [2.0, 0.5, 1.0]));
+        // A top, a foot, four sides and four eased faces.
+        assert_eq!(mesh.triangles(), 20);
+        faces_out(&mesh);
+        // Every corner that looks straight up is a corner of its top, which is smaller by the
+        // ease at each edge.
+        let top: Vec<[f64; 3]> = mesh
+            .points
+            .iter()
+            .zip(&mesh.normals)
+            .filter(|(_, normal)| normal[1] > 0.99)
+            .map(|(point, _)| *point)
+            .collect();
+        assert_eq!(top.len(), 4);
+        for point in top {
+            assert!((point[0].abs() - 1.75).abs() < 1e-12 && (point[2].abs() - 0.75).abs() < 1e-12);
+            assert!((point[1] - 0.5).abs() < 1e-12);
+        }
+        // Each eased face looks half up and half out.
+        let sloped = mesh
+            .normals
+            .iter()
+            .filter(|normal| normal[1] > 0.5 && normal[1] < 0.99);
+        assert_eq!(sloped.count(), 16);
+    }
+
+    #[test]
+    fn an_ease_greater_than_a_block_allows_is_the_greatest_it_allows() {
+        // Half its depth here: its top is then a line, and nothing of it leaves its room.
+        let most = eased([4.0, 3.0, 2.0], 9.0);
+        assert_eq!(most.reach(), ([-2.0, -1.5, -1.0], [2.0, 1.5, 1.0]));
+        assert!(most.points.iter().flatten().all(|part| part.is_finite()));
+        faces_out(&most);
+        // No ease, and one that is no number, give the room of a plain block.
+        for ease in [0.0, -1.0, f64::NAN] {
+            assert_eq!(eased([1.0; 3], ease).reach(), block().reach());
+        }
+        // A block of no size has corners and no room.
+        assert_eq!(eased([0.0; 3], 0.1).reach(), ([0.0; 3], [0.0; 3]));
     }
 
     #[test]

@@ -32,6 +32,8 @@ pub(crate) struct Flat {
     /// How far above its page it stands: what stands higher is painted over what stands
     /// lower, whichever is nearer her in the scene.
     pub(crate) forward: i32,
+    /// How it gives way where it would lie over another flat thing, where it says.
+    pub(crate) gives: Option<crate::logic::marks::GivesWay>,
 }
 
 /// What a drawing gives a scene.
@@ -57,6 +59,8 @@ pub(crate) struct Given {
     pub(crate) reach: Option<([f64; 3], [f64; 3])>,
     /// What is told the room the scene stands in and its measure there.
     pub(crate) viewed: Option<crate::windows::composed::stage::Viewed>,
+    /// What is told that the camera has come to rest.
+    pub(crate) arrived: Option<crate::windows::composed::stage::Arrived>,
     /// How the scene is brought to another camera, where the program says.
     pub(crate) brought: Option<crate::windows::composed::moving::Travel>,
     /// What the scene is called.
@@ -67,6 +71,8 @@ pub(crate) struct Given {
     pub(crate) rise: Option<f64>,
     /// How many of its things a list of views gave with no key.
     pub(crate) unkeyed: usize,
+    /// What a rectangle she pulls out on the ground says and sends, where the scene takes one.
+    pub(crate) span: Option<crate::windows::composed::stage::Spans>,
 }
 
 impl PartialEq for Given {
@@ -142,6 +148,7 @@ impl Component for Staged {
                     size: flat.size,
                     scaled: flat.scaled,
                     forward: flat.forward,
+                    gives: flat.gives,
                     seen,
                 });
             let keyed = KeyedView::new(flat.key.clone(), thing);
@@ -191,10 +198,12 @@ impl Component for Staged {
                 rests: given.rests,
                 reach: given.reach,
                 viewed: given.viewed.clone(),
+                arrived: given.arrived.clone(),
                 brought: given.brought,
                 name: given.name.clone(),
                 frames: given.frames,
                 rise: given.rise,
+                span: given.span.clone(),
             }),
             None => ground.into(),
         }

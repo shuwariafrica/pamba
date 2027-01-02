@@ -440,6 +440,43 @@ impl Seen {
         and(&placed, &narrowing)
     }
 
+    /// The matrix by which a point of the scene, in the scene's own units with its second axis
+    /// up, comes to stand on the glass: so many effective pixels to the right of the scene's
+    /// centre, down from it, and towards her. What stands towards her is then drawn the larger
+    /// by [`narrows`](Self::narrows), which this leaves out: a renderer that draws the scene's
+    /// solids takes both, and draws each where [`drawn`](Self::drawn) says.
+    #[must_use]
+    pub fn glass(&self) -> Matrix {
+        let mut measured = IDENTITY;
+        measured[0][0] = self.unit;
+        measured[1][1] = -self.unit;
+        measured[2][2] = self.unit;
+        and(
+            &and(&measured, &moved((-self.at.0, -self.at.1, -self.at.2))),
+            &self.turned(),
+        )
+    }
+
+    /// The sight `share` of the way from this one to `other`, each of the values a platform's
+    /// compositor draws by going evenly: where the camera stands between two of a glide's
+    /// steps, as the compositor itself reckons it.
+    #[must_use]
+    pub fn toward(&self, other: &Self, share: f64) -> Self {
+        let share = finite(share, 0.0).clamp(0.0, 1.0);
+        let mix = |from: f64, to: f64| from + (to - from) * share;
+        Self {
+            turn: mix(self.turn, other.turn),
+            tilt: mix(self.tilt, other.tilt),
+            zoom: mix(self.zoom, other.zoom),
+            at: (
+                mix(self.at.0, other.at.0),
+                mix(self.at.1, other.at.1),
+                mix(self.at.2, other.at.2),
+            ),
+            ..*self
+        }
+    }
+
     /// The matrix by which a thing that is of the glass is drawn over `spot`: at its own size,
     /// its centre on the whole pixel nearest to where the place is drawn, so that its words
     /// are as sharp as any others. What stands at her eye or behind it is drawn far out of

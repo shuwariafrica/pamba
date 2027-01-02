@@ -50,6 +50,13 @@ impl Thing {
         key.hash(&mut hasher);
         Self(hasher.finish())
     }
+
+    /// The mark of the row of a table that the engine's own `key` tells apart.
+    pub(crate) fn of_row(key: &windows_reactor::Key) -> Self {
+        let mut hasher = DefaultHasher::new();
+        key.hash(&mut hasher);
+        Self(hasher.finish())
+    }
 }
 
 /// An element's mark while its setting stands: taken away with it.

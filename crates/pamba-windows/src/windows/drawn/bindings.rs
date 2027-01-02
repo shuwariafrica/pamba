@@ -3660,7 +3660,10 @@ pub struct IUIElement_Vtbl {
     KeyTipTarget: usize,
     SetKeyTipTarget: usize,
     XYFocusKeyboardNavigation: usize,
-    SetXYFocusKeyboardNavigation: usize,
+    pub SetXYFocusKeyboardNavigation: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        XYFocusKeyboardNavigationMode,
+    ) -> windows_core::HRESULT,
     XYFocusUpNavigationStrategy: usize,
     SetXYFocusUpNavigationStrategy: usize,
     XYFocusDownNavigationStrategy: usize,
@@ -3677,7 +3680,10 @@ pub struct IUIElement_Vtbl {
     HighContrastAdjustment: usize,
     SetHighContrastAdjustment: usize,
     TabFocusNavigation: usize,
-    SetTabFocusNavigation: usize,
+    pub SetTabFocusNavigation: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        KeyboardNavigationMode,
+    ) -> windows_core::HRESULT,
     OpacityTransition: usize,
     pub SetOpacityTransition: unsafe extern "system" fn(
         *mut core::ffi::c_void,
@@ -3800,10 +3806,20 @@ pub struct IUIElement_Vtbl {
     ) -> windows_core::HRESULT,
     pub RemovePointerReleased:
         unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
-    PointerEntered: usize,
-    RemovePointerEntered: usize,
-    PointerExited: usize,
-    RemovePointerExited: usize,
+    pub PointerEntered: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemovePointerEntered:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
+    pub PointerExited: unsafe extern "system" fn(
+        *mut core::ffi::c_void,
+        *mut core::ffi::c_void,
+        *mut i64,
+    ) -> windows_core::HRESULT,
+    pub RemovePointerExited:
+        unsafe extern "system" fn(*mut core::ffi::c_void, i64) -> windows_core::HRESULT,
     pub PointerCaptureLost: unsafe extern "system" fn(
         *mut core::ffi::c_void,
         *mut core::ffi::c_void,
@@ -4891,6 +4907,25 @@ impl windows_core::RuntimeName for KeyRoutedEventArgs {
 }
 unsafe impl Send for KeyRoutedEventArgs {}
 unsafe impl Sync for KeyRoutedEventArgs {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct KeyboardNavigationMode(pub i32);
+impl KeyboardNavigationMode {
+    pub const Local: Self = Self(0);
+    pub const Cycle: Self = Self(1);
+    pub const Once: Self = Self(2);
+}
+impl windows_core::imp::TypeKind for KeyboardNavigationMode {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for KeyboardNavigationMode {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Input.KeyboardNavigationMode;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Xaml.Input.KeyboardNavigationMode",
+    );
+}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LinearGradientBrush(windows_core::IUnknown);
@@ -7480,6 +7515,27 @@ impl UIElement {
             .ok()
         }
     }
+    pub fn SetXYFocusKeyboardNavigation(
+        &self,
+        value: XYFocusKeyboardNavigationMode,
+    ) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetXYFocusKeyboardNavigation)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
+    pub fn SetTabFocusNavigation(&self, value: KeyboardNavigationMode) -> windows_core::Result<()> {
+        unsafe {
+            (windows_core::Interface::vtable(self).SetTabFocusNavigation)(
+                windows_core::Interface::as_raw(self),
+                value,
+            )
+            .ok()
+        }
+    }
     pub fn SetOpacityTransition<P0>(&self, value: P0) -> windows_core::Result<()>
     where
         P0: windows_core::Param<ScalarTransition>,
@@ -7775,6 +7831,62 @@ impl UIElement {
                 self.clone(),
                 token__,
                 windows_core::Interface::vtable(self).RemovePointerReleased,
+            ))
+        }
+    }
+    pub fn PointerEntered<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<PointerRoutedEventArgs>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <PointerEventHandler>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).PointerEntered)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemovePointerEntered,
+            ))
+        }
+    }
+    pub fn PointerExited<F>(&self, handler: F) -> windows_core::Result<windows_core::EventRevoker>
+    where
+        F: Fn(
+                windows_core::Ref<windows_core::IInspectable>,
+                windows_core::Ref<PointerRoutedEventArgs>,
+            ) + Send
+            + Sync
+            + 'static,
+    {
+        let handler = <PointerEventHandler>::new(move |a0, a1| {
+            handler(a0, a1);
+            Ok(())
+        });
+        unsafe {
+            let mut result__ = core::mem::zeroed();
+            let token__ = (windows_core::Interface::vtable(self).PointerExited)(
+                windows_core::Interface::as_raw(self),
+                windows_core::Interface::as_raw(&handler),
+                &mut result__,
+            )
+            .map(|| result__)?;
+            Ok(windows_core::EventRevoker::new(
+                self.clone(),
+                token__,
+                windows_core::Interface::vtable(self).RemovePointerExited,
             ))
         }
     }
@@ -8882,6 +8994,25 @@ impl windows_core::RuntimeName for VisualTreeHelper {
 }
 unsafe impl Send for VisualTreeHelper {}
 unsafe impl Sync for VisualTreeHelper {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct XYFocusKeyboardNavigationMode(pub i32);
+impl XYFocusKeyboardNavigationMode {
+    pub const Auto: Self = Self(0);
+    pub const Enabled: Self = Self(1);
+    pub const Disabled: Self = Self(2);
+}
+impl windows_core::imp::TypeKind for XYFocusKeyboardNavigationMode {
+    type TypeKind = windows_core::imp::CopyType;
+}
+impl windows_core::RuntimeType for XYFocusKeyboardNavigationMode {
+    const SIGNATURE: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"enum(Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode;i4)",
+    );
+    const NAME: windows_core::imp::ConstBuffer = windows_core::imp::ConstBuffer::from_slice(
+        b"Microsoft.UI.Xaml.Input.XYFocusKeyboardNavigationMode",
+    );
+}
 #[repr(transparent)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct XamlBindingHelper(windows_core::IUnknown);

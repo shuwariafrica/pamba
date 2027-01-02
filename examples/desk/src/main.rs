@@ -8,8 +8,8 @@
 use std::rc::Rc;
 
 use pamba_windows::view::{
-    Date, Element as _, Flyout, Shortcut, TextStyle, View, button, column, date_field, each, list,
-    number_field, row, spacer, split, tabs, text, text_field, toggle_button,
+    Date, Element as _, Flyout, Mode, Shortcut, TextStyle, View, button, column, date_field, each,
+    list, number_field, picker, row, spacer, split, tabs, text, text_field, toggle_button,
 };
 use pamba_windows::{App, Dialog, Fault, Program, Request, Window, app, focus};
 
@@ -55,6 +55,8 @@ struct Desk {
     works: Option<Pane>,
     /// The tag she is giving the client shown, while she is asked for one.
     tagging: Option<String>,
+    /// The look she chose for this program: light or dark, or none while it follows Windows.
+    look: Option<Mode>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,6 +78,8 @@ enum Message {
     Tag(String),
     AddTag,
     LeaveTag,
+    /// She chose her look: light, dark, or as Windows is set.
+    Look(Option<Mode>),
 }
 
 impl Desk {
@@ -116,6 +120,7 @@ impl Desk {
             deleting: false,
             works: None,
             tagging: None,
+            look: None,
         }
     }
 
@@ -142,6 +147,7 @@ impl Program for Desk {
                 self.find.clear();
             }
             Message::Tab(tab) => self.tab = tab,
+            Message::Look(look) => self.look = look,
             Message::Find => return vec![focus(Place::Find)],
             Message::Sought(find) => self.find = find,
             Message::Works(pane) => self.works = Some(pane),
@@ -279,8 +285,20 @@ fn view(desk: &Desk) -> Window<Message> {
             .offers(found, Message::Show)
             .id(Place::Find)
             .width(300.0),
-        View::empty(),
+        // Her look is hers to choose, here where she would look for it: the whole window, its
+        // title bar and every control in it follow, whatever Windows is set to.
+        picker(
+            [
+                (None, "As Windows is set"),
+                (Some(Mode::Light), "Light"),
+                (Some(Mode::Dark), "Dark"),
+            ],
+            Some(&desk.look),
+        )
+        .name("Look")
+        .on_choose(Message::Look),
     )
+    .mode(desk.look)
     .shortcut(Shortcut::ctrl('K'), Message::Find)
     .dialog(asked.map(|client| {
         Dialog::new(
@@ -322,6 +340,22 @@ mod tests {
         assert!((desk.program().list_width - 420.0).abs() < f64::EPSILON);
         assert_eq!(desk.problems(), []);
         Ok(())
+    }
+
+    #[test]
+    fn her_look_is_hers_to_choose_and_follows_windows_until_she_does() {
+        use pamba_windows::Program as _;
+        use pamba_windows::view::Mode;
+
+        let mut desk = super::Desk::new();
+        assert_eq!(
+            desk.look, None,
+            "until she chooses, the window follows Windows"
+        );
+        let _ = desk.update(super::Message::Look(Some(Mode::Dark)));
+        assert_eq!(desk.look, Some(Mode::Dark));
+        let _ = desk.update(super::Message::Look(None));
+        assert_eq!(desk.look, None, "and she can give it back to Windows");
     }
 
     #[test]

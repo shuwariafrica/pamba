@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/board", "examples/counter", "examples/day", "examples/desk", "examples/draft", "examples/drawn", "examples/figures", "examples/floor", "examples/form", "examples/house", "examples/inbox", "examples/kitchen", "examples/model", "examples/prices", "examples/receive", "examples/rows", "examples/sell", "examples/store", "examples/tables", "examples/tanks", "examples/till", "examples/yard", "tools/accessibility", "tools/bind", "tools/codes", "tools/measure", "tools/turns"]
+members = ["crates/pamba", "crates/pamba-host", "crates/pamba-windows", "crates/pamba-windows-build", "crates/pamba-windows-reactor", "examples/board", "examples/counter", "examples/day", "examples/desk", "examples/draft", "examples/drawn", "examples/evening", "examples/figures", "examples/floor", "examples/form", "examples/house", "examples/inbox", "examples/kitchen", "examples/kit", "examples/model", "examples/prices", "examples/receive", "examples/rows", "examples/sell", "examples/sites", "examples/store", "examples/tables", "examples/tanks", "examples/till", "examples/yard", "tools/accessibility", "tools/bind", "tools/codes", "tools/measure", "tools/turns"]
 
 [workspace.package]
-version = "0.5.0-alpha.16"
+version = "0.5.0-alpha.17"
 edition = "2024"
 # The release rust-toolchain.toml names, raised with it; or a lower one the crates build on, which
 # the checks build them on and a raise leaves as it is.
@@ -16,11 +16,11 @@ keywords = ["gui", "loop", "effects", "elm", "native"]
 categories = ["gui"]
 
 [workspace.dependencies]
-pamba = { path = "crates/pamba", version = "0.5.0-alpha.16" }
-pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.16" }
-pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.16" }
-pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.16" }
-windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.16" }
+pamba = { path = "crates/pamba", version = "0.5.0-alpha.17" }
+pamba-host = { path = "crates/pamba-host", version = "0.5.0-alpha.17" }
+pamba-windows = { path = "crates/pamba-windows", version = "0.5.0-alpha.17" }
+pamba-windows-build = { path = "crates/pamba-windows-build", version = "0.5.0-alpha.17" }
+windows-reactor = { package = "pamba-windows-reactor", path = "crates/pamba-windows-reactor", version = "0.5.0-alpha.17" }
 # What Pamba binds for itself of what the reactor does not reach is written by the generator of the reactor's release,
 # and names that release's runtime crates, which the reactor takes already: the six move together.
 windows-bindgen = "0.101.0"
@@ -28,6 +28,8 @@ windows-core = "0.101.0"
 windows-collections = "0.101.0"
 windows-reference = "0.101.0"
 windows-future = "0.101.0"
+# A point and a matrix of two axes, as the generator writes Direct2D's own.
+windows-numerics = "0.101.0"
 windows-threading = "0.100.0"
 # A picture's bytes come from outside the program: each format is read by a decoder that holds no unsafe code. zune-jpeg holds none once its x86 and neon features are off (its `lib.rs` forbids it then).
 image-webp = "0.2.5"

@@ -45,6 +45,14 @@ pub(crate) struct Spacing {
 }
 
 thread_local! {
+    /// Each panel that watches its scroller, by its tag, held weakly. The window's content alone is not searched for it: what
+    /// stands in a card that hangs over the window is no part of that, and there a row of names stood on one line with
+    /// the last of them cut.
+    static PANELS: RefCell<HashMap<String, windows_core::Weak<UIElement>>> =
+        RefCell::new(HashMap::new());
+}
+
+thread_local! {
     /// Each flow standing in the window, by the tag its panel carries as its automation id.
     static FLOWS: RefCell<HashMap<Rc<str>, Spacing>> = RefCell::new(HashMap::new());
 }
@@ -71,6 +79,9 @@ pub(crate) fn given(tag: &Rc<str>, spacing: Spacing) {
 pub(crate) fn gone(tag: &str) {
     FLOWS.with_borrow_mut(|flows| {
         flows.remove(tag);
+    });
+    PANELS.with_borrow_mut(|panels| {
+        panels.remove(tag);
     });
 }
 
@@ -170,8 +181,8 @@ fn work_width(this: &Flowing_Impl, panel: &Panel, available: f32) -> f32 {
 }
 
 /// Has `panel` measured again whenever the width of `scroller` changes: its own measure, at no
-/// bound, never changes with it. Done once for a panel; the handler finds the panel by its tag, so
-/// the scroller keeps nothing of it alive.
+/// bound, never changes with it. Done once for a panel; the handler finds the panel in
+/// [`PANELS`], so the scroller keeps nothing of it alive.
 fn watch(this: &Flowing_Impl, panel: &Panel, scroller: &ScrollViewer) {
     let Ok(tag) = AutomationProperties::GetAutomationId(panel) else {
         return;
@@ -179,16 +190,27 @@ fn watch(this: &Flowing_Impl, panel: &Panel, scroller: &ScrollViewer) {
     if tag.is_empty() || this.watching.swap(true, Ordering::Relaxed) {
         return;
     }
+    if let Ok(scroller) = scroller.cast::<super::bindings::UIElement>() {
+        super::onward::hands_on(&scroller);
+    }
+    if let Ok(held) = panel
+        .cast::<UIElement>()
+        .and_then(|panel| panel.downgrade())
+    {
+        PANELS.with_borrow_mut(|panels| panels.insert(tag.clone(), held));
+    }
     let watched = scroller.cast::<FrameworkElement>().and_then(|scroller| {
         scroller.SizeChanged(move |_, changed| {
             let widened = changed.as_ref().is_some_and(|changed| {
                 let (was, now) = (changed.PreviousSize(), changed.NewSize());
                 !matches!((was, now), (Ok(was), Ok(now)) if (was.width - now.width).abs() < 0.5)
             });
-            if widened && let Some(panel) = super::tagged(&tag) {
-                let _ = panel
-                    .cast::<UIElement>()
-                    .and_then(|panel| panel.InvalidateMeasure());
+            if !widened {
+                return;
+            }
+            let panel = PANELS.with_borrow(|panels| panels.get(tag.as_str())?.upgrade());
+            if let Some(panel) = panel {
+                let _ = panel.InvalidateMeasure();
             }
         })
     });

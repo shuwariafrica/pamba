@@ -5,6 +5,146 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.17
+
+A program written on 0.5.0-alpha.16 builds on this version as it stands, unless it matches on
+`Passage`, which has one case more, `Out`. What it draws differs so: a thing of a scene that takes a
+press rises under the pointer and is lit, where a pale sheet lay over it; a solid that is `exact` or
+that `glows` keeps its own colour under every light; a press on a part of the ground that takes none
+reaches the floor beneath it; a view comes and goes by its motion's `ease`, where it did so at an
+even pace; and a view in a row keeps to its `max_width`. In `pamba-windows-reactor`, `KeyEventInfo`
+has one field more, `in_text`.
+
+- The whole window in a mode of its own: `Window::mode(Some(Mode::Dark))` draws the window, its
+  title bar and everything in it in that mode whatever Windows is set to, for a program in which
+  each person chooses; `None` follows Windows. A contrast theme stands over it.
+- A part of a window in a mode of its own: `mode(Mode::Light)` or `mode(Mode::Dark)` on any view
+  draws it and all it holds as Windows draws that mode, whatever mode the window is in. Windows'
+  own controls inside it, each `ThemeColor` and each colour of the program's `Theme` follow. Under
+  a contrast theme Windows draws that theme everywhere.
+- Many presses as one stop of the keyboard: `Element::walked_by_arrows` has Tab come into a view
+  once and the arrows go from thing to thing in it by where each stands, for whatever a program
+  lays out by hand: the marks of a chart, the days of a month, the visits on a `plan`.
+- A pointer over a thing: `Element::on_pointer_over` tells the program when a mouse or a pen comes
+  over a view and when it has left, each once, for what a program shows of a thing while she
+  points at it. A finger tells nothing there, and `Tester::point` says it in a case. A solid or a
+  group of a `scene` that takes a press is told too, once the pointer has rested on it a moment.
+- A scene lit by a light of its own: `Scene::light` gives a place its hour. `Light::DAY`,
+  `Light::NIGHT` and every hour between (`Light::toward`) are one light with a place in the sky,
+  which throws each solid's shade on the ground and on the other solids, the sky itself, and how
+  much of its lamps a scene takes; so a place is said once, in the paints of what it is made of,
+  and is pale at noon and dim under its lamps at night. A `lamp` then lights whatever stands in
+  its pool, a cloth and whoever sits at it as much as the floor, on a floor above the ground's as
+  well. A thing sits in a soft shade where it meets its floor, with nothing said for it.
+  `Solid::glows` has a solid give light of its own: at once it stands in exactly its paint, and at
+  more it is brighter than white. A light that a later drawing changes comes to the new one over a
+  moment. A scene with a `ground` of its own is drawn so by a renderer of Pamba's own (Direct3D
+  11, in a picture that Windows lays under everything the window draws, on a thread of its own, so
+  a camera on its way is drawn at the screen's speed whatever the program is doing); a scene with
+  none, every scene under a contrast theme, and every scene on a computer that gives no device is
+  drawn by Windows' own scene renderer, in paints as the scene's light would show them. A program
+  names neither. `PAMBA_SCENES=windows` in the environment leaves every scene to Windows'.
+  `examples/evening` is a dining room from noon to night.
+- `gives_way(GivesWay::Up(rank))` and `gives_way(GivesWay::Out(rank))` on a flat thing of a scene
+  have it give way where it would lie over another once her eye rests: it moves straight up the
+  glass by as little as frees it, with a hair down to where it belongs, or it is not seen until
+  there is room. The lower the rank, the sooner it is laid; what says nothing stands where it is
+  drawn, and everything gives way to it. So the words of things that stand close together never
+  lie over one another: a table's number stays, the flag that calls keeps its place, its
+  neighbour's flag stands clear above it. It is pressed where it is seen. While the camera travels
+  each keeps to its thing as it was laid. It holds where Pamba's own renderer draws the scene's
+  words.
+- `Scene::on_rest(message)` sends the program a message each time the camera has come to rest
+  after going somewhere: where a drawing sent it, and where her hand left it. A program draws the
+  new sight with what already stands, so that the eye sets out at her press, and adds what is
+  costly to make once the eye is there and nothing moves.
+- `Framing` says how a scene that `frames` a part of itself is seen in a room, before the scene is
+  drawn: `Framing::new(camera, lens, least, most, margins, room)` takes what the scene is given
+  and the room it will have, and answers `unit_at(place)`, how many effective pixels a unit is at
+  a place; `on_glass(place)`, where the place comes to stand; and `lying(place, wide, deep)`, the
+  room of a rectangle that lies there. Under a lens what is further is drawn the smaller, so one
+  measure does not hold all over a scene: a program that writes on its things as much as each has
+  room for asks the measure where the thing stands.
+- `Mesh::tinted(|point| colour)` gives a form of the program's own a colour at each corner, by
+  where the corner stands; between corners the colours run into one another. The colour multiplies
+  the solid's paint, so a solid painted white is drawn in exactly these colours, lit as any other.
+  It holds for a solid at rest among others and for one that travels.
+- `Scene::on_span(says, message)`: she pulls out a rectangle on a scene's ground. It lies there
+  from where her hand went down to where it is, what `says` makes of it (its size, in the
+  program's words and measure) is written beside her hand as she pulls, and the program is sent
+  its two corners as a `Span` when she lets go. A plain drag on such a scene's ground pulls the
+  rectangle and no longer turns the scene or moves a plan. Nothing is pulled out by keys yet.
+- A press on a part of the ground that takes none (`Solid::floor` with no `on_press`) is a press
+  on the floor beneath it: a slab laid on a plot she presses no longer takes the plot's press
+  away. A solid that stands still hides what stands behind it.
+- A solid that is `exact`, or that `glows`, takes no light in a scene that Pamba's own renderer
+  draws, as both have always said. Until now that renderer lit it like any other solid, so it
+  stood near its paint only while the scene's light was near white: under a night it went as dim
+  as the floor beneath it, and a ring or a flag in a colour that means something lost that colour.
+- `arc` is a part of a ring, from one turn round to another: how much of something has run, laid
+  round the thing it is of. `Group::scaled` draws a group and all it holds at another size, so
+  that a place written once in its own measure is a model on a map and itself where she walks into
+  it.
+- Each row of the old vocabulary's `Table` is held by the key it says, as every view with a key
+  is: a press that began on a row that leaves is not the next row's.
+- `Surface::depth` and `Surface::shadow` now say what they always did: a surface that stands
+  above its page is drawn over its neighbours that stand lower, whatever the order they were
+  written in, so a ground that other views are laid on as neighbours is given no depth of its
+  own. Nothing in the library changed.
+- A scene behind her work: `Scene::backdrop` stands a scene behind something else as a picture
+  of the place, a cook's tickets over her kitchen, a form over the room it is about. Its solids
+  are drawn on its ground under its light and lamps; nothing of it takes a press, the pointer
+  or a key, it is no stop of Tab and is told to no screen reader, and the words and other
+  views among its solids are not made. The same scene is worked in one moment and stands
+  behind her work the next, written once.
+- A solid or a group of a scene that takes a press answers her pointer by itself: under it the
+  thing rises as far as three effective pixels are where it stands and more light falls on it,
+  a quarter more on its top and three fifths more along the edges round its top, reckoned as
+  light so that a dark thing stays dark; under her press it goes down a hair
+  beneath where it rests; and it settles back as her pointer leaves, the one before already on
+  its way down as the next sets out. `Solid::lifts(Lift)` and `Group::lifts(Lift)` say
+  otherwise: `Lift::by(units)` for a travel that is a fact about the thing, `Lift::on_glass`,
+  `lighter`, `edged`, `within`, and `Lift::STILL` for a thing whose answer the program draws
+  itself. Nothing passes through the program and nothing of the scene is made anew for it: the
+  thread that draws carries the parts of the thing where they stand in the picture, so a thing
+  answers at the speed of the screen however busy the program is. Until now the thing under
+  her pointer wore a pale sheet, for which every solid of the scene was made corners again at
+  each thing her pointer crossed. Nothing rises for somebody who has turned Windows' animations
+  off: the light stands at once. Where Windows' own renderer draws a scene, the pale
+  sheet stands as before. A scene's ground no longer keeps a thing marked that her pointer has
+  left for something else of the window.
+- A window is drawn again only after a step of its program, or when Windows begins to draw
+  otherwise. Until now it was also drawn after each piece of the window's own keeping (work
+  handed to its thread, a wait that ended), so that every message a program took drew its whole
+  window twice: its `view` ran twice, and the second drawing was compared with the first and
+  found the same. An ask made between two steps (the keyboard sent somewhere, a print) still has
+  the drawing that carries it out.
+- A drawing that gives a scene what already stands in it asks nothing of the renderer: no
+  solid is made corners again and no picture is drawn. A program draws its whole window after
+  every step, and until now each step had every solid of every lit scene made again and the
+  scene drawn, whatever the step was.
+- `Lamp::strength` takes up to 4: above 1 a lamp gives that many times its paint's own light,
+  as one hung low over what matters most, so that one thing of a scene can be lit far above the
+  rest. It was held to 1. Where Windows' own renderer draws the scene a lamp is whole from 1 on.
+- `Passage::Out` has a view come out of the thing it belongs to and go back into it: it grows
+  out of a point given from its own top left corner, which is where the thing stands on the
+  glass and need not lie inside the view, and shrinks into that point as it goes. A sheet
+  taken up from a table comes up out of the table. `Motion::passing(coming, going)` says how
+  long a coming and a going take, where it was 180 milliseconds for every one; and every
+  coming now follows the motion's `ease`, and every going follows it backwards, so that what
+  comes to rest gently sets out gently. Until now a view came and went at an even pace
+  whatever its `ease` said.
+- Where a program asks what its drawings cost and the environment names a file as
+  `PAMBA_COST_WRITTEN`, each drawing's changes are written to that file by kind before they go
+  to Windows: how many of each kind, and which properties and events were set most. A window
+  that writes while nothing in it changes says there what it writes.
+- A view in a row that says a `max_width` and does not grow keeps to it. Its words took all the room
+  they asked for and were written over what stands beside them.
+- `Framing`, and a scene that `frames` a part of itself, frame what is far larger than the camera's
+  own distance: a yard some hundreds of metres across, seen from a dozen units off.
+- A word that fills its room in a scene exactly is written whole. It was cut: a table's "12" stood
+  on its top as a "1" and three dots.
+
 ## 0.5.0-alpha.16
 
 This release remakes the library. A program written on 0.5.0-alpha.14 changes as "Moving" says.

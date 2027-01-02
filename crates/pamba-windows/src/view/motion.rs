@@ -126,6 +126,41 @@ pub enum Passage {
     Slide(f64, f64),
     /// It fades while it grows from, or shrinks to, this many times its size.
     Scale(f64),
+    /// It fades while it comes out of, or goes back into, the thing it belongs to: it grows
+    /// out of the point `of`, so far right and so far down of its own top left corner in
+    /// effective pixels, from `from` times its size, and shrinks into that point as it goes.
+    /// The point is where the thing stands on the glass, which need not lie inside the view:
+    /// a sheet of paper taken up from a table comes up out of the table, and is put back into
+    /// it. Where a view's coming and its going name two points, both are of its coming.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use pamba_windows::view::{Ease, Element as _, Motion, Passage, View, card};
+    ///
+    /// // The sheet of what she took in hand, 420 effective pixels left of its thing and 80
+    /// // above it: it comes up out of the thing in a quarter of a second, quick at first, and
+    /// // goes back a little faster.
+    /// fn sheet(of: &str) -> View<()> {
+    ///     let thing = Passage::Out { of: (420.0, 80.0), from: 0.06 };
+    ///     card(of)
+    ///         .motion(
+    ///             Motion::still()
+    ///                 .enter(thing)
+    ///                 .leave(thing)
+    ///                 .passing(Duration::from_millis(260), Duration::from_millis(200))
+    ///                 .ease(Ease::curve(0.2, 0.8, 0.2, 1.0)),
+    ///         )
+    ///         .into()
+    /// }
+    /// # let _ = sheet("Table 4");
+    /// ```
+    Out {
+        /// Where the thing stands: so far right and so far down of the view's top left corner.
+        of: (f64, f64),
+        /// How many times its size the view has as it sets out from there.
+        from: f64,
+    },
 }
 
 /// How a movement goes from where it begins to where it ends.
@@ -211,11 +246,15 @@ pub struct Motion {
     pub(crate) after: Duration,
     /// How high the way rises at its middle.
     pub(crate) over: f64,
+    /// How long its coming takes, and its going, where the program says.
+    pub(crate) passing: Option<(Duration, Duration)>,
 }
 
 impl Motion {
-    /// A change to the view's place, its [`Transform`] or its opacity is travelled to over
-    /// `time`.
+    /// A change to the view's place or its [`Transform`] is travelled to over `time`; and a
+    /// change of its opacity too, where the view is given no [`enter`](Self::enter) and no
+    /// [`leave`](Self::leave): Windows lets an element have its comings and goings or a
+    /// transition of its opacity, and never both.
     #[must_use]
     pub const fn travel(time: Duration) -> Self {
         Self {
@@ -225,6 +264,7 @@ impl Motion {
             leave: None,
             after: Duration::ZERO,
             over: 0.0,
+            passing: None,
         }
     }
 
@@ -239,6 +279,7 @@ impl Motion {
             leave: None,
             after: Duration::ZERO,
             over: 0.0,
+            passing: None,
         }
     }
 
@@ -295,6 +336,15 @@ impl Motion {
     #[must_use]
     pub const fn over(mut self, height: f64) -> Self {
         self.over = height;
+        self
+    }
+
+    /// How long the view takes to come, and how long to go: 180 milliseconds each unless this
+    /// says otherwise. A coming follows the motion's [`ease`](Self::ease) and a going follows
+    /// it backwards, so that what comes to rest gently sets out gently.
+    #[must_use]
+    pub const fn passing(mut self, coming: Duration, going: Duration) -> Self {
+        self.passing = Some((coming, going));
         self
     }
 
