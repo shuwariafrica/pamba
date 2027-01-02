@@ -86,6 +86,21 @@ pub(super) struct Inks {
 /// few pictures where the computer writes slowly.
 const SPARE: f64 = 0.005;
 
+/// How much wider than its room a run that ends in an ellipsis is laid out, in the screen's
+/// points.
+///
+/// Its room is as wide as Windows' own text measured the same words, and the two measure a
+/// letter's width to within a part of a point of each other. A word that filled its room
+/// exactly was then cut: a table's "12" stood on its top as "1…". What truly passes its room
+/// still ends in an ellipsis.
+fn to_spare(letters: &Letters) -> f32 {
+    if letters.trims && !letters.wraps {
+        2.0
+    } else {
+        0.0
+    }
+}
+
 impl Inks {
     /// The picture, empty, on `device`.
     pub(super) fn made(device: &b::ID3D11Device) -> Result<Self> {
@@ -347,7 +362,7 @@ impl Inks {
                     text.as_ptr(),
                     text.len() as u32,
                     &format,
-                    run.room.0 as f32,
+                    run.room.0 as f32 + to_spare(&run.letters),
                     run.room.1 as f32,
                 )?
             };
@@ -376,7 +391,15 @@ impl Inks {
                     .PushAxisAlignedClip(&raw const room, b::D2D1_ANTIALIAS_MODE_ALIASED);
                 self.onto.DrawTextLayout(
                     windows_numerics::Vector2 {
-                        x: *left as f32,
+                        // What is spared lies evenly about a run in the middle of its room, and
+                        // before one that ends at its edge: the letters stand where they did.
+                        x: *left as f32
+                            - to_spare(&run.letters)
+                                * match run.letters.across {
+                                    Across::Start => 0.0,
+                                    Across::Middle => 0.5,
+                                    Across::End => 1.0,
+                                },
                         y: *top as f32,
                     },
                     layout,
