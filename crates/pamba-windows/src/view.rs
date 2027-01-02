@@ -1819,7 +1819,7 @@ pub trait Element<M>: Sized {
     /// to. The program keeps what it is told and draws with it. A [tip](Self::tooltip) needs
     /// none of this: Windows raises it by itself.
     ///
-    /// A solid or a group of a [`scene`](super::scene) that takes a press is told it too, by any
+    /// A solid or a group of a [`scene`] that takes a press is told it too, by any
     /// part of it the pointer is over, once the pointer has rested there a moment: one on its
     /// way across a room of tables tells of none of them.
     ///
