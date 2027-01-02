@@ -383,7 +383,14 @@ impl Framing {
             room.0 - frame.margins.0 - frame.margins.2,
             room.1 - frame.margins.1 - frame.margins.3,
         );
-        let fitted = fit(middle, unit, (Some(eye), None), frame.least, frame.most, free);
+        let fitted = fit(
+            middle,
+            unit,
+            (Some(eye), None),
+            frame.least,
+            frame.most,
+            free,
+        );
         let sight = |by: Camera| Seen::new(by, unit).seen_from(Some(eye)).fitted(fitted);
         let camera = framed(camera, &frame, room, |by, spot| sight(by).drawn(spot));
         Self {

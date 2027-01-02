@@ -468,12 +468,18 @@ impl Moved {
     /// going says one; else the origin of its transform.
     fn centre(&self) -> Centre {
         let out = self.motion.and_then(|motion| {
-            [motion.enter, motion.leave].into_iter().flatten().find_map(|by| match by {
-                Passage::Out { of, .. } => Some(Centre::Point(of.0, of.1)),
-                Passage::Fade | Passage::Slide(..) | Passage::Scale(_) => None,
-            })
+            [motion.enter, motion.leave]
+                .into_iter()
+                .flatten()
+                .find_map(|by| match by {
+                    Passage::Out { of, .. } => Some(Centre::Point(of.0, of.1)),
+                    Passage::Fade | Passage::Slide(..) | Passage::Scale(_) => None,
+                })
         });
-        out.unwrap_or(Centre::Share(self.transform.origin.0, self.transform.origin.1))
+        out.unwrap_or(Centre::Share(
+            self.transform.origin.0,
+            self.transform.origin.1,
+        ))
     }
 
     /// How the view travels, where the person lets Windows show movement.
@@ -558,14 +564,15 @@ impl Setting for Moved {
             None => was.transform,
         };
         stood.way = None;
-        let moved = write(&self.transform, self.centre(), &stood.element).and_then(|()| match self.how() {
-            Some(how) => {
-                stood.way = Some((seen, Way::begins(how.lasts, how.gait)));
-                set_out(&stood.element, how.lasts, self.transform.shift);
-                send(&seen, &self.transform, how, &stood.element)
-            }
-            None => Ok(()),
-        });
+        let moved =
+            write(&self.transform, self.centre(), &stood.element).and_then(|()| match self.how() {
+                Some(how) => {
+                    stood.way = Some((seen, Way::begins(how.lasts, how.gait)));
+                    set_out(&stood.element, how.lasts, self.transform.shift);
+                    send(&seen, &self.transform, how, &stood.element)
+                }
+                None => Ok(()),
+            });
         if let Err(refused) = moved {
             crate::windows::told::refused("a transform", &refused);
         }
