@@ -56,6 +56,8 @@ This release remakes the library. A program written on 0.5.0-alpha.15 changes as
   - A pointer over a thing: `Element::on_pointer_over` tells the program when a mouse or a pen
     comes over a view and when it has left, each once, for what a program shows of a thing
     while she points at it. A finger tells nothing there, and `Tester::point` says it in a case.
+    A solid or a group of a `scene` that takes a press is told too, once the pointer has rested
+    on it a moment.
   - A scene lit by a light of its own: `Scene::light` gives a place its hour. `Light::DAY`,
     `Light::NIGHT` and every hour between (`Light::toward`) are one light with a place in the
     sky, which throws each solid's shade on the ground and on the other solids, the sky itself,

@@ -1844,6 +1844,8 @@ fn sized(by: f64) -> f64 {
 struct Owner {
     key: windows_reactor::Key,
     press: Rc<dyn Fn()>,
+    /// What is told that her pointer rests on any solid of the group.
+    pointed: Option<Rc<dyn Fn(bool)>>,
     /// How the group answers her pointer, every solid of it as one thing.
     lift: crate::view::Lift,
 }
@@ -1963,6 +1965,15 @@ impl<M: 'static> Sorted<'_, M> {
                 },
             );
             let yields = child.attrs.get().and_then(|said| said.gives);
+            let pointed = child
+                .attrs
+                .get()
+                .and_then(|said| said.pointed.clone())
+                .filter(|_| !self.backdrop)
+                .map(|pointed| -> Rc<dyn Fn(bool)> {
+                    let did = Rc::clone(&self.lowering.did);
+                    Rc::new(move |over| did(pointed(over)))
+                });
             // How it travels: as it says itself, else as the group it stands in says.
             let motion = child
                 .attrs
@@ -2051,23 +2062,26 @@ impl<M: 'static> Sorted<'_, M> {
                     }
                     // A solid with a press of its own answers her pointer by itself; one that
                     // has none answers with the group whose press it takes.
-                    let (press, thing, lift) = match (pressed, owner) {
+                    let (press, pointed, thing, lift) = match (pressed, owner) {
                         (Some(press), _) => (
                             Some(press),
+                            pointed,
                             Some(key.clone()),
                             solid.lift.unwrap_or_default(),
                         ),
                         (None, Some(owner)) => (
                             Some(Rc::clone(&owner.press)),
+                            owner.pointed.clone(),
                             Some(owner.key.clone()),
                             owner.lift,
                         ),
-                        (None, None) => (None, None, crate::view::Lift::STILL),
+                        (None, None) => (None, None, None, crate::view::Lift::STILL),
                     };
                     self.bodies.push(Body {
                         key,
                         look,
                         press,
+                        pointed,
                         thing,
                         by_top: solid.found == crate::view::scene::Found::Top,
                         lift,
@@ -2092,6 +2106,7 @@ impl<M: 'static> Sorted<'_, M> {
                     let mine = pressed.map(|press| Owner {
                         key: key.clone(),
                         press,
+                        pointed,
                         lift: group.lift.unwrap_or_default(),
                     });
                     let first = self.bodies.len();

@@ -261,7 +261,20 @@ struct State {
     /// Where her pointer rests over the scene, right of its centre and down from it: what
     /// stands there is asked again once the scene has travelled under it.
     pointer: Option<(f64, f64)>,
+    /// The thing the program was last told her pointer rests on, and what tells it.
+    over: Option<Rested>,
+    /// The thing her pointer came to and has not rested on yet, and what waits for that.
+    awaits: Option<u64>,
+    resting: Option<(b::DispatcherQueueTimer, windows_core::EventRevoker)>,
 }
+
+/// A thing of the scene that is told of a pointer at rest on it: what tells it from every other,
+/// and what is told.
+type Rested = (u64, Rc<dyn Fn(bool)>);
+
+/// How long a pointer stands on a thing of a scene before it rests there: one on its way
+/// across a room of tables tells the program of none of them.
+const RESTS: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// What draws a scene's solids: Windows' own scene renderer, or Pamba's
 /// ([`crate::windows::lit`]). Which of the two is never a program's to say.
@@ -338,6 +351,13 @@ impl Drawer {
         match self {
             Self::Composed(solids) => solids.press_of(number),
             Self::Lit(solids) => solids.press_of(number),
+        }
+    }
+
+    fn pointed_of(&self, number: usize) -> Option<Rc<dyn Fn(bool)>> {
+        match self {
+            Self::Composed(solids) => solids.pointed_of(number),
+            Self::Lit(solids) => solids.pointed_of(number),
         }
     }
 
@@ -602,6 +622,9 @@ impl Stage {
                 said: None,
                 rendered: None,
                 pointer: None,
+                over: None,
+                awaits: None,
+                resting: None,
             }),
             busy: Cell::new(false),
         }))
@@ -1638,6 +1661,89 @@ impl Stage {
         }
     }
 
+    /// The thing that says it is told of her pointer, where one stands under `at`: what tells
+    /// it from every other, and what is told.
+    fn told_at(&self, at: Option<(f64, f64)>) -> Option<Rested> {
+        let number = self.under(at?)?;
+        let state = self.state.borrow();
+        let solids = state.solids.as_ref()?;
+        Some((solids.thing_of(number), solids.pointed_of(number)?))
+    }
+
+    /// Her pointer, with no hand of hers on the scene, stands at `at`, or over the scene no
+    /// more. What it rested on is told that it left; and what it came to is told once it has
+    /// stood there for [`RESTS`].
+    fn rest_on(self: &Rc<Self>, at: Option<(f64, f64)>) {
+        let thing = self.told_at(at).map(|(thing, _)| thing);
+        let (left, before) = {
+            let mut state = self.state.borrow_mut();
+            let left = if state.over.as_ref().map(|(over, _)| *over) == thing {
+                None
+            } else {
+                state.over.take()
+            };
+            let waits = thing.filter(|_| state.over.is_none());
+            if state.awaits == waits {
+                (left, None)
+            } else {
+                state.awaits = waits;
+                (left, state.resting.take())
+            }
+        };
+        if let Some((timer, _)) = before {
+            let _ = timer.Stop();
+        }
+        if let Some((_, tell)) = left {
+            tell(false);
+        }
+        let waits = {
+            let state = self.state.borrow();
+            state.awaits.is_some() && state.resting.is_none()
+        };
+        if !waits {
+            return;
+        }
+        let started = (|| -> Result<(b::DispatcherQueueTimer, windows_core::EventRevoker)> {
+            let timer = b::DispatcherQueue::GetForCurrentThread()?.CreateTimer()?;
+            timer.SetInterval(b::TimeSpan {
+                Duration: i64::try_from(RESTS.as_nanos() / 100).unwrap_or(i64::MAX),
+            })?;
+            timer.SetIsRepeating(false)?;
+            let held = Ui::new(Rc::downgrade(self));
+            let ticked = timer.Tick(move |_, _| {
+                if let Some(stage) = held.get().and_then(Weak::upgrade) {
+                    stage.rested_on();
+                }
+            })?;
+            timer.Start()?;
+            Ok((timer, ticked))
+        })();
+        match started {
+            Ok(timer) => self.state.borrow_mut().resting = Some(timer),
+            Err(refused) => {
+                crate::windows::told::refused("a scene's wait for a pointer at rest", &refused);
+            }
+        }
+    }
+
+    /// Her pointer has stood on one thing for as long as it takes to rest there: the program
+    /// is told, by what the latest drawing says of the thing.
+    fn rested_on(&self) {
+        let (awaited, pointer, _waited) = {
+            let mut state = self.state.borrow_mut();
+            let pointer = state.pointer.filter(|_| state.hand.is_none());
+            (state.awaits.take(), pointer, state.resting.take())
+        };
+        let Some((thing, tell)) = self
+            .told_at(pointer)
+            .filter(|(thing, _)| Some(*thing) == awaited)
+        else {
+            return;
+        };
+        self.state.borrow_mut().over = Some((thing, Rc::clone(&tell)));
+        tell(true);
+    }
+
     /// The thing her pointer stands on goes down under her press, or comes back as she lets
     /// go: it answers before the program has heard of the press.
     fn press_shown(&self, down: bool) {
@@ -1828,7 +1934,11 @@ impl Stage {
         let hand = self.state.borrow().hand;
         let now = Instant::now();
         match hand {
-            None => self.point_at(Some(self.centred(at))),
+            None => {
+                let at = Some(self.centred(at));
+                self.point_at(at);
+                self.rest_on(at);
+            }
             Some(Hand::Down {
                 pointer: held,
                 from,
@@ -2629,6 +2739,7 @@ fn hear(ground: &b::UIElement, stage: &Rc<Stage>) -> Result<Vec<windows_core::Ev
                 // While her hand holds the scene the pointer is the scene's wherever it is.
                 if stage.state.borrow().hand.is_none() {
                     stage.point_at(None);
+                    stage.rest_on(None);
                 }
             });
         }

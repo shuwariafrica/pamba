@@ -484,6 +484,7 @@ impl Solids {
         if stands {
             for (stood, given) in self.standing.iter_mut().zip(given) {
                 stood.press.clone_from(&given.press);
+                stood.pointed.clone_from(&given.pointed);
             }
             self.lamps = Rc::clone(lamps);
             return self.next_rest();
@@ -1033,6 +1034,14 @@ impl Solids {
         self.standing
             .get(number)
             .and_then(|body| body.press.clone())
+    }
+
+    /// What is told that her pointer rests on the thing the solid at `number` is, or is a part
+    /// of.
+    pub(crate) fn pointed_of(&self, number: usize) -> Option<Rc<dyn Fn(bool)>> {
+        self.standing
+            .get(number)
+            .and_then(|body| body.pointed.clone())
     }
 
     /// What answers her pointer at this moment, as the thread that draws takes it: each

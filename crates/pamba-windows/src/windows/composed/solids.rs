@@ -224,6 +224,9 @@ pub(crate) struct Body {
     pub(crate) look: Look,
     /// What her press on it does.
     pub(crate) press: Option<Rc<dyn Fn()>>,
+    /// What is told that her pointer has come to rest on the thing it is, or is a part of, and
+    /// that it no longer does.
+    pub(crate) pointed: Option<Rc<dyn Fn(bool)>>,
     /// The thing her press on it is a press of: itself, or the group it is a part of. Her
     /// pointer on it marks every solid of that thing.
     pub(crate) thing: Option<Key>,
@@ -1371,6 +1374,7 @@ impl Solids {
                 key: key.clone(),
                 look: look.clone(),
                 press: None,
+                pointed: None,
                 thing: None,
                 by_top: false,
                 lift: crate::logic::lifted::Lift::STILL,
@@ -2037,6 +2041,14 @@ impl Solids {
         self.standing
             .get(number)
             .and_then(|body| body.press.clone())
+    }
+
+    /// What is told that her pointer rests on the thing the solid at `number` is, or is a part
+    /// of.
+    pub(crate) fn pointed_of(&self, number: usize) -> Option<Rc<dyn Fn(bool)>> {
+        self.standing
+            .get(number)
+            .and_then(|body| body.pointed.clone())
     }
 
     /// Marks the thing the solid at `number` is, or is a part of, as the one her pointer
