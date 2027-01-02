@@ -75,6 +75,9 @@ pub enum Told {
     ClockBehind(std::time::Duration),
     /// Things of a scene that a list gave with no key, whose number changed.
     Unkeyed(Unkeyed),
+    /// Nothing held the keyboard once the window had stood still, so that no key of hers was
+    /// heard: it was brought back to where the window begins. How many times so far.
+    Unheld(u64),
 }
 
 /// Things of a scene given by a list of views, as `each` gives them, that say no key, where
@@ -230,6 +233,11 @@ impl fmt::Display for Told {
             Self::Unwritten(unwritten) => unwritten.fmt(formatter),
             Self::TooSoon(soon) => soon.fmt(formatter),
             Self::Unkeyed(unkeyed) => unkeyed.fmt(formatter),
+            Self::Unheld(times) => write!(
+                formatter,
+                "nothing held the keyboard, and it was brought back to where the window begins, \
+                 {times} so far"
+            ),
             Self::ClockBehind(by) => write!(
                 formatter,
                 "the time it is lies {} s behind a moment shown as passed",

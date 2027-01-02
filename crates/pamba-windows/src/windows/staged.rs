@@ -47,6 +47,8 @@ pub(crate) struct Given {
     pub(crate) unit: f64,
     pub(crate) told: Option<Told>,
     pub(crate) still: bool,
+    /// Whether her hand moves across it by a plain drag, though it is seen through a camera.
+    pub(crate) crosses: bool,
     /// The room at the scene's sides that other things stand over: left, top, right, bottom.
     pub(crate) clear: (f64, f64, f64, f64),
     /// What lies beneath and about the solids.
@@ -193,6 +195,7 @@ impl Component for Staged {
                 camera: given.camera,
                 told: given.told.clone(),
                 still: given.still,
+                crosses: given.crosses,
                 clear: given.clear,
                 eye: given.eye,
                 rests: given.rests,

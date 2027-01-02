@@ -45,9 +45,37 @@ pub(crate) fn keeps(moved: Moved, from: Place, to: Place) -> bool {
         && matches!(from, Place::Content | Place::Drawn | Place::Apart)
 }
 
+/// What follows a look at whether anything holds the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Next {
+    /// Nothing: it is held.
+    Rest,
+    /// Another look.
+    Look,
+    /// The keyboard is landed.
+    Land,
+}
+
+/// How many looks one after another find nothing held before the keyboard is landed, and how many
+/// where something on its way is to take it: that may be waiting for what never comes.
+const LOOKS: (u32, u32) = (2, 10);
+
+/// What follows the look that found the keyboard `held` or not, with something `coming` to take it
+/// or not, as the last of `empty` looks that found nothing held. Nothing is ever taken from what
+/// holds it.
+pub(crate) fn next(held: bool, coming: bool, empty: u32) -> Next {
+    if held {
+        Next::Rest
+    } else if empty >= if coming { LOOKS.1 } else { LOOKS.0 } {
+        Next::Land
+    } else {
+        Next::Look
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Moved, Place, keeps};
+    use super::{LOOKS, Moved, Next, Place, keeps, next};
 
     const MOVES: [Moved; 4] = [Moved::Pointer, Moved::Keys, Moved::Program, Moved::Released];
     const PLACES: [Place; 5] = [
@@ -76,5 +104,20 @@ mod tests {
             }
         }
         assert_eq!(points, 100);
+    }
+
+    /// What holds the keyboard keeps it, and what nothing holds is landed: at the second look where
+    /// nothing is coming for it, and where something is, once that has had its time.
+    #[test]
+    fn a_keyboard_that_nothing_holds_is_landed_and_one_that_is_held_never_is() {
+        for coming in [false, true] {
+            assert!((0..=LOOKS.1).all(|empty| next(true, coming, empty) == Next::Rest));
+        }
+        assert_eq!(
+            (next(false, false, 1), next(false, false, 2)),
+            (Next::Look, Next::Land)
+        );
+        assert!((1..LOOKS.1).all(|empty| next(false, true, empty) == Next::Look));
+        assert_eq!(next(false, true, LOOKS.1), Next::Land);
     }
 }

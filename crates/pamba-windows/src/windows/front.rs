@@ -45,6 +45,9 @@ pub(crate) fn asks(asks: Option<Callback<bool>>) {
 
 /// Tells the program where `active` is not what it was last told.
 pub(crate) fn tell(active: bool) {
+    if active {
+        crate::windows::xaml::unheld::watch();
+    }
     // Not borrowed while the program is told: its handler sends a message.
     let due = FRONT.with_borrow_mut(|front| front.now(active));
     if let Some(asks) = due {

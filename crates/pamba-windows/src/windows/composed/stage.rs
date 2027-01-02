@@ -198,6 +198,10 @@ enum Hand {
     },
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a standing of the scene by itself, and no two of them make one"
+)]
 struct State {
     unit: f64,
     /// Where the camera stands, or where it is on its way to.
@@ -208,6 +212,8 @@ struct State {
     given: Camera,
     told: Option<Told>,
     still: bool,
+    /// Whether her hand moves across it by a plain drag, though it is seen through a camera.
+    crosses: bool,
     /// The room at the scene's sides that other things stand over: left, top, right, bottom.
     clear: (f64, f64, f64, f64),
     solids: Option<Drawer>,
@@ -593,6 +599,7 @@ impl Stage {
                 given: camera,
                 told: None,
                 still: false,
+                crosses: false,
                 clear: (0.0, 0.0, 0.0, 0.0),
                 solids: None,
                 host: None,
@@ -657,11 +664,18 @@ impl Stage {
         self.state.borrow().rise.is_some()
     }
 
+    /// Whether a plain drag moves across the scene: on a plan, and where the scene says so.
+    fn crosses(&self) -> bool {
+        self.plan() || self.state.borrow().crosses
+    }
+
     /// `camera` as her hand may leave a plan: held to what stands on it, so that she moves
-    /// it across and never away. A camera's own sight is as she makes it.
+    /// it across and never away. Through a camera that is moved across, what she looks at stays
+    /// over what stands there. Any other camera's sight is as she makes it.
     fn kept(&self, camera: Camera) -> Camera {
         let state = self.state.borrow();
-        if state.rise.is_none() {
+        let plan = state.rise.is_some();
+        if !plan && !state.crosses {
             return camera;
         }
         // What stands: what the scene frames, or everything, where it fits its room.
@@ -677,10 +691,14 @@ impl Stage {
         if on_glass <= 0.0 {
             return camera;
         }
-        let half = (
-            (state.room.0 - left - right).max(0.0) / 2.0 / on_glass,
-            (state.room.1 - top - bottom).max(0.0) / 2.0 / on_glass,
-        );
+        let half = if plan {
+            (
+                (state.room.0 - left - right).max(0.0) / 2.0 / on_glass,
+                (state.room.1 - top - bottom).max(0.0) / 2.0 / on_glass,
+            )
+        } else {
+            (0.0, 0.0)
+        };
         crate::logic::scene::kept_on(
             camera,
             state.given,
@@ -1095,6 +1113,7 @@ impl Stage {
             state.told.clone_from(&asked.told);
             state.span.clone_from(&asked.span);
             state.still = asked.still;
+            state.crosses = asked.crosses;
             state.clear = asked.clear;
             state.eye = asked.eye;
             state.rests = asked.rests.filter(|parts| *parts > 0);
@@ -1917,7 +1936,7 @@ impl Stage {
         }
         self.catch();
         // A plan is moved across by a plain drag, and turned by what moves a camera across.
-        let across = across != self.plan();
+        let across = across != self.crosses();
         self.state.borrow_mut().hand = Some(Hand::Down {
             pointer,
             from: at,
@@ -2275,13 +2294,14 @@ impl Stage {
             let state = self.state.borrow();
             (state.rest, state.unit * state.fit, state.rise.is_some())
         };
+        let crosses = self.crosses();
         let to = match key {
-            // On a plan's ground an arrow takes her eye that way across it; Ctrl with the
-            // left and the right arrow turns the plan, and nothing tips it.
-            LEFT if plan && !ctrl => moved_across(from, (ACROSS, 0.0), unit),
-            RIGHT if plan && !ctrl => moved_across(from, (-ACROSS, 0.0), unit),
-            UP if plan && !ctrl => moved_across(from, (0.0, ACROSS), unit),
-            DOWN if plan && !ctrl => moved_across(from, (0.0, -ACROSS), unit),
+            // On a plan's ground, and where her hand moves across, an arrow takes her eye that
+            // way across it; Ctrl with an arrow turns it, and nothing tips a plan.
+            LEFT if crosses && !ctrl => moved_across(from, (ACROSS, 0.0), unit),
+            RIGHT if crosses && !ctrl => moved_across(from, (-ACROSS, 0.0), unit),
+            UP if crosses && !ctrl => moved_across(from, (0.0, ACROSS), unit),
+            DOWN if crosses && !ctrl => moved_across(from, (0.0, -ACROSS), unit),
             UP | DOWN if plan => return false,
             LEFT => turned_by(from, -STEP, 0.0),
             RIGHT => turned_by(from, STEP, 0.0),
@@ -2550,6 +2570,8 @@ pub(crate) struct Ground {
     pub(crate) camera: Camera,
     pub(crate) told: Option<Told>,
     pub(crate) still: bool,
+    /// Whether her hand moves across it by a plain drag, though it is seen through a camera.
+    pub(crate) crosses: bool,
     pub(crate) clear: (f64, f64, f64, f64),
     /// From where her eye sees the scene.
     pub(crate) eye: crate::logic::scene::Eye,
@@ -2579,6 +2601,7 @@ impl PartialEq for Ground {
         Rc::ptr_eq(&self.stage, &other.stage)
             && self.camera == other.camera
             && self.still == other.still
+            && self.crosses == other.crosses
             && self.clear == other.clear
             && self.eye == other.eye
             && self.rests == other.rests

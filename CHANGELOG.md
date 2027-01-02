@@ -5,6 +5,25 @@ after the `v`: the tag v0.1.0 is "## 0.1.0". The release takes the section's tex
 "## " heading, as its notes; a tag with no section of its own is released with notes that say
 so. -->
 
+## 0.5.0-alpha.18
+
+A program written on 0.5.0-alpha.17 builds on this version as it stands. One thing it does differs:
+the keyboard no longer comes to rest on nothing.
+
+- The keyboard is never left where no key is heard. A drawing could take out what held it while an
+  ask of the program's came to nothing, and then nothing held it until she pressed something with
+  the pointer. Once nothing has held it for a fifth of a second it is brought to where the window
+  begins, or to what stands first; where something is still on its way to take it, that is given a
+  second. `on_told` is told of it, as `Told::Unheld`, with how many times so far. Nothing is ever
+  taken from what holds the keyboard.
+- An ask for the keyboard at a place that a drawing has just made anew reaches the new one. What the
+  drawing had taken out was still counted as standing there, so the ask was taken for answered.
+- `Scene::drags_across`: a plain drag moves her across a scene seen through a camera, as it does
+  across a plan, for a place somebody works in and knows by the way round it lies. The right button
+  or Shift turns it, and so does Ctrl with an arrow; an arrow alone moves across it. What she looks
+  at stays over what stands there, so that no drag takes the place out of sight, and Home brings
+  back the sight the program gave.
+
 ## 0.5.0-alpha.17
 
 A program written on 0.5.0-alpha.16 builds on this version as it stands, unless it matches on

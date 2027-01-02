@@ -2452,6 +2452,7 @@ fn scene_of<M: 'static>(
         told,
         // What stands behind something else is not turned by her hand either.
         still: scene.still || scene.backdrop,
+        crosses: scene.crosses,
         clear: (
             scene.clear.left,
             scene.clear.top,
